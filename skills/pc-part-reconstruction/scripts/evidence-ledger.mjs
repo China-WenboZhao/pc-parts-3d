@@ -1,0 +1,84 @@
+// Persistent investigation memory. Hashes detect stale evidence; they do not authenticate a reviewer.
+import {readFile,appendFile,open,unlink} from 'node:fs/promises';
+import {confined,hash,json} from './job-files.mjs';
+const features=new Set(['type','contactGender','pinCount','pinLayout','keying','opening','position','orientation','pinout','dimensions','electrical','clearance','retention']);
+const ledgerName='evidence-ledger.jsonl';
+export async function readLedger(root){
+ let text;try{text=await readFile(await confined(root,ledgerName),'utf8');}catch(e){if(e.code==='ENOENT')return [];throw e;}
+ const entries=[];let previousHash=null;
+ for(const line of text.split('\n').filter(Boolean)){
+  const entry=JSON.parse(line),{entryHash,...body}=entry;
+  if(entry.sequence!==entries.length+1||entry.previousHash!==previousHash||entryHash!==hash(JSON.stringify(body)))throw Error('Evidence ledger chain is invalid; preserve it and investigate before release');
+  if(!['observation','resolution','verification'].includes(entry.type))throw Error('Unknown evidence ledger entry type');
+  entries.push(entry);previousHash=entryHash;
+ }
+ return entries;
+}
+async function optionalBytes(root,file){try{return await readFile(await confined(root,file));}catch(e){if(e.code==='ENOENT')return null;throw e;}}
+export async function snapshot(root,state){
+ const inputs={};
+ const add=async file=>{if(file in inputs)return;const bytes=await optionalBytes(root,file);inputs[file]=bytes?hash(bytes):null;return bytes;};
+ await add('workflow.json');
+ for(const file of Object.values(state.files??{}))await add(file);
+ for(const source of state.sources??[])await add(source.file);
+ let model,review;try{model=await json(await confined(root,state.files.model));}catch{}try{review=await json(await confined(root,state.files.review));}catch{}
+ if(model?.glb)await add(model.glb);if(model?.formatReport)await add(model.formatReport);
+ for(const socket of review?.sockets??[])for(const file of socket.renderFiles??[])await add(file);
+ for(const c of [...(review?.appearance?.comparisons??[]),...(review?.socketGeometry??[]).flatMap(s=>s.captures??[])])if(c.renderFile)await add(c.renderFile);
+ const sorted=Object.fromEntries(Object.entries(inputs).sort(([a],[b])=>a.localeCompare(b)));
+ return {sha256:hash(JSON.stringify(sorted)),files:sorted};
+}
+async function evidenceFiles(root,state,sourceIds=[],artifactFiles=[],required=false){
+ if(!Array.isArray(sourceIds)||!Array.isArray(artifactFiles))throw Error('sourceIds and artifactFiles must be arrays');
+ if(required&&(!sourceIds.length||!artifactFiles.length))throw Error('Supporting evidence requires cited source IDs and a concrete render/model/measurement artifact');
+ const sources=[];for(const id of sourceIds){const source=state.sources.find(s=>s.id===id);if(!source)throw Error('Unknown source ID: '+id);const bytes=await readFile(await confined(root,source.file));if(hash(bytes)!==source.sha256)throw Error('Source bytes changed: '+id);sources.push({id,file:source.file,sha256:source.sha256});}
+ const artifacts=[];for(const file of artifactFiles){const bytes=await readFile(await confined(root,file));artifacts.push({file,sha256:hash(bytes)});}
+ return {sources,artifacts};
+}
+async function appendLocked(root,build){
+ const lockFile=await confined(root,'evidence-ledger.lock',false);let lock;
+ try{lock=await open(lockFile,'wx');}catch(e){if(e.code==='EEXIST')throw Error('Evidence ledger is locked; finish the other writer or investigate the interrupted writer');throw e;}
+ try{
+  const entries=await readLedger(root),payload=await build(entries);
+  const body={sequence:entries.length+1,previousHash:entries.at(-1)?.entryHash??null,type:payload.type,createdAt:new Date().toISOString(),payload:payload.data};
+  const entry={...body,entryHash:hash(JSON.stringify(body))};
+  const file=await confined(root,ledgerName,false);await appendFile(file,JSON.stringify(entry)+'\n');return entry;
+ }finally{await lock.close();await unlink(lockFile);}
+}
+export async function recordObservation(root,state,input){
+ if(!features.has(input.feature))throw Error('Choose a socket feature: '+[...features].join(', '));
+ if(!['defect','unknown','supported'].includes(input.verdict))throw Error('Observation verdict must be defect, unknown or supported; observations cannot approve release');
+ if(typeof input.note!=='string'||!input.note.trim())throw Error('Describe the concrete finding or missing evidence');
+ const asset=await json(await confined(root,state.files.asset));if(!asset.interfaces.some(i=>i.id===input.interfaceId))throw Error('Unknown interface ID');
+ const evidence=await evidenceFiles(root,state,input.sourceIds,input.artifactFiles,input.verdict==='supported');
+ const binding=await snapshot(root,state);
+ return appendLocked(root,entries=>({type:'observation',data:{id:'finding-'+(entries.length+1),interfaceId:input.interfaceId,feature:input.feature,verdict:input.verdict,note:input.note,evidence,binding}}));
+}
+export async function resolveObservation(root,state,input){
+ if(typeof input.note!=='string'||!input.note.trim())throw Error('Explain the correction and how its evidence addresses the finding');
+ const evidence=await evidenceFiles(root,state,input.sourceIds,input.artifactFiles,true),binding=await snapshot(root,state);
+ return appendLocked(root,entries=>{
+  const finding=entries.find(e=>e.type==='observation'&&e.payload.id===input.findingId);
+  if(!finding||finding.payload.verdict==='supported')throw Error('Open defect/unknown finding ID required');
+  return {type:'resolution',data:{findingId:input.findingId,note:input.note,evidence,binding}};
+ });
+}
+async function evidenceCurrent(root,evidence){for(const e of [...(evidence?.sources??[]),...(evidence?.artifacts??[])]){const bytes=await optionalBytes(root,e.file);if(!bytes||hash(bytes)!==e.sha256)return false;}return true;}
+export async function findings(root,state){
+ const entries=await readLedger(root),binding=await snapshot(root,state),items=[];
+ for(const e of entries.filter(e=>e.type==='observation')){
+  const observation=e.payload,resolution=entries.findLast(r=>r.type==='resolution'&&r.payload.findingId===observation.id)?.payload;
+  const current=e.payload.binding?.sha256===binding.sha256&&await evidenceCurrent(root,observation.evidence);
+  const resolved=!!resolution&&resolution.binding?.sha256===binding.sha256&&await evidenceCurrent(root,resolution.evidence);
+  items.push({...observation,current,resolved,blocking:observation.verdict!=='supported'&&!resolved,resolution:resolution??null});
+ }
+ return {entries:entries.length,head:entries.at(-1)?.entryHash??null,binding,items};
+}
+export async function ledgerGate(root,state){
+ try{const memory=await findings(root,state),open=memory.items.filter(i=>i.blocking);return {id:'findings',status:open.length?'fail':'pass',issues:open.map(i=>i.id+': '+i.interfaceId+'/'+i.feature+' '+i.verdict+' — '+i.note+(i.resolution?' (resolution stale)':'')),action:'Correct or gather evidence for each saved finding, then resolve it with cited sources and current artifacts; re-run verification'};}
+ catch(e){return {id:'findings',status:'fail',integrityError:true,issues:[e.message],action:'Repair invalid/missing evidence or ledger integrity; do not discard investigation history to force release'};}
+}
+export async function recordVerification(root,state,report){
+ const binding=await snapshot(root,state);
+ return appendLocked(root,()=>({type:'verification',data:{binding,status:report.status,ready:report.ready,gates:report.gates.map(g=>({id:g.id,status:g.status,issues:g.issues})),note:'Software checks and recorded reviews only; no physical certification or universal fit guarantee'}}));
+}

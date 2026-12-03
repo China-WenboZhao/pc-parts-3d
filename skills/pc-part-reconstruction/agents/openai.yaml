@@ -1,0 +1,4 @@
+interface:
+  display_name: "PC Part Reconstruction"
+  short_description: "Measured PC assets, connector evidence and fit gates"
+  default_prompt: "Use $pc-part-reconstruction. Resume the exact PC-part job with part_next, inspect failing interfaces, gather evidence or repair bounded artifacts, record findings, run part_verify, and preserve unknown fit/dimensions."

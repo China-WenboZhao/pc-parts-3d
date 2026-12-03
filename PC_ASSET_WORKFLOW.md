@@ -1,0 +1,47 @@
+# PC-part reconstruction workflow
+A repeatable workflow for Claude Code or Codex: collect evidence, describe interfaces, generate an annotated model, check it, then repair or request missing measurements. The ASUS board is the first regression job.
+
+## Appearance and socket accuracy
+The target is a source-like motherboard, including printed PCB details, component density, material finishes and real connector profiles. Use separate appearance and mating-geometry render groups plus assembly/knowledge data. Preserve appearance during socket repair. A count-correct header still fails if its housing/contact/key shape is wrong. See [the representation and review contract](skills/pc-part-reconstruction/references/appearance-and-interfaces.md). Both appearance and socket_geometry are required gates; overview screenshots and GLB validity cannot substitute for isolated socket inspection.
+
+## The loop
+1. Identify the exact manufacturer/model/variant/revision and requested accuracy.
+2. Save the manual, clear reference views, drawings/CAD and measurements with source receipts.
+3. Inventory every mating interface and mount. Record contact gender, populated pins, absent positions, pin functions, keying, datums and tolerances.
+4. Generate the model and source-backed knowledge. Preserve individual interface/contact IDs. Accept the source-like beauty baseline before targeted connector replacement; recheck appearance after each repair.
+5. Inspect socket renders and run coded gates.
+6. Route failures: missing evidence → research; geometry defect → targeted repair; changed reviewed files → recheck. Record each GLB revision; default budget: three.
+7. Release only when required gates pass. Otherwise save provisional artifacts, open findings and a precise measurement queue.
+
+Claude/Codex does research, geometry generation and visual review. Scripts enforce evidence integrity, contract consistency, annotation coverage, review freshness and release conditions. They do not authenticate reviewers or perform full collision simulation.
+
+## Start or resume
+Open this project in either coding agent. [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) route both hosts to the common [skill](skills/pc-part-reconstruction/SKILL.md).
+
+From Mega_pc_assistant:
+~~~sh
+node skills/pc-part-reconstruction/scripts/agent-tools.mjs list
+node skills/pc-part-reconstruction/scripts/agent-tools.mjs call part_next --job poc/ASUS_B650E_Max_Gaming_Wifi_W
+~~~
+
+The tool catalog exposes input schemas. For detailed calls and stopping rules, read [agent execution](skills/pc-part-reconstruction/references/agent-loop.md).
+
+## Where files go
+Each part has one job directory. workflow.json declares its artifact paths; model.json declares the GLB and validation-report paths. Stored artifact/source/render paths and tool artifact-file arguments are job-relative. Job directories (job/otherJob) and CLI request files (--input) resolve from the host working directory or an absolute path. Downloaded sources default to references/. Verification results and the evidence ledger live in the job root; save the returned handoff there as workflow-handoff.json. release.json is written only after successful verification.
+
+For the current ASUS job, the contract/model are in poc/ASUS_B650E_Max_Gaming_Wifi_W/3d_model/. The remaining manifests, results and ledger are in that job's root. Existing manual_book/ and view/ references stay in place. See the [folder map and artifact contract](skills/pc-part-reconstruction/references/workflow.md).
+
+## What a pass means
+Keep four questions separate: is the file valid, is the modeled interface accurate, is its source evidence sufficient, and does it fit a particular counterpart?
+
+A documented four-pin male CHA_FAN header is a source fact. A model with four individually identified contacts passes annotation coverage; geometry, pin 1, keying and tolerances still need review. A generic connector drawing remains nominal until the installed supplier part is identified. Equal counts do not make EPS CPU power and PCIe GPU power interchangeable.
+
+Saved defects and unknowns block release. Changing tracked file bytes makes previous resolutions stale; the current implementation conservatively includes formatting/knowledge edits. Missing evidence stays unknown. The ASUS example currently refuses dimensioned release and preserves CHA_FAN1 contact/dimension findings.
+
+## Reuse and later assembly
+Use a separate job per exact part/revision. Reuse connector models by identified supplier part/drawing revision and recheck each installation. Cables have two independently described ends.
+
+Knowledge facts retain sources and conditions such as DDR generation, support limits and lane sharing. Pair assessment treats mechanical, electrical, firmware and clearance independently. Assembly animation additionally requires verified mating transforms, retention actions and swept clearance; see [assembly rules](skills/pc-part-reconstruction/references/assembly.md).
+
+## Checks
+Run the skill's check-agent-tools.mjs and check-workflow.mjs, plus the skill’s check-contract.mjs after changing tools. Current coverage includes 38 tool/persistence, 22 coordinator and 23 connector/evidence cases. Synthetic fixtures test software decisions; they do not certify real hardware.

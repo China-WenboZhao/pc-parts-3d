@@ -1,0 +1,3 @@
+const factors={mm:1,cm:10,m:1000,in:25.4,um:.001};
+export function toMillimetres(value,unit){if(!Number.isFinite(value)||!(unit in factors))throw Error('Finite value and explicit mm/cm/m/in/um units required');return value*factors[unit];}
+export function checkRawMeasurement(m){if(!m.raw)return {valid:m.status!=='verified',reason:'Verified dimensions require original value/units and locator'};try{const normalized=toMillimetres(m.raw.value,m.raw.unit);return {valid:Number.isFinite(m.value)&&Math.abs(normalized-m.value)<=Math.max(1e-8,Math.abs(normalized)*1e-9)&&!!m.raw.locator,normalizedMm:normalized,reason:'Check raw units/value and source locator'};}catch(e){return {valid:false,reason:e.message};}}

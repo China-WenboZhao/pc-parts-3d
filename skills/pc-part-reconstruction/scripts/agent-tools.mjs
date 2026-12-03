@@ -1,0 +1,114 @@
+#!/usr/bin/env node
+// Domain tools for Claude Code / Codex. The coding agent owns the reasoning loop.
+import path from 'node:path';
+import {readFile} from 'node:fs/promises';
+import {fileURLToPath} from 'node:url';
+import {audit,runWorkflow} from './workflow.mjs';
+import {confined,json,save} from './job-files.mjs';
+import {findings,recordObservation,resolveObservation,recordVerification,snapshot} from './evidence-ledger.mjs';
+import {assessMating,validateAsset} from './asset-contract.mjs';
+import {parseGlb,contactEvidence} from './model-evidence.mjs';
+const str=description=>({type:'string',description,minLength:1});
+const strings=description=>({type:'array',description,items:{type:'string'}});
+const job=str('Directory containing workflow.json; one exact SKU/revision per job');
+const definitions=[
+ ['part_init','Initialize a part job; refuses overwriting existing state',{job,kind:str('motherboard|memory|gpu|fan|cooler|psu|case|cable'),manufacturer:str('Manufacturer'),name:str('Exact model including variant'),revision:str('Exact revision if known'),target:str('dimensioned or visual_reference; default dimensioned')},['job','kind','manufacturer','name']],
+ ['source_fetch','Download an HTTPS source and save a content-hashed receipt',{job,id:str('Stable source ID'),kind:str('manufacturer_manual|manufacturer_drawing|manufacturer_cad|manufacturer_photo|physical_measurement'),url:str('HTTPS URL'),locator:str('Page, figure or drawing revision'),view:str('For photos: front|rear_io|side')},['job','id','kind','url','locator']],
+ ['source_attach','Hash a source already stored inside this job',{job,id:str('Source ID'),kind:str('Source category'),file:str('Job-relative existing file'),locator:str('Page, figure or drawing revision'),url:str('Original source URL if available'),view:str('Photo view')},['job','id','kind','file','locator']],
+ ['part_next','Resume from files and investigation memory; return a bounded repair/evidence queue',{job,limit:{type:'integer',minimum:1,maximum:50}},['job']],
+ ['interface_inspect','Inspect one socket, its evidence obligations, actual tagged contact nodes and saved findings',{job,interfaceId:str('Stable interface ID')},['job','interfaceId']],
+ ['knowledge_query','Query source-backed facts; returns conditions and uncertainty, never infers fit from names',{job,query:str('Case-insensitive text to search'),limit:{type:'integer',minimum:1,maximum:50}},['job','query']],
+ ['mating_assess','Run the deterministic mechanical/electrical/firmware/clearance pair assessor',{job,interfaceId:str('First interface ID'),otherJob:str('Second job directory'),otherInterfaceId:str('Second interface ID')},['job','interfaceId','otherJob','otherInterfaceId']],
+ ['observation_record','Save a defect, unknown or supported observation; a note never grants release',{job,interfaceId:str('Interface ID'),feature:str('type|contactGender|pinCount|pinLayout|keying|opening|position|orientation|pinout|dimensions|electrical|clearance|retention'),verdict:str('defect|unknown|supported'),note:str('Concrete defect, evidence observation or missing input'),sourceIds:strings('Source receipt IDs'),artifactFiles:strings('Job-relative render/model/measurement evidence files')},['job','interfaceId','feature','verdict','note']],
+ ['observation_resolve','Close a saved defect/unknown with cited current evidence; input changes reopen it',{job,findingId:str('finding-N'),note:str('Correction and how evidence addresses the finding'),sourceIds:strings('Source receipt IDs'),artifactFiles:strings('Job-relative supporting artifacts')},['job','findingId','note','sourceIds','artifactFiles']],
+ ['part_verify','Run coded gates and append a hash-bound verification record to the evidence ledger',{job},['job']],
+ ['model_revision','Record a distinct GLB revision, enforcing the model repair budget',{job,reason:str('Specific defects changed; no model change means no new revision')},['job','reason']],
+ ['part_release','Fresh verification and saved-finding gates; no caller-supplied pass flag',{job},['job']],
+ ['handoff_export','Return a portable evidence index and investigation state; hashes are not proof of truth',{job},['job']]
+];
+export const toolDefinitions=definitions.map(([name,description,properties,required])=>({name,description,inputSchema:{type:'object',properties,required,additionalProperties:false}}));
+function validateInput(tool,input){
+ if(!input||typeof input!=='object'||Array.isArray(input))throw Error('Tool input must be a JSON object');
+ const schema=tool.inputSchema;
+ for(const key of schema.required)if(input[key]===undefined)throw Error('Missing required argument: '+key);
+ for(const [key,value] of Object.entries(input)){
+  const p=schema.properties[key];if(!p)throw Error('Unknown argument: '+key);
+  if(p.type==='string'&&(typeof value!=='string'||!value.trim()))throw Error(key+' must be a nonempty string');
+  if(p.type==='integer'&&(!Number.isInteger(value)||value<p.minimum||value>p.maximum))throw Error(key+' must be an integer from '+p.minimum+' to '+p.maximum);
+  if(p.type==='array'&&(!Array.isArray(value)||value.some(v=>typeof v!=='string'||!v.trim())))throw Error(key+' must be an array of nonempty strings');
+ }
+}
+const compact=report=>({...report,gates:report.gates.map(g=>({...g,issueCount:g.issues.length,issues:g.issues.slice(0,5)}))});
+function obligations(i) {
+ const c=i.contacts??{};
+ const combine=(...states)=>['unknown','estimated','nominal','verified'].find(state=>states.some(s=>(s??'unknown')===state))??'unknown';
+ const rows=[
+  {id:i.id+'/contactGender',evidenceStatus:combine(c.gender?.status),value:c.gender?.value??null,sourceIds:c.gender?.sourceIds??[],needed:'Contact gender, separate from housing and electrical direction'},
+  {id:i.id+'/pinCount',evidenceStatus:combine(c.positions?.status,c.populated?.status),value:{positions:c.positions?.value??null,populated:c.populated?.value??null},sourceIds:[...new Set([...(c.positions?.sourceIds??[]),...(c.populated?.sourceIds??[])])],needed:'Positions, populated contacts and absent positions'},
+  {id:i.id+'/pinLayout',evidenceStatus:combine(c.layout?.status),value:c.layout??null,sourceIds:c.layout?.sourceIds??[],needed:'Layout and mating-face numbering'},
+  {id:i.id+'/pinout',evidenceStatus:combine(c.pinout?.status),sourceIds:c.pinout?.sourceIds??[],needed:'Every populated pin function/direction and diagram view'},
+  {id:i.id+'/pin1',evidenceStatus:combine(c.pin1?.status),sourceIds:c.pin1?.sourceIds??[],needed:'Physical pin 1 mapped into the mating frame'},
+  {id:i.id+'/keying',evidenceStatus:combine(i.polarization?.status),sourceIds:i.polarization?.sourceIds??[],needed:'Keys, latch, polarization and family'},
+  {id:i.id+'/dimensions',evidenceStatus:i.geometry?.status==='verified'&&!i.geometry?.complete?'unknown':combine(i.geometry?.status),sourceIds:i.geometry?.sourceIds??[],needed:'Exact-part dimensions, units, datums and tolerances'},
+  {id:i.id+'/frame',evidenceStatus:combine(i.frame?.status),sourceIds:i.frame?.sourceIds??[],needed:'Mounting offset and mating orientation'}
+ ];
+ if(i.matingRole==='mount'&&c.positions?.value===0&&c.populated?.value===0)for(const row of rows.slice(0,6))row.evidenceStatus='not_applicable';
+ return rows;
+}
+async function contacts(root,state,iface) {
+ try {
+  const model=await json(await confined(root,state.files.model));
+  const gltf=parseGlb(await readFile(await confined(root,model.glb)));
+  return contactEvidence(gltf,iface);
+ } catch(e) {return {count:null,annotationCoverage:'unknown',error:e.message};}
+}
+async function memoryForResume(root,state) {
+ try {return await findings(root,state);}
+ catch(e) {return {entries:null,head:null,binding:await snapshot(root,state),items:[],error:e.message};}
+}
+async function verified(root,state){const before=await snapshot(root,state);const report=await audit(root,state);if((await snapshot(root,state)).sha256!==before.sha256)throw Error('Job inputs changed during verification; retry against stable artifacts');await save(await confined(root,'workflow-report.json',false),report);const record=await recordVerification(root,state,report);return {...report,verificationId:record.sequence,ledgerHead:record.entryHash};}
+export async function executeTool(name,input){
+ const tool=toolDefinitions.find(t=>t.name===name);if(!tool)throw Error('Unknown tool: '+name);validateInput(tool,input);
+ const {job:jobArg,...args}=input,root=path.resolve(jobArg);
+ if(name==='part_init')return runWorkflow('init',root,args);
+ const state=await json(await confined(root,'workflow.json'));
+ if(name==='source_fetch')return runWorkflow('fetch',root,args);
+ if(name==='source_attach')return runWorkflow('attach-source',root,args);
+ if(name==='model_revision')return runWorkflow('record-revision',root,args);
+ if(name==='observation_record')return recordObservation(root,state,args);
+ if(name==='observation_resolve')return resolveObservation(root,state,args);
+ if(name==='part_verify')return verified(root,state);
+ if(name==='part_release'){try{const report=await verified(root,state);if(!report.ready)return {released:false,status:report.status,next:report.next,verificationId:report.verificationId};return runWorkflow('release',root);}catch(e){return {released:false,status:'needs_review',next:e.message};}}
+ let asset;try{asset=await json(await confined(root,state.files.asset));}catch(e){if(!['part_next','handoff_export'].includes(name))throw e;asset={interfaces:[]};}if(['part_next','handoff_export'].includes(name)&&!Array.isArray(asset?.interfaces))asset={interfaces:[]};
+ if(name==='interface_inspect'){
+  const i=asset.interfaces.find(i=>i.id===args.interfaceId);if(!i)throw Error('Unknown interface ID: '+args.interfaceId);
+  const memory=await memoryForResume(root,state),claims=obligations(i);return {interface:i,obligations:claims,sourceReceipts:(state.sources??[]).filter(s=>new Set([...(i.sourceIds??[]),...claims.flatMap(c=>c.sourceIds)]).has(s.id)),modeledContacts:await contacts(root,state,i),contractValidation:validateAsset(asset),historyError:memory.error??null,findings:memory.items.filter(f=>f.interfaceId===i.id),note:'Evidence states describe source-backed contract claims; modeledContacts checks annotation coverage. Neither establishes physical accuracy by itself'};
+ }
+ if(name==='knowledge_query'){const knowledge=await json(await confined(root,state.files.knowledge)),needle=args.query.toLowerCase(),matching=(knowledge.facts??[]).filter(f=>JSON.stringify(f).toLowerCase().includes(needle));return {assetId:asset.assetId,total:matching.length,facts:matching.slice(0,args.limit??20),note:'Preserve fact sources, conditions and uncertainty; use mating_assess for pair claims'};}
+ if(name==='mating_assess'){const otherRoot=path.resolve(args.otherJob),otherState=await json(await confined(otherRoot,'workflow.json')),other=await json(await confined(otherRoot,otherState.files.asset));return assessMating(asset,args.interfaceId,other,args.otherInterfaceId);}
+ const report=await audit(root,state),memory=await memoryForResume(root,state);
+ if(name==='handoff_export')return {schemaVersion:'1.0',jobDirectory:root,suggestedFile:'workflow-handoff.json',part:state.part,target:state.target,artifacts:memory.binding,sourceReceipts:state.sources,report:compact(report),findings:memory.items,history:{entries:memory.entries,head:memory.head,error:memory.error??null},resume:'Read SKILL.md, call part_next, inspect a failing interface, perform one bounded action, then part_verify. Recheck all hashes locally; this index does not authorize claims.'};
+ const limit=args.limit??3;
+ const queue=report.gates.filter(g=>g.status!=='pass').map(g=>({gate:g.id,status:g.status,issueCount:g.issues.length,examples:g.issues.slice(0,limit),action:g.action}));
+ const open=memory.items.filter(f=>f.blocking),unverified=asset.interfaces.flatMap(obligations).filter(c=>!['verified','not_applicable'].includes(c.evidenceStatus));
+ return {
+  jobDirectory:root,artifactPaths:state.files,part:state.part,target:state.target,status:report.status,ready:report.ready,next:report.next,
+  stopModelGeneration:report.status==='needs_review'||!!memory.error,historyError:memory.error??null,
+  independentWork:report.independentWork,repairQueue:queue,totalOpenFindings:open.length,
+  openFindings:open.slice(0,limit).map(f=>({id:f.id,interfaceId:f.interfaceId,feature:f.feature,note:f.note,resolutionStale:!!f.resolution})),
+  contractEvidence:{total:asset.interfaces.length*8,unverified:unverified.length,examples:unverified.slice(0,limit).map(c=>({id:c.id,evidenceStatus:c.evidenceStatus,needed:c.needed}))}
+ };
+
+}
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+ try{
+  const [command,name,...argv]=process.argv.slice(2);
+  if(command==='list')console.log(JSON.stringify({tools:toolDefinitions},null,2));
+  else if(command==='call'){
+   let input;if(argv[0]==='--job'&&argv.length===2)input={job:argv[1]};
+   else if(argv[0]==='--input'&&argv.length===2){let raw;if(argv[1]==='-'){raw='';for await(const chunk of process.stdin)raw+=chunk;}else raw=await readFile(argv[1],'utf8');input=JSON.parse(raw);}
+   else throw Error('Use call TOOL --job JOB or call TOOL --input REQUEST.json (or - for stdin JSON)');
+   const result=await executeTool(name,input);console.log(JSON.stringify({ok:true,tool:name,result},null,2));if(result?.released===false)process.exitCode=2;
+  }else throw Error('Use list or call TOOL --job JOB / --input REQUEST.json');
+ }catch(e){console.log(JSON.stringify({ok:false,error:e.message}));process.exitCode=1;}
+}
