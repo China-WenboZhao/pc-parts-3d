@@ -28,6 +28,7 @@ The tool catalog exposes input schemas. For detailed calls and stopping rules, r
 
 ## View a model
 Run `node viewer/serve.mjs 5181`, then open `http://127.0.0.1:5181/viewer/?job=<repository-relative job path>`, adding `&interface=<id>` to open on one interface. The server listens on 127.0.0.1 only and serves repository files read-only.
+For a synthetic example, first run `node skills/pc-part-reconstruction/scripts/demo-library-job.mjs`. It runs the whole library loop through the agent tools against a temporary library and writes the released job `demo/motherboard/synthetic-board`. `demo/` is git-ignored.
 
 ## Where files go
 Each part has one job directory. workflow.json declares its artifact paths; model.json declares the GLB and validation-report paths. Stored artifact/source/render paths and tool artifact-file arguments are job-relative. Job directories (job/otherJob) and CLI request files (--input) resolve from the host working directory or an absolute path. Downloaded sources default to references/. Verification results and the evidence ledger live in the job root; save the returned handoff there as workflow-handoff.json. release.json is written only after successful verification.

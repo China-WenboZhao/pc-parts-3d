@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {validateAsset} from './asset-contract.mjs';
 import {contactEvidence} from './model-evidence.mjs';
 import {readGeometry, bounds} from './glb-reader.mjs';
-import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, releaseFixtures, createBuildJob, rewriteGlb, writeComponent, reviewTieredJob, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
+import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, releaseFixtures, createBuildJob, rewriteGlb, writeComponent, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
 import {validatePart} from '../../../generators/shared/part.mjs';
 import {placementQuaternion} from '../../../generators/shared/assemble.mjs';
 import {generate, generator} from '../../../generators/motherboard/generate.mjs';
@@ -199,7 +199,9 @@ await test('A part may pin a candidate component: it builds and writes outputs, 
   assert.deepEqual(statuses(result), ['library:fail', 'measured:pass', 'rebuild:pass']);
   assert.equal(issuesOf(result, 'library'), 'pin-header@1.0.0 is candidate; only released components can ship');
   await deprecateComponent(partial, 'fan-header@1.0.0', 'SYNTHETIC superseded');
-  assert.match(issuesOf(await gatesOf(job, partial), 'library'), /fan-header@1\.0\.0 is deprecated; only released components can ship/);
+  const deprecated = await gatesOf(job, partial);
+  assert.deepEqual(statuses(deprecated), ['library:fail', 'measured:pass', 'rebuild:pass']);
+  assert.match(issuesOf(deprecated, 'library'), /fan-header@1\.0\.0 is deprecated; only released components can ship/);
 });
 
 await test('A job-local component is refused by name, and every build gate reports why', async () => {
@@ -514,6 +516,45 @@ await test('Library sources count as receipts only while their store bytes are i
   assert.match(gateOf(report, 'references').issues.join('; '), /Library source lib:synthetic-header-drawing/);
   assert.match(gateOf(report, 'library').issues.join('; '), /lib:synthetic-header-drawing/);
   assert.equal(report.ready, false);
+});
+
+await test('The whole loop runs through agent tools, and its release still reports deprecation and tampering', async () => {
+  const roots = resolveRoots(await createLibrary());
+  const job = path.join(roots.jobsRoot, 'motherboard', 'synthetic-loop');
+  const call = (name, input) => executeTool(name, input, {roots});
+  const loop = await runSyntheticLoop(roots, job);
+  assert.deepEqual(loop.components.map(c => [c.ref, c.renders, c.release.released]), [['pin-header@1.0.0', 6, true], ['fan-header@1.0.0', 3, true], ['mount-hole@1.0.0', 3, true]]);
+  assert.deepEqual(loop.steps, [
+    {step: 'attached', status: 'needs_evidence', next: 'Write part.json from cited sources: identity, body, inventory, and instances pinned to library components with placement evidence; then run part_build'},
+    {step: 'part.json', status: 'needs_work', next: 'Run part_build to generate asset.json, model.glb and the other outputs from part.json'},
+    {step: 'built', status: 'needs_work', next: 'Run scripts/validate-glb.mjs against the current GLB; attach the report to model.json'},
+    {step: 'reviewed', status: 'ready', next: 'Package verified artifacts'}
+  ]);
+  assert.deepEqual([loop.build.revision, loop.build.next], [1, 'Run part_render for interface close-ups, then part_next']);
+  assert.equal(loop.verify.ready, true);
+  assert.equal(loop.release.released, true, JSON.stringify(loop.release));
+  assert.deepEqual(loop.release.tiers.interfaces, {JHDR1: 'T2', FAN1: 'T1', MH1: 'T2', MH2: 'T2'});
+  assert.equal((await call('release_verify', {job})).current, true);
+  assert.deepEqual((await call('library_impact', {component: 'fan-header@1.0.0'})).pinned.map(p => p.job), ['motherboard/synthetic-loop']);
+
+  // Deprecation blocks the next release through the library gate; the existing release still describes its files.
+  await call('component_deprecate', {component: 'fan-header@1.0.0', reason: 'SYNTHETIC ramp on the wrong side'});
+  const deprecated = await call('part_verify', {job});
+  assert.deepEqual(deprecated.gates.filter(g => g.status !== 'pass').map(g => g.id), ['library', 'tiers']);
+  assert.equal((await call('part_release', {job})).released, false);
+  assert.equal((await call('release_verify', {job})).current, true);
+
+  // A contact moved by hand makes the release stale and is an integrity error.
+  await editGlb(job, gltf => {
+    const pin = gltf.nodes.find(n => n.name === 'JHDR1/pin3');
+    pin.translation = (pin.translation ?? [0, 0, 0]).map((v, axis) => (axis === 0 ? v + 0.0005 : v));
+  });
+  const stale = await call('release_verify', {job});
+  assert.deepEqual([stale.current, stale.changedFiles], [false, ['model.glb']]);
+  const tampered = await call('part_verify', {job});
+  assert.equal(tampered.status, 'needs_review');
+  assert.equal(tampered.next, 'Run part_build; never edit generated outputs by hand');
+  assert.match(tampered.gates.find(g => g.id === 'measured').issues.join('; '), /JHDR1 contacts: Contact 3 is 0\.5000 mm from its grid cell/);
 });
 
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

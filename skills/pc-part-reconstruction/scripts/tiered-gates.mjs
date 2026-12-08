@@ -7,7 +7,7 @@ import {imageInfo} from './image-info.mjs';
 import {contactEvidence} from './model-evidence.mjs';
 import {findings} from './evidence-ledger.mjs';
 import {JUDGMENTS, effectiveVerdict, verdictStampIssues, librarySources} from './library.mjs';
-import {buildGates, loadGenerator} from './build-job.mjs';
+import {PART_FILE, buildGates, loadGenerator} from './build-job.mjs';
 import {FEATURE_TIERS, RELEASE_FLOOR, effectiveRequiredTiers, interfaceTier, partTiers, requiredTiersIssues, tierIndex} from './tiers.mjs';
 
 const GENERATED_FILES = {asset: 'asset.json', inventory: 'inventory.json', model: 'model.json'};
@@ -129,6 +129,21 @@ function passedChecks({contract, gltf, appearancePassed, judged, socket, reviewF
   if (measured?.frames === 'pass') passed.add('measured.frames');
   if (rebuildPassed) passed.add('measured.rebuild');
   return passed;
+}
+
+// The audit of a tiered job with no asset.json yet: write part.json first, then part_build generates the rest.
+export async function tieredUnbuilt(root) {
+  const written = await confined(root, PART_FILE).then(() => true, () => false);
+  const action = written
+    ? 'Run part_build to generate asset.json, model.glb and the other outputs from part.json'
+    : 'Write part.json from cited sources: identity, body, inventory, and instances pinned to library components with placement evidence; then run part_build';
+  return {
+    ready: false,
+    status: written ? 'needs_work' : 'needs_evidence',
+    gates: [{id: 'identity', status: 'unknown', issues: [written ? 'Not built yet: part_build generates asset.json from part.json' : 'part.json is missing'], action}],
+    next: action,
+    independentWork: written ? [] : ['Gather the manufacturer manual, front, rear I/O and side references, and the drawings that place each component']
+  };
 }
 
 // The build gates (library, measured, rebuild) plus the tiers gate, which holds the release floor.

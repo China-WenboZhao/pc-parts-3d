@@ -9,6 +9,7 @@ import {hash, json} from './job-files.mjs';
 import {JUDGMENTS, componentDigest, renderGolden, releaseComponent, loadComponent, librarySources, componentSources} from './library.mjs';
 import {runWorkflow} from './workflow.mjs';
 import {partRender} from './build-job.mjs';
+import {executeTool} from './agent-tools.mjs';
 import {syntheticPng} from './test-fidelity-fixture.mjs';
 
 export const SYNTHETIC_SOURCE = {id: 'synthetic-header-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC header drawing (test fixture, not real hardware)', locator: 'Synthetic sheet 1', license: 'redistributable'};
@@ -271,4 +272,39 @@ export async function reviewTieredJob(job, {reviewer = AGENT_REVIEWER, overrides
   const review = {modelSha256, assetSha256: await sha('asset.json'), inventorySha256: await sha('inventory.json'), knowledgeSha256: await sha('knowledge.json'), renderSha256, sockets, appearance};
   await writeFile(path.join(job, 'review.json'), JSON.stringify(review, null, 2) + '\n');
   return review;
+}
+
+// The whole SYNTHETIC library loop through agent tools, the way an agent runs it. Every fixture component is
+// rendered, reviewed with agent verdicts and released. Then a tiered job at `job` is initialised, its receipts
+// are attached, part.json is written, and the job is built, reviewed, verified and released.
+// steps records part_next after each job step. The demo job and the end-to-end test both use this.
+export async function runSyntheticLoop(roots, job) {
+  const call = (name, input) => executeTool(name, input, {roots});
+  const steps = [];
+  const next = async step => {
+    const result = await call('part_next', {job});
+    steps.push({step, status: result.status, next: result.next});
+  };
+  const components = [];
+  for (const ref of Object.keys(FIXTURE_COMPONENTS)) {
+    const rendered = await call('component_render', {component: ref});
+    await approveComponent(roots.libraryRoot, ref);
+    components.push({ref, renders: rendered.renders.length, release: await call('component_release', {component: ref})});
+  }
+  await call('part_init', {job, kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC test board', target: 'tiered', generator: 'motherboard'});
+  await mkdir(path.join(job, 'references'));
+  for (const receipt of SYNTHETIC_RECEIPTS) {
+    await writeFile(path.join(job, receipt.file), receiptBytes(receipt));
+    await call('source_attach', {job, id: receipt.id, kind: receipt.kind, file: receipt.file, locator: receipt.locator, ...(receipt.view ? {view: receipt.view} : {})});
+  }
+  await next('attached');
+  await writeFile(path.join(job, 'part.json'), JSON.stringify(syntheticPart(), null, 2) + '\n');
+  await next('part.json');
+  const build = await call('part_build', {job, reason: 'SYNTHETIC first build'});
+  await next('built');
+  await reviewTieredJob(job);
+  await next('reviewed');
+  const verify = await call('part_verify', {job});
+  const release = await call('part_release', {job});
+  return {components, build, verify, release, steps};
 }

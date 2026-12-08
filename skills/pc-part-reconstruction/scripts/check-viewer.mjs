@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {mkdtemp, mkdir, writeFile, readFile, symlink, access, rm} from 'node:fs/promises';
-import {spawn} from 'node:child_process';
+import {spawn, execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -221,6 +221,30 @@ await test('Viewer job paths are repository-relative, and their URLs are percent
   assert.equal(jobPath('demo/motherboard/synthetic-board/'), 'demo/motherboard/synthetic-board');
   for (const value of ['', ' ', '/etc/passwd', '../secret', 'demo/../secret', 'demo/./x', 'demo/.git', 'demo//x', 'C:\\jobs', 'http://example.com/x', 'a\\b', null, 42]) assert.equal(jobPath(value), null, String(value));
   assert.equal(href('demo/a b/model#1.glb'), '/demo/a%20b/model%231.glb');
+});
+
+await test('The demo command releases a synthetic job that the viewer serves, and it never overwrites one', async () => {
+  const demoRoot = await mkdtemp(path.join(tmpdir(), 'viewer-demo-'));
+  const script = path.join(repository, 'skills', 'pc-part-reconstruction', 'scripts', 'demo-library-job.mjs');
+  const out = execFileSync(process.execPath, [script, demoRoot], {encoding: 'utf8'});
+  assert.match(out, /^Released SYNTHETIC demo job demo\/motherboard\/synthetic-board with interfaces JHDR1, FAN1, MH1, MH2$/m);
+  assert.match(out, /^View it: node viewer\/serve\.mjs 5181, then open http:\/\/127\.0\.0\.1:5181\/viewer\/\?job=demo\/motherboard\/synthetic-board$/m);
+  await withViewer({root: demoRoot}, async port => {
+    const descriptor = JSON.parse((await request(port, '/demo/motherboard/synthetic-board/model.json')).body.toString('utf8'));
+    const glb = await request(port, href('demo/motherboard/synthetic-board/' + descriptor.glb));
+    assert.equal(glb.status, 200);
+    const gltf = await new GLTFLoader().parseAsync(glb.body.buffer.slice(glb.body.byteOffset, glb.body.byteOffset + glb.body.byteLength), '');
+    assert.deepEqual([...indexInterfaces(gltf.scene).keys()], ['FAN1', 'JHDR1', 'MH1', 'MH2']);
+  });
+  let status = 0, stderr = '';
+  try {
+    execFileSync(process.execPath, [script, demoRoot], {encoding: 'utf8', stdio: 'pipe'});
+  } catch (e) {
+    status = e.status;
+    stderr = e.stderr;
+  }
+  assert.equal(status, 1);
+  assert.match(stderr, /^demo\/motherboard\/synthetic-board already exists under .+; remove that directory to regenerate it$/m);
 });
 
 console.log(passed + ' viewer tests passed; every model is generated from synthetic components.');

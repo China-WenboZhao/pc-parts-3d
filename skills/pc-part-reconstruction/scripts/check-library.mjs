@@ -389,6 +389,7 @@ await test('Deprecating a released version makes it unusable and keeps its conte
   assert.deepEqual(await deprecateComponent({libraryRoot}, 'fan-header@1.0.0', 'SYNTHETIC ramp moved in 1.0.1'), {deprecated: true, component: 'fan-header@1.0.0', reason: 'SYNTHETIC ramp moved in 1.0.1'});
   const after = await resolveComponent({libraryRoot}, 'fan-header@1.0.0');
   assert.equal(after.componentSha256, before.componentSha256);
+  assert.equal(after.releaseSha256, before.releaseSha256);
   assert.equal(after.usable, false);
   assert.deepEqual(after.issues, ['fan-header@1.0.0 is deprecated; only released components can ship']);
 });

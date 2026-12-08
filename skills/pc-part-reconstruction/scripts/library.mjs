@@ -246,7 +246,7 @@ export async function resolveComponent({libraryRoot, jobRoot = null}, ref) {
   const issues = validateComponent(loaded.component, {id, version}).map(i => ref + ': ' + i);
   let releaseSha256 = null;
   if (loaded.component.status !== 'released') issues.push(ref + ' is ' + loaded.component.status + '; only released components can ship');
-  else {
+  if (['released', 'deprecated'].includes(loaded.component.status)) {
     const releaseIssues = await releaseRecordIssues(loaded, libraryRoot);
     issues.push(...releaseIssues.map(i => ref + ': ' + i));
     if (!releaseIssues.length) releaseSha256 = hash(await readFile(path.join(loaded.dir, 'release.json')));

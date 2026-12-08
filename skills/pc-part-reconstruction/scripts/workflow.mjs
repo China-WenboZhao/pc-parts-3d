@@ -9,7 +9,7 @@ import {parseGlb,contactEvidence} from './model-evidence.mjs';
 import {fidelityGates} from './fidelity-gates.mjs';
 import {imageInfo} from './image-info.mjs';
 import {resolveRoots} from './roots.mjs';
-import {tieredConfigurationIssues,tieredInit,libraryReceiptIds,tieredReviewGate,tieredFindingsGate,tieredGates} from './tiered-gates.mjs';
+import {tieredConfigurationIssues,tieredInit,libraryReceiptIds,tieredReviewGate,tieredFindingsGate,tieredGates,tieredUnbuilt} from './tiered-gates.mjs';
 const kinds=new Set(['motherboard','memory','gpu','fan','cooler','psu','case','cable']);
 function configurationIssues(state) {
  const issues=[];
@@ -34,6 +34,7 @@ export async function audit(root,state,roots=resolveRoots()){
  const gates=[],add=(id,status,issues=[],action='')=>gates.push({id,status,issues,action});
  const read=async key=>{try{const p=await confined(root,state.files[key]);const bytes=await readFile(p);return {value:JSON.parse(bytes.toString('utf8')),sha:hash(bytes)};}catch{return null;}};
  const asset=await read('asset'),inventory=await read('inventory'),model=await read('model'),review=await read('review'),knowledge=await read('knowledge');
+ if(!asset&&tiered)return tieredUnbuilt(root);
  if(!asset){add('identity','unknown',['Asset contract is missing'],'Identify exact model/revision and write asset.json using the contract');return {ready:false,status:'needs_evidence',gates,next:gates[0].action,independentWork:['Gather manufacturer manual/datasheet, front/rear/side references and exact connector drawings']};}
  const a=asset.value,contract=validateAsset(a);
  if(!Array.isArray(a?.interfaces)||!Array.isArray(a?.sources))return {ready:false,status:'needs_work',gates:[{id:'semantics',status:'fail',issues:contract.errors,action:'Repair the malformed asset contract'}],next:'Repair the malformed asset contract',independentWork:[]};
