@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {audit,runWorkflow} from './workflow.mjs';
 import {confined,json,save} from './job-files.mjs';
-import {findings,recordObservation,resolveObservation,recordVerification,snapshot} from './evidence-ledger.mjs';
+import {findings,recordObservation,resolveObservation,recordVerification,snapshot,extendBudget} from './evidence-ledger.mjs';
 import {assessMating,validateAsset} from './asset-contract.mjs';
 import {parseGlb,contactEvidence} from './model-evidence.mjs';
 const str=description=>({type:'string',description,minLength:1});
@@ -23,6 +23,7 @@ const definitions=[
  ['observation_resolve','Close a saved defect/unknown with cited current evidence; input changes reopen it',{job,findingId:str('finding-N'),note:str('Correction and how evidence addresses the finding'),sourceIds:strings('Source receipt IDs'),artifactFiles:strings('Job-relative supporting artifacts')},['job','findingId','note','sourceIds','artifactFiles']],
  ['part_verify','Run coded gates and append a hash-bound verification record to the evidence ledger',{job},['job']],
  ['model_revision','Record a distinct GLB revision, enforcing the model repair budget',{job,reason:str('Specific defects changed; no model change means no new revision')},['job','reason']],
+ ['budget_extend','Record a reasoned revision-budget extension in the evidence ledger; editing maxModelRevisions directly fails integrity',{job,additional:{type:'integer',minimum:1,maximum:10},reason:str('Why more model revisions are justified, such as a reviewer decision or new evidence')},['job','additional','reason']],
  ['part_release','Fresh verification and saved-finding gates; no caller-supplied pass flag',{job},['job']],
  ['handoff_export','Return a portable evidence index and investigation state; hashes are not proof of truth',{job},['job']]
 ];
@@ -75,6 +76,7 @@ export async function executeTool(name,input){
  if(name==='source_fetch')return runWorkflow('fetch',root,args);
  if(name==='source_attach')return runWorkflow('attach-source',root,args);
  if(name==='model_revision')return runWorkflow('record-revision',root,args);
+ if(name==='budget_extend')return extendBudget(root,args);
  if(name==='observation_record')return recordObservation(root,state,args);
  if(name==='observation_resolve')return resolveObservation(root,state,args);
  if(name==='part_verify')return verified(root,state);

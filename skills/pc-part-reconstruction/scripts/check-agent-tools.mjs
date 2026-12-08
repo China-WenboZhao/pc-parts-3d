@@ -29,7 +29,33 @@ async function writeGlb(file,g){let j=Buffer.from(JSON.stringify(g));j=Buffer.co
 const defect=job=>({job,interfaceId:'fan',feature:'pinCount',verdict:'defect',note:'Synthetic mismatch between documented and rendered pins',sourceIds:['cad'],artifactFiles:['render.png']});
 const resolve=(job,id)=>({job,findingId:id,note:'Synthetic correction checked in the section artifact',sourceIds:['cad'],artifactFiles:['section.csv']});
 let passed=0;async function test(name,fn){const f=await fixture();await fn(f);passed++;console.log('PASS '+name);}
-await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,13);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
+await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,14);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
+await test('A silent revision-budget increase fails integrity',async({job})=>{
+ await executeTool('part_verify',{job});
+ const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
+ current.maxModelRevisions=5;
+ await writeFile(file,JSON.stringify(current,null,2)+'\n');
+ const gate=(await audit(job,current)).gates.find(g=>g.id==='findings');
+ assert.equal(gate.integrityError,true);
+ assert.match(gate.issues[0],/exceeds the logged budget 3/);
+});
+await test('Removing recorded model revisions fails integrity',async({job})=>{
+ await executeTool('part_verify',{job});
+ const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
+ current.revisions=[];
+ await writeFile(file,JSON.stringify(current,null,2)+'\n');
+ const gate=(await audit(job,current)).gates.find(g=>g.id==='findings');
+ assert.equal(gate.integrityError,true);
+ assert.match(gate.issues.join(' '),/revisions were removed/);
+});
+await test('A logged budget extension raises the budget without failing integrity',async({job})=>{
+ await executeTool('part_verify',{job});
+ const r=await executeTool('budget_extend',{job,additional:2,reason:'Synthetic reviewer approved two more attempts'});
+ assert.deepEqual([r.from,r.to],[3,5]);
+ const current=JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8'));
+ assert.equal(current.maxModelRevisions,5);
+ assert.equal((await audit(job,current)).gates.find(g=>g.id==='findings').status,'pass');
+});
 await test('A newly initialized job resumes before an asset exists',async()=>{const job=await mkdtemp(path.join(tmpdir(),'pc-new-job-'));await executeTool('part_init',{job,kind:'gpu',manufacturer:'Synthetic',name:'Unknown dimensions'});const r=await executeTool('part_next',{job});assert.equal(r.ready,false);assert.equal(r.status,'needs_evidence');});
 await test('Existing state and unknown arguments cannot be overwritten',async({job})=>{await assert.rejects(executeTool('part_init',{job,kind:'fan',manufacturer:'S',name:'Overwrite'}),/Job exists/);await assert.rejects(executeTool('part_release',{job,approved:true}),/Unknown argument/);});
 await test('Interface inspection reads actual tagged meshes and contact role',async({job})=>{const r=await executeTool('interface_inspect',{job,interfaceId:'fan'});assert.equal(r.modeledContacts.count,4);assert.equal(r.interface.contacts.gender.value,'male_pin');assert.equal(r.obligations.length,8);});

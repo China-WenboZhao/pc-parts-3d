@@ -23,13 +23,26 @@ export function anchorIssues(entries,state){
  if(entries[anchor.entries-1].entryHash!==anchor.head)return ['Evidence ledger entry '+anchor.entries+' does not match its anchor; history was replaced'];
  return [];
 }
+
+// Raise the revision budget only through a logged budget entry, and never remove recorded revisions.
+export function budgetIssues(entries,state){
+ const issues=[];
+ const budgets=entries.filter(e=>e.type==='budget');
+ const baseline=entries.find(e=>e.type==='verification'&&Number.isInteger(e.payload?.maxModelRevisions));
+ const allowed=budgets.length?budgets.at(-1).payload.to:baseline?.payload.maxModelRevisions;
+ if(Number.isInteger(allowed)&&state?.maxModelRevisions>allowed)issues.push('Revision budget '+state.maxModelRevisions+' exceeds the logged budget '+allowed+'; extend it with budget_extend and a reason');
+ const logged=entries.map(e=>e.payload?.revisionCount).filter(Number.isInteger);
+ const recorded=logged.length?Math.max(...logged):0,current=(state?.revisions??[]).length;
+ if(current<recorded)issues.push('Recorded model revisions were removed ('+current+' now, '+recorded+' logged)');
+ return issues;
+}
 export async function readLedger(root){
  let text;try{text=await readFile(await confined(root,ledgerName),'utf8');}catch(e){if(e.code==='ENOENT')return [];throw e;}
  const entries=[];let previousHash=null;
  for(const line of text.split('\n').filter(Boolean)){
   const entry=JSON.parse(line),{entryHash,...body}=entry;
   if(entry.sequence!==entries.length+1||entry.previousHash!==previousHash||entryHash!==hash(JSON.stringify(body)))throw Error('Evidence ledger chain is invalid; preserve it and investigate before release');
-  if(!['observation','resolution','verification'].includes(entry.type))throw Error('Unknown evidence ledger entry type');
+  if(!['observation','resolution','verification','budget'].includes(entry.type))throw Error('Unknown evidence ledger entry type');
   entries.push(entry);previousHash=entryHash;
  }
  return entries;
@@ -91,7 +104,7 @@ export async function resolveObservation(root,state,input){
 async function evidenceCurrent(root,evidence){for(const e of [...(evidence?.sources??[]),...(evidence?.artifacts??[])]){const bytes=await optionalBytes(root,e.file);if(!bytes||hash(bytes)!==e.sha256)return false;}return true;}
 export async function findings(root,state){
  const entries=await readLedger(root);
- const integrity=anchorIssues(entries,state);if(integrity.length)throw Error(integrity.join('; '));
+ const integrity=[...anchorIssues(entries,state),...budgetIssues(entries,state)];if(integrity.length)throw Error(integrity.join('; '));
  const binding=await snapshot(root,state),items=[];
  for(const e of entries.filter(e=>e.type==='observation')){
   const observation=e.payload,resolution=entries.findLast(r=>r.type==='resolution'&&r.payload.findingId===observation.id)?.payload;
@@ -107,5 +120,18 @@ export async function ledgerGate(root,state){
 }
 export async function recordVerification(root,state,report){
  const binding=await snapshot(root,state);
- return appendLocked(root,()=>({type:'verification',data:{binding,status:report.status,ready:report.ready,gates:report.gates.map(g=>({id:g.id,status:g.status,issues:g.issues})),note:'Software checks and recorded reviews only; no physical certification or universal fit guarantee'}}));
+ return appendLocked(root,()=>({type:'verification',data:{binding,status:report.status,ready:report.ready,maxModelRevisions:state.maxModelRevisions,revisionCount:(state.revisions??[]).length,gates:report.gates.map(g=>({id:g.id,status:g.status,issues:g.issues})),note:'Software checks and recorded reviews only; no physical certification or universal fit guarantee'}}));
+}
+
+export async function extendBudget(root,input){
+ if(!Number.isInteger(input.additional)||input.additional<1||input.additional>10)throw Error('additional must be an integer from 1 to 10');
+ if(typeof input.reason!=='string'||!input.reason.trim())throw Error('Explain why more model revisions are justified');
+ const stateFile=await confined(root,'workflow.json');
+ const entry=await appendLocked(root,async entries=>{
+  const current=await json(stateFile),issues=budgetIssues(entries,current);
+  if(issues.length)throw Error(issues.join('; ')+'; repair the budget before extending it');
+  return {type:'budget',data:{from:current.maxModelRevisions,to:current.maxModelRevisions+input.additional,reason:input.reason,revisionCount:(current.revisions??[]).length}};
+ });
+ const current=await json(stateFile);current.maxModelRevisions=entry.payload.to;await save(stateFile,current);
+ return {extended:true,from:entry.payload.from,to:entry.payload.to,sequence:entry.sequence,note:'Changing workflow.json reopens existing resolutions; resolve findings after extending'};
 }
