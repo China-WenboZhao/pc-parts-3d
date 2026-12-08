@@ -1,0 +1,107 @@
+// Measured checks (design spec section 7): computed from exported GLB bytes and declared inputs, with no reviewer.
+import {IDENTITY, distance, transformPoint} from './transform.mjs';
+
+export const DEFAULT_TOLERANCE_MM = 0.01;
+
+// Row and column of a contact position under the declared numbering. Pin 1 is always row 0, column 0.
+export function gridIndex(expected, position) {
+  const i = position - 1;
+  if (expected.numbering === 'row_major') return {row: Math.floor(i / expected.cols), col: i % expected.cols};
+  if (expected.numbering === 'column_major') return {row: i % expected.rows, col: Math.floor(i / expected.rows)};
+  if (expected.numbering === 'zigzag') {
+    const row = Math.floor(i / expected.cols), k = i % expected.cols;
+    return {row, col: row % 2 === 0 ? k : expected.cols - 1 - k};
+  }
+  throw Error('Unknown numbering ' + expected.numbering);
+}
+
+// Grid cell centre in the component frame: columns advance along +X, rows along +Z, from pin 1.
+export function gridCell(expected, position) {
+  const {row, col} = gridIndex(expected, position);
+  return [expected.pin1Mm[0] + col * expected.pitchMm.col, expected.pin1Mm[1], expected.pin1Mm[2] + row * expected.pitchMm.row];
+}
+
+const median = values => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
+};
+
+// Pitch measured from centres of grid-adjacent contacts.
+function measuredPitch(byPosition, expected) {
+  const cells = new Map();
+  for (const [position, centre] of byPosition) {
+    const {row, col} = gridIndex(expected, position);
+    cells.set(row + ',' + col, centre);
+  }
+  const along = (dr, dc) => {
+    const gaps = [];
+    for (const [key, centre] of cells) {
+      const [row, col] = key.split(',').map(Number);
+      const next = cells.get(row + dr + ',' + (col + dc));
+      if (next) gaps.push(distance(centre, next));
+    }
+    return median(gaps);
+  };
+  return {row: along(1, 0), col: along(0, 1)};
+}
+
+// centres: [{position, center: [x,y,z] mm}] in the frame named by expectedToFrame (identity: component frame).
+// Checks count, numbering, each contact against its grid cell, pin 1, uniqueness and pitch.
+export function measureContactGrid({centres, expected, toleranceMm, expectedToFrame = IDENTITY}) {
+  const issues = [];
+  const populated = new Set(expected.positions.map(p => p.position));
+  if (centres.length !== expected.populated) issues.push('Measured ' + centres.length + ' contacts, expected ' + expected.populated);
+  const byPosition = new Map();
+  for (const c of centres) {
+    if (!Number.isInteger(c.position) || !populated.has(c.position)) {
+      issues.push('Contact position ' + c.position + ' is not a populated position');
+      continue;
+    }
+    if (byPosition.has(c.position)) {
+      issues.push('Duplicate contact position ' + c.position);
+      continue;
+    }
+    if (!c.center) {
+      issues.push('Contact ' + c.position + ' has no vertices');
+      continue;
+    }
+    byPosition.set(c.position, c.center);
+    const error = distance(c.center, transformPoint(expectedToFrame, gridCell(expected, c.position)));
+    if (error > toleranceMm) issues.push('Contact ' + c.position + ' is ' + error.toFixed(4) + ' mm from its grid cell (tolerance ' + toleranceMm + ' mm)');
+  }
+  for (const position of populated) if (!byPosition.has(position)) issues.push('No contact for populated position ' + position);
+  const placed = [...byPosition.entries()];
+  for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) {
+    if (distance(placed[i][1], placed[j][1]) <= toleranceMm) issues.push('Contacts ' + placed[i][0] + ' and ' + placed[j][0] + ' occupy the same place');
+  }
+  if (populated.has(1) && byPosition.has(1) && distance(byPosition.get(1), transformPoint(expectedToFrame, expected.pin1Mm)) > toleranceMm) {
+    issues.push('Pin 1 is not at its expected location');
+  }
+  const pitchMm = measuredPitch(byPosition, expected);
+  for (const axis of ['row', 'col']) {
+    if (pitchMm[axis] !== null && Math.abs(pitchMm[axis] - expected.pitchMm[axis]) > toleranceMm) {
+      issues.push('Measured ' + axis + ' pitch ' + pitchMm[axis].toFixed(4) + ' mm, expected ' + expected.pitchMm[axis] + ' mm');
+    }
+  }
+  return {status: issues.length ? 'fail' : 'pass', issues, count: centres.length, pitchMm};
+}
+
+// Bounds of the exported vertices against the declared outline.
+export function measureOutline({points, expected, toleranceMm}) {
+  if (!points.length) return {status: 'fail', issues: ['No vertices to measure']};
+  // Loops, not Math.min(...points): dense components exceed the engine's argument limit.
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (const p of points) {
+    for (let axis = 0; axis < 3; axis++) {
+      min[axis] = Math.min(min[axis], p[axis]);
+      max[axis] = Math.max(max[axis], p[axis]);
+    }
+  }
+  const issues = [];
+  for (let axis = 0; axis < 3; axis++) {
+    if (Math.abs(min[axis] - expected.outlineMm.min[axis]) > toleranceMm || Math.abs(max[axis] - expected.outlineMm.max[axis]) > toleranceMm) {
+      issues.push('Outline axis ' + 'xyz'[axis] + ' is ' + min[axis].toFixed(4) + '..' + max[axis].toFixed(4) + ' mm, expected ' + expected.outlineMm.min[axis] + '..' + expected.outlineMm.max[axis] + ' mm');
+    }
+  }
+  return {status: issues.length ? 'fail' : 'pass', issues};
+}

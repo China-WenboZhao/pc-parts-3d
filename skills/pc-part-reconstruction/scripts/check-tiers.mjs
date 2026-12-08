@@ -1,0 +1,164 @@
+// Tier rule and measured-check tests. Every contract, grid and finding here is synthetic.
+import assert from 'node:assert/strict';
+import {TIERS, RELEASE_FLOOR, REQUIRED_CHECKS, instanceTier, interfaceTier, partTiers, requiredTiersIssues, effectiveRequiredTiers} from './tiers.mjs';
+import {gridIndex, gridCell, measureContactGrid, measureOutline} from './measured-checks.mjs';
+import {fromTRS, quatFromAxisAngle, transformPoint} from './transform.mjs';
+
+let passed = 0;
+async function test(name, fn) {
+  await fn();
+  passed++;
+  console.log('PASS ' + name);
+}
+const field = value => ({value, status: 'verified', sourceIds: ['synthetic-manual']});
+const contract = (overrides = {}) => ({
+  identityStatus: 'verified',
+  contacts: {gender: field('male_pin'), positions: field(4), populated: field(4), layout: {rows: 1, columns: 4, status: 'verified', sourceIds: ['synthetic-manual']}, pin1: {status: 'verified', sourceIds: ['synthetic-manual']}, pinout: {status: 'verified', sourceIds: ['synthetic-manual']}},
+  polarization: {code: 'synthetic-ramp', status: 'verified', sourceIds: ['synthetic-manual']},
+  frame: {status: 'nominal', sourceIds: ['lib:synthetic-header-drawing']},
+  ...overrides
+});
+const allChecks = (...groups) => new Set(groups.flatMap(g => REQUIRED_CHECKS[g]));
+const header = (overrides = {}) => ({matingRole: 'board_header', pinoutRequired: true, shapeTier: 'T2', placementTier: 'T2', contract: contract(), passed: allChecks('T0', 'T1', 'T2'), findings: [], ...overrides});
+
+await test('Instance tier is the lower of shape and placement tiers', async () => {
+  assert.deepEqual(TIERS, ['T0', 'T1', 'T2', 'T3']);
+  assert.deepEqual(RELEASE_FLOOR, {appearance: 'T0', interfaces: 'T1'});
+  assert.equal(instanceTier('T2', 'T0'), 'T0');
+  assert.equal(instanceTier('T3', 'T2'), 'T2');
+  assert.equal(instanceTier('T2', undefined), null);
+});
+
+await test('A header with every T0-T2 check and T2 evidence reaches T2, and T3 needs exact-part checks', async () => {
+  const t2 = interfaceTier(header());
+  assert.equal(t2.tier, 'T2');
+  assert.deepEqual(t2.missing.T3, ['instance tier T2 is below T3', 'exact.dimensions not passed', 'exact.envelope not passed', 'exact.keepOut not passed']);
+  assert.equal(interfaceTier(header({shapeTier: 'T3', placementTier: 'T3', passed: allChecks('T0', 'T1', 'T2', 'T3')})).tier, 'T3');
+});
+
+await test('Each missing check lowers the tier to the last complete one', async () => {
+  const noKeying = header({passed: new Set([...allChecks('T0', 'T1', 'T2')].filter(c => c !== 'review.keying'))});
+  assert.equal(interfaceTier(noKeying).tier, 'T0');
+  assert.deepEqual(interfaceTier(noKeying).missing.T1, ['review.keying not passed']);
+  const noOrientation = header({passed: new Set([...allChecks('T0', 'T1', 'T2')].filter(c => c !== 'review.orientation'))});
+  assert.equal(interfaceTier(noOrientation).tier, null);
+  const noRebuild = header({passed: new Set([...allChecks('T0', 'T1', 'T2')].filter(c => c !== 'measured.rebuild'))});
+  assert.equal(interfaceTier(noRebuild).tier, 'T1');
+});
+
+await test('pinout must be verified for T1 only when the component declares pinoutRequired', async () => {
+  const unwired = contract();
+  unwired.contacts.pinout = {status: 'unknown', sourceIds: []};
+  assert.equal(interfaceTier(header({contract: unwired})).tier, 'T0');
+  assert.ok(interfaceTier(header({contract: unwired})).missing.T1.includes('contract.pinout not verified with sources'));
+  assert.equal(interfaceTier(header({contract: unwired, pinoutRequired: false})).tier, 'T2');
+  const unsourced = contract();
+  unsourced.contacts.gender = {value: 'male_pin', status: 'verified', sourceIds: []};
+  assert.equal(interfaceTier(header({contract: unsourced})).tier, 'T0');
+});
+
+await test('A contactless mount reaches T1 on identity and position, and T2 without contact checks', async () => {
+  const mount = {matingRole: 'mount', pinoutRequired: false, shapeTier: 'T2', placementTier: 'T2', contract: {identityStatus: 'verified', frame: {status: 'nominal'}}, findings: []};
+  assert.equal(interfaceTier({...mount, passed: allChecks('T0', 'T2mount')}).tier, 'T2');
+  assert.equal(interfaceTier({...mount, passed: allChecks('T0')}).tier, 'T1');
+  assert.equal(interfaceTier({...mount, passed: allChecks('T0'), contract: {identityStatus: 'estimated', frame: {status: 'nominal'}}}).tier, 'T0');
+  assert.equal(interfaceTier({...mount, passed: allChecks('T0'), contract: {identityStatus: 'verified', frame: {status: 'unknown'}}}).tier, 'T0');
+});
+
+await test('T2 needs a nominal or verified frame and T2 placement evidence', async () => {
+  assert.equal(interfaceTier(header({contract: contract({frame: {status: 'estimated', sourceIds: []}})})).tier, 'T1');
+  assert.equal(interfaceTier(header({contract: contract({frame: {status: 'verified', sourceIds: ['s']}})})).tier, 'T2');
+  const photoPlaced = interfaceTier(header({placementTier: 'T0'}));
+  assert.equal(photoPlaced.tier, 'T1');
+  assert.match(photoPlaced.missing.T2[0], /instance tier T0 is below T2/);
+});
+
+await test('Open findings cap their interface below the feature tier', async () => {
+  assert.equal(interfaceTier(header({findings: [{id: 'f-type', feature: 'type'}]})).tier, null);
+  assert.equal(interfaceTier(header({findings: [{id: 'f-pins', feature: 'pinCount'}]})).tier, 'T0');
+  const dims = interfaceTier(header({findings: [{id: 'f-dims', feature: 'dimensions'}, {id: 'f-clear', feature: 'clearance'}]}));
+  assert.equal(dims.tier, 'T1');
+  assert.deepEqual(dims.cappedBy, ['f-dims']);
+  assert.equal(interfaceTier(header({findings: [{id: 'f-unknown', feature: 'not-a-feature'}]})).tier, null);
+});
+
+await test('Part tiers report the release floor and the gap to requiredTiers', async () => {
+  const ok = partTiers({appearancePassed: true, interfaces: {J1: 'T2', MH1: 'T1'}, requiredTiers: {appearance: 'T0', interfaces: 'T2'}});
+  assert.deepEqual(ok.tiers, {appearance: 'T0', interfaces: {J1: 'T2', MH1: 'T1'}});
+  assert.deepEqual(ok.belowFloor, []);
+  assert.deepEqual(ok.tierGap, {interfaces: {MH1: {required: 'T2', achieved: 'T1'}}});
+  const low = partTiers({appearancePassed: false, interfaces: {J1: 'T0'}, requiredTiers: effectiveRequiredTiers()});
+  assert.deepEqual(low.belowFloor, ['appearance below T0', 'J1 is T0, below the release floor T1']);
+  assert.deepEqual(low.tierGap, {appearance: {required: 'T0', achieved: null}, interfaces: {J1: {required: 'T1', achieved: 'T0'}}});
+});
+
+await test('requiredTiers accepts only appearance and interfaces at or above the floor', async () => {
+  assert.deepEqual(requiredTiersIssues(undefined), []);
+  assert.deepEqual(requiredTiersIssues({appearance: 'T0', interfaces: 'T3'}), []);
+  assert.deepEqual(requiredTiersIssues({interfaces: 'T0'}), ['requiredTiers.interfaces must be a tier from T1 to T3']);
+  assert.deepEqual(requiredTiersIssues({J1: 'T2'}), ['requiredTiers.J1 is not supported; use appearance and interfaces']);
+  assert.deepEqual(requiredTiersIssues('T2'), ['requiredTiers must be an object {appearance, interfaces}']);
+  assert.deepEqual(effectiveRequiredTiers({interfaces: 'T2'}), {appearance: 'T0', interfaces: 'T2'});
+});
+
+// A SYNTHETIC 2x5 column-major grid on an invented 2.54 mm pitch.
+const grid = {
+  positions: Array.from({length: 10}, (_, i) => ({position: i + 1})), populated: 10, rows: 2, cols: 5, missing: [],
+  numbering: 'column_major', pitchMm: {row: 2.54, col: 2.54}, pin1Mm: [0, 3, 0], outlineMm: {min: [-1.27, 0, -1.27], max: [11.43, 6, 3.81]}
+};
+const centresOf = expected => expected.positions.map(p => ({position: p.position, center: gridCell(expected, p.position)}));
+
+await test('Grid numbering maps positions to rows and columns', async () => {
+  assert.deepEqual(gridIndex(grid, 2), {row: 1, col: 0});
+  assert.deepEqual(gridIndex(grid, 3), {row: 0, col: 1});
+  assert.deepEqual(gridIndex({...grid, numbering: 'row_major'}, 7), {row: 1, col: 1});
+  assert.deepEqual(gridIndex({...grid, numbering: 'zigzag'}, 7), {row: 1, col: 3});
+  assert.deepEqual(gridCell(grid, 4), [2.54, 3, 2.54]);
+  assert.throws(() => gridIndex({...grid, numbering: 'spiral'}, 1), /Unknown numbering/);
+});
+
+await test('A correct contact grid passes and reports the measured pitch', async () => {
+  const result = measureContactGrid({centres: centresOf(grid), expected: grid, toleranceMm: 0.01});
+  assert.equal(result.status, 'pass', result.issues.join('; '));
+  assert.equal(result.count, 10);
+  assert.ok(Math.abs(result.pitchMm.row - 2.54) < 1e-9 && Math.abs(result.pitchMm.col - 2.54) < 1e-9);
+});
+
+await test('Moved, swapped, duplicate, missing and extra contacts all fail', async () => {
+  const check = centres => measureContactGrid({centres, expected: grid, toleranceMm: 0.01});
+  const moved = centresOf(grid);
+  moved[4].center = [moved[4].center[0] + 0.05, moved[4].center[1], moved[4].center[2]];
+  assert.match(check(moved).issues.join('; '), /Contact 5 is 0\.0500 mm from its grid cell/);
+  const swapped = centresOf(grid);
+  [swapped[0].position, swapped[1].position] = [2, 1];
+  assert.match(check(swapped).issues.join('; '), /Pin 1 is not at its expected location/);
+  const duplicate = centresOf(grid);
+  duplicate[1].position = 1;
+  assert.match(check(duplicate).issues.join('; '), /Duplicate contact position 1/);
+  assert.match(check(centresOf(grid).slice(1)).issues.join('; '), /Measured 9 contacts, expected 10.*No contact for populated position 1/);
+  const stacked = centresOf(grid);
+  stacked.push({position: 11, center: stacked[0].center});
+  assert.match(check(stacked).issues.join('; '), /Contact position 11 is not a populated position/);
+  const scaled = centresOf(grid).map(c => ({...c, center: c.center.map(v => v * 1.01)}));
+  assert.match(check(scaled).issues.join('; '), /Measured col pitch 2\.5654 mm, expected 2\.54 mm/);
+});
+
+await test('Contacts measured in another frame pass only with the right frame transform', async () => {
+  const toFrame = fromTRS([100, 1.6, 50], quatFromAxisAngle([0, 1, 0], 90));
+  const centres = centresOf(grid).map(c => ({...c, center: transformPoint(toFrame, c.center)}));
+  assert.equal(measureContactGrid({centres, expected: grid, toleranceMm: 0.01, expectedToFrame: toFrame}).status, 'pass');
+  assert.equal(measureContactGrid({centres, expected: grid, toleranceMm: 0.01}).status, 'fail');
+});
+
+await test('Outline bounds are compared with the declared outline', async () => {
+  const points = [[-1.27, 0, -1.27], [11.43, 6, 3.81]];
+  assert.equal(measureOutline({points, expected: grid, toleranceMm: 0.01}).status, 'pass');
+  const result = measureOutline({points: [[-1.27, 0, -1.27], [11.43, 7, 3.81]], expected: grid, toleranceMm: 0.01});
+  assert.deepEqual(result.issues, ['Outline axis y is 0.0000..7.0000 mm, expected 0..6 mm']);
+  assert.deepEqual(measureOutline({points: [], expected: grid, toleranceMm: 0.01}).issues, ['No vertices to measure']);
+  // SYNTHETIC: 200,000 points, more than a spread call can pass as arguments.
+  const dense = Array.from({length: 200000}, (_, i) => [-1.27 + (i % 2) * 12.7, (i % 3) * 3, -1.27 + (i % 2) * 5.08]);
+  assert.equal(measureOutline({points: dense, expected: grid, toleranceMm: 0.01}).status, 'pass');
+});
+
+console.log(passed + ' tier and measured-check tests passed; all fixtures are synthetic.');
