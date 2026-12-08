@@ -6,6 +6,8 @@ import {repoRoot} from './roots.mjs';
 import {parseGlb, contactEvidence} from './model-evidence.mjs';
 import {THREE, material, box, cylinder, merge, mesh, group} from '../../../library/kernel/geometry.mjs';
 import {exportGlb} from '../../../generators/shared/glb-export.mjs';
+import {IDENTITY, quatFromAxisAngle, quatMultiply, rotateVector, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance} from './transform.mjs';
+import {readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb-reader.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -86,6 +88,91 @@ await test('Node scale is refused so every exported transform stays rigid', asyn
   const model = syntheticHeader();
   model.children[0].scale.set(2, 2, 2);
   await assert.rejects(exportGlb(model), /non-unit scale/);
+});
+
+// Rebuild a GLB with an edited JSON chunk and the original BIN chunk.
+function rewriteJson(bytes, edit) {
+  const {gltf, bin} = readGlb(bytes);
+  edit(gltf);
+  const text = Buffer.from(JSON.stringify(gltf));
+  const jsonChunk = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
+  const binChunk = Buffer.concat([bin, Buffer.alloc((4 - (bin.length % 4)) % 4)]);
+  const header = Buffer.alloc(12);
+  header.writeUInt32LE(0x46546c67, 0);
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(12 + 8 + jsonChunk.length + 8 + binChunk.length, 8);
+  const chunkHeader = (length, type) => {
+    const out = Buffer.alloc(8);
+    out.writeUInt32LE(length, 0);
+    out.writeUInt32LE(type, 4);
+    return out;
+  };
+  return Buffer.concat([header, chunkHeader(jsonChunk.length, 0x4e4f534a), jsonChunk, chunkHeader(binChunk.length, 0x004e4942), binChunk]);
+}
+
+await test('Rigid transforms compose, invert and rotate consistently', async () => {
+  const q = quatFromAxisAngle([0, 1, 0], 90);
+  near(rotateVector(q, [1, 0, 0]), [0, 0, -1]);
+  near(quatMultiply(q, q), quatFromAxisAngle([0, 1, 0], 180));
+  const m = fromTRS([1, 2, 3], quatMultiply(q, quatFromAxisAngle([1, 0, 0], 30)));
+  near(multiply(invertRigid(m), m), IDENTITY);
+  near(transformPoint(m, [0, 0, 0]), [1, 2, 3]);
+  near(transformDirection(m, [0, 0, 1]), rotateVector(quatMultiply(q, quatFromAxisAngle([1, 0, 0], 30)), [0, 0, 1]));
+  near(scaleMatrix(fromTRS([1000, 0, 0]), 0.001), fromTRS([1, 0, 0]));
+  assert.equal(distance([0, 0, 0], [3, 4, 0]), 5);
+});
+
+await test('World matrices read back from the GLB match three.js', async () => {
+  const model = syntheticHeader();
+  const geometry = readGeometry(await exportGlb(model));
+  model.updateMatrixWorld(true);
+  const expected = model.getObjectByName('pin2').matrixWorld.clone();
+  expected.elements[12] *= 0.001;
+  expected.elements[13] *= 0.001;
+  expected.elements[14] *= 0.001;
+  near(geometry.byName.get('pin2').world, expected.elements, 1e-9);
+  assert.equal(geometry.nodes[geometry.byName.get('pin2').parent].name, 'interface:J1');
+  assert.deepEqual(geometry.subtree(geometry.byName.get('interface:J1')).map(n => n.name), ['interface:J1', 'housing', 'pin1', 'pin2']);
+});
+
+await test('Contact centres come from the BIN data, not the declared accessor bounds', async () => {
+  const bytes = await exportGlb(syntheticHeader());
+  const honest = contactCentres(readGeometry(bytes), 'J1');
+  assert.deepEqual(honest.map(c => c.position), [1, 2]);
+  // Pin 2 sits 2.54 mm from pin 1 along local +X; the header is turned 90 degrees about +Y, so that is world -Z.
+  near(honest[0].center, [0.01, 0.0046, 0.02]);
+  near(honest[1].center, [0.01, 0.0046, 0.02 - 0.00254]);
+  const lying = rewriteJson(bytes, gltf => {
+    for (const accessor of gltf.accessors) if (accessor.min) {
+      accessor.min = [0, 0, 0];
+      accessor.max = [1, 1, 1];
+    }
+  });
+  assert.deepEqual(contactCentres(readGeometry(lying), 'J1'), honest);
+  assert.equal(contactCentres(readGeometry(bytes), 'J2').length, 0);
+});
+
+await test('Interleaved buffer views are read with their byteStride', async () => {
+  const bin = Buffer.alloc(2 * 24);
+  [[1, 2, 3, 0, 0, 1], [4, 5, 6, 0, 1, 0]].forEach((values, vertex) => values.forEach((v, i) => bin.writeFloatLE(v, vertex * 24 + i * 4)));
+  const gltf = {
+    bufferViews: [{buffer: 0, byteOffset: 0, byteLength: 48, byteStride: 24}],
+    accessors: [{bufferView: 0, byteOffset: 0, componentType: 5126, count: 2, type: 'VEC3'}, {bufferView: 0, byteOffset: 12, componentType: 5126, count: 2, type: 'VEC3'}]
+  };
+  assert.deepEqual(readAccessor(gltf, bin, 0), [[1, 2, 3], [4, 5, 6]]);
+  assert.deepEqual(readAccessor(gltf, bin, 1), [[0, 0, 1], [0, 1, 0]]);
+  gltf.accessors[0].count = 3;
+  assert.throws(() => readAccessor(gltf, bin, 0), /past the BIN chunk/);
+});
+
+await test('Truncated or malformed GLBs are refused', async () => {
+  const bytes = await exportGlb(syntheticHeader());
+  assert.throws(() => readGlb(bytes.subarray(0, bytes.length - 4)), /Invalid GLB header or size/);
+  const badJson = Buffer.from(bytes);
+  badJson.writeUInt32LE(0x12345678, 16);
+  assert.throws(() => readGlb(badJson), /Invalid GLB JSON chunk/);
+  assert.equal(bounds([]), null);
+  assert.deepEqual(bounds([[0, 0, 0], [2, 4, 6]]), {min: [0, 0, 0], max: [2, 4, 6], center: [1, 2, 3]});
 });
 
 console.log(passed + ' geometry, export, reader and renderer tests passed; all geometry is synthetic.');
