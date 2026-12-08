@@ -14,7 +14,7 @@ Decisions made while drafting this design:
 |---|---|
 | Consumers | Interactive 3D builder, assembly animation, fit/clearance checking and compatibility knowledge, all four |
 | Scale | Designed for thousands of SKUs. Runs sequentially for now; parallel agent swarms come later without format changes |
-| Human review | Long-term goal is no human review. For now a human reviews every judgment while the AI reviewer's agreement is measured |
+| Human review | No human sign-off gate (revised 2026-12-08). The AI reviewer's verdicts decide; the user inspects generated results afterwards and requests changes, which arrive as human verdicts or findings |
 | Kinds | All: motherboard, fan, memory, CPU, GPU, PSU, cable, case, plus storage. `cpu` and `storage` are new kinds |
 | Geometry source | Hybrid. Mating geometry comes from parametric, testable code; appearance comes from CAD-derived skins or photo textures |
 | Orchestration | Plain Node CLI and loop, following AGENTS.md. No LangGraph or other framework |
@@ -24,7 +24,7 @@ Goals:
 - Each connector family is modelled, tested and reviewed once per version, then reused.
 - Parts release at the tier their evidence supports, and consumers filter by tier.
 - Every gate either measures something itself or records who made the judgment.
-- Reviewer reliability is measured, so checks can move from human to AI review based on data.
+- The AI reviewer decides judgments; its reliability is measured against the user's spot checks.
 
 Non-goals for this design:
 - Physics or collision simulation beyond keep-out and envelope checks.
@@ -307,7 +307,7 @@ These are computed by scripts from the GLB, manifest and sources, with no review
 
 Each new check gets a test that tries to bypass it and asserts the check fails.
 
-## 8. Review and graduation
+## 8. Review and calibration
 
 Every check is one of three kinds:
 - **Measured:** section 7.
@@ -323,7 +323,13 @@ Every judgment verdict carries `reviewer: {type: "human" | "agent", id, session}
 
 ### Policy now
 
-`registry/review-policy.json` sets every judgment type to `human`. The AI reviewer still runs on every item and submits its verdict, which is recorded but does not decide. Each pair is appended to `registry/calibration.jsonl`:
+Revised 2026-12-08: there is no human sign-off gate. The AI reviewer's verdict decides every judgment, so generation and release never wait for a person. Every verdict still records its reviewer.
+
+The user inspects generated results afterwards from a contact sheet, extended from today's `review/index.html`, per job or per component version, and requests changes:
+- A human verdict on the same judgment takes precedence over the agent verdict. A human `fail` fails the gate even when the agent passed it.
+- Other corrections arrive as ordinary findings, which reopen or block under the tier rules.
+
+Where both verdicts exist, the pair is appended to `registry/calibration.jsonl`, so the AI reviewer's reliability is measured from the user's spot checks:
 
 ```json
 {"checkType": "socket.contactShape", "kind": "motherboard", "component": "pc-fan-4pin-header@1.0.0",
@@ -331,17 +337,11 @@ Every judgment verdict carries `reviewer: {type: "human" | "agent", id, session}
  "measured": null, "date": "2026-12-07"}
 ```
 
-The human works from a generated contact sheet, extended from today's `review/index.html`, per job or per component version.
+### Calibration use
 
-### Graduation
-
-Modes move `human` → `ai_sampled` → `ai`, per check type and optionally per kind or component. Defaults, all configurable:
-
-- Promote when the last 50 or more paired samples show at least 98% agreement and zero escaped defects (AI pass where the human failed).
-- In `ai_sampled`, a human reviews 10% of items plus every item the AI marks `uncertain`.
-- Any escaped defect found later moves that check type back to `human` and appends the event to the calibration ledger.
-
-Components are reviewed once per version, so early human load is mostly a few hundred components. Per-SKU judgments (appearance and placement) are fewer and are expected to graduate first.
+- An escaped defect is an AI pass where the human failed. It can raise a check type to `ai_sampled` in `registry/review-policy.json`, which asks the user to spot-check 10% of items plus every item the AI marks `uncertain`. Even then, nothing waits on the user.
+- Policy changes and their reasons are appended to the calibration ledger.
+- Components are reviewed once per version, so spot checks are best spent on new component versions first.
 
 ## 9. Integrity hardening
 
@@ -376,7 +376,7 @@ The gate engine stays in `skills/pc-part-reconstruction/scripts/`. New modules, 
 | `measured-checks.mjs` | Section 7 |
 | `tiers.mjs` | Achieved tier per interface and part (section 3) |
 | `registry.mjs` | Catalog, index, statuses, leases, next, report |
-| `review-policy.mjs` | Policy, calibration, graduation |
+| `review-policy.mjs` | Policy and calibration |
 | `store.mjs` | Content-addressed storage |
 
 New code uses ordinary readable formatting. Existing files are reformatted only where they are being changed anyway.
@@ -417,9 +417,9 @@ New code uses ordinary readable formatting. Existing files are reformatted only 
 Each milestone gets its own implementation plan.
 
 1. **Library foundation and motherboard generator.** `library.mjs`, `tiers.mjs`, `measured-checks.mjs` (contacts, frames, rebuild), `store.mjs`, integrity hardening, ASUS migration.
-2. **Simple kinds.** Fan, memory and CPU generators, about 10 SKUs each released at T0+T1 with human review. Calibration logging starts.
+2. **Simple kinds.** Fan, memory and CPU generators, about 10 SKUs each released at T0+T1 under AI review, with user spot checks. Calibration logging starts.
 3. **Registry and remaining kinds.** `registry.mjs`, `run.mjs`, reports, then GPU, PSU, case, cable and storage generators, plus kind rules for each.
-4. **Graduation and parallel runs.** Move the first check types to `ai_sampled`, then run parallel runners.
+4. **Calibration and parallel runs.** Use calibration data to target spot checks, then run parallel runners.
 
 ## 16. Assumptions
 
