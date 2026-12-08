@@ -29,14 +29,14 @@ The tool catalog exposes input schemas. For detailed calls and stopping rules, r
 ## Where files go
 Each part has one job directory. workflow.json declares its artifact paths; model.json declares the GLB and validation-report paths. Stored artifact/source/render paths and tool artifact-file arguments are job-relative. Job directories (job/otherJob) and CLI request files (--input) resolve from the host working directory or an absolute path. Downloaded sources default to references/. Verification results and the evidence ledger live in the job root; save the returned handoff there as workflow-handoff.json. release.json is written only after successful verification.
 
-For the current ASUS job, asset.json, the manifests, results and ledger are in the job root; the GLB is in outputs/, its generator code in model/, sources in references/ and renders in review/. See the [folder map and artifact contract](skills/pc-part-reconstruction/references/workflow.md).
+The ASUS job is being regenerated through the component library; the previous provisional model is in git history (e48523c). See the [folder map and artifact contract](skills/pc-part-reconstruction/references/workflow.md).
 
 ## What a pass means
 Keep four questions separate: is the file valid, is the modeled interface accurate, is its source evidence sufficient, and does it fit a particular counterpart?
 
 A documented four-pin male CHA_FAN header is a source fact. A model with four individually identified contacts passes annotation coverage; geometry, pin 1, keying and tolerances still need review. A generic connector drawing remains nominal until the installed supplier part is identified. Equal counts do not make EPS CPU power and PCIe GPU power interchangeable.
 
-Saved defects and unknowns block release. Changing tracked file bytes makes previous resolutions stale; the current implementation conservatively includes formatting/knowledge edits. Missing evidence stays unknown. The ASUS example currently refuses dimensioned release and preserves CHA_FAN1 contact/dimension findings.
+Saved defects and unknowns block release. Changing tracked file bytes makes previous resolutions stale; the current implementation conservatively includes formatting/knowledge edits. Missing evidence stays unknown.
 
 ## Reuse and later assembly
 Use a separate job per exact part/revision. Reuse connector models by identified supplier part/drawing revision and recheck each installation. Cables have two independently described ends.

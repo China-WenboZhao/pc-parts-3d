@@ -20,7 +20,7 @@ job/
   release.json                  tool-written receipt, only after all gates pass
 ~~~
 
-The initializer creates only workflow.json. Its files map defines asset/inventory/knowledge/model/review filenames; the classic init command accepts --asset/--inventory/--knowledge/--model/--review to customize them. Create required subdirectories with ordinary filesystem tools. The fresh ASUS example stores its GLB in outputs/ and downloaded references in references/; its manifest/receipts are authoritative. Do not relocate existing job files just to match the suggested tree.
+The initializer creates only workflow.json. Its files map defines asset/inventory/knowledge/model/review filenames; the classic init command accepts --asset/--inventory/--knowledge/--model/--review to customize them. Create required subdirectories with ordinary filesystem tools. A job's manifest/receipts are authoritative. Do not relocate existing job files just to match the suggested tree.
 
 See [appearance and interface representations](appearance-and-interfaces.md) for mandatory model.layers and review.appearance/socketGeometry fields. These apply to both accuracy targets; missing fidelity reviews fail.
 
