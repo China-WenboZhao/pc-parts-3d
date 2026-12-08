@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // PreToolUse hook: stops agent tool calls from writing tool-owned evidence files directly.
 // A guard rail for cooperating agents, not tamper-proofing: people and indirect scripts can still write these files.
-import {readFileSync,realpathSync} from 'node:fs';
+import {readFileSync,realpathSync,existsSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -34,14 +34,48 @@ function shellWritesEvidence(command){
  return substitutedTarget.test(text)||[...text.matchAll(redirectTarget)].some(m=>protectedNames.test(m[1]))||writeTokens.test(text);
 }
 
+// A released component version, library/components/<id>/<version>/ holding release.json, never changes:
+// fixes go into a new version directory. release.json in the library already matches protectedPaths.
+const versionDirectory=/((?:[^\s'"<>|;&()]*[\/\\])?library[\/\\]components[\/\\][^\/\\\s'"<>|;&()]+[\/\\][^\/\\\s'"<>|;&()]+)/g;
+// Like writeTokens, without cp: copying a released version is how a new version starts, so cp blocks only
+// when its destination is inside a released version.
+const versionWriteTokens=/\brm\b|\bmv\b|\btee\b|\btruncate\b|\bdd\b|\bsed\s+(-\w+\s+)*-\w*i|\bperl\s+-\w*i|writeFile|appendFile|unlink|rmSync|renameSync|copyFile|createWriteStream|\bgit\s+(checkout|restore|rm|mv)\b/;
+
+// Released versions (id@version) named in text, with relative paths resolved against cwd.
+function releasedVersions(text,cwd){
+ const found=new Set();
+ for(const m of String(text).matchAll(versionDirectory)){
+  const dir=path.resolve(cwd,m[1].replace(/["']/g,''));
+  if(existsSync(path.join(dir,'release.json')))found.add(path.basename(path.dirname(dir))+'@'+path.basename(dir));
+ }
+ return [...found];
+}
+
+function shellWritesReleased(command,cwd){
+ if(!/library[\/\\]components[\/\\]/.test(command))return [];
+ const text=command.replace(harmlessRedirects,' ');
+ const hits=new Set();
+ for(const m of text.matchAll(redirectTarget))for(const ref of releasedVersions(m[1],cwd))hits.add(ref);
+ for(const segment of text.split(/&&|\|\||[;|]/)){
+  const words=segment.trim().split(/\s+/);
+  if(words[0]==='cp')for(const ref of releasedVersions(words.at(-1),cwd))hits.add(ref);
+ }
+ if(versionWriteTokens.test(text))for(const ref of releasedVersions(text,cwd))hits.add(ref);
+ return [...hits];
+}
+
+const releasedReason=refs=>refs.join(', ')+(refs.length>1?' are':' is')+' released; released component versions never change. Copy the version to a new version directory, change that, and release it with component_release.';
+
 export function decide(event){
- const tool=event?.tool_name,input=event?.tool_input??{};
+ const tool=event?.tool_name,input=event?.tool_input??{},cwd=typeof event?.cwd==='string'?event.cwd:process.cwd();
  if(['Edit','Write','MultiEdit','NotebookEdit'].includes(tool)){
   const file=String(input.file_path??input.notebook_path??'');
   if(protectedPaths.some(p=>p.test(file)))return {block:true,reason:path.basename(file)+' is written only by the PC-part tools (part_release, observation_record, observation_resolve, part_verify, budget_extend). Use the tool, or ask the user to change it by hand.'};
+  const releasedFile=releasedVersions(file,cwd);if(releasedFile.length)return {block:true,reason:releasedReason(releasedFile)};
   if(workflowFile.test(file))return workflowDecision(tool,input);
  }
  if(tool==='Bash'&&shellWritesEvidence(String(input.command??'')))return {block:true,reason:'This command appears to modify a tool-owned evidence file (release.json, evidence-ledger.jsonl, registry calibration or review policy). Use the PC-part tools instead, or ask the user to run it.'};
+ if(tool==='Bash'){const refs=shellWritesReleased(String(input.command??''),cwd);if(refs.length)return {block:true,reason:releasedReason(refs)};}
  return {block:false};
 }
 

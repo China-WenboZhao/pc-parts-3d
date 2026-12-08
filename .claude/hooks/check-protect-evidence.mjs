@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,symlinkSync} from 'node:fs';
+import {mkdtempSync,symlinkSync,mkdirSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -45,4 +45,39 @@ test('Redirects to a partly quoted protected path are blocked',()=>{
 });
 test('Redirects into a command substitution naming a protected file are blocked',()=>assert.equal(bash('echo {} > $(echo poc/A/release.json)'),true));
 test('Renaming the workflow.json ledger key is blocked',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/poc/A/workflow.json',old_string:'ledger": {',new_string:'xledger": {'}}).block,true));
+// A temporary repository with one released and one unreleased SYNTHETIC component version.
+const repo=mkdtempSync(path.join(tmpdir(),'pc-hook-library-'));
+const released=path.join(repo,'library','components','synthetic-header','1.0.0');
+const draft=path.join(repo,'library','components','synthetic-header','1.1.0');
+mkdirSync(released,{recursive:true});
+mkdirSync(draft,{recursive:true});
+writeFileSync(path.join(released,'release.json'),'{}');
+const inRepo=(tool,tool_input)=>decide({tool_name:tool,cwd:repo,tool_input}).block;
+const bashInRepo=command=>inRepo('Bash',{command});
+
+test('Edits and new files inside a released component version are blocked',()=>{
+ assert.equal(inRepo('Edit',{file_path:path.join(released,'mating.mjs'),old_string:'a',new_string:'b'}),true);
+ assert.equal(inRepo('Write',{file_path:path.join(released,'golden','combo-0-oblique.png'),content:'x'}),true);
+ assert.equal(inRepo('Write',{file_path:'library/components/synthetic-header/1.0.0/component.json',content:'{}'}),true);
+ assert.match(decide({tool_name:'Edit',cwd:repo,tool_input:{file_path:path.join(released,'review.json')}}).reason,/synthetic-header@1\.0\.0 is released; released component versions never change/);
+});
+test('Editing an unreleased component version is allowed',()=>{
+ assert.equal(inRepo('Edit',{file_path:path.join(draft,'mating.mjs'),old_string:'a',new_string:'b'}),false);
+ assert.equal(inRepo('Write',{file_path:'library/components/synthetic-header/1.1.0/component.json',content:'{}'}),false);
+});
+test('Shell writes into a released component version are blocked',()=>{
+ assert.equal(bashInRepo('sed -i "" s/2.54/2.50/ library/components/synthetic-header/1.0.0/mating.mjs'),true);
+ assert.equal(bashInRepo('echo x > library/components/synthetic-header/1.0.0/notes.txt'),true);
+ assert.equal(bashInRepo('rm -r '+released),true);
+ assert.equal(bashInRepo('cp /tmp/x.png library/components/synthetic-header/1.0.0/golden/'),true);
+});
+test('Reading a released version and copying it to a new version are allowed',()=>{
+ assert.equal(bashInRepo('cat library/components/synthetic-header/1.0.0/mating.mjs'),false);
+ assert.equal(bashInRepo('cp -R library/components/synthetic-header/1.0.0 library/components/synthetic-header/1.2.0'),false);
+ assert.equal(bashInRepo('sed -i "" s/a/b/ library/components/synthetic-header/1.1.0/mating.mjs'),false);
+});
+test('A released version is recognised from the hook process with the event cwd',()=>{
+ const event=JSON.stringify({tool_name:'Edit',cwd:repo,tool_input:{file_path:'library/components/synthetic-header/1.0.0/mating.mjs'}});
+ assert.equal(exitCode(event),2);
+});
 console.log(passed+' evidence-protection hook tests passed');
