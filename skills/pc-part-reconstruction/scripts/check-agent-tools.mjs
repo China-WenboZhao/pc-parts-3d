@@ -10,6 +10,7 @@ import {prepareFidelity,syntheticPng} from './test-fidelity-fixture.mjs';
 import {validateAsset} from './asset-contract.mjs';
 import {hash} from './job-files.mjs';
 import {findings,readLedger,recordVerification} from './evidence-ledger.mjs';
+import {createLibrary,approveComponent} from './test-library-fixture.mjs';
 const cli=fileURLToPath(new URL('./agent-tools.mjs',import.meta.url)),oldCli=fileURLToPath(new URL('./workflow.mjs',import.meta.url));
 async function fixture(){
  const job=await mkdtemp(path.join(tmpdir(),'pc-agent-tools-test-')),put=async(n,v)=>writeFile(path.join(job,n),JSON.stringify(v)),field=value=>({value,status:'verified',sourceIds:['cad']});
@@ -29,7 +30,7 @@ async function writeGlb(file,g){let j=Buffer.from(JSON.stringify(g));j=Buffer.co
 const defect=job=>({job,interfaceId:'fan',feature:'pinCount',verdict:'defect',note:'Synthetic mismatch between documented and rendered pins',sourceIds:['cad'],artifactFiles:['render.png']});
 const resolve=(job,id)=>({job,findingId:id,note:'Synthetic correction checked in the section artifact',sourceIds:['cad'],artifactFiles:['section.csv']});
 let passed=0;async function test(name,fn){const f=await fixture();await fn(f);passed++;console.log('PASS '+name);}
-await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,15);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
+await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,19);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
 await test('A silent revision-budget increase fails integrity',async({job})=>{
  await executeTool('part_verify',{job});
  const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
@@ -169,7 +170,7 @@ await test('CLIs still run through a symlinked directory',async()=>{
  const linked=path.join(await mkdtemp(path.join(tmpdir(),'pc-cli-link-')),'scripts');
  await symlink(path.dirname(cli),linked,'dir');
  const run=(file,...args)=>{try{return {status:0,out:execFileSync(process.execPath,[path.join(linked,file),...args],{encoding:'utf8',stdio:'pipe'})};}catch(e){return {status:e.status,out:e.stdout+e.stderr};}};
- assert.equal(JSON.parse(run('agent-tools.mjs','list').out).tools.length,15);
+ assert.equal(JSON.parse(run('agent-tools.mjs','list').out).tools.length,19);
  assert.match(run('workflow.mjs').out,/Commands:/);
  const contract=run('asset-contract.mjs');
  assert.equal(contract.status,2);
@@ -234,4 +235,44 @@ await test('A same-length replacement ledger does not match its anchor',async({j
  assert.equal(gate.integrityError,true);
  assert.match(gate.issues.join(' '),/does not match its anchor/);
 });
+await test('Component tools render, release, deprecate and report impact with agent verdicts only', async () => {
+  const roots = await createLibrary();
+  const component = 'fan-header@1.0.0';
+  const rendered = await executeTool('component_render', {component}, {roots});
+  assert.equal(rendered.renders.length, 3);
+  await approveComponent(roots.libraryRoot, component);
+  const released = await executeTool('component_release', {component}, {roots});
+  assert.equal(released.released, true, (released.issues ?? []).join('; '));
+  assert.deepEqual(released.gates.map(g => g.status), ['pass', 'pass', 'pass', 'pass', 'pass']);
+  assert.deepEqual(await executeTool('library_impact', {component}, {roots}), {component, pinned: [], otherVersions: []});
+  assert.equal((await executeTool('component_deprecate', {component, reason: 'SYNTHETIC superseded'}, {roots})).deprecated, true);
+});
+
+await test('A refused component release returns released false, and the CLI reports tool errors with exit 1', async () => {
+  const roots = await createLibrary();
+  await executeTool('component_render', {component: 'pin-header@1.0.0'}, {roots});
+  const refused = await executeTool('component_release', {component: 'pin-header@1.0.0'}, {roots});
+  assert.equal(refused.released, false);
+  assert.equal(refused.gates.find(g => g.id === 'judgments').status, 'fail');
+  const call = (tool, input) => {
+    try {
+      return {status: 0, out: JSON.parse(execFileSync(process.execPath, [cli, 'call', tool, '--input', '-'], {input: JSON.stringify(input), encoding: 'utf8', stdio: 'pipe'}))};
+    } catch (e) {
+      return {status: e.status, out: JSON.parse(e.stdout)};
+    }
+  };
+  const malformed = call('component_render', {component: 'pin-header'});
+  assert.equal(malformed.status, 1);
+  assert.match(malformed.out.error, /id@1\.2\.3/);
+  const unknown = call('component_release', {component: 'synthetic-missing@1.0.0'});
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.out.error, /Unknown library component synthetic-missing@1\.0\.0/);
+});
+
+await test('Library tools take no job or root arguments', async () => {
+  await assert.rejects(executeTool('library_impact', {component: 'fan-header@1.0.0', job: '/tmp'}), /Unknown argument: job/);
+  await assert.rejects(executeTool('component_release', {component: 'fan-header@1.0.0', libraryRoot: '/tmp'}), /Unknown argument: libraryRoot/);
+  await assert.rejects(executeTool('component_deprecate', {component: 'fan-header@1.0.0'}), /Missing required argument: reason/);
+});
+
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

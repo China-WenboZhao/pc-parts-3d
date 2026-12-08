@@ -7,9 +7,12 @@ import {confined,json,save,isMain} from './job-files.mjs';
 import {findings,recordObservation,resolveObservation,recordVerification,snapshot,extendBudget} from './evidence-ledger.mjs';
 import {assessMating,validateAsset} from './asset-contract.mjs';
 import {parseGlb,contactEvidence} from './model-evidence.mjs';
+import {renderGolden,releaseComponent,deprecateComponent,libraryImpact} from './library.mjs';
+import {resolveRoots} from './roots.mjs';
 const str=description=>({type:'string',description,minLength:1});
 const strings=description=>({type:'array',description,items:{type:'string'}});
 const job=str('Directory containing workflow.json; one exact SKU/revision per job');
+const component=str('Library component reference id@major.minor.patch');
 const definitions=[
  ['part_init','Initialize a part job; refuses overwriting existing state',{job,kind:str('motherboard|memory|gpu|fan|cooler|psu|case|cable'),manufacturer:str('Manufacturer'),name:str('Exact model including variant'),revision:str('Exact revision if known'),target:str('dimensioned or visual_reference; default dimensioned')},['job','kind','manufacturer','name']],
  ['source_fetch','Download an HTTPS source and save a content-hashed receipt',{job,id:str('Stable source ID'),kind:str('manufacturer_manual|manufacturer_drawing|manufacturer_cad|manufacturer_photo|physical_measurement'),url:str('HTTPS URL'),locator:str('Page, figure or drawing revision'),view:str('For photos: front|rear_io|side')},['job','id','kind','url','locator']],
@@ -25,7 +28,11 @@ const definitions=[
  ['budget_extend','Record a reasoned revision-budget extension in the evidence ledger; editing maxModelRevisions directly fails integrity',{job,additional:{type:'integer',minimum:1,maximum:10},reason:str('Why more model revisions are justified, such as a reviewer decision or new evidence')},['job','additional','reason']],
  ['part_release','Fresh verification and saved-finding gates; no caller-supplied pass flag',{job},['job']],
  ['release_verify','Re-hash current inputs against release.json and report whether the release still describes these files',{job},['job']],
- ['handoff_export','Return a portable evidence index and investigation state; hashes are not proof of truth',{job},['job']]
+ ['handoff_export','Return a portable evidence index and investigation state; hashes are not proof of truth',{job},['job']],
+ ['component_render','Render golden mating_face, oblique and geometry_only PNGs for every golden parameter combination of an unreleased library component version',{component},['component']],
+ ['component_release','Run the component gates (schema, golden, renders, judgments, sources); only when all pass, write the version release record and mark it released',{component},['component']],
+ ['component_deprecate','Mark a released component version deprecated; every job pinning it then fails its library gate',{component,reason:str('Why this version must no longer be used')},['component','reason']],
+ ['library_impact','List jobs whose build-manifest.json pins this component version, and jobs pinning other versions of it',{component},['component']]
 ];
 export const toolDefinitions=definitions.map(([name,description,properties,required])=>({name,description,inputSchema:{type:'object',properties,required,additionalProperties:false}}));
 function validateInput(tool,input){
@@ -68,8 +75,19 @@ async function memoryForResume(root,state) {
  catch(e) {return {entries:null,head:null,binding:await snapshot(root,state),items:[],error:e.message};}
 }
 async function verified(root,state){const before=await snapshot(root,state);const report=await audit(root,state);if((await snapshot(root,state)).sha256!==before.sha256)throw Error('Job inputs changed during verification; retry against stable artifacts');await save(await confined(root,'workflow-report.json',false),report);const record=await recordVerification(root,state,report);return {...report,verificationId:record.sequence,ledgerHead:record.entryHash};}
-export async function executeTool(name,input){
+// Library tools act on a component version, not on a job directory.
+const libraryTools = {
+  component_render: (input, roots) => renderGolden(roots, input.component),
+  component_release: (input, roots) => releaseComponent(roots, input.component),
+  component_deprecate: (input, roots) => deprecateComponent(roots, input.component, input.reason),
+  library_impact: (input, roots) => libraryImpact(roots, input.component)
+};
+// context.roots replaces the repository's library, store, jobs and generators directories. Only in-process
+// callers (tests and the demo script) pass it; the CLI always uses the repository directories.
+export async function executeTool(name,input,context={}){
  const tool=toolDefinitions.find(t=>t.name===name);if(!tool)throw Error('Unknown tool: '+name);validateInput(tool,input);
+ const roots=resolveRoots(context.roots);
+ if(libraryTools[name])return libraryTools[name](input,roots);
  const {job:jobArg,...args}=input,root=path.resolve(jobArg);
  if(name==='part_init')return runWorkflow('init',root,args);
  const state=await json(await confined(root,'workflow.json'));
