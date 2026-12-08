@@ -3,12 +3,12 @@
 import {mkdtemp, mkdir, writeFile, symlink, readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {repoRoot} from './roots.mjs';
+import {repoRoot, resolveRoots} from './roots.mjs';
 import {openStore} from './store.mjs';
 import {hash, json} from './job-files.mjs';
 import {JUDGMENTS, componentDigest, renderGolden, releaseComponent, loadComponent, librarySources, componentSources} from './library.mjs';
 import {runWorkflow} from './workflow.mjs';
-import {updateWorkflow} from './evidence-ledger.mjs';
+import {partRender} from './build-job.mjs';
 import {syntheticPng} from './test-fidelity-fixture.mjs';
 
 export const SYNTHETIC_SOURCE = {id: 'synthetic-header-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC header drawing (test fixture, not real hardware)', locator: 'Synthetic sheet 1', license: 'redistributable'};
@@ -208,21 +208,19 @@ export async function fixtureComponents({libraryRoot, storeRoot}, refs = Object.
 // Bytes for each SYNTHETIC receipt: a text stand-in for the manual and labelled synthetic PNGs for the photos.
 const receiptBytes = receipt => (receipt.kind === 'manufacturer_photo' ? syntheticPng(32, 32, receipt.id) : Buffer.from('SYNTHETIC ' + receipt.id + ' for software tests; not real hardware'));
 
-// A SYNTHETIC build job under jobsRoot/motherboard/: initialised and with its receipts attached through the
-// workflow, part.json written, and workflow.json build.generator set. Nothing is built yet.
-export async function createBuildJob({jobsRoot}, {part = syntheticPart()} = {}) {
+// A SYNTHETIC tiered build job under jobsRoot/motherboard/: initialised with the motherboard generator, its
+// receipts attached through the workflow, and part.json written. Nothing is built yet.
+export async function createBuildJob(roots, {part = syntheticPart()} = {}) {
+  const {jobsRoot} = roots;
   await mkdir(path.join(jobsRoot, 'motherboard'), {recursive: true});
   const job = await mkdtemp(path.join(jobsRoot, 'motherboard', 'synthetic-board-'));
-  await runWorkflow('init', job, {kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC test board'});
+  await runWorkflow('init', job, {kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC test board', target: 'tiered', generator: 'motherboard'}, resolveRoots(roots));
   await mkdir(path.join(job, 'references'));
   for (const receipt of SYNTHETIC_RECEIPTS) {
     await writeFile(path.join(job, receipt.file), receiptBytes(receipt));
     await runWorkflow('attach-source', job, {id: receipt.id, kind: receipt.kind, file: receipt.file, locator: receipt.locator, view: receipt.view ?? undefined});
   }
   await writeFile(path.join(job, 'part.json'), JSON.stringify(part, null, 2) + '\n');
-  await updateWorkflow(job, state => {
-    state.build = {generator: 'motherboard'};
-  });
   return job;
 }
 
@@ -241,4 +239,36 @@ export function rewriteGlb(bytes, edit) {
   header.writeUInt32LE(text.length, 12);
   header.writeUInt32LE(0x4e4f534a, 16);
   return Buffer.concat([header, text, rest]);
+}
+
+// Review a built SYNTHETIC tiered job the way an agent would: part_render close-ups, a source-backed fact,
+// a MOCK validator report, synthetic whole-part comparisons, and stamped type/position/orientation verdicts.
+// overrides: {'<interfaceId>/<feature>': Verdict | Verdict[]} replaces single verdicts.
+export async function reviewTieredJob(job, {reviewer = AGENT_REVIEWER, overrides = {}} = {}) {
+  const read = async file => JSON.parse(await readFile(path.join(job, file), 'utf8'));
+  const sha = async file => hash(await readFile(path.join(job, file)));
+  const asset = await read('asset.json');
+  const modelSha256 = await sha('model.glb');
+  await writeFile(path.join(job, 'knowledge.json'), JSON.stringify({assetId: asset.assetId, facts: [{id: 'jhdr1-pins', subject: 'JHDR1', predicate: 'pin_count', value: 10, status: 'verified', sourceIds: ['manual'], conditions: ['SYNTHETIC test only']}]}, null, 2) + '\n');
+  await writeFile(path.join(job, 'format.json'), JSON.stringify({tool: 'Khronos glTF Validator', errors: 0, warnings: 0, modelSha256, note: 'MOCK SYNTHETIC TEST'}, null, 2) + '\n');
+  const {captures} = await partRender(job);
+  const renderSha256 = Object.fromEntries(captures.map(c => [c.renderFile, c.renderSha256]));
+  const verdict = what => ({status: 'pass', reason: 'SYNTHETIC ' + what + ' matches the cited photo', reviewer});
+  const sockets = asset.interfaces.map(i => ({
+    interfaceId: i.id,
+    features: Object.fromEntries(['type', 'position', 'orientation'].map(f => [f, overrides[i.id + '/' + f] ?? verdict(i.id + ' ' + f)])),
+    renderFiles: captures.filter(c => c.interfaceId === i.id).map(c => c.renderFile),
+    referenceSourceIds: ['front']
+  }));
+  const comparisons = [];
+  for (const view of ['front', 'side', 'rear_io']) for (const mode of ['beauty', 'geometry_only']) {
+    const renderFile = 'review/appearance-' + view + '-' + mode + '.png', bytes = syntheticPng(512, 512, view + ' ' + mode);
+    await writeFile(path.join(job, renderFile), bytes);
+    comparisons.push({view, mode, framing: 'whole_part', renderFile, renderSha256: hash(bytes), referenceSourceId: 'front', camera: {position: [60, 200, 50], target: [60, 0, 50], projection: 'perspective', fov: 40}, renderer: {viewport: [512, 512], colorSpace: 'srgb', toneMapping: 'none', exposure: 1, lighting: 'synthetic-test'}});
+  }
+  const features = Object.fromEntries(['silhouette', 'componentPlacement', 'surfaceDetail', 'materials', 'referenceLikeness'].map(f => [f, {status: 'pass', reason: 'SYNTHETIC fixture assertion'}]));
+  const appearance = {modelSha256, features, comparisons, details: ['markings', 'surfacePattern', 'smallComponents', 'materialFinish'].map(kind => ({kind, referenceSourceId: 'front', nodeName: 'body'}))};
+  const review = {modelSha256, assetSha256: await sha('asset.json'), inventorySha256: await sha('inventory.json'), knowledgeSha256: await sha('knowledge.json'), renderSha256, sockets, appearance};
+  await writeFile(path.join(job, 'review.json'), JSON.stringify(review, null, 2) + '\n');
+  return review;
 }

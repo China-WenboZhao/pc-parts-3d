@@ -54,6 +54,7 @@ export async function snapshot(root,state){
  await add('workflow.json');
  for(const file of Object.values(state.files??{}))await add(file);
  for(const source of state.sources??[])await add(source.file);
+ if(state.build){await add('part.json');await add('build-manifest.json');}
  let model,review;try{model=await json(await confined(root,state.files.model));}catch{}try{review=await json(await confined(root,state.files.review));}catch{}
  if(model?.glb)await add(model.glb);if(model?.formatReport)await add(model.formatReport);
  for(const socket of review?.sockets??[])for(const file of socket.renderFiles??[])await add(file);

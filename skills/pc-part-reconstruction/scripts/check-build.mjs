@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {validateAsset} from './asset-contract.mjs';
 import {contactEvidence} from './model-evidence.mjs';
 import {readGeometry, bounds} from './glb-reader.mjs';
-import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, releaseFixtures, createBuildJob, rewriteGlb, writeComponent} from './test-library-fixture.mjs';
+import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, releaseFixtures, createBuildJob, rewriteGlb, writeComponent, reviewTieredJob, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
 import {validatePart} from '../../../generators/shared/part.mjs';
 import {placementQuaternion} from '../../../generators/shared/assemble.mjs';
 import {generate, generator} from '../../../generators/motherboard/generate.mjs';
@@ -20,6 +20,8 @@ import {executeTool} from './agent-tools.mjs';
 import {hash} from './job-files.mjs';
 import {imageInfo} from './image-info.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
+import {audit, runWorkflow} from './workflow.mjs';
+import {openStore} from './store.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -390,6 +392,128 @@ await test('The CLI refuses a job-local component with exit 1, naming it', async
   assert.equal(status, 1);
   assert.equal(JSON.parse(out).error, 'Cannot build local-fan@1.0.0: it is a job-local component; promote it to library/components to build');
   for (const name of BUILD_OUTPUTS) await assert.rejects(access(path.join(job, name)));
+});
+
+const verify = (job, roots = released) => executeTool('part_verify', {job}, {roots});
+const gateOf = (report, id) => report.gates.find(g => g.id === id);
+const reviewedJob = async (roots = released, options = {}) => {
+  const job = await createBuildJob(roots, options);
+  await runBuild(job, 'SYNTHETIC first build', roots);
+  await reviewTieredJob(job, options);
+  return job;
+};
+
+await test('part_init creates a tiered job with its generator and the release floor; bad options are refused', async () => {
+  const init = (job, extra) => executeTool('part_init', {job, kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC init board', ...extra}, {roots: released});
+  const job = path.join(released.jobsRoot, 'motherboard', 'synthetic-init');
+  await init(job, {target: 'tiered', generator: 'motherboard'});
+  const state = await stateOf(job);
+  assert.deepEqual([state.target, state.build, state.requiredTiers], ['tiered', {generator: 'motherboard'}, {appearance: 'T0', interfaces: 'T1'}]);
+  const other = name => path.join(released.jobsRoot, 'motherboard', name);
+  await assert.rejects(init(other('a'), {target: 'tiered'}), /Target tiered needs --generator/);
+  await assert.rejects(init(other('b'), {target: 'tiered', generator: 'synthetic-missing'}), /Cannot load generator synthetic-missing/);
+  // The old workflow CLI accepts custom artifact paths; tiered jobs refuse them.
+  await assert.rejects(runWorkflow('init', other('c'), {kind: 'motherboard', name: 'SYNTHETIC', target: 'tiered', generator: 'motherboard', asset: 'other.json'}, released), /Target tiered writes its own asset\.json/);
+  await assert.rejects(init(other('d'), {generator: 'motherboard'}), /--generator is only for target tiered/);
+});
+
+await test('Tiered configuration needs a generator, generated file names and requiredTiers at or above the floor', async () => {
+  const job = await createBuildJob(released);
+  const state = await stateOf(job);
+  const config = async edited => (await audit(job, edited, released)).gates[0];
+  assert.match((await config({...state, requiredTiers: {appearance: 'T0', interfaces: 'T0'}})).issues.join('; '), /requiredTiers\.interfaces must be a tier from T1 to T3/);
+  assert.match((await config({...state, build: undefined})).issues.join('; '), /Target tiered needs build\.generator/);
+  assert.match((await config({...state, files: {...state.files, asset: 'other.json'}})).issues.join('; '), /files\.asset must be asset\.json/);
+});
+
+await test('A reviewed tiered job releases on agent verdicts alone, with achieved tiers and its tier gap', async () => {
+  const job = await reviewedJob();
+  const report = await verify(job);
+  assert.equal(report.ready, true, JSON.stringify(report.gates.filter(g => g.status !== 'pass')));
+  assert.deepEqual(report.gates.map(g => g.id), ['identity', 'references', 'inventory', 'semantics', 'format', 'model', 'review', 'knowledge', 'appearance', 'findings', 'library', 'measured', 'rebuild', 'tiers']);
+  assert.deepEqual(report.tiers.tiers, {appearance: 'T0', interfaces: {JHDR1: 'T2', FAN1: 'T1', MH1: 'T2', MH2: 'T2'}});
+  assert.match(report.tiers.details.FAN1.missing.T2.join('; '), /instance tier T0 is below T2/);
+  await updateWorkflow(job, state => {
+    state.requiredTiers = {appearance: 'T0', interfaces: 'T2'};
+  });
+  const released1 = await executeTool('part_release', {job}, {roots: released});
+  assert.equal(released1.released, true, JSON.stringify(released1));
+  const receipt = JSON.parse(await readFile(path.join(job, 'release.json'), 'utf8'));
+  assert.equal(receipt.qualityTarget, 'tiered');
+  assert.deepEqual(receipt.tiers.interfaces, {JHDR1: 'T2', FAN1: 'T1', MH1: 'T2', MH2: 'T2'});
+  assert.deepEqual(receipt.tierGap, {interfaces: {FAN1: {required: 'T2', achieved: 'T1'}}});
+  assert.deepEqual(receipt.requiredTiers, {appearance: 'T0', interfaces: 'T2'});
+  for (const file of ['part.json', 'build-manifest.json', 'model.glb']) assert.ok(receipt.inputs[file], file + ' is bound by the release');
+});
+
+await test('The instance review needs stamped verdicts, and a later human fail overrides an agent pass', async () => {
+  const unstamped = {status: 'pass', reason: 'SYNTHETIC unstamped verdict'};
+  const humanFail = [{status: 'pass', reason: 'SYNTHETIC agent pass', reviewer: AGENT_REVIEWER}, {status: 'fail', reason: 'SYNTHETIC header sits 2 mm too far left', reviewer: HUMAN_REVIEWER}];
+  const job = await reviewedJob(released, {overrides: {'JHDR1/orientation': unstamped, 'FAN1/position': humanFail}});
+  const report = await verify(job);
+  assert.equal(report.ready, false);
+  const review = gateOf(report, 'review').issues.join('; ');
+  assert.match(review, /JHDR1\/orientation: each verdict needs reviewer/);
+  assert.match(review, /FAN1: position not passed/);
+  assert.equal(report.tiers.tiers.interfaces.JHDR1, null);
+  assert.match(gateOf(report, 'tiers').issues.join('; '), /JHDR1 needs for T0: socket\.orientation not passed; review\.orientation not passed; FAN1 needs for T0: review\.position not passed/);
+});
+
+await test('A candidate pin builds and reviews, but the library and tiers gates block release', async () => {
+  const partial = resolveRoots(await createLibrary());
+  await releaseFixtures(partial, ['fan-header@1.0.0', 'mount-hole@1.0.0']);
+  const job = await reviewedJob(partial);
+  const report = await verify(job, partial);
+  assert.deepEqual(report.gates.filter(g => g.status !== 'pass').map(g => g.id), ['library', 'tiers']);
+  assert.equal(report.status, 'needs_work');
+  assert.match(gateOf(report, 'tiers').issues.join('; '), /JHDR1 needs for T0: socket\.housingProfile not passed; socket\.matingFace not passed/);
+  assert.equal((await executeTool('part_release', {job}, {roots: partial})).released, false);
+});
+
+await test('An open T2 finding lowers the tier without blocking; an open T1 finding blocks release', async () => {
+  const job = await reviewedJob();
+  await executeTool('observation_record', {job, interfaceId: 'JHDR1', feature: 'dimensions', verdict: 'defect', note: 'SYNTHETIC housing 0.2 mm too long'});
+  let report = await verify(job);
+  assert.equal(report.ready, true, JSON.stringify(report.gates.filter(g => g.status !== 'pass')));
+  assert.equal(report.tiers.tiers.interfaces.JHDR1, 'T1');
+  assert.deepEqual(report.tiers.details.JHDR1.cappedBy, ['finding-1']);
+  assert.match(gateOf(report, 'findings').capping[0], /finding-1: JHDR1\/dimensions caps the tier/);
+  await executeTool('observation_record', {job, interfaceId: 'FAN1', feature: 'keying', verdict: 'defect', note: 'SYNTHETIC ramp on the wrong side'});
+  report = await verify(job);
+  assert.equal(report.ready, false);
+  assert.match(gateOf(report, 'findings').issues.join('; '), /FAN1\/keying defect/);
+  assert.equal(report.tiers.tiers.interfaces.FAN1, 'T0');
+});
+
+await test('A hand-edited generated output needs review, and changed part.json makes a release stale', async () => {
+  const job = await reviewedJob();
+  assert.equal((await executeTool('part_release', {job}, {roots: released})).released, true);
+  const part = await readFile(path.join(job, 'part.json'), 'utf8');
+  await writeFile(path.join(job, 'part.json'), part + '\n');
+  const stale = await executeTool('release_verify', {job});
+  assert.equal(stale.current, false);
+  assert.ok(stale.changedFiles.includes('part.json'), stale.changedFiles.join(', '));
+  await writeFile(path.join(job, 'part.json'), part);
+  const inventory = JSON.parse(await readFile(path.join(job, 'inventory.json'), 'utf8'));
+  inventory.interfaces.pop();
+  await writeFile(path.join(job, 'inventory.json'), JSON.stringify(inventory, null, 2) + '\n');
+  const report = await verify(job);
+  assert.equal(report.status, 'needs_review');
+  assert.equal(gateOf(report, 'rebuild').integrityError, true);
+  assert.equal(report.next, 'Run part_build; never edit generated outputs by hand');
+});
+
+await test('Library sources count as receipts only while their store bytes are intact', async () => {
+  const fresh = resolveRoots(await createLibrary());
+  await releaseFixtures(fresh);
+  const job = await reviewedJob(fresh);
+  assert.equal((await verify(job, fresh)).ready, true);
+  const [source] = JSON.parse(await readFile(path.join(fresh.libraryRoot, 'sources', 'index.json'), 'utf8')).sources;
+  await writeFile(openStore(fresh.storeRoot).pathFor(source.sha256), 'SYNTHETIC corrupted bytes');
+  const report = await verify(job, fresh);
+  assert.match(gateOf(report, 'references').issues.join('; '), /Library source lib:synthetic-header-drawing/);
+  assert.match(gateOf(report, 'library').issues.join('; '), /lib:synthetic-header-drawing/);
+  assert.equal(report.ready, false);
 });
 
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

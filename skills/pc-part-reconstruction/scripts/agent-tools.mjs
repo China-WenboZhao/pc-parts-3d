@@ -15,7 +15,7 @@ const strings=description=>({type:'array',description,items:{type:'string'}});
 const job=str('Directory containing workflow.json; one exact SKU/revision per job');
 const component=str('Library component reference id@major.minor.patch');
 const definitions=[
- ['part_init','Initialize a part job; refuses overwriting existing state',{job,kind:str('motherboard|memory|gpu|fan|cooler|psu|case|cable'),manufacturer:str('Manufacturer'),name:str('Exact model including variant'),revision:str('Exact revision if known'),target:str('dimensioned or visual_reference; default dimensioned')},['job','kind','manufacturer','name']],
+ ['part_init','Initialize a part job; refuses overwriting existing state',{job,kind:str('motherboard|memory|gpu|fan|cooler|psu|case|cable'),manufacturer:str('Manufacturer'),name:str('Exact model including variant'),revision:str('Exact revision if known'),target:str('dimensioned, visual_reference or tiered; default dimensioned'),generator:str('For target tiered: generator directory under generators/, such as motherboard')},['job','kind','manufacturer','name']],
  ['source_fetch','Download an HTTPS source and save a content-hashed receipt',{job,id:str('Stable source ID'),kind:str('manufacturer_manual|manufacturer_drawing|manufacturer_cad|manufacturer_photo|physical_measurement'),url:str('HTTPS URL'),locator:str('Page, figure or drawing revision'),view:str('For photos: front|rear_io|side')},['job','id','kind','url','locator']],
  ['source_attach','Hash a source already stored inside this job',{job,id:str('Source ID'),kind:str('Source category'),file:str('Job-relative existing file'),locator:str('Page, figure or drawing revision'),url:str('Original source URL if available'),view:str('Photo view')},['job','id','kind','file','locator']],
  ['part_next','Resume from files and investigation memory; return a bounded repair/evidence queue',{job,limit:{type:'integer',minimum:1,maximum:50}},['job']],
@@ -77,7 +77,7 @@ async function memoryForResume(root,state) {
  try {return await findings(root,state);}
  catch(e) {return {entries:null,head:null,binding:await snapshot(root,state),items:[],error:e.message};}
 }
-async function verified(root,state){const before=await snapshot(root,state);const report=await audit(root,state);if((await snapshot(root,state)).sha256!==before.sha256)throw Error('Job inputs changed during verification; retry against stable artifacts');await save(await confined(root,'workflow-report.json',false),report);const record=await recordVerification(root,state,report);return {...report,verificationId:record.sequence,ledgerHead:record.entryHash};}
+async function verified(root,state,roots){const before=await snapshot(root,state);const report=await audit(root,state,roots);if((await snapshot(root,state)).sha256!==before.sha256)throw Error('Job inputs changed during verification; retry against stable artifacts');await save(await confined(root,'workflow-report.json',false),report);const record=await recordVerification(root,state,report);return {...report,verificationId:record.sequence,ledgerHead:record.entryHash};}
 // Library tools act on a component version, not on a job directory.
 const libraryTools = {
   component_render: (input, roots) => renderGolden(roots, input.component),
@@ -92,7 +92,7 @@ export async function executeTool(name,input,context={}){
  const roots=resolveRoots(context.roots);
  if(libraryTools[name])return libraryTools[name](input,roots);
  const {job:jobArg,...args}=input,root=path.resolve(jobArg);
- if(name==='part_init')return runWorkflow('init',root,args);
+ if(name==='part_init')return runWorkflow('init',root,args,roots);
  const state=await json(await confined(root,'workflow.json'));
  if(name==='source_fetch')return runWorkflow('fetch',root,args);
  if(name==='source_attach')return runWorkflow('attach-source',root,args);
@@ -102,8 +102,8 @@ export async function executeTool(name,input,context={}){
  if(name==='budget_extend')return extendBudget(root,args);
  if(name==='observation_record')return recordObservation(root,state,args);
  if(name==='observation_resolve')return resolveObservation(root,state,args);
- if(name==='part_verify')return verified(root,state);
- if(name==='part_release'){try{const report=await verified(root,state);if(!report.ready)return {released:false,status:report.status,next:report.next,verificationId:report.verificationId};return runWorkflow('release',root);}catch(e){return {released:false,status:'needs_review',next:e.message};}}
+ if(name==='part_verify')return verified(root,state,roots);
+ if(name==='part_release'){try{const report=await verified(root,state,roots);if(!report.ready)return {released:false,status:report.status,next:report.next,verificationId:report.verificationId};return runWorkflow('release',root,{},roots);}catch(e){return {released:false,status:'needs_review',next:e.message};}}
  if(name==='release_verify')return releaseStatus(root,state);
  let asset;try{asset=await json(await confined(root,state.files.asset));}catch(e){if(!['part_next','handoff_export'].includes(name))throw e;asset={interfaces:[]};}if(['part_next','handoff_export'].includes(name)&&!Array.isArray(asset?.interfaces))asset={interfaces:[]};
  if(name==='interface_inspect'){
@@ -112,7 +112,7 @@ export async function executeTool(name,input,context={}){
  }
  if(name==='knowledge_query'){const knowledge=await json(await confined(root,state.files.knowledge)),needle=args.query.toLowerCase(),matching=(knowledge.facts??[]).filter(f=>JSON.stringify(f).toLowerCase().includes(needle));return {assetId:asset.assetId,total:matching.length,facts:matching.slice(0,args.limit??20),note:'Preserve fact sources, conditions and uncertainty; use mating_assess for pair claims'};}
  if(name==='mating_assess'){const otherRoot=path.resolve(args.otherJob),otherState=await json(await confined(otherRoot,'workflow.json')),other=await json(await confined(otherRoot,otherState.files.asset));return assessMating(asset,args.interfaceId,other,args.otherInterfaceId);}
- const report=await audit(root,state),memory=await memoryForResume(root,state);
+ const report=await audit(root,state,roots),memory=await memoryForResume(root,state);
  if(name==='handoff_export')return {schemaVersion:'1.0',jobDirectory:root,suggestedFile:'workflow-handoff.json',part:state.part,target:state.target,artifacts:memory.binding,sourceReceipts:state.sources,report:compact(report),findings:memory.items,history:{entries:memory.entries,head:memory.head,error:memory.error??null},resume:'Read SKILL.md, call part_next, inspect a failing interface, perform one bounded action, then part_verify. Recheck all hashes locally; this index does not authorize claims.'};
  const limit=args.limit??3;
  const queue=report.gates.filter(g=>g.status!=='pass').map(g=>({gate:g.id,status:g.status,issueCount:g.issues.length,examples:g.issues.slice(0,limit),action:g.action}));
