@@ -1,10 +1,14 @@
 // Component library: load, validate, golden-test, resolve and release component versions.
 // library/components/<id>/<version>/ holds component.json, mating.mjs, golden/ renders, review.json and,
 // once released, release.json. Released versions never change.
-import {readFile, readdir, access} from 'node:fs/promises';
+import {readFile, readdir, access, mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {hash, json} from './job-files.mjs';
+import {hash, json, save} from './job-files.mjs';
+import {openStore} from './store.mjs';
+import {imageInfo} from './image-info.mjs';
+import {rotateVector} from './transform.mjs';
+import {interfaceViews} from './render.mjs';
 import {genders, roles} from './asset-contract.mjs';
 import {TIERS, isTier, tierIndex} from './tiers.mjs';
 import {readGeometry, contactCentres} from './glb-reader.mjs';
@@ -317,4 +321,214 @@ export async function goldenTest(loaded) {
     combos.push({params, glbSha256: hash(bytes)});
   }
   return {status: issues.length ? 'fail' : 'pass', issues, combos};
+}
+
+export const RENDER_MODES = ['mating_face', 'oblique', 'geometry_only'];
+export const GOLDEN_VIEWPORT = [256, 256];
+export const JUDGMENTS = ['housingProfile', 'cavity', 'contactShape', 'contactLayout', 'polarization', 'retention', 'matingFace'];
+const MAY_BE_NOT_APPLICABLE = ['cavity', 'retention'];
+const MOUNT_NOT_APPLICABLE = ['contactShape', 'contactLayout', 'polarization'];
+
+const versionDir = (libraryRoot, ref) => {
+  const {id, version} = parseRef(ref);
+  return path.join(libraryRoot, 'components', id, version);
+};
+
+async function editableComponent(libraryRoot, ref) {
+  const dir = versionDir(libraryRoot, ref);
+  if (!await exists(path.join(dir, 'component.json'))) throw Error('Unknown library component ' + ref);
+  if (await exists(path.join(dir, 'release.json'))) throw Error(ref + ' is released; released versions never change, so create a new version');
+  return loadComponent(dir);
+}
+
+// Render mating_face, oblique and geometry_only for every golden combination from the exported GLB,
+// write golden/combo-<n>-<mode>.png and golden/renders.json, and return the render records.
+export async function renderGolden({libraryRoot}, ref) {
+  const loaded = await editableComponent(libraryRoot, ref);
+  const renders = [];
+  await mkdir(path.join(loaded.dir, 'golden'), {recursive: true});
+  for (const [index, params] of paramCombos(loaded.component).entries()) {
+    const built = loaded.mating.build(structuredClone(params));
+    const geometry = readGeometry(await exportGlb(built.object3d));
+    const triangles = geometry.nodes.flatMap(n => geometry.triangles(n)).map(t => ({...t, vertices: t.vertices.map(v => v.map(x => x * 1000))}));
+    for (const view of interfaceViews({triangles, normal: rotateVector(built.frame.quaternion, [0, 0, 1]), viewport: GOLDEN_VIEWPORT})) {
+      const file = 'golden/combo-' + index + '-' + view.mode + '.png';
+      await writeFile(path.join(loaded.dir, file), view.png);
+      renders.push({params, mode: view.mode, file, sha256: hash(view.png), viewport: view.viewport, camera: view.camera, interfacePixels: view.interfacePixels});
+    }
+  }
+  const record = {componentSha256: loaded.componentSha256, matingSha256: loaded.matingSha256, renders};
+  await save(path.join(loaded.dir, 'golden', 'renders.json'), record);
+  return {component: ref, file: 'golden/renders.json', renders};
+}
+
+// Gate 3: every combination has all three renders, as PNGs of the recorded size and hash, for the current content.
+export async function goldenRenderIssues(loaded) {
+  let record;
+  try {
+    record = await json(path.join(loaded.dir, 'golden', 'renders.json'));
+  } catch {
+    return {issues: ['golden/renders.json is missing; run component_render'], files: new Set()};
+  }
+  const issues = [], files = new Set();
+  if (record.componentSha256 !== loaded.componentSha256 || record.matingSha256 !== loaded.matingSha256) issues.push('Golden renders are stale; run component_render again');
+  for (const params of paramCombos(loaded.component)) {
+    for (const mode of RENDER_MODES) {
+      const entry = (record.renders ?? []).find(r => r.mode === mode && canonicalJson(r.params) === canonicalJson(params));
+      if (!entry) {
+        issues.push('Missing ' + mode + ' golden render for ' + JSON.stringify(params));
+        continue;
+      }
+      if (typeof entry.file !== 'string' || !/^golden\/[\w.-]+\.png$/.test(entry.file)) {
+        issues.push('Golden render path must be golden/<name>.png: ' + entry.file);
+        continue;
+      }
+      let bytes;
+      try {
+        bytes = await readFile(path.join(loaded.dir, entry.file));
+      } catch {
+        issues.push('Missing golden render file ' + entry.file);
+        continue;
+      }
+      const info = imageInfo(bytes);
+      if (hash(bytes) !== entry.sha256) issues.push('Golden render hash differs: ' + entry.file);
+      if (info?.format !== 'png') issues.push('Golden render is not a PNG: ' + entry.file);
+      else if (info.width !== entry.viewport?.[0] || info.height !== entry.viewport?.[1]) issues.push('Golden render ' + entry.file + ' is ' + info.width + 'x' + info.height + ' but declares ' + entry.viewport);
+      files.add(entry.file);
+    }
+  }
+  return {issues, files};
+}
+
+// A judgment is one verdict or a list of verdicts. Any reviewer type satisfies a gate, but the latest human
+// verdict takes precedence over agent verdicts.
+export function effectiveVerdict(value) {
+  const verdicts = Array.isArray(value) ? value : value ? [value] : [];
+  return verdicts.findLast(v => v?.reviewer?.type === 'human') ?? verdicts.at(-1) ?? null;
+}
+
+export function verdictStampIssues(value, label) {
+  const verdicts = Array.isArray(value) ? value : value ? [value] : [];
+  if (!verdicts.length) return [label + ': no verdict'];
+  const issues = [];
+  for (const v of verdicts) {
+    if (!['pass', 'fail', 'not_applicable'].includes(v?.status) || typeof v?.reason !== 'string' || !v.reason.trim()) issues.push(label + ': each verdict needs status pass|fail|not_applicable and a reason');
+    const r = v?.reviewer;
+    if (!['human', 'agent'].includes(r?.type) || typeof r?.id !== 'string' || !r.id.trim() || typeof r?.session !== 'string' || !r.session.trim()) issues.push(label + ': each verdict needs reviewer {type: human|agent, id, session}');
+  }
+  return issues;
+}
+
+// Gate 4: every judgment is stamped, not stale, and passes (or is justifiably not applicable) against golden renders.
+export async function judgmentIssues(loaded, goldenFiles) {
+  let review;
+  try {
+    review = await json(path.join(loaded.dir, 'review.json'));
+  } catch {
+    return ['review.json is missing; record a verdict for every judgment'];
+  }
+  const issues = [];
+  if (review.componentSha256 !== loaded.componentSha256 || review.matingSha256 !== loaded.matingSha256) issues.push('review.json is stale: component.json or mating.mjs changed after review');
+  const mount = loaded.component.matingRole === 'mount';
+  for (const name of JUDGMENTS) {
+    const value = review.judgments?.[name];
+    const stamps = verdictStampIssues(value, name);
+    if (stamps.length) {
+      issues.push(...stamps);
+      continue;
+    }
+    const verdict = effectiveVerdict(value);
+    const naAllowed = MAY_BE_NOT_APPLICABLE.includes(name) || (mount && MOUNT_NOT_APPLICABLE.includes(name));
+    if (verdict.status === 'fail') issues.push(name + ' failed (' + verdict.reviewer.type + ' ' + verdict.reviewer.id + '): ' + verdict.reason);
+    else if (verdict.status === 'not_applicable' && !naAllowed) issues.push(name + ' cannot be not_applicable for this component');
+    if (!Array.isArray(verdict.renderFiles) || !verdict.renderFiles.length || verdict.renderFiles.some(f => !goldenFiles.has(f))) issues.push(name + ': cite the golden renders the verdict was made from');
+  }
+  return issues;
+}
+
+// Gate 5 and the references gate: lib:<id> resolves through library/sources/index.json to store bytes with that hash.
+export async function librarySources({libraryRoot, storeRoot}, ids) {
+  const entries = new Map(), issues = [];
+  let index = {sources: []};
+  try {
+    index = await json(path.join(libraryRoot, 'sources', 'index.json'));
+  } catch {
+    if (ids.length) issues.push('library/sources/index.json is missing or unreadable');
+  }
+  const store = openStore(storeRoot);
+  for (const id of ids) {
+    const entry = id.startsWith('lib:') ? (index.sources ?? []).find(s => s.id === id.slice(4)) : null;
+    if (!entry) {
+      issues.push('Library source ' + id + ' is not in library/sources/index.json');
+      continue;
+    }
+    if (!entry.kind || !entry.title || !entry.locator || !['restricted', 'redistributable'].includes(entry.license)) {
+      issues.push('Library source ' + id + ' needs kind, title, locator and license restricted|redistributable');
+      continue;
+    }
+    try {
+      await store.get(entry.sha256);
+      entries.set(id, entry);
+    } catch (e) {
+      issues.push('Library source ' + id + ': ' + e.message);
+    }
+  }
+  return {entries, issues};
+}
+
+// Run the five component gates and, when all pass, write release.json and mark the version released.
+export async function releaseComponent({libraryRoot, storeRoot}, ref) {
+  const loaded = await editableComponent(libraryRoot, ref);
+  const gate = (id, issues) => ({id, status: issues.length ? 'fail' : 'pass', issues});
+  const schema = [...validateComponent(loaded.component, parseRef(ref)), ...scanMatingSource(loaded.matingSource)];
+  if (loaded.component.status !== 'candidate') schema.push('status is ' + loaded.component.status + '; set it to candidate when the version is ready for release');
+  const golden = await goldenTest(loaded);
+  const renders = await goldenRenderIssues(loaded);
+  const sources = await librarySources({libraryRoot, storeRoot}, [...componentSources(loaded.component)]);
+  const gates = [gate('schema', schema), gate('golden', golden.issues), gate('renders', renders.issues), gate('judgments', await judgmentIssues(loaded, renders.files)), gate('sources', sources.issues)];
+  if (gates.some(g => g.status === 'fail')) return {released: false, component: ref, gates, issues: gates.flatMap(g => g.issues)};
+  await save(path.join(loaded.dir, 'component.json'), {...loaded.component, status: 'released'});
+  const files = {};
+  for (const file of (await listFiles(loaded.dir)).filter(f => f !== 'component.json' && f !== 'release.json')) files[file] = hash(await readFile(path.join(loaded.dir, file)));
+  const record = {
+    schemaVersion: '1.0', component: ref, releasedAt: new Date().toISOString(),
+    componentSha256: loaded.componentSha256, matingSha256: loaded.matingSha256,
+    files, kernel: await kernelHashes(libraryRoot), threeRevision: THREE.REVISION,
+    golden: golden.combos, sources: [...sources.entries].map(([id, entry]) => ({id, sha256: entry.sha256, license: entry.license}))
+  };
+  await save(path.join(loaded.dir, 'release.json'), record);
+  return {released: true, component: ref, gates, release: record};
+}
+
+// Deprecation is a status change on a released version; every job pinning it then fails its library gate.
+export async function deprecateComponent({libraryRoot}, ref, reason) {
+  if (typeof reason !== 'string' || !reason.trim()) throw Error('Explain why the version is deprecated');
+  const dir = versionDir(libraryRoot, ref);
+  const component = await json(path.join(dir, 'component.json'));
+  if (component.status !== 'released' || !await exists(path.join(dir, 'release.json'))) throw Error('Only a released version can be deprecated; ' + ref + ' is ' + component.status);
+  await save(path.join(dir, 'component.json'), {...component, status: 'deprecated', deprecation: {reason}});
+  return {deprecated: true, component: ref, reason};
+}
+
+// Jobs under jobsRoot/<kind>/<sku>/ whose build-manifest.json pins this component, exactly or at another version.
+export async function libraryImpact({jobsRoot}, ref) {
+  const {id} = parseRef(ref);
+  const pinned = [], otherVersions = [];
+  const dirs = async dir => (await readdir(dir, {withFileTypes: true}).catch(() => [])).filter(e => e.isDirectory()).map(e => path.join(dir, e.name)).sort();
+  for (const kindDir of await dirs(jobsRoot)) {
+    for (const jobDir of await dirs(kindDir)) {
+      let manifest;
+      try {
+        manifest = await json(path.join(jobDir, 'build-manifest.json'));
+      } catch {
+        continue;
+      }
+      const job = path.relative(jobsRoot, jobDir).split(path.sep).join('/');
+      for (const c of manifest.components ?? []) {
+        if (c.ref === ref) pinned.push({job, componentSha256: c.componentSha256});
+        else if (c.ref?.startsWith(id + '@')) otherVersions.push({job, ref: c.ref});
+      }
+    }
+  }
+  return {component: ref, pinned, otherVersions};
 }

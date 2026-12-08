@@ -1,10 +1,12 @@
 // Synthetic library fixtures for tests. Every dimension here is invented for software tests and labelled
 // SYNTHETIC; none describes real hardware, and none of it is written into the repository's library/.
-import {mkdtemp, mkdir, writeFile, symlink} from 'node:fs/promises';
+import {mkdtemp, mkdir, writeFile, symlink, readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {repoRoot} from './roots.mjs';
 import {openStore} from './store.mjs';
+import {hash, json} from './job-files.mjs';
+import {JUDGMENTS, componentDigest, renderGolden, releaseComponent} from './library.mjs';
 
 export const SYNTHETIC_SOURCE = {id: 'synthetic-header-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC header drawing (test fixture, not real hardware)', locator: 'Synthetic sheet 1', license: 'redistributable'};
 const lib = 'lib:' + SYNTHETIC_SOURCE.id;
@@ -114,4 +116,40 @@ export async function createLibrary() {
   await writeFile(path.join(libraryRoot, 'sources', 'index.json'), JSON.stringify({sources: [{...SYNTHETIC_SOURCE, sha256}]}, null, 2) + '\n');
   for (const [ref, definition] of Object.entries(FIXTURE_COMPONENTS)) await writeComponent(libraryRoot, ref, structuredClone(definition));
   return {root, libraryRoot, storeRoot, jobsRoot};
+}
+
+export const AGENT_REVIEWER = {type: 'agent', id: 'synthetic-reviewer', session: 'synthetic-session-1'};
+export const HUMAN_REVIEWER = {type: 'human', id: 'synthetic-user', session: 'synthetic-spot-check-1'};
+
+// Write review.json with one stamped verdict per judgment, citing every golden render of the current content.
+// overrides: {judgmentName: verdict | verdict[]} replaces the default passing verdict.
+export async function approveComponent(libraryRoot, ref, {reviewer = AGENT_REVIEWER, overrides = {}} = {}) {
+  const [id, version] = ref.split('@');
+  const dir = path.join(libraryRoot, 'components', id, version);
+  const component = await json(path.join(dir, 'component.json'));
+  const renders = await json(path.join(dir, 'golden', 'renders.json'));
+  const mount = component.matingRole === 'mount';
+  const notApplicable = mount ? ['cavity', 'retention', 'contactShape', 'contactLayout', 'polarization'] : ['cavity', 'retention'];
+  const judgments = {};
+  for (const name of JUDGMENTS) {
+    judgments[name] = overrides[name] ?? {
+      status: notApplicable.includes(name) ? 'not_applicable' : 'pass',
+      reason: 'SYNTHETIC test verdict for ' + name,
+      reviewer,
+      renderFiles: renders.renders.map(r => r.file)
+    };
+  }
+  const review = {componentSha256: componentDigest(component), matingSha256: hash(await readFile(path.join(dir, 'mating.mjs'))), judgments};
+  await writeFile(path.join(dir, 'review.json'), JSON.stringify(review, null, 2) + '\n');
+  return review;
+}
+
+// Render, approve (agent verdicts) and release synthetic components; throws when a release is refused.
+export async function releaseFixtures({libraryRoot, storeRoot}, refs = Object.keys(FIXTURE_COMPONENTS)) {
+  for (const ref of refs) {
+    await renderGolden({libraryRoot}, ref);
+    await approveComponent(libraryRoot, ref);
+    const result = await releaseComponent({libraryRoot, storeRoot}, ref);
+    if (!result.released) throw Error(ref + ' was not released: ' + result.issues.join('; '));
+  }
 }

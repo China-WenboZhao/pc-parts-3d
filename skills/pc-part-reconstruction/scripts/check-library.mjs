@@ -1,6 +1,6 @@
 // Store and component library tests. Every component and source here is synthetic test data in temp directories.
 import assert from 'node:assert/strict';
-import {mkdtemp, readFile, writeFile, readdir} from 'node:fs/promises';
+import {mkdtemp, readFile, writeFile, readdir, mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -10,6 +10,9 @@ import {repoRoot, resolveRoots} from './roots.mjs';
 import {parseRef, canonicalJson, componentDigest, componentSources, validateParams, paramCombos, validateComponent, scanMatingSource, validateExpected, loadComponent, resolveComponent, goldenTest, MAX_PARAM_COMBOS} from './library.mjs';
 import {FIXTURE_COMPONENTS, createLibrary, writeComponent} from './test-library-fixture.mjs';
 import {THREE} from '../../../library/kernel/geometry.mjs';
+import {renderGolden, effectiveVerdict, releaseComponent, deprecateComponent, libraryImpact} from './library.mjs';
+import {approveComponent, releaseFixtures, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
+import {imageInfo} from './image-info.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -218,6 +221,193 @@ await test('A missing release.json for a released component reports issues inste
   const resolved = await resolveComponent({libraryRoot}, ref);
   assert.equal(resolved.usable, false);
   assert.match(resolved.issues.join('; '), /release\.json is missing or unreadable/);
+});
+
+const readJson = async file => JSON.parse(await readFile(file, 'utf8'));
+const gateOf = (result, id) => result.gates.find(g => g.id === id);
+
+await test('Golden renders cover every combination and mode, deterministically', async () => {
+  const {libraryRoot} = await createLibrary();
+  const first = await renderGolden({libraryRoot}, 'pin-header@1.0.0');
+  assert.equal(first.renders.length, 6);
+  assert.deepEqual(first.renders.map(r => r.file), ['golden/combo-0-mating_face.png', 'golden/combo-0-oblique.png', 'golden/combo-0-geometry_only.png', 'golden/combo-1-mating_face.png', 'golden/combo-1-oblique.png', 'golden/combo-1-geometry_only.png']);
+  const dir = componentDir(libraryRoot, 'pin-header@1.0.0');
+  for (const r of first.renders) {
+    const bytes = await readFile(path.join(dir, r.file));
+    assert.equal(hash(bytes), r.sha256);
+    assert.deepEqual(imageInfo(bytes), {format: 'png', width: 256, height: 256});
+    assert.ok(r.interfacePixels > 40);
+  }
+  const again = await renderGolden({libraryRoot}, 'pin-header@1.0.0');
+  assert.deepEqual(again.renders.map(r => r.sha256), first.renders.map(r => r.sha256));
+  assert.equal((await readJson(path.join(dir, 'golden', 'renders.json'))).componentSha256, componentDigest(fixture('pin-header@1.0.0').component));
+});
+
+await test('A candidate releases end to end on agent verdicts alone', async () => {
+  const {libraryRoot, storeRoot} = await createLibrary();
+  const refused = await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0');
+  assert.equal(refused.released, false);
+  assert.deepEqual(refused.gates.map(g => g.id + ':' + g.status), ['schema:pass', 'golden:pass', 'renders:fail', 'judgments:fail', 'sources:pass']);
+  await renderGolden({libraryRoot}, 'fan-header@1.0.0');
+  await approveComponent(libraryRoot, 'fan-header@1.0.0', {reviewer: AGENT_REVIEWER});
+  const result = await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0');
+  assert.equal(result.released, true, (result.issues ?? []).join('; '));
+  const dir = componentDir(libraryRoot, 'fan-header@1.0.0');
+  const record = await readJson(path.join(dir, 'release.json'));
+  assert.deepEqual(Object.keys(record.files).sort(), ['golden/combo-0-geometry_only.png', 'golden/combo-0-mating_face.png', 'golden/combo-0-oblique.png', 'golden/renders.json', 'mating.mjs', 'review.json']);
+  assert.deepEqual(Object.keys(record.kernel), ['geometry.mjs']);
+  assert.equal(record.threeRevision, '180');
+  assert.equal(record.golden.length, 1);
+  assert.deepEqual(record.sources.map(s => s.id + ':' + s.license), ['lib:synthetic-header-drawing:redistributable']);
+  assert.equal((await readJson(path.join(dir, 'component.json'))).status, 'released');
+  const resolved = await resolveComponent({libraryRoot}, 'fan-header@1.0.0');
+  assert.equal(resolved.usable, true, resolved.issues.join('; '));
+  assert.equal(resolved.releaseSha256, hash(await readFile(path.join(dir, 'release.json'))));
+});
+
+await test('Only candidates can be released, and released versions never change', async () => {
+  const {libraryRoot, storeRoot} = await createLibrary();
+  const draft = fixture('mount-hole@1.0.0');
+  draft.component.status = 'draft';
+  await writeComponent(libraryRoot, 'mount-hole@1.0.0', draft);
+  await renderGolden({libraryRoot}, 'mount-hole@1.0.0');
+  await approveComponent(libraryRoot, 'mount-hole@1.0.0');
+  assert.match((await releaseComponent({libraryRoot, storeRoot}, 'mount-hole@1.0.0')).issues.join(), /status is draft; set it to candidate/);
+  await releaseFixtures({libraryRoot, storeRoot}, ['pin-header@1.0.0']);
+  await assert.rejects(renderGolden({libraryRoot}, 'pin-header@1.0.0'), /is released; released versions never change/);
+  await assert.rejects(releaseComponent({libraryRoot, storeRoot}, 'pin-header@1.0.0'), /is released/);
+  const dir = componentDir(libraryRoot, 'pin-header@1.0.0');
+  await writeFile(path.join(dir, 'golden', 'combo-0-oblique.png'), 'tampered');
+  await writeFile(path.join(dir, 'notes.txt'), 'added after release');
+  const issues = (await resolveComponent({libraryRoot}, 'pin-header@1.0.0')).issues.join('; ');
+  assert.match(issues, /golden\/combo-0-oblique\.png changed or was added since release/);
+  assert.match(issues, /notes\.txt changed or was added since release/);
+});
+
+await test('A changed kernel or three.js revision makes released versions unusable', async () => {
+  const {libraryRoot, storeRoot} = await createLibrary();
+  await releaseFixtures({libraryRoot, storeRoot}, ['fan-header@1.0.0']);
+  const file = path.join(componentDir(libraryRoot, 'fan-header@1.0.0'), 'release.json');
+  const record = await readJson(file);
+  await writeFile(file, JSON.stringify({...record, kernel: {'geometry.mjs': '0'.repeat(64)}, threeRevision: '179'}, null, 2) + '\n');
+  const issues = (await resolveComponent({libraryRoot}, 'fan-header@1.0.0')).issues.join('; ');
+  assert.match(issues, /library\/kernel changed since release/);
+  assert.match(issues, /three\.js r180 differs from r179/);
+});
+
+await test('The latest human verdict takes precedence over agent verdicts', async () => {
+  const pass = reviewer => ({status: 'pass', reason: 'SYNTHETIC looks right', reviewer, renderFiles: ['golden/combo-0-mating_face.png']});
+  const fail = reviewer => ({status: 'fail', reason: 'SYNTHETIC ramp is on the wrong side', reviewer, renderFiles: ['golden/combo-0-mating_face.png']});
+  assert.equal(effectiveVerdict([pass(AGENT_REVIEWER), fail(HUMAN_REVIEWER)]).status, 'fail');
+  assert.equal(effectiveVerdict([fail(HUMAN_REVIEWER), pass(AGENT_REVIEWER)]).status, 'fail');
+  assert.equal(effectiveVerdict([fail(AGENT_REVIEWER), pass(HUMAN_REVIEWER), fail(AGENT_REVIEWER)]).status, 'pass');
+  assert.equal(effectiveVerdict([pass(AGENT_REVIEWER), fail(AGENT_REVIEWER)]).status, 'fail');
+  assert.equal(effectiveVerdict(undefined), null);
+  const {libraryRoot, storeRoot} = await createLibrary();
+  await renderGolden({libraryRoot}, 'fan-header@1.0.0');
+  await approveComponent(libraryRoot, 'fan-header@1.0.0', {overrides: {polarization: [pass(AGENT_REVIEWER), fail(HUMAN_REVIEWER)]}});
+  const result = await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0');
+  assert.equal(result.released, false);
+  assert.deepEqual(gateOf(result, 'judgments').issues, ['polarization failed (human synthetic-user): SYNTHETIC ramp is on the wrong side']);
+});
+
+await test('Every verdict needs a reviewer stamp, a reason and cited golden renders', async () => {
+  const {libraryRoot, storeRoot} = await createLibrary();
+  await renderGolden({libraryRoot}, 'fan-header@1.0.0');
+  const files = ['golden/combo-0-mating_face.png'];
+  await approveComponent(libraryRoot, 'fan-header@1.0.0', {overrides: {
+    housingProfile: {status: 'pass', reason: 'SYNTHETIC', renderFiles: files},
+    matingFace: {status: 'pass', reason: 'SYNTHETIC', reviewer: {type: 'robot', id: 'x', session: 'y'}, renderFiles: files},
+    contactShape: {status: 'pass', reason: 'SYNTHETIC', reviewer: {type: 'agent', id: 'x'}, renderFiles: files},
+    contactLayout: {status: 'pass', reason: ' ', reviewer: AGENT_REVIEWER, renderFiles: files},
+    polarization: {status: 'pass', reason: 'SYNTHETIC', reviewer: AGENT_REVIEWER, renderFiles: ['golden/not-a-golden-render.png']}
+  }});
+  const issues = gateOf(await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0'), 'judgments').issues;
+  assert.deepEqual(issues, [
+    'housingProfile: each verdict needs reviewer {type: human|agent, id, session}',
+    'contactShape: each verdict needs reviewer {type: human|agent, id, session}',
+    'contactLayout: each verdict needs status pass|fail|not_applicable and a reason',
+    'polarization: cite the golden renders the verdict was made from',
+    'matingFace: each verdict needs reviewer {type: human|agent, id, session}'
+  ]);
+});
+
+await test('Only cavity and retention may be not applicable, plus contact judgments on mounts', async () => {
+  const {libraryRoot, storeRoot} = await createLibrary();
+  await renderGolden({libraryRoot}, 'fan-header@1.0.0');
+  await approveComponent(libraryRoot, 'fan-header@1.0.0', {overrides: {contactShape: {status: 'not_applicable', reason: 'SYNTHETIC', reviewer: AGENT_REVIEWER, renderFiles: ['golden/combo-0-oblique.png']}}});
+  assert.deepEqual(gateOf(await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0'), 'judgments').issues, ['contactShape cannot be not_applicable for this component']);
+  await releaseFixtures({libraryRoot, storeRoot}, ['mount-hole@1.0.0']);
+});
+
+await test('Review and renders go stale when component.json or mating.mjs change', async () => {
+  const {libraryRoot, storeRoot} = await createLibrary();
+  await renderGolden({libraryRoot}, 'fan-header@1.0.0');
+  await approveComponent(libraryRoot, 'fan-header@1.0.0');
+  const changed = fixture('fan-header@1.0.0');
+  changed.component.keying = 'synthetic-ramp-v2';
+  await writeComponent(libraryRoot, 'fan-header@1.0.0', changed);
+  const result = await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0');
+  assert.match(gateOf(result, 'renders').issues.join(), /Golden renders are stale/);
+  assert.match(gateOf(result, 'judgments').issues.join(), /review\.json is stale/);
+});
+
+await test('Tampered golden renders fail the renders gate', async () => {
+  const {libraryRoot, storeRoot} = await createLibrary();
+  await renderGolden({libraryRoot}, 'fan-header@1.0.0');
+  await approveComponent(libraryRoot, 'fan-header@1.0.0');
+  const dir = componentDir(libraryRoot, 'fan-header@1.0.0');
+  await writeFile(path.join(dir, 'golden', 'combo-0-oblique.png'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+  const record = await readJson(path.join(dir, 'golden', 'renders.json'));
+  record.renders[0].viewport = [512, 512];
+  await writeFile(path.join(dir, 'golden', 'renders.json'), JSON.stringify(record));
+  const issues = gateOf(await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0'), 'renders').issues;
+  assert.deepEqual(issues, [
+    'Golden render golden/combo-0-mating_face.png is 256x256 but declares 512,512',
+    'Golden render hash differs: golden/combo-0-oblique.png',
+    'Golden render is not a PNG: golden/combo-0-oblique.png'
+  ]);
+});
+
+await test('Component sources must resolve through the sources index to intact store bytes', async () => {
+  const {libraryRoot, storeRoot} = await createLibrary();
+  await renderGolden({libraryRoot}, 'fan-header@1.0.0');
+  await approveComponent(libraryRoot, 'fan-header@1.0.0');
+  const index = await readJson(path.join(libraryRoot, 'sources', 'index.json'));
+  await writeFile(openStore(storeRoot).pathFor(index.sources[0].sha256), 'tampered');
+  assert.match(gateOf(await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0'), 'sources').issues.join(), /Library source lib:synthetic-header-drawing: Store object .* does not match its hash/);
+  await writeFile(path.join(libraryRoot, 'sources', 'index.json'), JSON.stringify({sources: []}));
+  assert.deepEqual(gateOf(await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0'), 'sources').issues, ['Library source lib:synthetic-header-drawing is not in library/sources/index.json']);
+});
+
+await test('Deprecating a released version makes it unusable and keeps its content hash', async () => {
+  const {libraryRoot, storeRoot} = await createLibrary();
+  await assert.rejects(deprecateComponent({libraryRoot}, 'fan-header@1.0.0', 'SYNTHETIC'), /Only a released version can be deprecated/);
+  await releaseFixtures({libraryRoot, storeRoot}, ['fan-header@1.0.0']);
+  await assert.rejects(deprecateComponent({libraryRoot}, 'fan-header@1.0.0', ' '), /Explain why/);
+  const before = await resolveComponent({libraryRoot}, 'fan-header@1.0.0');
+  assert.deepEqual(await deprecateComponent({libraryRoot}, 'fan-header@1.0.0', 'SYNTHETIC ramp moved in 1.0.1'), {deprecated: true, component: 'fan-header@1.0.0', reason: 'SYNTHETIC ramp moved in 1.0.1'});
+  const after = await resolveComponent({libraryRoot}, 'fan-header@1.0.0');
+  assert.equal(after.componentSha256, before.componentSha256);
+  assert.equal(after.usable, false);
+  assert.deepEqual(after.issues, ['fan-header@1.0.0 is deprecated; only released components can ship']);
+});
+
+await test('library_impact lists jobs pinning a version and jobs on other versions', async () => {
+  const {jobsRoot} = await createLibrary();
+  const pin = async (job, components) => {
+    await mkdir(path.join(jobsRoot, job), {recursive: true});
+    await writeFile(path.join(jobsRoot, job, 'build-manifest.json'), JSON.stringify({components}));
+  };
+  await pin('motherboard/board-a', [{ref: 'fan-header@1.0.0', componentSha256: 'a'.repeat(64)}, {ref: 'mount-hole@1.0.0', componentSha256: 'b'.repeat(64)}]);
+  await pin('motherboard/board-b', [{ref: 'fan-header@0.9.0', componentSha256: 'c'.repeat(64)}]);
+  await pin('fan/fan-c', [{ref: 'pin-header@1.0.0', componentSha256: 'd'.repeat(64)}]);
+  await mkdir(path.join(jobsRoot, 'motherboard', 'no-manifest'), {recursive: true});
+  assert.deepEqual(await libraryImpact({jobsRoot}, 'fan-header@1.0.0'), {
+    component: 'fan-header@1.0.0',
+    pinned: [{job: 'motherboard/board-a', componentSha256: 'a'.repeat(64)}],
+    otherVersions: [{job: 'motherboard/board-b', ref: 'fan-header@0.9.0'}]
+  });
 });
 
 console.log(passed + ' store and library tests passed; all components and sources are synthetic.');
