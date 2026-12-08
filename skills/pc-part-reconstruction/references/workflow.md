@@ -22,12 +22,23 @@ job/
 
 The initializer creates only workflow.json. Its files map defines asset/inventory/knowledge/model/review filenames; the classic init command accepts --asset/--inventory/--knowledge/--model/--review to customize them. Create required subdirectories with ordinary filesystem tools. A job's manifest/receipts are authoritative. Do not relocate existing job files just to match the suggested tree.
 
+A generated (tiered) job holds:
+~~~text
+job/
+  workflow.json                 as above, plus build.generator and requiredTiers
+  part.json                     agent-written identity, body, inventory, pinned instances and evidence
+  model.glb                     written by part_build, with asset.json, inventory.json, model.json and build-manifest.json
+  format.json                   validator report named by model.json
+  knowledge.json, review.json   agent-written; review.json holds stamped instance verdicts
+  review/closeups/              part_render close-ups, <interface>-<mode>.png
+~~~
+
 See [appearance and interface representations](appearance-and-interfaces.md) for mandatory model.layers and review.appearance/socketGeometry fields. These apply to both accuracy targets; missing fidelity reviews fail.
 
 ## Required artifacts
 | File | Required content |
 | --- | --- |
-| workflow.json | schemaVersion:1.0; part.kind/manufacturer/model/revision; target:dimensioned or visual_reference; positive integer maxModelRevisions (default 3); files; sources; revisions; ledger anchor (tool-written) |
+| workflow.json | schemaVersion:1.0; part.kind/manufacturer/model/revision; target:dimensioned, visual_reference or tiered (tiered adds build.generator and requiredTiers); positive integer maxModelRevisions (default 3); files; sources; revisions; ledger anchor (tool-written) |
 | asset.json | [Asset contract](asset-contract.md), including source IDs, per-interface semantics, measurements, datums, evidence states and explicit unknown standalone fit |
 | inventory.json | complete:boolean; interfaces:[{id,sourceIds}]; IDs unique and matching the asset |
 | model.json | glb:job-relative path; units:metres; formatReport:job-relative path |
@@ -59,6 +70,12 @@ Run scripts/validate-glb.mjs MODEL.glb REPORT.json [gltf-validator-package-path]
 | Review | Current file/render hashes, applicable feature checks and dimensional comparisons pass; socket renders are PNG/JPEG images |
 | Knowledge | Facts belong to this asset and preserve evidence/conditions; positive fit facts need pair assessment |
 | Findings | No unresolved/stale defects or unknowns; history intact and matching its workflow.json anchor; budget raised only through logged extensions; recorded revisions never removed |
+| Library | Tiered: every pinned component version is released and intact, and its cited library sources are intact in the store |
+| Measured | Tiered: contacts sit on their component grid and mating frames match part.json placements, measured from the GLB |
+| Rebuild | Tiered: regenerating from part.json and the pinned components reproduces the current outputs; a changed output is an integrity error |
+| Tiers | Tiered: every interface reaches T1 and appearance reaches T0, the release floor; release.json lists interfaces below requiredTiers in tierGap |
+
+For tiered jobs the measurements gate does not apply. The review gate checks stamped type, position and orientation verdicts, appearance is the only fidelity review, and open findings on T2 and T3 checks lower tiers instead of blocking.
 
 Statuses: ready; needs_work; needs_evidence; needs_review (revision limit or damaged history). Invalid job configuration fails before artifact checks. visual_reference must be an explicitly requested target; its receipt cannot establish assembly readiness. No automatic downgrade is allowed.
 

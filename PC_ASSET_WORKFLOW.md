@@ -8,7 +8,7 @@ The target is a source-like motherboard, including printed PCB details, componen
 1. Identify the exact manufacturer/model/variant/revision and requested accuracy.
 2. Save the manual, clear reference views, drawings/CAD and measurements with source receipts.
 3. Inventory every mating interface and mount. Record contact gender, populated pins, absent positions, pin functions, keying, datums and tolerances.
-4. Generate the model and source-backed knowledge. Preserve individual interface/contact IDs. Accept the source-like beauty baseline before targeted connector replacement; recheck appearance after each repair.
+4. Generate the model and source-backed knowledge; for a generated job, write part.json and run part_build. Preserve individual interface/contact IDs. Accept the source-like beauty baseline before targeted connector replacement; recheck appearance after each repair.
 5. Inspect socket renders and run coded gates.
 6. Route failures: missing evidence → research; geometry defect → targeted repair; changed reviewed files → recheck. Record each GLB revision; default budget: three.
 7. Release only when required gates pass. Otherwise save provisional artifacts, open findings and a precise measurement queue.
@@ -48,4 +48,4 @@ Use a separate job per exact part/revision. Reuse connector models by identified
 Knowledge facts retain sources and conditions such as DDR generation, support limits and lane sharing. Pair assessment treats mechanical, electrical, firmware and clearance independently. Assembly animation additionally requires verified mating transforms, retention actions and swept clearance; see [assembly rules](skills/pc-part-reconstruction/references/assembly.md).
 
 ## Checks
-Run the skill’s check-agent-tools.mjs, check-workflow.mjs and check-contract.mjs, plus .claude/hooks/check-protect-evidence.mjs, after changing tools. Current coverage includes 58 tool/persistence, 27 coordinator, 23 connector/evidence and 26 hook cases. Synthetic fixtures test software decisions; they do not certify real hardware.
+Run the nine check scripts listed in [AGENTS.md](AGENTS.md) after changing tools, the library or generators. Current coverage includes 61 tool/persistence, 27 coordinator, 23 connector/evidence, 31 hook, 29 store/library, 15 geometry, 14 tier, 32 build and 10 viewer cases. Synthetic fixtures test software decisions; they do not certify real hardware.
