@@ -1,6 +1,7 @@
 // Geometry kernel, GLB export, GLB reader and renderer tests. All geometry here is synthetic.
 import assert from 'node:assert/strict';
 import {access} from 'node:fs/promises';
+import {inflateSync} from 'node:zlib';
 import path from 'node:path';
 import {repoRoot} from './roots.mjs';
 import {parseGlb, contactEvidence} from './model-evidence.mjs';
@@ -8,6 +9,8 @@ import {THREE, material, box, cylinder, merge, mesh, group} from '../../../libra
 import {exportGlb} from '../../../generators/shared/glb-export.mjs';
 import {IDENTITY, quatFromAxisAngle, quatMultiply, rotateVector, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance} from './transform.mjs';
 import {readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb-reader.mjs';
+import {encodePng, renderTriangles, interfaceViews} from './render.mjs';
+import {imageInfo} from './image-info.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -173,6 +176,79 @@ await test('Truncated or malformed GLBs are refused', async () => {
   assert.throws(() => readGlb(badJson), /Invalid GLB JSON chunk/);
   assert.equal(bounds([]), null);
   assert.deepEqual(bounds([[0, 0, 0], [2, 4, 6]]), {min: [0, 0, 0], max: [2, 4, 6], center: [1, 2, 3]});
+});
+
+// Decode the 8-bit RGB, filter-0 PNGs that encodePng writes.
+function decodePng(png) {
+  const {width, height} = imageInfo(png);
+  const idat = [];
+  for (let offset = 8; offset < png.length;) {
+    const length = png.readUInt32BE(offset);
+    if (png.toString('latin1', offset + 4, offset + 8) === 'IDAT') idat.push(png.subarray(offset + 8, offset + 8 + length));
+    offset += 12 + length;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const pixel = (x, y) => {
+    const at = y * (width * 3 + 1) + 1 + x * 3;
+    return [raw[at], raw[at + 1], raw[at + 2]];
+  };
+  return {width, height, pixel};
+}
+const square = (z, size, color) => [
+  {vertices: [[-size, -size, z], [size, -size, z], [size, size, z]], color},
+  {vertices: [[-size, -size, z], [size, size, z], [-size, size, z]], color}
+];
+const front = {projection: 'orthographic', position: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], orthographicScale: 2};
+
+await test('PNG output is a real image of the viewport size with the given pixels', async () => {
+  const rgb = Buffer.alloc(3 * 2 * 3);
+  rgb[0] = 255;
+  rgb[17] = 200;
+  const png = encodePng(3, 2, rgb);
+  assert.deepEqual(imageInfo(png), {format: 'png', width: 3, height: 2});
+  const image = decodePng(png);
+  assert.deepEqual(image.pixel(0, 0), [255, 0, 0]);
+  assert.deepEqual(image.pixel(2, 1), [0, 0, 200]);
+});
+
+await test('The z-buffer keeps the nearest surface whatever the draw order', async () => {
+  const red = [1, 0, 0], blue = [0, 0, 1];
+  for (const camera of [front, {projection: 'perspective', position: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 30}]) {
+    for (const triangles of [[...square(1, 1, red), ...square(0, 1.5, blue)], [...square(0, 1.5, blue), ...square(1, 1, red)]]) {
+      const image = renderTriangles({triangles, camera, viewport: [64, 64]});
+      const [r, g, b] = decodePng(image.png).pixel(32, 32);
+      assert.ok(r > 0 && g === 0 && b === 0, camera.projection + ' centre should be red, got ' + [r, g, b]);
+    }
+  }
+});
+
+await test('Renders are deterministic, sized to the viewport, and perspective shrinks distant objects', async () => {
+  const triangles = square(0, 1, [0.2, 0.8, 0.2]);
+  const first = renderTriangles({triangles, camera: front, viewport: [80, 40]});
+  assert.deepEqual(renderTriangles({triangles, camera: front, viewport: [80, 40]}).png, first.png);
+  assert.deepEqual(imageInfo(first.png), {format: 'png', width: 80, height: 40});
+  const near = renderTriangles({triangles, camera: {projection: 'perspective', position: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], fov: 40}, viewport: [64, 64]});
+  const far = renderTriangles({triangles, camera: {projection: 'perspective', position: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 40}, viewport: [64, 64]});
+  assert.ok(far.foreground.pixels < near.foreground.pixels / 3);
+  assert.throws(() => renderTriangles({triangles, camera: {...front, up: [0, 0, 1]}, viewport: [8, 8]}), /parallel/);
+  assert.throws(() => renderTriangles({triangles, camera: front, viewport: [0, 8]}), /positive integers/);
+  assert.equal(renderTriangles({triangles: [], camera: front, viewport: [8, 8]}).foreground, null);
+});
+
+await test('Interface views render the mating face, an oblique view and a colourless geometry view', async () => {
+  const geometry = readGeometry(await exportGlb(syntheticHeader()));
+  const triangles = geometry.subtree(geometry.byName.get('interface:J1')).flatMap(n => geometry.triangles(n));
+  const views = interfaceViews({triangles, normal: [0, 1, 0], viewport: [128, 96]});
+  assert.deepEqual(views.map(v => v.mode), ['mating_face', 'oblique', 'geometry_only']);
+  for (const view of views) {
+    assert.deepEqual(imageInfo(view.png), {format: 'png', width: 128, height: 96});
+    assert.deepEqual(view.viewport, [128, 96]);
+    assert.ok(view.interfacePixels >= 40, view.mode + ' interface spans only ' + view.interfacePixels + ' pixels');
+  }
+  const recoloured = interfaceViews({triangles: triangles.map(t => ({...t, color: [1, 0, 0]})), normal: [0, 1, 0], viewport: [128, 96]});
+  assert.notDeepEqual(recoloured[0].png, views[0].png);
+  assert.deepEqual(recoloured[2].png, views[2].png);
+  assert.throws(() => interfaceViews({triangles: [], normal: [0, 1, 0]}), /Nothing to render/);
 });
 
 console.log(passed + ' geometry, export, reader and renderer tests passed; all geometry is synthetic.');
