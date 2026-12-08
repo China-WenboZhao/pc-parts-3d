@@ -121,8 +121,9 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
 export function interfaceViews({triangles, normal, viewport = [256, 256]}) {
   if (!triangles.length) throw Error('Nothing to render');
   const points = triangles.flatMap(t => t.vertices);
-  const min = [0, 1, 2].map(a => Math.min(...points.map(p => p[a])));
-  const max = [0, 1, 2].map(a => Math.max(...points.map(p => p[a])));
+  // Loops, not Math.min(...points): dense connectors exceed the engine's argument limit.
+  const min = [0, 1, 2].map(a => points.reduce((m, p) => Math.min(m, p[a]), Infinity));
+  const max = [0, 1, 2].map(a => points.reduce((m, p) => Math.max(m, p[a]), -Infinity));
   const center = [0, 1, 2].map(a => (min[a] + max[a]) / 2);
   const radius = Math.max(1e-9, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2);
   const n = normalize(normal);
@@ -130,8 +131,8 @@ export function interfaceViews({triangles, normal, viewport = [256, 256]}) {
   const side = normalize(cross(inPlaneUp, n));
   const fit = (direction, cameraUp) => {
     const f = normalize(direction.map(v => -v)), r = normalize(cross(f, cameraUp)), u = cross(r, f);
-    const halfWidth = Math.max(...points.map(p => Math.abs(dot(sub(p, center), r))));
-    const halfHeight = Math.max(...points.map(p => Math.abs(dot(sub(p, center), u))));
+    const halfWidth = points.reduce((m, p) => Math.max(m, Math.abs(dot(sub(p, center), r))), 0);
+    const halfHeight = points.reduce((m, p) => Math.max(m, Math.abs(dot(sub(p, center), u))), 0);
     return Math.max(halfHeight, halfWidth / (viewport[0] / viewport[1])) * 1.15;
   };
   const at = (direction, distance) => center.map((c, a) => c + normalize(direction)[a] * distance);

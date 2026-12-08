@@ -251,4 +251,14 @@ await test('Interface views render the mating face, an oblique view and a colour
   assert.throws(() => interfaceViews({triangles: [], normal: [0, 1, 0]}), /Nothing to render/);
 });
 
+await test('Interface views handle dense geometry without argument-spread limits', () => {
+  // SYNTHETIC: 50,000 tiny triangles (150,000 points), more than a spread call can pass as arguments.
+  const triangles = Array.from({length: 50000}, (_, i) => ({
+    vertices: [[i * 0.001, 0, 0], [i * 0.001 + 0.0005, 0, 0], [i * 0.001, 0, 0.0005]],
+    color: [0.5, 0.5, 0.5]
+  }));
+  const views = interfaceViews({triangles, normal: [0, 1, 0], viewport: [32, 32]});
+  assert.equal(Object.keys(views).length, 3);
+});
+
 console.log(passed + ' geometry, export, reader and renderer tests passed; all geometry is synthetic.');
