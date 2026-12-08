@@ -2,7 +2,7 @@
 // Every model here is generated from synthetic fixture components.
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {mkdtemp, mkdir, writeFile, readFile, symlink, access} from 'node:fs/promises';
+import {mkdtemp, mkdir, writeFile, readFile, symlink, access, rm} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -24,13 +24,17 @@ const repository = fileURLToPath(new URL('../../../', import.meta.url));
 const viewerFile = name => path.join(repository, 'viewer', name);
 const exists = file => access(file).then(() => true, () => false);
 
-// A raw request: the target goes on the wire unchanged, so '..' and percent escapes reach the server as written.
+// A raw request with a 5-second timeout: the target goes on the wire unchanged, so '..' and percent escapes
+// reach the server as written.
 const request = (port, target, {method = 'GET', headers = {}} = {}) => new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error('request timeout: ' + target)), 5000);
   const req = http.request({host: HOST, port, path: target, method, headers, agent: false}, res => {
     const chunks = [];
-    res.on('data', chunk => chunks.push(chunk)).on('end', () => resolve({status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks)}));
+    res.on('data', chunk => chunks.push(chunk));
+    res.on('end', () => { clearTimeout(timer); resolve({status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks)}); });
+    res.on('error', e => { clearTimeout(timer); reject(e); });
   });
-  req.on('error', reject).end();
+  req.on('error', e => { clearTimeout(timer); reject(e); }).end();
 });
 const withViewer = async (options, fn) => {
   const server = await startViewer({port: 0, ...options});
@@ -44,7 +48,8 @@ const withViewer = async (options, fn) => {
 const roots = await createLibrary();
 const files = await generate({part: syntheticPart(), partSha256: 'f'.repeat(64), sources: SYNTHETIC_RECEIPTS, components: await fixtureComponents(roots)});
 
-// A served root with a job, a hidden directory, an in-root symlink and two symlinks that leave the root.
+// A served root with a job, a hidden directory, an in-root symlink, two symlinks that leave the root,
+// an x.html fixture for the script-capable-type test, and a g -> .git symlink for the dot-rule test.
 // secret.txt sits next to the root, where '/../secret.txt' would land without the containment check.
 const base = await mkdtemp(path.join(tmpdir(), 'viewer-check-'));
 const root = path.join(base, 'root'), outside = path.join(base, 'outside');
@@ -60,6 +65,10 @@ await writeFile(path.join(root, 'demo', '.hidden'), 'hidden');
 await symlink(path.join(job, 'model.json'), path.join(root, 'inside-link.json'));
 await symlink(path.join(outside, 'secret.txt'), path.join(root, 'outside-link.txt'));
 await symlink(outside, path.join(root, 'outside-dir'));
+await writeFile(path.join(root, 'x.html'), '<p>SYNTHETIC</p>');
+await symlink(path.join(root, '.git'), path.join(root, 'g'));
+
+try {
 
 await test('The viewer listens on 127.0.0.1 only, ignores a host option and has no wildcard bind in its source', async () => {
   assert.equal(HOST, '127.0.0.1');
@@ -79,12 +88,13 @@ await test('node viewer/serve.mjs <port> prints a loopback URL', async () => {
   const child = spawn(process.execPath, [viewerFile('serve.mjs'), '0'], {stdio: ['ignore', 'pipe', 'pipe']});
   try {
     const line = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { child.kill(); reject(new Error('serve.mjs startup timeout')); }, 5000);
       let text = '';
       child.stdout.on('data', chunk => {
         text += chunk;
-        if (text.includes('\n')) resolve(text.split('\n')[0]);
+        if (text.includes('\n')) { clearTimeout(timer); resolve(text.split('\n')[0]); }
       });
-      child.once('exit', code => reject(Error('serve.mjs exited with ' + code)));
+      child.once('exit', code => { clearTimeout(timer); reject(Error('serve.mjs exited with ' + code)); });
     });
     assert.match(line, /^Viewer listening on http:\/\/127\.0\.0\.1:\d+\/viewer\/\?job=<repository-relative job path>$/);
     const port = Number(line.match(/:(\d+)\//)[1]);
@@ -96,7 +106,13 @@ await test('node viewer/serve.mjs <port> prints a loopback URL', async () => {
 
 await test('The page, its scripts and vendored three.js are served from the repository, and HEAD has no body', async () => {
   await withViewer({}, async port => {
-    for (const target of ['/', '/viewer/', '/viewer/index.html', '/viewer/?job=demo/motherboard/synthetic-board']) {
+    // '/' and '/?job=...' redirect to /viewer/ keeping the query string.
+    for (const [target, loc] of [['/', '/viewer/'], ['/?job=demo/motherboard/synthetic-board', '/viewer/?job=demo/motherboard/synthetic-board']]) {
+      const redir = await request(port, target);
+      assert.equal(redir.status, 302, target);
+      assert.equal(redir.headers.location, loc, target);
+    }
+    for (const target of ['/viewer/', '/viewer/index.html', '/viewer/?job=demo/motherboard/synthetic-board']) {
       const page = await request(port, target);
       assert.equal(page.status, 200, target);
       assert.equal(page.headers['content-type'], 'text/html; charset=utf-8');
@@ -107,6 +123,7 @@ await test('The page, its scripts and vendored three.js are served from the repo
       assert.equal(script.status, 200, target);
       assert.equal(script.headers['content-type'], 'text/javascript; charset=utf-8');
       assert.equal(script.headers['x-content-type-options'], 'nosniff');
+      assert.equal(script.headers['cross-origin-resource-policy'], 'same-origin');
     }
     const head = await request(port, '/viewer/index.html', {method: 'HEAD'});
     assert.equal(head.status, 200);
@@ -125,13 +142,20 @@ await test('A job model.json and GLB are served byte for byte, and so is a symli
     assert.equal(descriptor.headers['content-type'], 'application/json; charset=utf-8');
     assert.equal(JSON.parse(descriptor.body.toString('utf8')).glb, 'model.glb');
     assert.ok((await request(port, '/inside-link.json')).body.equals(files['model.json']));
+    // Other .html files are served as text/plain to prevent same-origin script injection.
+    const htm = await request(port, '/x.html');
+    assert.equal(htm.status, 200);
+    assert.equal(htm.headers['content-type'], 'text/plain; charset=utf-8');
+    assert.equal(htm.headers['x-content-type-options'], 'nosniff');
+    assert.equal(htm.headers['cross-origin-resource-policy'], 'same-origin');
   });
 });
 
 await test('Traversal, encoded traversal, dot segments, bad escapes, directories and symlinks out of the root get 404', async () => {
   await withViewer({root}, async port => {
     const targets = ['/../secret.txt', '/demo/../../secret.txt', '/%2e%2e/secret.txt', '/demo/%2E%2E/%2e%2e/secret.txt', '/demo/..%2f..%2fsecret.txt', '/%2fsecret.txt', '/demo%5c..%5c..%5csecret.txt',
-      '/.git/config', '/demo/.hidden', '/./demo/motherboard/synthetic-board/model.json', '/outside-link.txt', '/outside-dir/secret.txt', '/demo/%E0%A4%A', '/demo/%00', '/demo/', '/demo/missing.glb'];
+      '/.git/config', '/demo/.hidden', '/./demo/motherboard/synthetic-board/model.json', '/outside-link.txt', '/outside-dir/secret.txt', '/demo/%E0%A4%A', '/demo/%00', '/demo/', '/demo/missing.glb',
+      '/demo%2f.hidden', '/demo%2f..%2f.git/config', '/g/config'];
     for (const target of targets) {
       const response = await request(port, target);
       assert.equal(response.status, 404, target);
@@ -200,3 +224,10 @@ await test('Viewer job paths are repository-relative, and their URLs are percent
 });
 
 console.log(passed + ' viewer tests passed; every model is generated from synthetic components.');
+
+} finally {
+  await Promise.allSettled([
+    rm(base, {recursive: true, force: true}),
+    rm(roots.root, {recursive: true, force: true}),
+  ]);
+}

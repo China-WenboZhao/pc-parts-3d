@@ -2,8 +2,9 @@
 // The relative import is the same URL as the page's import map entry for 'three', so both share one module.
 import * as THREE from '../vendor/three/build/three.module.js';
 
-// A job path is repository-relative: no leading slash, scheme, backslash or empty segment, and no segment
-// that starts with a dot. Returns the normalised path, or null. The server enforces the same rule.
+// A job path is repository-relative: no leading slash, scheme, backslash, colon, or empty segment, and no
+// segment that starts with a dot. Returns the normalised path, or null. The server independently enforces
+// the dot and encoded-slash rules on its own segment parser; jobPath adds the scheme and colon check.
 export function jobPath(value) {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim().replace(/\/+$/, '');

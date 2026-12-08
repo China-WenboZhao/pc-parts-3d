@@ -118,6 +118,7 @@ async function start() {
   const response = await fetch(href(job + '/model.json'));
   if (!response.ok) throw Error('Cannot read ' + job + '/model.json (HTTP ' + response.status + ')');
   const descriptor = await response.json();
+  if (typeof descriptor.glb !== 'string') throw Error('model.json has no glb file name');
   const glb = jobPath(job + '/' + descriptor.glb);
   if (!glb) throw Error('model.json glb must be a job-relative path');
   model = (await new GLTFLoader().loadAsync(href(glb))).scene;
