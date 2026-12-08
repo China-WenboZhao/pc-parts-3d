@@ -70,4 +70,47 @@ await test('Contactless mounts do not require electrical pin evidence',async({jo
 });
 
 await test('Sidecar source paths must stay inside the declared job',async({job,put,asset})=>{asset.sources[0].file='../outside.step';await put('asset.json',asset);assert.notEqual((await executeTool('part_verify',{job})).gates.find(g=>g.id==='references').status,'pass');});
+await test('Deleting the evidence ledger cannot clear saved findings',async({job})=>{
+ await executeTool('observation_record',defect(job));
+ await unlink(path.join(job,'evidence-ledger.jsonl'));
+ const state=JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8'));
+ const gate=(await audit(job,state)).gates.find(g=>g.id==='findings');
+ assert.equal(gate.status,'fail');
+ assert.equal(gate.integrityError,true);
+ assert.match(gate.issues[0],/deleted or truncated/);
+ assert.equal((await executeTool('part_release',{job})).released,false);
+});
+await test('Truncating the evidence ledger is detected',async({job})=>{
+ await executeTool('observation_record',defect(job));
+ await executeTool('observation_record',{...defect(job),note:'Second synthetic defect'});
+ const file=path.join(job,'evidence-ledger.jsonl'),[first]=(await readFile(file,'utf8')).split('\n');
+ await writeFile(file,first+'\n');
+ const r=await executeTool('part_next',{job});
+ assert.match(r.historyError??'',/deleted or truncated/);
+ assert.equal(r.stopModelGeneration,true);
+});
+await test('New evidence cannot be appended onto a deleted ledger',async({job})=>{
+ await executeTool('observation_record',defect(job));
+ await unlink(path.join(job,'evidence-ledger.jsonl'));
+ await assert.rejects(executeTool('observation_record',defect(job)),/refusing to append/);
+});
+await test('Jobs without a ledger anchor keep working and gain one on the next entry',async({job})=>{
+ await executeTool('observation_record',defect(job));
+ const file=path.join(job,'workflow.json'),state=JSON.parse(await readFile(file,'utf8'));
+ delete state.ledger;
+ await writeFile(file,JSON.stringify(state,null,2)+'\n');
+ assert.equal((await executeTool('part_next',{job})).totalOpenFindings,1);
+ await executeTool('part_verify',{job});
+ assert.equal(JSON.parse(await readFile(file,'utf8')).ledger?.entries,2);
+});
+await test('An anchor that lags behind the ledger is tolerated',async({job})=>{
+ const first=await executeTool('observation_record',defect(job));
+ await executeTool('observation_record',{...defect(job),note:'Second synthetic defect'});
+ const file=path.join(job,'workflow.json'),state=JSON.parse(await readFile(file,'utf8'));
+ state.ledger={entries:1,head:first.entryHash};
+ await writeFile(file,JSON.stringify(state,null,2)+'\n');
+ const r=await executeTool('part_next',{job});
+ assert.equal(r.historyError,null);
+ assert.equal(r.totalOpenFindings,2);
+});
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

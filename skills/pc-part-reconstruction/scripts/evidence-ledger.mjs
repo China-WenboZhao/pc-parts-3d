@@ -1,8 +1,28 @@
 // Persistent investigation memory. Hashes detect stale evidence; they do not authenticate a reviewer.
 import {readFile,appendFile,open,unlink} from 'node:fs/promises';
-import {confined,hash,json} from './job-files.mjs';
+import {confined,hash,json,save} from './job-files.mjs';
 const features=new Set(['type','contactGender','pinCount','pinLayout','keying','opening','position','orientation','pinout','dimensions','electrical','clearance','retention']);
 const ledgerName='evidence-ledger.jsonl';
+
+// workflow.json carries a tool-maintained anchor ({entries, head}) of the ledger.
+// The anchor is excluded from snapshot hashes, so appending evidence never makes other evidence stale.
+export function workflowDigest(bytes){
+ let state;
+ try{state=JSON.parse(bytes.toString('utf8'));}catch{return hash(bytes);}
+ if(!state||typeof state!=='object'||!Object.hasOwn(state,'ledger'))return hash(bytes);
+ const {ledger,...rest}=state;
+ return hash(JSON.stringify(rest,null,2)+'\n');
+}
+
+// A ledger may run ahead of its anchor (crash between append and anchor write) but never behind it.
+export function anchorIssues(entries,state){
+ const anchor=state?.ledger;
+ if(anchor==null)return [];
+ if(!Number.isInteger(anchor.entries)||anchor.entries<1||typeof anchor.head!=='string')return ['Evidence ledger anchor in workflow.json is malformed'];
+ if(entries.length<anchor.entries)return ['Evidence ledger has '+entries.length+' entries but its anchor records '+anchor.entries+'; history was deleted or truncated'];
+ if(entries[anchor.entries-1].entryHash!==anchor.head)return ['Evidence ledger entry '+anchor.entries+' does not match its anchor; history was replaced'];
+ return [];
+}
 export async function readLedger(root){
  let text;try{text=await readFile(await confined(root,ledgerName),'utf8');}catch(e){if(e.code==='ENOENT')return [];throw e;}
  const entries=[];let previousHash=null;
@@ -17,7 +37,7 @@ export async function readLedger(root){
 async function optionalBytes(root,file){try{return await readFile(await confined(root,file));}catch(e){if(e.code==='ENOENT')return null;throw e;}}
 export async function snapshot(root,state){
  const inputs={};
- const add=async file=>{if(file in inputs)return;const bytes=await optionalBytes(root,file);inputs[file]=bytes?hash(bytes):null;return bytes;};
+ const add=async file=>{if(file in inputs)return;const bytes=await optionalBytes(root,file);inputs[file]=bytes?(file==='workflow.json'?workflowDigest(bytes):hash(bytes)):null;return bytes;};
  await add('workflow.json');
  for(const file of Object.values(state.files??{}))await add(file);
  for(const source of state.sources??[])await add(source.file);
@@ -39,10 +59,15 @@ async function appendLocked(root,build){
  const lockFile=await confined(root,'evidence-ledger.lock',false);let lock;
  try{lock=await open(lockFile,'wx');}catch(e){if(e.code==='EEXIST')throw Error('Evidence ledger is locked; finish the other writer or investigate the interrupted writer');throw e;}
  try{
-  const entries=await readLedger(root),payload=await build(entries);
+  const entries=await readLedger(root),stateFile=await confined(root,'workflow.json');
+  const integrity=anchorIssues(entries,await json(stateFile));
+  if(integrity.length)throw Error(integrity.join('; ')+'; refusing to append');
+  const payload=await build(entries);
   const body={sequence:entries.length+1,previousHash:entries.at(-1)?.entryHash??null,type:payload.type,createdAt:new Date().toISOString(),payload:payload.data};
   const entry={...body,entryHash:hash(JSON.stringify(body))};
-  const file=await confined(root,ledgerName,false);await appendFile(file,JSON.stringify(entry)+'\n');return entry;
+  const file=await confined(root,ledgerName,false);await appendFile(file,JSON.stringify(entry)+'\n');
+  const state=await json(stateFile);state.ledger={entries:entry.sequence,head:entry.entryHash};await save(stateFile,state);
+  return entry;
  }finally{await lock.close();await unlink(lockFile);}
 }
 export async function recordObservation(root,state,input){
@@ -65,7 +90,9 @@ export async function resolveObservation(root,state,input){
 }
 async function evidenceCurrent(root,evidence){for(const e of [...(evidence?.sources??[]),...(evidence?.artifacts??[])]){const bytes=await optionalBytes(root,e.file);if(!bytes||hash(bytes)!==e.sha256)return false;}return true;}
 export async function findings(root,state){
- const entries=await readLedger(root),binding=await snapshot(root,state),items=[];
+ const entries=await readLedger(root);
+ const integrity=anchorIssues(entries,state);if(integrity.length)throw Error(integrity.join('; '));
+ const binding=await snapshot(root,state),items=[];
  for(const e of entries.filter(e=>e.type==='observation')){
   const observation=e.payload,resolution=entries.findLast(r=>r.type==='resolution'&&r.payload.findingId===observation.id)?.payload;
   const current=e.payload.binding?.sha256===binding.sha256&&await evidenceCurrent(root,observation.evidence);
