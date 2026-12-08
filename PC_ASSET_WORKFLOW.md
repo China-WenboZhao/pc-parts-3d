@@ -26,6 +26,9 @@ node skills/pc-part-reconstruction/scripts/agent-tools.mjs call part_next --job 
 
 The tool catalog exposes input schemas. For detailed calls and stopping rules, read [agent execution](skills/pc-part-reconstruction/references/agent-loop.md).
 
+## View a model
+Run `node viewer/serve.mjs 5181`, then open `http://127.0.0.1:5181/viewer/?job=<repository-relative job path>`, adding `&interface=<id>` to open on one interface. The server listens on 127.0.0.1 only and serves repository files read-only.
+
 ## Where files go
 Each part has one job directory. workflow.json declares its artifact paths; model.json declares the GLB and validation-report paths. Stored artifact/source/render paths and tool artifact-file arguments are job-relative. Job directories (job/otherJob) and CLI request files (--input) resolve from the host working directory or an absolute path. Downloaded sources default to references/. Verification results and the evidence ledger live in the job root; save the returned handoff there as workflow-handoff.json. release.json is written only after successful verification.
 

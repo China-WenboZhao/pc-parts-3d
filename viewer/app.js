@@ -1,0 +1,153 @@
+// Browser viewer for any job: /viewer/?job=<repository-relative job path>[&interface=<id>]. Reads <job>/model.json
+// for the GLB, lists interfaces from node extras and shows each interface's contacts. Uses the vendored three.js r180.
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from './model-index.js';
+
+const $ = selector => document.querySelector(selector);
+const stage = $('#stage'), canvas = $('canvas'), status = $('#status');
+
+const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: true});
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NoToneMapping;
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 0.0005, 20);
+const controls = new OrbitControls(camera, canvas);
+const environment = new RoomEnvironment(), pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(environment, 0.04).texture;
+pmrem.dispose();
+environment.dispose();
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb6c1c9, 0.9));
+const key = new THREE.DirectionalLight(0xfffaf0, 1.1);
+key.position.set(-0.3, 0.8, -0.25);
+scene.add(key);
+
+let model = null, interfaces = new Map(), selected = '', isolated = false, geometryOnly = false;
+const originals = new Map();
+const clay = new THREE.MeshStandardMaterial({color: 0xa8a9ac, roughness: 0.8, metalness: 0});
+
+const draw = () => renderer.render(scene, camera);
+controls.addEventListener('change', draw);
+function resize() {
+  renderer.setSize(stage.clientWidth, stage.clientHeight, false);
+  camera.aspect = stage.clientWidth / Math.max(stage.clientHeight, 1);
+  camera.updateProjectionMatrix();
+  draw();
+}
+new ResizeObserver(resize).observe(stage);
+
+// Orbit around an object, far enough back to fit its bounding sphere. Models are in metres.
+function frame(object) {
+  const sphere = new THREE.Box3().setFromObject(object).getBoundingSphere(new THREE.Sphere());
+  const distance = Math.max(sphere.radius, 0.002) / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.1;
+  controls.target.copy(sphere.center);
+  camera.position.copy(sphere.center).addScaledVector(new THREE.Vector3(-0.6, 0.9, 0.7).normalize(), distance);
+  camera.near = distance / 1000;
+  camera.far = distance * 100;
+  camera.updateProjectionMatrix();
+  controls.update();
+  draw();
+}
+
+function isInside(object, ancestor) {
+  for (let o = object; o; o = o.parent) if (o === ancestor) return true;
+  return false;
+}
+
+function applyVisibility() {
+  const keep = isolated && selected ? interfaces.get(selected).instance : null;
+  model.traverse(o => {
+    if (o.isMesh) o.visible = !keep || isInside(o, keep);
+  });
+  draw();
+}
+
+function setGeometryOnly(flag) {
+  geometryOnly = flag;
+  model.traverse(o => {
+    if (o.isMesh) o.material = flag ? clay : originals.get(o);
+  });
+  $('#geometry').setAttribute('aria-pressed', String(flag));
+  draw();
+}
+
+function setIsolated(flag) {
+  isolated = flag && !!selected;
+  $('#isolate').setAttribute('aria-pressed', String(isolated));
+  applyVisibility();
+}
+
+// The side panel: interface ID, component, mating role, contact count, then each contact's position and centre.
+function show(description) {
+  const info = $('#info');
+  info.replaceChildren();
+  for (const [term, value] of [['Interface', description.id], ['Component', description.component], ['Mating role', String(description.matingRole).replaceAll('_', ' ')], ['Contacts', String(description.contactCount)]]) {
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = term;
+    dd.textContent = value;
+    info.append(dt, dd);
+  }
+  const rows = description.contacts.map(c => String(c.position).padStart(4) + '  ' + c.centreMm.map(v => v.toFixed(2).padStart(9)).join(' '));
+  $('#contacts').textContent = rows.length ? ' pos       x mm      y mm      z mm\n' + rows.join('\n') : '';
+}
+
+function select(id) {
+  selected = interfaces.has(id) ? id : '';
+  $('#interfaces').value = selected;
+  $('#isolate').disabled = !selected;
+  if (!selected) {
+    isolated = false;
+    $('#isolate').setAttribute('aria-pressed', 'false');
+    $('#info').replaceChildren();
+    $('#contacts').textContent = '';
+    applyVisibility();
+    return frame(model);
+  }
+  show(describeInterface(selected, interfaces.get(selected)));
+  applyVisibility();
+  frame(interfaces.get(selected).instance);
+}
+
+async function start() {
+  const query = new URLSearchParams(location.search), job = jobPath(query.get('job'));
+  if (!job) throw Error('Open /viewer/?job=<repository-relative job path>, for example demo/motherboard/synthetic-board');
+  $('#title').textContent = job;
+  const response = await fetch(href(job + '/model.json'));
+  if (!response.ok) throw Error('Cannot read ' + job + '/model.json (HTTP ' + response.status + ')');
+  const descriptor = await response.json();
+  const glb = jobPath(job + '/' + descriptor.glb);
+  if (!glb) throw Error('model.json glb must be a job-relative path');
+  model = (await new GLTFLoader().loadAsync(href(glb))).scene;
+  scene.add(model);
+  interfaces = indexInterfaces(model);
+  model.traverse(o => {
+    if (o.isMesh) originals.set(o, o.material);
+  });
+  for (const id of interfaces.keys()) $('#interfaces').add(new Option(id, id));
+  $('#interfaces').onchange = () => select($('#interfaces').value);
+  $('#whole').onclick = () => select('');
+  $('#isolate').onclick = () => setIsolated(!isolated);
+  $('#geometry').onclick = () => setGeometryOnly(!geometryOnly);
+  let down = [0, 0];
+  canvas.onpointerdown = e => {
+    down = [e.clientX, e.clientY];
+  };
+  canvas.onpointerup = e => {
+    if (Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+    const box = canvas.getBoundingClientRect(), ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - box.x) / box.width) * 2 - 1, -((e.clientY - box.y) / box.height) * 2 + 1), camera);
+    const id = interfaceAt(ray.intersectObject(model, true).find(h => h.object.visible)?.object, interfaces);
+    if (id) select(id);
+  };
+  resize();
+  select(query.get('interface') ?? '');
+  status.textContent = descriptor.glb + ' · ' + interfaces.size + ' interfaces · ' + (descriptor.units ?? 'unknown units');
+}
+
+start().catch(e => {
+  status.textContent = e.message;
+  console.error(e);
+});
