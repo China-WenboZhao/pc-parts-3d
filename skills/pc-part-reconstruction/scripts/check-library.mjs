@@ -208,4 +208,16 @@ await test('A changed mating.mjs is loaded fresh, not from the module cache', as
   assert.equal(first.mating.expected().populated, 4);
 });
 
+await test('A missing release.json for a released component reports issues instead of throwing', async () => {
+  const {root, libraryRoot} = await createLibrary();
+  const ref = 'missing-release@1.0.0';
+  const released = fixture('fan-header@1.0.0');
+  released.component = {...released.component, id: 'missing-release', version: '1.0.0', status: 'released'};
+  const dir = await writeComponent(libraryRoot, ref, released);
+  // Do NOT write release.json, so it's missing
+  const resolved = await resolveComponent({libraryRoot}, ref);
+  assert.equal(resolved.usable, false);
+  assert.match(resolved.issues.join('; '), /release\.json is missing or unreadable/);
+});
+
 console.log(passed + ' store and library tests passed; all components and sources are synthetic.');

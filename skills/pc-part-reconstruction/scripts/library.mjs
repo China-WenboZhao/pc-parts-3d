@@ -243,8 +243,9 @@ export async function resolveComponent({libraryRoot, jobRoot = null}, ref) {
   let releaseSha256 = null;
   if (loaded.component.status !== 'released') issues.push(ref + ' is ' + loaded.component.status + '; only released components can ship');
   else {
-    issues.push(...(await releaseRecordIssues(loaded, libraryRoot)).map(i => ref + ': ' + i));
-    releaseSha256 = hash(await readFile(path.join(loaded.dir, 'release.json')));
+    const releaseIssues = await releaseRecordIssues(loaded, libraryRoot);
+    issues.push(...releaseIssues.map(i => ref + ': ' + i));
+    if (!releaseIssues.length) releaseSha256 = hash(await readFile(path.join(loaded.dir, 'release.json')));
   }
   return {...loaded, ref, id, version, origin: 'library', releaseSha256, usable: issues.length === 0, issues};
 }
