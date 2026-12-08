@@ -1,5 +1,5 @@
 // Measured checks (design spec section 7): computed from exported GLB bytes and declared inputs, with no reviewer.
-import {IDENTITY, distance, transformPoint} from './transform.mjs';
+import {IDENTITY, distance, fromTRS, multiply, quatFromAxisAngle, quatMultiply, transformPoint} from './transform.mjs';
 
 export const DEFAULT_TOLERANCE_MM = 0.01;
 
@@ -104,4 +104,56 @@ export function measureOutline({points, expected, toleranceMm}) {
     }
   }
   return {status: issues.length ? 'fail' : 'pass', issues};
+}
+
+// Rotation tolerance for frame checks: the largest allowed difference between unit axis vectors
+// (about 0.0006 degrees), above the float32 rounding of GLB transforms.
+export const AXIS_TOLERANCE = 1e-5;
+
+// Placement of an instance in the board frame (mm). Top-side parts turn about +Y; bottom-side parts are
+// flipped 180 degrees about +X first. Generators place parts the same way, with their own code.
+export function placementMatrix(placement) {
+  let rotation = quatFromAxisAngle([0, 1, 0], placement.rotationDeg);
+  if (placement.side === 'bottom') rotation = quatMultiply(rotation, quatFromAxisAngle([1, 0, 0], 180));
+  return fromTRS(placement.positionMm, rotation);
+}
+
+// Expected board-frame transform of an interface node: the placement, then the component's mating frame.
+export function interfaceFrameMatrix(placement, frame) {
+  return multiply(placementMatrix(placement), fromTRS(frame.positionMm, frame.quaternion));
+}
+
+// Compare two rigid transforms in mm: origins within toleranceMm, rotation axes within AXIS_TOLERANCE.
+export function compareFrames(actual, expected, toleranceMm, label) {
+  const issues = [];
+  const offset = distance([actual[12], actual[13], actual[14]], [expected[12], expected[13], expected[14]]);
+  if (offset > toleranceMm) issues.push(label + ' is ' + offset.toFixed(4) + ' mm from its expected position (tolerance ' + toleranceMm + ' mm)');
+  for (let column = 0; column < 3; column++) {
+    const axis = m => [m[column * 4], m[column * 4 + 1], m[column * 4 + 2]];
+    if (distance(axis(actual), axis(expected)) > AXIS_TOLERANCE) {
+      issues.push(label + ' is rotated away from its expected orientation');
+      break;
+    }
+  }
+  return issues;
+}
+
+// Rebuild check. rebuilt and current map output names to sha256 (current null when the file is missing);
+// manifestOutputs is build-manifest.json "outputs", or null when there is no readable manifest.
+// tampered is true when an output on disk no longer matches the manifest part_build wrote with it.
+export function rebuildIssues({rebuilt, current, manifestOutputs}) {
+  const issues = [];
+  let tampered = false;
+  for (const [name, digest] of Object.entries(rebuilt)) {
+    if (!current[name]) {
+      issues.push(name + ' is missing; run part_build');
+      continue;
+    }
+    if (name !== 'build-manifest.json' && manifestOutputs && manifestOutputs[name] !== current[name]) {
+      tampered = true;
+      issues.push(name + ' does not match its hash in build-manifest.json; it was changed outside part_build');
+    }
+    if (current[name] !== digest) issues.push('Regenerating ' + name + ' gives different bytes than the current file; run part_build');
+  }
+  return {issues, tampered};
 }

@@ -7,6 +7,9 @@ import {repoRoot} from './roots.mjs';
 import {openStore} from './store.mjs';
 import {hash, json} from './job-files.mjs';
 import {JUDGMENTS, componentDigest, renderGolden, releaseComponent, loadComponent, librarySources, componentSources} from './library.mjs';
+import {runWorkflow} from './workflow.mjs';
+import {updateWorkflow} from './evidence-ledger.mjs';
+import {syntheticPng} from './test-fidelity-fixture.mjs';
 
 export const SYNTHETIC_SOURCE = {id: 'synthetic-header-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC header drawing (test fixture, not real hardware)', locator: 'Synthetic sheet 1', license: 'redistributable'};
 const lib = 'lib:' + SYNTHETIC_SOURCE.id;
@@ -200,4 +203,42 @@ export async function fixtureComponents({libraryRoot, storeRoot}, refs = Object.
     components.set(ref, {...loaded, ref, releaseSha256: null, sources: [...entries].map(([sourceId, entry]) => ({...entry, id: sourceId}))});
   }
   return components;
+}
+
+// Bytes for each SYNTHETIC receipt: a text stand-in for the manual and labelled synthetic PNGs for the photos.
+const receiptBytes = receipt => (receipt.kind === 'manufacturer_photo' ? syntheticPng(32, 32, receipt.id) : Buffer.from('SYNTHETIC ' + receipt.id + ' for software tests; not real hardware'));
+
+// A SYNTHETIC build job under jobsRoot/motherboard/: initialised and with its receipts attached through the
+// workflow, part.json written, and workflow.json build.generator set. Nothing is built yet.
+export async function createBuildJob({jobsRoot}, {part = syntheticPart()} = {}) {
+  await mkdir(path.join(jobsRoot, 'motherboard'), {recursive: true});
+  const job = await mkdtemp(path.join(jobsRoot, 'motherboard', 'synthetic-board-'));
+  await runWorkflow('init', job, {kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC test board'});
+  await mkdir(path.join(job, 'references'));
+  for (const receipt of SYNTHETIC_RECEIPTS) {
+    await writeFile(path.join(job, receipt.file), receiptBytes(receipt));
+    await runWorkflow('attach-source', job, {id: receipt.id, kind: receipt.kind, file: receipt.file, locator: receipt.locator, view: receipt.view ?? undefined});
+  }
+  await writeFile(path.join(job, 'part.json'), JSON.stringify(part, null, 2) + '\n');
+  await updateWorkflow(job, state => {
+    state.build = {generator: 'motherboard'};
+  });
+  return job;
+}
+
+// Replace the JSON chunk of a GLB and keep its BIN chunk, for tamper tests.
+export function rewriteGlb(bytes, edit) {
+  const jsonLength = bytes.readUInt32LE(12);
+  const gltf = JSON.parse(bytes.subarray(20, 20 + jsonLength).toString('utf8'));
+  edit(gltf);
+  let text = Buffer.from(JSON.stringify(gltf));
+  text = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
+  const rest = bytes.subarray(20 + jsonLength);
+  const header = Buffer.alloc(20);
+  header.writeUInt32LE(0x46546c67, 0);
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(20 + text.length + rest.length, 8);
+  header.writeUInt32LE(text.length, 12);
+  header.writeUInt32LE(0x4e4f534a, 16);
+  return Buffer.concat([header, text, rest]);
 }

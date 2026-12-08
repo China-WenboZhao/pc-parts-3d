@@ -1,12 +1,19 @@
 // Generator, build and part_build tests. Every part, component and source here is synthetic.
 import assert from 'node:assert/strict';
+import {readFile, writeFile, access, unlink} from 'node:fs/promises';
+import path from 'node:path';
 import {validateAsset} from './asset-contract.mjs';
 import {contactEvidence} from './model-evidence.mjs';
 import {readGeometry, bounds} from './glb-reader.mjs';
-import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS} from './test-library-fixture.mjs';
+import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, releaseFixtures, createBuildJob, rewriteGlb, writeComponent} from './test-library-fixture.mjs';
 import {validatePart} from '../../../generators/shared/part.mjs';
 import {placementQuaternion} from '../../../generators/shared/assemble.mjs';
 import {generate, generator} from '../../../generators/motherboard/generate.mjs';
+import {resolveRoots} from './roots.mjs';
+import {deprecateComponent} from './library.mjs';
+import {BUILD_OUTPUTS, buildGates, generateJob} from './build-job.mjs';
+import {placementMatrix} from './measured-checks.mjs';
+import {fromTRS, quatFromAxisAngle, quatMultiply} from './transform.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -130,6 +137,138 @@ await test('A pinout override must cover exactly the populated positions', async
   const part = syntheticPart();
   part.instances[0].pinout.pop();
   await assert.rejects(build(part), /JHDR1: pinout must cover exactly the populated positions 1,2,3,4,5,6,7,8,9,10/);
+});
+
+const released = resolveRoots(await createLibrary());
+await releaseFixtures(released);
+const stateOf = async job => JSON.parse(await readFile(path.join(job, 'workflow.json'), 'utf8'));
+const writeOutputs = async (job, files) => {
+  for (const [name, bytes] of Object.entries(files)) await writeFile(path.join(job, name), bytes);
+};
+const gatesOf = async (job, roots = released) => buildGates(job, await stateOf(job), roots);
+const statuses = result => result.gates.map(g => g.id + ':' + g.status);
+const issuesOf = (result, id) => result.gates.find(g => g.id === id).issues.join('; ');
+// A job built and written the way part_build will write it (Task 11).
+const builtJob = async (roots = released, options) => {
+  const job = await createBuildJob(roots, options);
+  await writeOutputs(job, (await generateJob(job, await stateOf(job), roots)).files);
+  return job;
+};
+const editGlb = async (job, edit) => {
+  const file = path.join(job, 'model.glb');
+  await writeFile(file, rewriteGlb(await readFile(file), edit));
+};
+
+await test('The measured placement agrees with the generator placement for every side and rotation', async () => {
+  for (const side of ['top', 'bottom']) for (const rotationDeg of [0, 33, 90, 180, 270]) {
+    const placement = {positionMm: [1, 2, 3], rotationDeg, side};
+    near(placementMatrix(placement), fromTRS([1, 2, 3], placementQuaternion(placement).toArray()), 1e-12);
+  }
+});
+
+await test('A built job with released components passes its library, measured and rebuild gates', async () => {
+  const job = await createBuildJob(released);
+  const {files} = await generateJob(job, await stateOf(job), released);
+  assert.deepEqual(Object.keys(files), BUILD_OUTPUTS);
+  await writeOutputs(job, files);
+  const result = await gatesOf(job);
+  assert.deepEqual(statuses(result), ['library:pass', 'measured:pass', 'rebuild:pass'], JSON.stringify(result.gates));
+  const both = {contacts: 'pass', frames: 'pass'};
+  assert.deepEqual(result.measured, {JHDR1: both, FAN1: both, MH1: both, MH2: both});
+  const manifest = JSON.parse(files['build-manifest.json']);
+  assert.ok(manifest.components.every(c => /^[0-9a-f]{64}$/.test(c.releaseSha256)));
+  assert.deepEqual(manifest.sources.map(s => s.id), ['manual', 'front', 'side']);
+});
+
+await test('A part may pin a candidate component: it builds and writes outputs, and only the library gate fails', async () => {
+  const partial = resolveRoots(await createLibrary());
+  await releaseFixtures(partial, ['fan-header@1.0.0', 'mount-hole@1.0.0']);
+  const job = await builtJob(partial);
+  for (const name of BUILD_OUTPUTS) await access(path.join(job, name));
+  const manifest = JSON.parse(await readFile(path.join(job, 'build-manifest.json'), 'utf8'));
+  assert.equal(manifest.components.find(c => c.ref === 'pin-header@1.0.0').releaseSha256, null);
+  const result = await gatesOf(job, partial);
+  assert.deepEqual(statuses(result), ['library:fail', 'measured:pass', 'rebuild:pass']);
+  assert.equal(issuesOf(result, 'library'), 'pin-header@1.0.0 is candidate; only released components can ship');
+  await deprecateComponent(partial, 'fan-header@1.0.0', 'SYNTHETIC superseded');
+  assert.match(issuesOf(await gatesOf(job, partial), 'library'), /fan-header@1\.0\.0 is deprecated; only released components can ship/);
+});
+
+await test('A job-local component is refused by name, and every build gate reports why', async () => {
+  const part = syntheticPart();
+  part.instances[1].component = 'local-fan@1.0.0';
+  const job = await createBuildJob(released, {part});
+  const local = structuredClone(FIXTURE_COMPONENTS['fan-header@1.0.0']);
+  local.component = {...local.component, id: 'local-fan', status: 'draft'};
+  await writeComponent(job, 'local-fan@1.0.0', local);
+  const refusal = /Cannot build local-fan@1\.0\.0: it is a job-local component; promote it to library\/components to build/;
+  await assert.rejects(generateJob(job, await stateOf(job), released), refusal);
+  const result = await gatesOf(job);
+  assert.deepEqual(statuses(result), ['library:fail', 'measured:fail', 'rebuild:fail']);
+  for (const gate of result.gates) assert.match(gate.issues[0], refusal);
+});
+
+await test('Moving a contact in model.glb fails the measured gate and is an integrity error', async () => {
+  const job = await builtJob();
+  await editGlb(job, gltf => {
+    const pin = gltf.nodes.find(n => n.name === 'JHDR1/pin3');
+    pin.translation = (pin.translation ?? [0, 0, 0]).map((v, axis) => (axis === 0 ? v + 0.0005 : v));
+  });
+  const result = await gatesOf(job);
+  assert.deepEqual(statuses(result), ['library:pass', 'measured:fail', 'rebuild:fail']);
+  assert.match(issuesOf(result, 'measured'), /JHDR1 contacts: Contact 3 is 0\.5000 mm from its grid cell/);
+  assert.deepEqual(result.measured.JHDR1, {contacts: 'fail', frames: 'pass'});
+  assert.equal(result.gates[2].integrityError, true);
+  assert.match(issuesOf(result, 'rebuild'), /model\.glb does not match its hash in build-manifest\.json; it was changed outside part_build/);
+});
+
+await test('A rotated interface node or a moved asset.json frame fails the frames check', async () => {
+  const job = await builtJob();
+  const glb = await readFile(path.join(job, 'model.glb'));
+  await editGlb(job, gltf => {
+    const node = gltf.nodes.find(n => n.name === 'interface:FAN1');
+    node.rotation = quatMultiply(node.rotation ?? [0, 0, 0, 1], quatFromAxisAngle([0, 1, 0], 1));
+  });
+  let result = await gatesOf(job);
+  assert.match(issuesOf(result, 'measured'), /FAN1 frame: interface:FAN1 is rotated away from its expected orientation/);
+  assert.deepEqual(result.measured.FAN1, {contacts: 'pass', frames: 'fail'});
+  await writeFile(path.join(job, 'model.glb'), glb);
+  const asset = JSON.parse(await readFile(path.join(job, 'asset.json'), 'utf8'));
+  asset.interfaces.find(i => i.id === 'FAN1').frame.positionMm[0] += 1;
+  await writeFile(path.join(job, 'asset.json'), JSON.stringify(asset, null, 2) + '\n');
+  result = await gatesOf(job);
+  assert.equal(issuesOf(result, 'measured'), 'FAN1 frame: asset.json frame is 1.0000 mm from its expected position (tolerance 0.01 mm)');
+  assert.equal(result.gates[2].integrityError, true);
+  assert.match(issuesOf(result, 'rebuild'), /asset\.json does not match its hash in build-manifest\.json/);
+});
+
+await test('Editing part.json without part_build fails only the rebuild gate, as stale rather than tampered', async () => {
+  const job = await builtJob();
+  const part = JSON.parse(await readFile(path.join(job, 'part.json'), 'utf8'));
+  part.instances[1].label = 'SYNTHETIC relabelled fan header';
+  await writeFile(path.join(job, 'part.json'), JSON.stringify(part, null, 2) + '\n');
+  const result = await gatesOf(job);
+  assert.deepEqual(statuses(result), ['library:pass', 'measured:pass', 'rebuild:fail']);
+  assert.equal(result.gates[2].integrityError, undefined);
+  const issues = result.gates[2].issues;
+  assert.equal(issues[0], 'part.json changed after the last part_build; run part_build');
+  assert.ok(issues.includes('Regenerating asset.json gives different bytes than the current file; run part_build'), issues.join('; '));
+});
+
+await test('Missing outputs, a bad generator name and invalid params are reported by the gates, never thrown', async () => {
+  const job = await builtJob();
+  await unlink(path.join(job, 'model.glb'));
+  let result = await gatesOf(job);
+  assert.equal(issuesOf(result, 'measured'), 'model.glb is missing; run part_build');
+  assert.match(issuesOf(result, 'rebuild'), /model\.glb is missing; run part_build/);
+  const state = await stateOf(job);
+  result = await buildGates(job, {...state, build: {generator: '../motherboard'}}, released);
+  assert.deepEqual(result.gates.map(g => g.issues[0]), Array(3).fill('workflow.json build.generator must name a generator directory'));
+  const part = JSON.parse(await readFile(path.join(job, 'part.json'), 'utf8'));
+  part.instances[0].params = {rows: 3, cols: 5};
+  await writeFile(path.join(job, 'part.json'), JSON.stringify(part, null, 2) + '\n');
+  await assert.rejects(generateJob(job, state, released), /part\.json params are invalid: JHDR1: Param rows must be one of 1, 2/);
+  assert.match(issuesOf(await gatesOf(job), 'library'), /part\.json params are invalid/);
 });
 
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');
