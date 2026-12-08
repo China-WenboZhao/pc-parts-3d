@@ -56,6 +56,7 @@ export async function audit(root,state){
  add('semantics',contract.valid?'pass':'fail',contract.errors,'Correct per-interface contact gender, positions/populated count, rows/columns, missing/keyed positions, pin-1 view, pin functions and electrical ratings');
  let gltf=null,glbHash=null;const modelIssues=[];
  try{if(!model?.value.glb)throw Error('Model descriptor/GLB missing');const b=await readFile(await confined(root,model.value.glb));glbHash=hash(b);gltf=parseGlb(b);
+ if(!(state.revisions??[]).some(r=>r.modelSha256===glbHash))modelIssues.push('Current GLB is not a recorded model revision; call model_revision with the specific repair');
  const names=new Set((gltf.nodes??[]).map(n=>n.name));
  for(const i of a.interfaces)if(!names.has(i.nodeName))modelIssues.push('Missing annotated mating node: '+i.id);
  if(model.value.units!=='metres')modelIssues.push('GLB metre scale has not been recorded/checked');
