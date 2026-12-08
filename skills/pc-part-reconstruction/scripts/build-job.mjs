@@ -14,7 +14,7 @@ import {updateWorkflow} from './evidence-ledger.mjs';
 
 export const PART_FILE = 'part.json';
 export const BUILD_OUTPUTS = ['model.glb', 'asset.json', 'inventory.json', 'model.json', 'build-manifest.json'];
-const GENERATOR_ID = /^[a-z0-9][a-z0-9-]*$/;
+export const GENERATOR_ID = /^[a-z0-9][a-z0-9-]*$/;
 
 // generators/<id>/generate.mjs must export generator {id, version} and generate(input).
 export async function loadGenerator(generatorsRoot, id) {
@@ -171,6 +171,7 @@ export async function partBuild(root, roots, {reason}) {
   root = path.resolve(root);
   const state = await json(await confined(root, 'workflow.json'));
   if (!state.build?.generator) throw Error('This job has no build.generator; part_build runs only for generated jobs');
+  if (state.target !== 'tiered') throw Error('part_build runs only for target tiered');
   const {files, resolved} = await generateJob(root, state, roots);
   const modelSha256 = hash(files['model.glb']);
   return updateWorkflow(root, async current => {
@@ -180,6 +181,7 @@ export async function partBuild(root, roots, {reason}) {
     if (isNew && current.revisions.length >= current.maxModelRevisions) {
       throw Error('Revision budget exhausted (' + current.revisions.length + ' of ' + current.maxModelRevisions + '); nothing was written. Acquire evidence, request review, or call budget_extend with a reason');
     }
+    // An interrupted write loop leaves outputs the rebuild gate reports as changed outside part_build; re-running part_build rewrites them.
     const written = [];
     for (const name of BUILD_OUTPUTS) {
       const before = await currentBytes(root, name);
@@ -212,6 +214,7 @@ export async function partRender(root, {interfaces = null} = {}) {
   root = path.resolve(root);
   const state = await json(await confined(root, 'workflow.json'));
   if (!state.build?.generator) throw Error('This job has no build.generator; part_render runs only for generated jobs');
+  if (state.target !== 'tiered') throw Error('part_render runs only for target tiered');
   let glb;
   try {
     glb = await readFile(await confined(root, 'model.glb'));

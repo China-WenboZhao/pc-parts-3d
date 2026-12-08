@@ -83,6 +83,8 @@ await test('The generated contract validates and every interface has its tagged 
     assert.deepEqual(evidence.issues, [], i.id);
   }
   assert.deepEqual(asset.interfaces.map(i => i.id + ':' + i.contacts.populated.value), ['JHDR1:10', 'FAN1:4', 'MH1:0', 'MH2:0']);
+  const nodeNames = (geometry.gltf.nodes ?? []).map(n => n.name);
+  assert.equal(new Set(nodeNames).size, nodeNames.length, 'Generated GLB has duplicate node names: ' + nodeNames.filter((n, i) => nodeNames.indexOf(n) !== i).join(', '));
 });
 
 await test('Evidence tiers map to contract states, and generic component geometry is never verified', async () => {
@@ -376,6 +378,16 @@ await test('model_revision refuses generated jobs, and part_build refuses jobs w
   await assert.rejects(runBuild(job), /This job has no build\.generator; part_build runs only for generated jobs/);
 });
 
+await test('Switching a built job target to visual_reference fails configuration, part_build and part_render', async () => {
+  const job = await createBuildJob(released);
+  await runBuild(job);
+  await updateWorkflow(job, state => { state.target = 'visual_reference'; });
+  const report = await audit(job, await stateOf(job), released);
+  assert.match(report.gates[0].issues.join('; '), /build is only for target tiered; a generated job cannot change its target/);
+  await assert.rejects(runBuild(job), /part_build runs only for target tiered/);
+  await assert.rejects(executeTool('part_render', {job}), /part_render runs only for target tiered/);
+});
+
 await test('The CLI refuses a job-local component with exit 1, naming it', async () => {
   const part = syntheticPart();
   part.instances[1].component = 'local-fan@1.0.0';
@@ -503,6 +515,12 @@ await test('A hand-edited generated output needs review, and changed part.json m
   assert.equal(report.status, 'needs_review');
   assert.equal(gateOf(report, 'rebuild').integrityError, true);
   assert.equal(report.next, 'Run part_build; never edit generated outputs by hand');
+  // A rebuild integrityError does not stop model generation: re-running part_build fixes it.
+  const nextResult = await executeTool('part_next', {job}, {roots: released});
+  assert.equal(nextResult.stopModelGeneration, false);
+  assert.match(nextResult.next, /Run part_build/);
+  await runBuild(job);
+  assert.equal(gateOf(await gatesOf(job), 'rebuild').status, 'pass');
 });
 
 await test('Library sources count as receipts only while their store bytes are intact', async () => {

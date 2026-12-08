@@ -2,14 +2,14 @@
 // Agent-driven workflow coordinator. It verifies artifacts/evidence; it does not call an AI service.
 import {readFile,writeFile,mkdir,stat} from 'node:fs/promises';
 import {confined,hash,json,save,isMain} from './job-files.mjs';
-import {ledgerGate,snapshot,readLedger,updateWorkflow} from './evidence-ledger.mjs';
+import {openFindings,findingsGate,snapshot,readLedger,updateWorkflow} from './evidence-ledger.mjs';
 import path from 'node:path';
 import {validateAsset} from './asset-contract.mjs';
 import {parseGlb,contactEvidence} from './model-evidence.mjs';
 import {fidelityGates} from './fidelity-gates.mjs';
 import {imageInfo} from './image-info.mjs';
 import {resolveRoots} from './roots.mjs';
-import {tieredConfigurationIssues,tieredInit,libraryReceiptIds,tieredReviewGate,tieredFindingsGate,tieredGates,tieredUnbuilt} from './tiered-gates.mjs';
+import {tieredConfigurationIssues,tieredInit,libraryReceiptIds,tieredReviewGate,blocksRelease,tieredGates,tieredUnbuilt} from './tiered-gates.mjs';
 const kinds=new Set(['motherboard','memory','gpu','fan','cooler','psu','case','cable']);
 function configurationIssues(state) {
  const issues=[];
@@ -17,6 +17,7 @@ function configurationIssues(state) {
  if(!kinds.has(state?.part?.kind)||typeof state?.part?.model!=='string'||!state.part.model.trim())issues.push('Exact part kind and model required');
  if(!['dimensioned','visual_reference','tiered'].includes(state?.target))issues.push('Unsupported quality target');
  else if(state.target==='tiered')issues.push(...tieredConfigurationIssues(state));
+ else if(state.build!==undefined)issues.push('build is only for target tiered; a generated job cannot change its target');
  if(!Number.isInteger(state?.maxModelRevisions)||state.maxModelRevisions<1)issues.push('Positive integer revision budget required');
  if(!Array.isArray(state?.sources)||!Array.isArray(state?.revisions))issues.push('Source receipts and revisions must be arrays');
  for(const key of ['asset','inventory','model','review','knowledge'])if(typeof state?.files?.[key]!=='string'||!state.files[key])issues.push('Missing artifact path: '+key);
@@ -95,8 +96,8 @@ export async function audit(root,state,roots=resolveRoots()){
  if(knowledge?.value.assetId!==a.assetId)knowledgeIssues.push('Knowledge base belongs to a different asset');
  add('knowledge',knowledgeIssues.length?'fail':'pass',knowledgeIssues,'Extract source-backed facts such as DDR generation, lane sharing and limits; preserve conditions and unknowns; do not turn labels into fit guarantees');
  gates.push(...(await fidelityGates(root,a,model?.value,review?.value,gltf,receiptIds,glbHash,state.part.kind)).filter(g=>!tiered||g.id==='appearance'));
- const savedFindings=tiered?await tieredFindingsGate(root,state):await ledgerGate(root,state);gates.push(savedFindings);
- const tiering=tiered?await tieredGates({root,state,roots,asset:a,review:q,gltf,glbHash,assetSha:asset.sha,gates}):null;if(tiering)gates.push(...tiering.gates);
+ const memory=await openFindings(root,state);gates.push(findingsGate(memory,tiered?blocksRelease:null));
+ const tiering=tiered?await tieredGates({root,state,roots,asset:a,review:q,gltf,glbHash,assetSha:asset.sha,gates,open:memory.open}):null;if(tiering)gates.push(...tiering.gates);
  const attempts=(state.revisions??[]).length,ready=gates.every(g=>g.status==='pass'),missingPrecision=!targetVisual&&dimensionIssues.length>0,loopExhausted=attempts>=state.maxModelRevisions&&gates.some(g=>['model','review','appearance','socket_geometry','measured'].includes(g.id)&&g.status!=='pass'),integrityGate=gates.find(g=>g.integrityError);
  const nextGate=gates.find(g=>g.status!=='pass');
  return {ready,status:ready?'ready':integrityGate?'needs_review':loopExhausted?'needs_review':missingPrecision?'needs_evidence':'needs_work',target:state.target,gates,modelSha256:glbHash,assetSha256:asset.sha,modelRevisions:attempts,maxModelRevisions:state.maxModelRevisions,...(tiering?{tiers:tiering.tiers}:{}),next:integrityGate?integrityGate.action:loopExhausted?'Revision budget reached: request review or new evidence; do not keep regenerating':nextGate?.action??'Package verified artifacts',independentWork:missingPrecision?['Build or improve provisional visual geometry with estimated labels','Extract supported knowledge facts','Resolve connector genders, counts and pinout tables without inventing dimensions']:[]};
