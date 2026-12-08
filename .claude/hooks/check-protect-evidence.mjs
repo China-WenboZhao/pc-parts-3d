@@ -38,4 +38,11 @@ test('Reading with stderr merged into stdout is allowed',()=>assert.equal(bash('
 test('An arrow function in a read-only one-liner is allowed',()=>assert.equal(bash('node -e "const f=x=>x" poc/A/release.json'),false));
 test('Appending to an unrelated file that mentions a protected name is allowed',()=>assert.equal(bash('echo note >> notes.md # about release.json'),false));
 test('Appending to the ledger is blocked',()=>assert.equal(bash('printf x >> poc/A/evidence-ledger.jsonl'),true));
+test('Redirects to a partly quoted protected path are blocked',()=>{
+ assert.equal(bash('echo {} > "$JOB"/release.json'),true);
+ assert.equal(bash("printf x >> 'poc/A/'evidence-ledger.jsonl"),true);
+ assert.equal(bash('echo {} > "${D}"/RELEASE.json'),true);
+});
+test('Redirects into a command substitution naming a protected file are blocked',()=>assert.equal(bash('echo {} > $(echo poc/A/release.json)'),true));
+test('Renaming the workflow.json ledger key is blocked',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/poc/A/workflow.json',old_string:'ledger": {',new_string:'xledger": {'}}).block,true));
 console.log(passed+' evidence-protection hook tests passed');

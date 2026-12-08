@@ -14,14 +14,16 @@ const protectedNames=/release\.json|evidence-ledger\.(jsonl|lock)|calibration\.j
 const workflowFile=/(^|[\/\\])workflow\.json$/i;
 // Shell text that contains '>' without writing a file: fd duplication (2>&1), redirects to /dev/null, and => / >= operators.
 const harmlessRedirects=/\d*>&\d+|\d*>>?\s*\/dev\/null|=>|>=/g;
-// The target token of a > / >> / >| / >& redirect, quoted or bare.
-const redirectTarget=/>[>|&]?\s*("[^"]*"|'[^']*'|[^\s;&|<>()]+)/g;
+// The target word of a > / >> / >| / >& redirect: quoted and bare segments joined together, e.g. "$JOB"/release.json.
+const redirectTarget=/>[>|&]?\s*((?:"[^"]*"|'[^']*'|[^\s;&|<>()"'])+)/g;
+// A target built by command substitution, $(...) or `...`, cannot be read from its text.
+const substitutedTarget=/>[>|&]?\s*(\$\(|`)/;
 const writeTokens=/\brm\b|\bmv\b|\bcp\b|\btee\b|\btruncate\b|\bdd\b|\bsed\s+(-\w+\s+)*-\w*i|\bperl\s+-\w*i|writeFile|appendFile|unlink|rmSync|renameSync|copyFile|createWriteStream|\bgit\s+(checkout|restore|rm|mv)\b/;
 
 function workflowDecision(tool,input){
  if(tool==='Write')return {block:true,reason:'workflow.json is tool-managed; do not rewrite it whole. Use the PC-part tools, or Edit for targeted fixes to other fields.'};
  const texts=[input.old_string,input.new_string,...(Array.isArray(input.edits)?input.edits:[]).flatMap(e=>[e?.old_string,e?.new_string])];
- if(texts.some(t=>typeof t==='string'&&t.includes('"ledger"')))return {block:true,reason:'The ledger anchor in workflow.json is written only by the PC-part tools. Never edit or remove it; a lost ledger must be restored by the user.'};
+ if(texts.some(t=>typeof t==='string'&&t.includes('ledger"')))return {block:true,reason:'The ledger anchor in workflow.json is written only by the PC-part tools. Never edit or remove it; a lost ledger must be restored by the user.'};
  return {block:false};
 }
 
@@ -29,7 +31,7 @@ function workflowDecision(tool,input){
 function shellWritesEvidence(command){
  if(!protectedNames.test(command))return false;
  const text=command.replace(harmlessRedirects,' ');
- return [...text.matchAll(redirectTarget)].some(m=>protectedNames.test(m[1]))||writeTokens.test(text);
+ return substitutedTarget.test(text)||[...text.matchAll(redirectTarget)].some(m=>protectedNames.test(m[1]))||writeTokens.test(text);
 }
 
 export function decide(event){
