@@ -2,9 +2,8 @@
 // Domain tools for Claude Code / Codex. The coding agent owns the reasoning loop.
 import path from 'node:path';
 import {readFile} from 'node:fs/promises';
-import {fileURLToPath} from 'node:url';
 import {audit,runWorkflow,releaseStatus} from './workflow.mjs';
-import {confined,json,save} from './job-files.mjs';
+import {confined,json,save,isMain} from './job-files.mjs';
 import {findings,recordObservation,resolveObservation,recordVerification,snapshot,extendBudget} from './evidence-ledger.mjs';
 import {assessMating,validateAsset} from './asset-contract.mjs';
 import {parseGlb,contactEvidence} from './model-evidence.mjs';
@@ -105,7 +104,7 @@ export async function executeTool(name,input){
  };
 
 }
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+if(isMain(import.meta.url)){
  try{
   const [command,name,...argv]=process.argv.slice(2);
   if(command==='list')console.log(JSON.stringify({tools:toolDefinitions},null,2));

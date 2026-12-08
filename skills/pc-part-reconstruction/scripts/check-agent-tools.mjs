@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,readFile,unlink,access} from 'node:fs/promises';
+import {mkdtemp,writeFile,readFile,unlink,access,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -9,7 +9,7 @@ import {audit,runWorkflow} from './workflow.mjs';
 import {prepareFidelity,syntheticPng} from './test-fidelity-fixture.mjs';
 import {validateAsset} from './asset-contract.mjs';
 import {hash} from './job-files.mjs';
-import {findings,readLedger} from './evidence-ledger.mjs';
+import {findings,readLedger,recordVerification} from './evidence-ledger.mjs';
 const cli=fileURLToPath(new URL('./agent-tools.mjs',import.meta.url)),oldCli=fileURLToPath(new URL('./workflow.mjs',import.meta.url));
 async function fixture(){
  const job=await mkdtemp(path.join(tmpdir(),'pc-agent-tools-test-')),put=async(n,v)=>writeFile(path.join(job,n),JSON.stringify(v)),field=value=>({value,status:'verified',sourceIds:['cad']});
@@ -38,6 +38,7 @@ await test('A silent revision-budget increase fails integrity',async({job})=>{
  const gate=(await audit(job,current)).gates.find(g=>g.id==='findings');
  assert.equal(gate.integrityError,true);
  assert.match(gate.issues[0],/exceeds the logged budget 3/);
+ assert.match(gate.issues[0],/restore maxModelRevisions to 3, then call budget_extend with a reason/);
 });
 await test('Removing recorded model revisions fails integrity',async({job})=>{
  await executeTool('part_verify',{job});
@@ -106,6 +107,7 @@ await test('Deleting the evidence ledger cannot clear saved findings',async({job
  assert.equal(gate.status,'fail');
  assert.equal(gate.integrityError,true);
  assert.match(gate.issues[0],/deleted or truncated/);
+ assert.match(gate.action,/never edit or remove the workflow.json ledger anchor; a lost ledger must be restored by the user/);
  assert.equal((await executeTool('part_release',{job})).released,false);
 });
 await test('Truncating the evidence ledger is detected',async({job})=>{
@@ -162,5 +164,74 @@ await test('Changed inputs after release are reported as stale',async({job})=>{
  assert.equal(r.current,false);
  assert.ok(r.changedFiles.includes('render.png'));
  assert.equal((await executeTool('part_next',{job})).release.current,false);
+});
+await test('CLIs still run through a symlinked directory',async()=>{
+ const linked=path.join(await mkdtemp(path.join(tmpdir(),'pc-cli-link-')),'scripts');
+ await symlink(path.dirname(cli),linked,'dir');
+ const run=(file,...args)=>{try{return {status:0,out:execFileSync(process.execPath,[path.join(linked,file),...args],{encoding:'utf8',stdio:'pipe'})};}catch(e){return {status:e.status,out:e.stdout+e.stderr};}};
+ assert.equal(JSON.parse(run('agent-tools.mjs','list').out).tools.length,15);
+ assert.match(run('workflow.mjs').out,/Commands:/);
+ const contract=run('asset-contract.mjs');
+ assert.equal(contract.status,2);
+ assert.match(contract.out,/Usage/);
+});
+const lockLedger=job=>writeFile(path.join(job,'evidence-ledger.lock'),'test writer');
+await test('A held ledger lock stops model_revision without changing workflow.json',async({job})=>{
+ const file=path.join(job,'model.glb'),bytes=await readFile(file),g=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
+ g.asset.generator='Synthetic second revision';
+ await writeGlb(file,g);
+ const before=await readFile(path.join(job,'workflow.json'),'utf8');
+ await lockLedger(job);
+ await assert.rejects(executeTool('model_revision',{job,reason:'Synthetic repair'}),/locked/);
+ assert.equal(await readFile(path.join(job,'workflow.json'),'utf8'),before);
+});
+await test('A held ledger lock stops source_attach without changing workflow.json',async({job})=>{
+ await writeFile(path.join(job,'manual.pdf'),'%PDF SYNTHETIC manual');
+ const before=await readFile(path.join(job,'workflow.json'),'utf8');
+ await lockLedger(job);
+ await assert.rejects(executeTool('source_attach',{job,id:'manual',kind:'manufacturer_manual',file:'manual.pdf',locator:'Synthetic page 1'}),/locked/);
+ assert.equal(await readFile(path.join(job,'workflow.json'),'utf8'),before);
+});
+await test('Verification logs the on-disk budget and revision count, not a stale caller state',async({job,state})=>{
+ const stale={...state,maxModelRevisions:9,revisions:[...state.revisions,{modelSha256:'stale'}]};
+ await recordVerification(job,stale,await audit(job,state));
+ const logged=(await readLedger(job)).at(-1).payload;
+ assert.equal(logged.revisionCount,1);
+ assert.equal(logged.maxModelRevisions,3);
+});
+await test('budget_extend saves the new budget and a matching anchor together',async({job})=>{
+ await executeTool('part_verify',{job});
+ await executeTool('budget_extend',{job,additional:1,reason:'Synthetic reviewer approved one more attempt'});
+ const current=JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8')),last=(await readLedger(job)).at(-1);
+ assert.equal(last.type,'budget');
+ assert.equal(current.maxModelRevisions,4);
+ assert.deepEqual(current.ledger,{entries:last.sequence,head:last.entryHash});
+});
+await test('budget_extend refuses a budget that is not a positive integer',async({job})=>{
+ const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
+ current.maxModelRevisions='3';
+ await writeFile(file,JSON.stringify(current,null,2)+'\n');
+ await assert.rejects(executeTool('budget_extend',{job,additional:1,reason:'Synthetic reviewer approved one more attempt'}),/positive integer/);
+ assert.equal((await readLedger(job)).length,0);
+});
+await test('A malformed ledger anchor fails integrity',async({job})=>{
+ await executeTool('observation_record',defect(job));
+ const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
+ current.ledger={entries:0,head:5};
+ await writeFile(file,JSON.stringify(current,null,2)+'\n');
+ const gate=(await audit(job,current)).gates.find(g=>g.id==='findings');
+ assert.equal(gate.integrityError,true);
+ assert.match(gate.issues.join(' '),/malformed/);
+});
+await test('A same-length replacement ledger does not match its anchor',async({job})=>{
+ await executeTool('observation_record',defect(job));
+ const other=await fixture();
+ await executeTool('observation_record',{...defect(other.job),note:'A different synthetic defect in another job'});
+ await writeFile(path.join(job,'evidence-ledger.jsonl'),await readFile(path.join(other.job,'evidence-ledger.jsonl')));
+ assert.equal((await readLedger(job)).length,1);
+ const state=JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8'));
+ const gate=(await audit(job,state)).gates.find(g=>g.id==='findings');
+ assert.equal(gate.integrityError,true);
+ assert.match(gate.issues.join(' '),/does not match its anchor/);
 });
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

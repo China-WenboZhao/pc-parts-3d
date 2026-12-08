@@ -1,10 +1,26 @@
-import {readFile,writeFile,stat} from 'node:fs/promises';
+import {readFile,writeFile,rename,rm,stat} from 'node:fs/promises';
 import {realpathSync} from 'node:fs';
 import path from 'node:path';
-import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {createHash,randomUUID} from 'node:crypto';
 export const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 export const json = async file => JSON.parse(await readFile(file,'utf8'));
-export const save = async (file,value) => writeFile(file,JSON.stringify(value,null,2)+'\n');
+
+// Write a sibling temp file, then rename it over the target, so readers never see a half-written file.
+export async function save(file,value){
+ const temp=file+'.'+randomUUID()+'.tmp';
+ try{
+  await writeFile(temp,JSON.stringify(value,null,2)+'\n',{flag:'wx'});
+  await rename(temp,file);
+ }catch(e){await rm(temp,{force:true});throw e;}
+}
+
+// True when the module at moduleUrl is the script node was started with.
+// Compares real paths: node reports import.meta.url with symlinks resolved, but argv[1] as typed.
+export function isMain(moduleUrl){
+ if(!process.argv[1])return false;
+ try{return realpathSync(process.argv[1])===realpathSync(fileURLToPath(moduleUrl));}catch{return false;}
+}
 export async function confined(root,relative,mustExist=true){
  if(typeof relative!=='string'||!relative||path.isAbsolute(relative))throw Error('Use a relative artifact path inside the job');
  root=path.resolve(root);const file=path.resolve(root,relative);

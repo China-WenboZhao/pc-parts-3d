@@ -30,7 +30,7 @@ export function budgetIssues(entries,state){
  const budgets=entries.filter(e=>e.type==='budget');
  const baseline=entries.find(e=>e.type==='verification'&&Number.isInteger(e.payload?.maxModelRevisions));
  const allowed=budgets.length?budgets.at(-1).payload.to:baseline?.payload.maxModelRevisions;
- if(Number.isInteger(allowed)&&state?.maxModelRevisions>allowed)issues.push('Revision budget '+state.maxModelRevisions+' exceeds the logged budget '+allowed+'; extend it with budget_extend and a reason');
+ if(Number.isInteger(allowed)&&state?.maxModelRevisions>allowed)issues.push('Revision budget '+state.maxModelRevisions+' exceeds the logged budget '+allowed+'; restore maxModelRevisions to '+allowed+', then call budget_extend with a reason');
  const logged=entries.map(e=>e.payload?.revisionCount).filter(Number.isInteger);
  const recorded=logged.length?Math.max(...logged):0,current=(state?.revisions??[]).length;
  if(current<recorded)issues.push('Recorded model revisions were removed ('+current+' now, '+recorded+' logged)');
@@ -68,20 +68,41 @@ async function evidenceFiles(root,state,sourceIds=[],artifactFiles=[],required=f
  const artifacts=[];for(const file of artifactFiles){const bytes=await readFile(await confined(root,file));artifacts.push({file,sha256:hash(bytes)});}
  return {sources,artifacts};
 }
-async function appendLocked(root,build){
+// One lock guards both the ledger and workflow.json, so tool writers never overwrite each other's updates.
+// A held lock fails fast: a concurrent caller gets an error instead of silently losing data.
+export async function withLedgerLock(root,fn){
  const lockFile=await confined(root,'evidence-ledger.lock',false);let lock;
  try{lock=await open(lockFile,'wx');}catch(e){if(e.code==='EEXIST')throw Error('Evidence ledger is locked; finish the other writer or investigate the interrupted writer');throw e;}
- try{
-  const entries=await readLedger(root),stateFile=await confined(root,'workflow.json');
-  const integrity=anchorIssues(entries,await json(stateFile));
+ try{return await fn();}
+ finally{await lock.close();await unlink(lockFile);}
+}
+
+// Under the lock, read workflow.json fresh from disk, let mutate change it, and save it.
+// mutate may throw to refuse the change; its return value is passed back to the caller.
+export async function updateWorkflow(root,mutate){
+ return withLedgerLock(root,async()=>{
+  const stateFile=await confined(root,'workflow.json'),state=await json(stateFile);
+  const result=await mutate(state);
+  await save(stateFile,state);
+  return result;
+ });
+}
+
+// build(entries, state) receives the on-disk ledger and workflow.json and returns {type, data, mutate?}.
+// The optional mutate(state) is saved together with the new anchor, in one write.
+async function appendLocked(root,build){
+ return withLedgerLock(root,async()=>{
+  const entries=await readLedger(root),stateFile=await confined(root,'workflow.json'),state=await json(stateFile);
+  const integrity=anchorIssues(entries,state);
   if(integrity.length)throw Error(integrity.join('; ')+'; refusing to append');
-  const payload=await build(entries);
+  const payload=await build(entries,state);
   const body={sequence:entries.length+1,previousHash:entries.at(-1)?.entryHash??null,type:payload.type,createdAt:new Date().toISOString(),payload:payload.data};
   const entry={...body,entryHash:hash(JSON.stringify(body))};
   const file=await confined(root,ledgerName,false);await appendFile(file,JSON.stringify(entry)+'\n');
-  const state=await json(stateFile);state.ledger={entries:entry.sequence,head:entry.entryHash};await save(stateFile,state);
+  payload.mutate?.(state);
+  state.ledger={entries:entry.sequence,head:entry.entryHash};await save(stateFile,state);
   return entry;
- }finally{await lock.close();await unlink(lockFile);}
+ });
 }
 export async function recordObservation(root,state,input){
  if(!features.has(input.feature))throw Error('Choose a socket feature: '+[...features].join(', '));
@@ -116,22 +137,24 @@ export async function findings(root,state){
 }
 export async function ledgerGate(root,state){
  try{const memory=await findings(root,state),open=memory.items.filter(i=>i.blocking);return {id:'findings',status:open.length?'fail':'pass',issues:open.map(i=>i.id+': '+i.interfaceId+'/'+i.feature+' '+i.verdict+' — '+i.note+(i.resolution?' (resolution stale)':'')),action:'Correct or gather evidence for each saved finding, then resolve it with cited sources and current artifacts; re-run verification'};}
- catch(e){return {id:'findings',status:'fail',integrityError:true,issues:[e.message],action:'Repair invalid/missing evidence or ledger integrity; do not discard investigation history to force release'};}
+ catch(e){return {id:'findings',status:'fail',integrityError:true,issues:[e.message],action:'Repair invalid/missing evidence or ledger integrity; do not discard investigation history to force release; never edit or remove the workflow.json ledger anchor; a lost ledger must be restored by the user'};}
 }
+// The logged budget and revision count come from the on-disk state, which a caller's copy may lag behind.
 export async function recordVerification(root,state,report){
  const binding=await snapshot(root,state);
- return appendLocked(root,()=>({type:'verification',data:{binding,status:report.status,ready:report.ready,maxModelRevisions:state.maxModelRevisions,revisionCount:(state.revisions??[]).length,gates:report.gates.map(g=>({id:g.id,status:g.status,issues:g.issues})),note:'Software checks and recorded reviews only; no physical certification or universal fit guarantee'}}));
+ return appendLocked(root,(entries,current)=>({type:'verification',data:{binding,status:report.status,ready:report.ready,maxModelRevisions:current.maxModelRevisions,revisionCount:(current.revisions??[]).length,gates:report.gates.map(g=>({id:g.id,status:g.status,issues:g.issues})),note:'Software checks and recorded reviews only; no physical certification or universal fit guarantee'}}));
 }
 
 export async function extendBudget(root,input){
  if(!Number.isInteger(input.additional)||input.additional<1||input.additional>10)throw Error('additional must be an integer from 1 to 10');
  if(typeof input.reason!=='string'||!input.reason.trim())throw Error('Explain why more model revisions are justified');
- const stateFile=await confined(root,'workflow.json');
- const entry=await appendLocked(root,async entries=>{
-  const current=await json(stateFile),issues=budgetIssues(entries,current);
+ const entry=await appendLocked(root,(entries,current)=>{
+  const from=current.maxModelRevisions;
+  if(!Number.isInteger(from)||from<1)throw Error('maxModelRevisions in workflow.json must be a positive integer before it can be extended');
+  const issues=budgetIssues(entries,current);
   if(issues.length)throw Error(issues.join('; ')+'; repair the budget before extending it');
-  return {type:'budget',data:{from:current.maxModelRevisions,to:current.maxModelRevisions+input.additional,reason:input.reason,revisionCount:(current.revisions??[]).length}};
+  const to=from+input.additional;
+  return {type:'budget',data:{from,to,reason:input.reason,revisionCount:(current.revisions??[]).length},mutate:state=>{state.maxModelRevisions=to;}};
  });
- const current=await json(stateFile);current.maxModelRevisions=entry.payload.to;await save(stateFile,current);
  return {extended:true,from:entry.payload.from,to:entry.payload.to,sequence:entry.sequence,note:'Changing workflow.json reopens existing resolutions; resolve findings after extending'};
 }

@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 // Agent-driven workflow coordinator. It verifies artifacts/evidence; it does not call an AI service.
 import {readFile,writeFile,mkdir,stat} from 'node:fs/promises';
-import {fileURLToPath} from 'node:url';
-import {confined,hash,json,save} from './job-files.mjs';
-import {ledgerGate,snapshot,readLedger} from './evidence-ledger.mjs';
+import {confined,hash,json,save,isMain} from './job-files.mjs';
+import {ledgerGate,snapshot,readLedger,updateWorkflow} from './evidence-ledger.mjs';
 import path from 'node:path';
 import {validateAsset} from './asset-contract.mjs';
 import {parseGlb,contactEvidence} from './model-evidence.mjs';
@@ -107,6 +106,16 @@ export async function releaseStatus(root,state){
  if(receipt.evidenceLedgerHead&&!entries.some(e=>e.entryHash===receipt.evidenceLedgerHead))problems.push('Evidence ledger no longer contains the release head');
  return {present:true,current:problems.length===0,releasedAt:receipt.releasedAt,qualityTarget:receipt.qualityTarget,changedFiles,problems};
 }
+// Source IDs are permanent receipts: a new source never replaces an existing one.
+function assertNewSource(state,id){
+ if(state.sources.some(s=>s.id===id))throw Error('Source ID already exists; preserve provenance instead of overwriting');
+}
+// A model revision must fit the budget and change the GLB.
+function assertNewRevision(state,modelSha256){
+ if(state.revisions.length>=state.maxModelRevisions)throw Error('Revision budget exhausted; acquire evidence or request review');
+ if(!modelSha256)throw Error('No model to record');
+ if(state.revisions.some(r=>r.modelSha256===modelSha256))throw Error('Same model hash is not a new revision');
+}
 export async function runWorkflow(command,jobArg,opts={}){
  if(!command||!jobArg)throw Error('Command and job path required');
  const root=path.resolve(jobArg),statePath=path.join(root,'workflow.json');
@@ -122,21 +131,37 @@ export async function runWorkflow(command,jobArg,opts={}){
  const state=await json(await confined(root,'workflow.json'));
  if(command==='fetch'||command==='attach-source'){
   if(!opts.id||!/^[a-z0-9][a-z0-9_-]*$/i.test(opts.id)||!opts.kind||!opts.locator)throw Error('--id, --kind and --locator required');
-  if(state.sources.some(s=>s.id===opts.id))throw Error('Source ID already exists; preserve provenance instead of overwriting');
+  assertNewSource(state,opts.id);
   let file,bytes,url=opts.url??null;
-  if(command==='fetch'){const u=new URL(url);if(u.protocol!=='https:')throw Error('Fetch requires HTTPS');const response=await fetch(u,{signal:AbortSignal.timeout(45000)});if(!response.ok)throw Error('Download HTTP '+response.status);const chunks=[];let total=0;for await(const chunk of response.body){total+=chunk.length;if(total>100*1024*1024)throw Error('Source exceeds 100 MiB limit');chunks.push(chunk);}bytes=Buffer.concat(chunks);if(!bytes.length)throw Error('Empty source');await mkdir(path.join(root,'references'),{recursive:true});let ext=path.extname(u.pathname);if(!/^\.[a-z0-9]{1,7}$/i.test(ext))ext=bytes.subarray(0,4).toString()==='%PDF'?'.pdf':bytes.subarray(0,4).toString('hex')==='89504e47'?'.png':'.bin';if(ext.toLowerCase()==='.pdf'&&bytes.subarray(0,4).toString()!=='%PDF')throw Error('PDF URL returned non-PDF bytes');if(opts.kind==='manufacturer_photo'&&!(bytes.subarray(0,4).toString('hex')==='89504e47'||bytes.subarray(0,2).toString('hex')==='ffd8'||bytes.subarray(8,12).toString()==='WEBP'))throw Error('Photo source did not return PNG/JPEG/WebP bytes');file='references/'+opts.id+ext;await writeFile(await confined(root,file,false),bytes,{flag:'wx'});}
+  if(command==='fetch'){const u=new URL(url);if(u.protocol!=='https:')throw Error('Fetch requires HTTPS');const response=await fetch(u,{signal:AbortSignal.timeout(45000)});if(!response.ok)throw Error('Download HTTP '+response.status);const chunks=[];let total=0;for await(const chunk of response.body){total+=chunk.length;if(total>100*1024*1024)throw Error('Source exceeds 100 MiB limit');chunks.push(chunk);}bytes=Buffer.concat(chunks);if(!bytes.length)throw Error('Empty source');await mkdir(path.join(root,'references'),{recursive:true});let ext=path.extname(u.pathname);if(!/^\.[a-z0-9]{1,7}$/i.test(ext))ext=bytes.subarray(0,4).toString()==='%PDF'?'.pdf':bytes.subarray(0,4).toString('hex')==='89504e47'?'.png':'.bin';if(ext.toLowerCase()==='.pdf'&&bytes.subarray(0,4).toString()!=='%PDF')throw Error('PDF URL returned non-PDF bytes');if(opts.kind==='manufacturer_photo'&&!(bytes.subarray(0,4).toString('hex')==='89504e47'||bytes.subarray(0,2).toString('hex')==='ffd8'||bytes.subarray(8,12).toString()==='WEBP'))throw Error('Photo source did not return PNG/JPEG/WebP bytes');file='references/'+opts.id+ext;}
   else{file=opts.file;bytes=await readFile(await confined(root,file));}
   const receipt={id:opts.id,kind:opts.kind,file,url,locator:opts.locator,view:opts.view??null,sha256:hash(bytes),bytes:bytes.length,retrievedAt:new Date().toISOString()};
-  state.sources.push(receipt);await save(await confined(root,'workflow.json',false),state);return receipt;
+  // The download or read ran unlocked; re-check the ID against the on-disk state before saving the receipt.
+  await updateWorkflow(root,async current=>{
+   assertNewSource(current,opts.id);
+   if(command==='fetch')await writeFile(await confined(root,file,false),bytes,{flag:'wx'});
+   current.sources.push(receipt);
+  });
+  return receipt;
  }
  let beforeRelease=null;if(command==='release'){try{beforeRelease={binding:await snapshot(root,state),head:(await readLedger(root)).at(-1)?.entryHash??null};}catch(e){return {released:false,status:'needs_review',next:e.message};}}
  const report=await audit(root,state);
  if(command==='check'||command==='next'){await save(await confined(root,'workflow-report.json',false),report);return command==='next'?{status:report.status,next:report.next,independentWork:report.independentWork,gates:report.gates.map(g=>({id:g.id,status:g.status,issueCount:g.issues.length,examples:g.issues.slice(0,3)}))}:report;}
- if(command==='record-revision'){if(state.revisions.length>=state.maxModelRevisions)throw Error('Revision budget exhausted; acquire evidence or request review');if(!report.modelSha256)throw Error('No model to record');if(state.revisions.some(r=>r.modelSha256===report.modelSha256))throw Error('Same model hash is not a new revision');state.revisions.push({modelSha256:report.modelSha256,assetSha256:report.assetSha256,reason:opts.reason??'Model generation/revision',recordedAt:new Date().toISOString()});await save(await confined(root,'workflow.json',false),state);return {recorded:true,revision:state.revisions.length,modelSha256:report.modelSha256};}
+ if(command==='record-revision'){
+  assertNewRevision(state,report.modelSha256);
+  const revision={modelSha256:report.modelSha256,assetSha256:report.assetSha256,reason:opts.reason??'Model generation/revision',recordedAt:new Date().toISOString()};
+  // The audit ran unlocked on an earlier read; re-check the budget and hash against the on-disk state.
+  const count=await updateWorkflow(root,current=>{
+   assertNewRevision(current,revision.modelSha256);
+   current.revisions.push(revision);
+   return current.revisions.length;
+  });
+  return {recorded:true,revision:count,modelSha256:report.modelSha256};
+ }
  if(command==='release'){if(!report.ready)return {released:false,status:report.status,next:report.next};const binding=await snapshot(root,state),ledgerHead=(await readLedger(root)).at(-1)?.entryHash??null;if(binding.sha256!==beforeRelease.binding.sha256||ledgerHead!==beforeRelease.head)return {released:false,status:'needs_review',next:'Job inputs changed during release verification; retry against stable artifacts'};const receipt={releasedAt:new Date().toISOString(),qualityTarget:state.target,inputSha256:binding.sha256,inputs:binding.files,evidenceLedgerHead:ledgerHead,modelSha256:report.modelSha256,assetSha256:report.assetSha256,files:state.files,note:state.target==='dimensioned'?'Declared evidence and review gates passed; no universal fit claim':'Visual reference only; estimated geometry is not assembly-ready'};await save(await confined(root,'release.json',false),receipt);return {released:true,...receipt};}
  throw Error('Unknown command');
 }
-if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+if(isMain(import.meta.url)){
  const argv=process.argv.slice(2),command=argv.shift(),job=argv.shift(),opts={};
  if(!command||!job)console.log('Commands: init, fetch, attach-source, check, next, record-revision, release, batch. See references/workflow.md.');
  else {try{for(let n=0;n<argv.length;n+=2){if(!argv[n].startsWith('--')||argv[n+1]===undefined)throw Error('Options require --key value');opts[argv[n].slice(2)]=argv[n+1];}const result=await runWorkflow(command,job,opts);console.log(JSON.stringify(result,null,2));if(result?.released===false)process.exitCode=2;}catch(e){console.error(e.message);process.exitCode=1;}}

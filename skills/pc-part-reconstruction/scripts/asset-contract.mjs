@@ -1,6 +1,6 @@
 import {checkRawMeasurement} from './measurements.mjs';
 import {readFile} from 'node:fs/promises';
-import {pathToFileURL} from 'node:url';
+import {isMain} from './job-files.mjs';
 const states=new Set(['verified','nominal','estimated','unknown']);
 const preciseKinds=new Set(['manufacturer_drawing','manufacturer_cad','physical_measurement']);
 const domains=['mechanical','electrical','firmware','clearance'];
@@ -89,4 +89,4 @@ export function assessMating(a,idA,b,idB){
  }
  const s=Object.values(result.domains).map(v=>v.status);result.status=s.includes('incompatible')?'incompatible':s.every(v=>v==='compatible')?'compatible':'unknown';result.reasons=Object.entries(result.domains).filter(([,v])=>v.status!=='compatible').map(([d,v])=>d+': '+v.reasons.join('; '));return result;
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const files=process.argv.slice(2);if(!files.length){console.error('Usage: node asset-contract.mjs asset.json');process.exitCode=2;}for(const f of files){try{const r=validateAsset(JSON.parse(await readFile(f,'utf8')));console.log(JSON.stringify({file:f,...r},null,2));if(!r.valid)process.exitCode=1;}catch(e){console.error(e.message);process.exitCode=1;}}}
+if(isMain(import.meta.url)){const files=process.argv.slice(2);if(!files.length){console.error('Usage: node asset-contract.mjs asset.json');process.exitCode=2;}for(const f of files){try{const r=validateAsset(JSON.parse(await readFile(f,'utf8')));console.log(JSON.stringify({file:f,...r},null,2));if(!r.valid)process.exitCode=1;}catch(e){console.error(e.message);process.exitCode=1;}}}

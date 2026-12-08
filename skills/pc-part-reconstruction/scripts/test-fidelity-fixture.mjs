@@ -1,4 +1,4 @@
-// Synthetic software fixture only: these bytes are not images or physical evidence.
+// Synthetic software fixture only: these files are synthetic test images, not physical evidence.
 import {readFile,writeFile} from 'node:fs/promises';import path from 'node:path';import {deflateSync} from 'node:zlib';import {hash} from './job-files.mjs';
 const crcTable=Array.from({length:256},(_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0;});
 function crc32(buf){let c=0xffffffff;for(const b of buf)c=crcTable[(c^b)&0xff]^(c>>>8);return (c^0xffffffff)>>>0;}
