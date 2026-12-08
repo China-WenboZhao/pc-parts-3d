@@ -219,8 +219,15 @@ export async function releaseRecordIssues(loaded, libraryRoot) {
   const files = (await listFiles(loaded.dir)).filter(f => f !== 'component.json' && f !== 'release.json');
   for (const file of files) if (record.files?.[file] !== hash(await readFile(path.join(loaded.dir, file)))) issues.push(file + ' changed or was added since release');
   for (const file of Object.keys(record.files ?? {})) if (!files.includes(file)) issues.push(file + ' was removed since release');
-  if (canonicalJson(record.kernel) !== canonicalJson(await kernelHashes(libraryRoot))) issues.push('library/kernel changed since release; release a new component version');
+  const kernel = await kernelHashes(libraryRoot), recorded = Object.entries(record.kernel ?? {}), changed = recorded.filter(([f, d]) => kernel[f] !== d).map(([f]) => f);
+  if (!recorded.length || changed.length) issues.push('library/kernel changed since release (' + (changed.join(', ') || 'no kernel record') + '); release a new component version');
   if (record.threeRevision !== THREE.REVISION) issues.push('three.js r' + THREE.REVISION + ' differs from r' + record.threeRevision + ' used at release');
+  let sourceIndex = {sources: []};
+  try { sourceIndex = await json(path.join(libraryRoot, 'sources', 'index.json')); } catch {}
+  for (const s of record.sources ?? []) {
+    const entry = (sourceIndex.sources ?? []).find(e => 'lib:' + e.id === s.id);
+    if (!entry || entry.sha256 !== s.sha256 || entry.license !== s.license) issues.push('Library source ' + s.id + ' changed since release; release a new component version');
+  }
   return issues;
 }
 

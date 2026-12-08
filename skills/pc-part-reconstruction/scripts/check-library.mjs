@@ -1,13 +1,13 @@
 // Store and component library tests. Every component and source here is synthetic test data in temp directories.
 import assert from 'node:assert/strict';
-import {mkdtemp, readFile, writeFile, readdir, mkdir} from 'node:fs/promises';
+import {mkdtemp, readFile, writeFile, readdir, mkdir, symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {hash} from './job-files.mjs';
 import {openStore} from './store.mjs';
 import {repoRoot, resolveRoots} from './roots.mjs';
-import {parseRef, canonicalJson, componentDigest, componentSources, validateParams, paramCombos, validateComponent, scanMatingSource, validateExpected, loadComponent, resolveComponent, goldenTest, MAX_PARAM_COMBOS} from './library.mjs';
+import {parseRef, canonicalJson, componentDigest, componentSources, validateParams, paramCombos, validateComponent, scanMatingSource, validateExpected, loadComponent, resolveComponent, goldenTest, MAX_PARAM_COMBOS, releaseRecordIssues} from './library.mjs';
 import {FIXTURE_COMPONENTS, createLibrary, writeComponent} from './test-library-fixture.mjs';
 import {THREE} from '../../../library/kernel/geometry.mjs';
 import {renderGolden, effectiveVerdict, releaseComponent, deprecateComponent, libraryImpact} from './library.mjs';
@@ -409,6 +409,45 @@ await test('library_impact lists jobs pinning a version and jobs on other versio
     pinned: [{job: 'motherboard/board-a', componentSha256: 'a'.repeat(64)}],
     otherVersions: [{job: 'motherboard/board-b', ref: 'fan-header@0.9.0'}]
   });
+});
+
+await test('An added kernel file keeps the version usable; a changed recorded file does not', async () => {
+  const {libraryRoot, storeRoot} = await createLibrary();
+  await releaseFixtures({libraryRoot, storeRoot}, ['fan-header@1.0.0']);
+  const loaded = await loadComponent(componentDir(libraryRoot, 'fan-header@1.0.0'));
+  // Create a temp root with a real (editable) copy of kernel and vendor beside library.
+  const tmpRoot = await mkdtemp(path.join(tmpdir(), 'pc-kernel-copy-test-'));
+  const newLibraryRoot = path.join(tmpRoot, 'library');
+  const kernelDir = path.join(newLibraryRoot, 'kernel');
+  await mkdir(kernelDir, {recursive: true});
+  await mkdir(path.join(newLibraryRoot, 'sources'), {recursive: true});
+  for (const file of await readdir(path.join(repoRoot, 'library', 'kernel'))) {
+    await writeFile(path.join(kernelDir, file), await readFile(path.join(repoRoot, 'library', 'kernel', file)));
+  }
+  await writeFile(path.join(newLibraryRoot, 'sources', 'index.json'), await readFile(path.join(libraryRoot, 'sources', 'index.json')));
+  await symlink(path.join(repoRoot, 'vendor'), path.join(tmpRoot, 'vendor'), 'dir');
+  // Adding a new kernel file: the recorded hashes are unchanged, so no issue.
+  await writeFile(path.join(kernelDir, 'extra-synthetic.mjs'), '// SYNTHETIC extra kernel file for test');
+  assert.deepEqual(await releaseRecordIssues(loaded, newLibraryRoot), []);
+  // Changing a recorded kernel file: its hash differs from the release record.
+  await writeFile(path.join(kernelDir, 'geometry.mjs'), '// SYNTHETIC modified geometry');
+  const issues = await releaseRecordIssues(loaded, newLibraryRoot);
+  assert.match(issues.join('; '), /library\/kernel changed since release.*geometry\.mjs/);
+});
+
+await test('A changed sources index entry makes a released version unusable', async () => {
+  const {libraryRoot, storeRoot} = await createLibrary();
+  await releaseFixtures({libraryRoot, storeRoot}, ['fan-header@1.0.0']);
+  // Confirm usable before the change.
+  assert.equal((await resolveComponent({libraryRoot}, 'fan-header@1.0.0')).usable, true);
+  // Re-point the index entry to a different sha256.
+  const indexFile = path.join(libraryRoot, 'sources', 'index.json');
+  const index = JSON.parse(await readFile(indexFile, 'utf8'));
+  index.sources[0] = {...index.sources[0], sha256: '0'.repeat(64)};
+  await writeFile(indexFile, JSON.stringify(index, null, 2) + '\n');
+  const resolved = await resolveComponent({libraryRoot}, 'fan-header@1.0.0');
+  assert.equal(resolved.usable, false);
+  assert.match(resolved.issues.join('; '), /Library source lib:synthetic-header-drawing changed since release/);
 });
 
 console.log(passed + ' store and library tests passed; all components and sources are synthetic.');
