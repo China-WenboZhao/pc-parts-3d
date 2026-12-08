@@ -129,6 +129,7 @@ export async function runWorkflow(command,jobArg,opts={}){
  }
  if(command==='batch'){const jobs=await json(path.resolve(jobArg));const results=[];for(const j of jobs){try{const r=path.resolve(path.dirname(path.resolve(jobArg)),j),s=await json(path.join(r,'workflow.json')),a=await audit(r,s);results.push({job:j,status:a.status,ready:a.ready,next:a.next});}catch(e){results.push({job:j,status:'invalid',error:e.message});}}return results;}
  const state=await json(await confined(root,'workflow.json'));
+ if(command==='record-revision'&&state.build)throw Error('This job is generated; part_build records its model revisions');
  if(command==='fetch'||command==='attach-source'){
   if(!opts.id||!/^[a-z0-9][a-z0-9_-]*$/i.test(opts.id)||!opts.kind||!opts.locator)throw Error('--id, --kind and --locator required');
   assertNewSource(state,opts.id);

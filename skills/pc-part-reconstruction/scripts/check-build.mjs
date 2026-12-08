@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import {readFile, writeFile, access, unlink} from 'node:fs/promises';
 import path from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {validateAsset} from './asset-contract.mjs';
 import {contactEvidence} from './model-evidence.mjs';
 import {readGeometry, bounds} from './glb-reader.mjs';
@@ -14,6 +16,10 @@ import {deprecateComponent} from './library.mjs';
 import {BUILD_OUTPUTS, buildGates, generateJob} from './build-job.mjs';
 import {placementMatrix} from './measured-checks.mjs';
 import {fromTRS, quatFromAxisAngle, quatMultiply} from './transform.mjs';
+import {executeTool} from './agent-tools.mjs';
+import {hash} from './job-files.mjs';
+import {imageInfo} from './image-info.mjs';
+import {updateWorkflow} from './evidence-ledger.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -269,6 +275,121 @@ await test('Missing outputs, a bad generator name and invalid params are reporte
   await writeFile(path.join(job, 'part.json'), JSON.stringify(part, null, 2) + '\n');
   await assert.rejects(generateJob(job, state, released), /part\.json params are invalid: JHDR1: Param rows must be one of 1, 2/);
   assert.match(issuesOf(await gatesOf(job), 'library'), /part\.json params are invalid/);
+});
+
+const runBuild = (job, reason = 'SYNTHETIC build', roots = released) => executeTool('part_build', {job, reason}, {roots});
+const hashOf = async (job, name) => hash(await readFile(path.join(job, name)));
+const movePart = async (job, id, dx) => {
+  const part = JSON.parse(await readFile(path.join(job, 'part.json'), 'utf8'));
+  part.instances.find(i => i.id === id).placement.positionMm[0] += dx;
+  await writeFile(path.join(job, 'part.json'), JSON.stringify(part, null, 2) + '\n');
+};
+
+await test('part_build writes the outputs and records one model revision; an identical rebuild records none', async () => {
+  const job = await createBuildJob(released);
+  const first = await runBuild(job, 'SYNTHETIC first build');
+  assert.equal(first.built, true);
+  assert.deepEqual(first.written, BUILD_OUTPUTS);
+  assert.equal(first.revision, 1);
+  assert.deepEqual(first.libraryIssues, []);
+  const [revision] = (await stateOf(job)).revisions;
+  assert.equal(revision.modelSha256, await hashOf(job, 'model.glb'));
+  assert.equal(revision.buildManifestSha256, await hashOf(job, 'build-manifest.json'));
+  assert.equal(revision.reason, 'SYNTHETIC first build');
+  const again = await runBuild(job);
+  assert.deepEqual([again.written, again.revision], [[], null]);
+  assert.equal((await stateOf(job)).revisions.length, 1);
+  assert.deepEqual(statuses(await gatesOf(job)), ['library:pass', 'measured:pass', 'rebuild:pass']);
+});
+
+await test('A part.json change that leaves the GLB unchanged writes outputs without a revision', async () => {
+  const job = await createBuildJob(released);
+  await runBuild(job);
+  const part = JSON.parse(await readFile(path.join(job, 'part.json'), 'utf8'));
+  part.instances[1].label = 'SYNTHETIC relabelled fan header';
+  await writeFile(path.join(job, 'part.json'), JSON.stringify(part, null, 2) + '\n');
+  const result = await runBuild(job);
+  assert.deepEqual(result.written, ['asset.json', 'build-manifest.json']);
+  assert.equal(result.revision, null);
+  assert.deepEqual(statuses(await gatesOf(job)), ['library:pass', 'measured:pass', 'rebuild:pass']);
+});
+
+await test('A new GLB needs revision budget; when it is exhausted nothing is written until budget_extend', async () => {
+  const job = await createBuildJob(released);
+  await runBuild(job);
+  await movePart(job, 'FAN1', 1);
+  assert.equal((await runBuild(job)).revision, 2);
+  await movePart(job, 'FAN1', 1);
+  assert.equal((await runBuild(job)).revision, 3);
+  const before = await hashOf(job, 'model.glb');
+  await movePart(job, 'FAN1', 1);
+  await assert.rejects(runBuild(job), /Revision budget exhausted \(3 of 3\); nothing was written/);
+  assert.equal(await hashOf(job, 'model.glb'), before);
+  assert.equal((await stateOf(job)).revisions.length, 3);
+  assert.match(issuesOf(await gatesOf(job), 'rebuild'), /part\.json changed after the last part_build/);
+  await executeTool('budget_extend', {job, additional: 1, reason: 'SYNTHETIC reviewer asked for one more placement fix'});
+  const extended = await runBuild(job);
+  assert.equal(extended.revision, 4);
+  assert.notEqual(await hashOf(job, 'model.glb'), before);
+});
+
+await test('part_build builds a candidate pin for inspection and says why release stays blocked', async () => {
+  const partial = resolveRoots(await createLibrary());
+  await releaseFixtures(partial, ['fan-header@1.0.0', 'mount-hole@1.0.0']);
+  const job = await createBuildJob(partial);
+  const result = await runBuild(job, 'SYNTHETIC inspect a candidate', partial);
+  assert.deepEqual(result.written, BUILD_OUTPUTS);
+  assert.deepEqual(result.libraryIssues, ['pin-header@1.0.0 is candidate; only released components can ship']);
+  assert.match(result.next, /^Built for inspection; release stays blocked/);
+});
+
+await test('part_render writes three deterministic close-ups per interface with renderer metadata', async () => {
+  const job = await createBuildJob(released);
+  await runBuild(job);
+  const {modelSha256, captures} = await executeTool('part_render', {job});
+  assert.equal(modelSha256, await hashOf(job, 'model.glb'));
+  assert.deepEqual(captures.map(c => c.interfaceId + ':' + c.mode).slice(0, 3), ['JHDR1:mating_face', 'JHDR1:oblique', 'JHDR1:geometry_only']);
+  assert.equal(captures.length, 12);
+  for (const c of captures) {
+    assert.equal(await hashOf(job, c.renderFile), c.renderSha256);
+    assert.deepEqual(imageInfo(await readFile(path.join(job, c.renderFile))), {format: 'png', width: 384, height: 384});
+    assert.deepEqual(c.renderer.viewport, [384, 384]);
+    assert.equal(c.framing, 'interface');
+  }
+  assert.ok(captures.find(c => c.interfaceId === 'JHDR1' && c.mode === 'mating_face').interfacePixels >= 128);
+  const again = await executeTool('part_render', {job, interfaces: ['FAN1']});
+  assert.deepEqual(again.captures, captures.filter(c => c.interfaceId === 'FAN1'));
+  await assert.rejects(executeTool('part_render', {job, interfaces: ['NOPE']}), /model\.glb has no interface NOPE/);
+});
+
+await test('model_revision refuses generated jobs, and part_build refuses jobs without a generator', async () => {
+  const job = await createBuildJob(released);
+  await runBuild(job);
+  await assert.rejects(executeTool('model_revision', {job, reason: 'SYNTHETIC manual revision'}), /This job is generated; part_build records its model revisions/);
+  await updateWorkflow(job, state => {
+    delete state.build;
+  });
+  await assert.rejects(runBuild(job), /This job has no build\.generator; part_build runs only for generated jobs/);
+});
+
+await test('The CLI refuses a job-local component with exit 1, naming it', async () => {
+  const part = syntheticPart();
+  part.instances[1].component = 'local-fan@1.0.0';
+  const job = await createBuildJob(released, {part});
+  const local = structuredClone(FIXTURE_COMPONENTS['fan-header@1.0.0']);
+  local.component = {...local.component, id: 'local-fan', status: 'draft'};
+  await writeComponent(job, 'local-fan@1.0.0', local);
+  const cli = fileURLToPath(new URL('./agent-tools.mjs', import.meta.url));
+  let status = 0, out = '';
+  try {
+    execFileSync(process.execPath, [cli, 'call', 'part_build', '--input', '-'], {input: JSON.stringify({job, reason: 'SYNTHETIC'}), encoding: 'utf8', stdio: 'pipe'});
+  } catch (e) {
+    status = e.status;
+    out = e.stdout;
+  }
+  assert.equal(status, 1);
+  assert.equal(JSON.parse(out).error, 'Cannot build local-fan@1.0.0: it is a job-local component; promote it to library/components to build');
+  for (const name of BUILD_OUTPUTS) await assert.rejects(access(path.join(job, name)));
 });
 
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

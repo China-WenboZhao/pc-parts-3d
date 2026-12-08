@@ -2,13 +2,15 @@
 // A part may pin draft or candidate library components. They are built, so the model can be inspected, but the
 // library gate fails, which blocks release. Job-local components are never built.
 import path from 'node:path';
-import {readFile} from 'node:fs/promises';
+import {readFile, mkdir} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
-import {hash, confined} from './job-files.mjs';
+import {hash, json, confined, saveBytes} from './job-files.mjs';
 import {resolveComponent, componentSources, librarySources, validateParams, contactTolerance} from './library.mjs';
 import {readGeometry, contactCentres} from './glb-reader.mjs';
-import {fromTRS, scaleMatrix} from './transform.mjs';
+import {fromTRS, scaleMatrix, transformDirection} from './transform.mjs';
 import {DEFAULT_TOLERANCE_MM, measureContactGrid, placementMatrix, interfaceFrameMatrix, compareFrames, rebuildIssues} from './measured-checks.mjs';
+import {interfaceViews} from './render.mjs';
+import {updateWorkflow} from './evidence-ledger.mjs';
 
 export const PART_FILE = 'part.json';
 export const BUILD_OUTPUTS = ['model.glb', 'asset.json', 'inventory.json', 'model.json', 'build-manifest.json'];
@@ -160,4 +162,76 @@ export async function buildGates(root, state, roots) {
     measured: measured.byInterface,
     resolved
   };
+}
+
+// part_build: generate, then, under the job lock, write the changed outputs and record a model revision when
+// the GLB is new. A new GLB needs revision budget; without it the build is refused and nothing is written.
+// A GLB already recorded (an identical rebuild, or a revert) writes outputs without a new revision.
+export async function partBuild(root, roots, {reason}) {
+  root = path.resolve(root);
+  const state = await json(await confined(root, 'workflow.json'));
+  if (!state.build?.generator) throw Error('This job has no build.generator; part_build runs only for generated jobs');
+  const {files, resolved} = await generateJob(root, state, roots);
+  const modelSha256 = hash(files['model.glb']);
+  return updateWorkflow(root, async current => {
+    // Generation ran unlocked; refuse if part.json changed meanwhile, so outputs always match their manifest.
+    if (hash(await readFile(await confined(root, PART_FILE))) !== resolved.partSha256) throw Error('part.json changed during part_build; run part_build again');
+    const isNew = !current.revisions.some(r => r.modelSha256 === modelSha256);
+    if (isNew && current.revisions.length >= current.maxModelRevisions) {
+      throw Error('Revision budget exhausted (' + current.revisions.length + ' of ' + current.maxModelRevisions + '); nothing was written. Acquire evidence, request review, or call budget_extend with a reason');
+    }
+    const written = [];
+    for (const name of BUILD_OUTPUTS) {
+      const before = await currentBytes(root, name);
+      if (before && hash(before) === hash(files[name])) continue;
+      await saveBytes(await confined(root, name, false), files[name]);
+      written.push(name);
+    }
+    let revision = null;
+    if (isNew) {
+      current.revisions.push({modelSha256, assetSha256: hash(files['asset.json']), buildManifestSha256: hash(files['build-manifest.json']), reason, recordedAt: new Date().toISOString()});
+      revision = current.revisions.length;
+    }
+    return {
+      built: true, written, revision, modelSha256,
+      revisionsUsed: current.revisions.length, maxModelRevisions: current.maxModelRevisions,
+      libraryIssues: resolved.libraryIssues,
+      next: resolved.libraryIssues.length
+        ? 'Built for inspection; release stays blocked until every pinned component is released: ' + resolved.libraryIssues.join('; ')
+        : 'Run part_render for interface close-ups, then part_next'
+    };
+  });
+}
+
+export const CLOSEUP_VIEWPORT = [384, 384];
+export const RENDERER = {name: 'pc-part-reconstruction software renderer', colorSpace: 'srgb', toneMapping: 'none', lighting: 'flat Lambert, 0.3 ambient, one light above and right of the camera', exposure: 1};
+
+// part_render: mating_face, oblique and geometry_only close-ups of each interface instance in the current
+// model.glb, written to review/closeups/<id>-<mode>.png. Returns capture records for review.json.
+export async function partRender(root, {interfaces = null} = {}) {
+  root = path.resolve(root);
+  const state = await json(await confined(root, 'workflow.json'));
+  if (!state.build?.generator) throw Error('This job has no build.generator; part_render runs only for generated jobs');
+  let glb;
+  try {
+    glb = await readFile(await confined(root, 'model.glb'));
+  } catch {
+    throw Error('model.glb is missing; run part_build first');
+  }
+  const geometry = readGeometry(glb);
+  const available = geometry.nodes.filter(n => n.extras.featureType === 'interface').map(n => n.extras.interfaceId);
+  const ids = interfaces ?? available;
+  for (const id of ids) if (!available.includes(id) || !geometry.byName.has('instance:' + id)) throw Error('model.glb has no interface ' + id);
+  await mkdir(await confined(root, 'review/closeups', false), {recursive: true});
+  const captures = [];
+  for (const id of ids) {
+    const triangles = geometry.subtree(geometry.byName.get('instance:' + id)).flatMap(n => geometry.triangles(n)).map(t => ({...t, vertices: t.vertices.map(v => v.map(x => x * 1000))}));
+    const normal = transformDirection(geometry.byName.get('interface:' + id).world, [0, 0, 1]);
+    for (const view of interfaceViews({triangles, normal, viewport: CLOSEUP_VIEWPORT})) {
+      const renderFile = 'review/closeups/' + id + '-' + view.mode + '.png';
+      await saveBytes(await confined(root, renderFile, false), view.png);
+      captures.push({interfaceId: id, framing: 'interface', mode: view.mode, renderFile, renderSha256: hash(view.png), camera: view.camera, renderer: {...RENDERER, viewport: view.viewport}, interfacePixels: view.interfacePixels});
+    }
+  }
+  return {modelSha256: hash(glb), captures};
 }

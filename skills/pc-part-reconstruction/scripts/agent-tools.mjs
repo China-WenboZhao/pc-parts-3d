@@ -9,6 +9,7 @@ import {assessMating,validateAsset} from './asset-contract.mjs';
 import {parseGlb,contactEvidence} from './model-evidence.mjs';
 import {renderGolden,releaseComponent,deprecateComponent,libraryImpact} from './library.mjs';
 import {resolveRoots} from './roots.mjs';
+import {partBuild,partRender} from './build-job.mjs';
 const str=description=>({type:'string',description,minLength:1});
 const strings=description=>({type:'array',description,items:{type:'string'}});
 const job=str('Directory containing workflow.json; one exact SKU/revision per job');
@@ -25,6 +26,8 @@ const definitions=[
  ['observation_resolve','Close a saved defect/unknown with cited current evidence; input changes reopen it',{job,findingId:str('finding-N'),note:str('Correction and how evidence addresses the finding'),sourceIds:strings('Source receipt IDs'),artifactFiles:strings('Job-relative supporting artifacts')},['job','findingId','note','sourceIds','artifactFiles']],
  ['part_verify','Run coded gates and append a hash-bound verification record to the evidence ledger',{job},['job']],
  ['model_revision','Record a distinct GLB revision, enforcing the model repair budget',{job,reason:str('Specific defects changed; no model change means no new revision')},['job','reason']],
+ ['part_build','Generate a build job from part.json and pinned library components; writes the outputs and records a model revision when the GLB changes, within the budget',{job,reason:str('What changed in part.json or the library, and why')},['job','reason']],
+ ['part_render','Render mating_face, oblique and geometry_only close-ups of interfaces in the current model.glb into review/closeups/',{job,interfaces:strings('Interface IDs; default every interface')},['job']],
  ['budget_extend','Record a reasoned revision-budget extension in the evidence ledger; editing maxModelRevisions directly fails integrity',{job,additional:{type:'integer',minimum:1,maximum:10},reason:str('Why more model revisions are justified, such as a reviewer decision or new evidence')},['job','additional','reason']],
  ['part_release','Fresh verification and saved-finding gates; no caller-supplied pass flag',{job},['job']],
  ['release_verify','Re-hash current inputs against release.json and report whether the release still describes these files',{job},['job']],
@@ -94,6 +97,8 @@ export async function executeTool(name,input,context={}){
  if(name==='source_fetch')return runWorkflow('fetch',root,args);
  if(name==='source_attach')return runWorkflow('attach-source',root,args);
  if(name==='model_revision')return runWorkflow('record-revision',root,args);
+ if(name==='part_build')return partBuild(root,roots,args);
+ if(name==='part_render')return partRender(root,args);
  if(name==='budget_extend')return extendBudget(root,args);
  if(name==='observation_record')return recordObservation(root,state,args);
  if(name==='observation_resolve')return resolveObservation(root,state,args);
