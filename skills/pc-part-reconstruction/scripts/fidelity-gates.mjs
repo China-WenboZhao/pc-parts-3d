@@ -1,5 +1,6 @@
 import {readFile} from 'node:fs/promises';
 import {confined,hash} from './job-files.mjs';
+import {imageInfo} from './image-info.mjs';
 // Coverage/freshness checks cannot authenticate a visual judgment.
 export async function fidelityGates(root,asset,model,review,gltf,sourceIds,modelHash,partKind){
  const appearance=[],sockets=[],nodes=gltf?.nodes??[],byName=new Map(nodes.map((n,i)=>[n.name,i]));
@@ -10,7 +11,11 @@ export async function fidelityGates(root,asset,model,review,gltf,sourceIds,model
  async function capture(c,issues){
   const vector=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
   if(!c?.renderFile||!sourceIds.has(c.referenceSourceId)||!vector(c.camera?.position)||!vector(c.camera?.target)||!['perspective','orthographic'].includes(c.camera?.projection)||(c.camera.projection==='perspective'?!(Number.isFinite(c.camera.fov)&&c.camera.fov>0&&c.camera.fov<180):!(Number.isFinite(c.camera.orthographicScale)&&c.camera.orthographicScale>0))||typeof c.renderer?.colorSpace!=='string'||typeof c.renderer?.toneMapping!=='string'||typeof c.renderer?.lighting!=='string'||!Number.isFinite(c.renderer?.exposure)||c.renderer.exposure<=0||!Array.isArray(c.renderer?.viewport)||c.renderer.viewport.length!==2||!c.renderer.viewport.every(n=>Number.isFinite(n)&&n>0)){issues.push('Capture requires valid source, camera and renderer metadata');return;}
-  try{if(hash(await readFile(await confined(root,c.renderFile)))!==c.renderSha256)issues.push('Stale fidelity render: '+c.renderFile);}catch{issues.push('Missing fidelity render: '+c.renderFile);}
+  let bytes;try{bytes=await readFile(await confined(root,c.renderFile));}catch{issues.push('Missing fidelity render: '+c.renderFile);return;}
+  if(hash(bytes)!==c.renderSha256)issues.push('Stale fidelity render: '+c.renderFile);
+  const info=imageInfo(bytes),[width,height]=c.renderer.viewport;
+  if(!info)issues.push('Fidelity render is not a PNG or JPEG image: '+c.renderFile);
+  else if(info.width!==width||info.height!==height)issues.push('Fidelity render is '+info.width+'x'+info.height+' but declares viewport '+width+'x'+height+': '+c.renderFile);
  }
  const q=review?.appearance;if(q?.modelSha256!==modelHash)appearance.push('Appearance review missing or stale');
  for(const name of ['silhouette','componentPlacement','surfaceDetail','materials','referenceLikeness']){const f=q?.features?.[name];if(f?.status!=='pass'||!f.reason?.trim())appearance.push('Appearance feature not passed: '+name);}

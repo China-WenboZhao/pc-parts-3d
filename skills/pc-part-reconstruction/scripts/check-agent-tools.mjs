@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {executeTool,toolDefinitions} from './agent-tools.mjs';
 import {audit,runWorkflow} from './workflow.mjs';
-import {prepareFidelity} from './test-fidelity-fixture.mjs';
+import {prepareFidelity,syntheticPng} from './test-fidelity-fixture.mjs';
 import {validateAsset} from './asset-contract.mjs';
 import {hash} from './job-files.mjs';
 import {findings,readLedger} from './evidence-ledger.mjs';
@@ -14,7 +14,7 @@ const cli=fileURLToPath(new URL('./agent-tools.mjs',import.meta.url)),oldCli=fil
 async function fixture(){
  const job=await mkdtemp(path.join(tmpdir(),'pc-agent-tools-test-')),put=async(n,v)=>writeFile(path.join(job,n),JSON.stringify(v)),field=value=>({value,status:'verified',sourceIds:['cad']});
  await executeTool('part_init',{job,kind:'fan',manufacturer:'Synthetic',name:'SYNTHETIC test header'});
- const source=Buffer.from('SYNTHETIC CAD FIXTURE — NOT REAL HARDWARE'),render=Buffer.from('SYNTHETIC review render');await writeFile(path.join(job,'source.step'),source);await writeFile(path.join(job,'render.png'),render);await writeFile(path.join(job,'section.csv'),'SYNTHETIC measurement,10');
+ const source=Buffer.from('SYNTHETIC CAD FIXTURE — NOT REAL HARDWARE'),render=syntheticPng(64,64,'review render');await writeFile(path.join(job,'source.step'),source);await writeFile(path.join(job,'render.png'),render);await writeFile(path.join(job,'section.csv'),'SYNTHETIC measurement,10');
  await executeTool('source_attach',{job,id:'cad',kind:'manufacturer_cad',file:'source.step',locator:'Synthetic drawing for software tests'});
  const asset={schemaVersion:'1.0',assetId:'synthetic',identity:{manufacturer:'Synthetic',model:'SYNTHETIC test header'},coordinateFrame:{units:'mm',handedness:'right'},sources:[{id:'cad',kind:'manufacturer_cad',file:'source.step',locator:'SYNTHETIC fixture'}],interfaces:[{id:'fan',nodeName:'interface:fan',label:'Synthetic male header',family:'pc-fan',key:'test',matingRole:'board_header',identityStatus:'verified',sourceIds:['cad'],contacts:{gender:field('male_pin'),positions:field(4),populated:field(4),layout:{rows:1,columns:4,status:'verified',sourceIds:['cad']},modeledCount:4,pin1:{status:'verified',sourceIds:['cad']},pinout:{status:'verified',view:'synthetic mating face',sourceIds:['cad'],pins:[1,2,3,4].map(position=>({position,function:'test',direction:'input',sourceIds:['cad']}))}},polarization:{code:'test',status:'verified',sourceIds:['cad']},electrical:{},geometry:{status:'verified',sourceIds:['cad'],complete:true,criticalDimensions:[{name:'width',value:10,unit:'mm',status:'verified',toleranceMm:.1,sourceIds:['cad'],raw:{value:1,unit:'cm',locator:'Synthetic test fixture'}}]},frame:{positionMm:[0,0,0],quaternion:[0,0,0,1],status:'verified',sourceIds:['cad']},insertion:{outwardNormal:[0,0,1],status:'verified',sourceIds:['cad']},keepOut:{status:'verified',sourceIds:['cad'],volumes:[{}]},checks:[]}],claims:{mechanicalFit:'unknown',assemblyReady:false}};
  const inventory={complete:true,interfaces:[{id:'fan',sourceIds:['cad']}]},knowledge={assetId:'synthetic',facts:[{id:'f',subject:'fan',predicate:'pin_count',value:4,status:'verified',sourceIds:['cad'],conditions:['Synthetic test only']}]};

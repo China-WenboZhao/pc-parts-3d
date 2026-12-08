@@ -8,6 +8,7 @@ import path from 'node:path';
 import {validateAsset} from './asset-contract.mjs';
 import {parseGlb,contactEvidence} from './model-evidence.mjs';
 import {fidelityGates} from './fidelity-gates.mjs';
+import {imageInfo} from './image-info.mjs';
 const kinds=new Set(['motherboard','memory','gpu','fan','cooler','psu','case','cable']);
 function configurationIssues(state) {
  const issues=[];
@@ -77,7 +78,7 @@ export async function audit(root,state){
  if(!q||q.modelSha256!==glbHash||q.assetSha256!==asset.sha)reviewIssues.push('Review missing or stale after model/contract changes');
  const checkIds=new Set((q?.sockets??[]).map(s=>s.interfaceId));
  for(const i of a.interfaces){if(!checkIds.has(i.id))reviewIssues.push('No socket review: '+i.id);else{const s=q.sockets.find(s=>s.interfaceId===i.id);for(const feature of ['type','contactGender','pinCount','pinLayout','keying','opening','position','orientation']){const f=s.features?.[feature];const required=['type','position','orientation'].includes(feature)||(i.matingRole!=='mount'&&['contactGender','pinCount','pinLayout','keying'].includes(feature));if(f?.status!=='pass'&&!(f?.status==='not_applicable'&&!required&&f.reason))reviewIssues.push(i.id+': '+feature+' not passed');}if(!s.renderFiles?.length||!s.referenceSourceIds?.length)reviewIssues.push('Missing visual evidence: '+i.id);}}
- for(const s of q?.sockets??[]){for(const id of s.referenceSourceIds??[])if(!receiptIds.has(id)||!a.sources.some(x=>x.id===id))reviewIssues.push('Unknown/changed socket review source: '+id);for(const f of s.renderFiles??[])try{const bytes=await readFile(await confined(root,f));if(q.renderSha256?.[f]!==hash(bytes))reviewIssues.push('Review render hash missing or stale: '+f);}catch{reviewIssues.push('Missing review render: '+f);}}
+ for(const s of q?.sockets??[]){for(const id of s.referenceSourceIds??[])if(!receiptIds.has(id)||!a.sources.some(x=>x.id===id))reviewIssues.push('Unknown/changed socket review source: '+id);for(const f of s.renderFiles??[])try{const bytes=await readFile(await confined(root,f));if(q.renderSha256?.[f]!==hash(bytes))reviewIssues.push('Review render hash missing or stale: '+f);if(!imageInfo(bytes))reviewIssues.push('Review render is not a PNG or JPEG image: '+f);}catch{reviewIssues.push('Missing review render: '+f);}}
  if(!targetVisual){const observed=new Map((q?.dimensions??[]).map(d=>[d.interfaceId+'/'+d.name,d]));
  for(const i of a.interfaces)for(const d of i.geometry?.criticalDimensions??[]){const measured=observed.get(i.id+'/'+d.name);if(d.status!=='verified'||!measured||!Number.isFinite(measured.modelValueMm)||!Number.isFinite(d.toleranceMm)||Math.abs(measured.modelValueMm-d.value)>d.toleranceMm||!measured.method||!measured.sourceIds?.length||measured.sourceIds.some(id=>!receiptIds.has(id)||!a.sources.some(s=>s.id===id))||!measured.sourceIds.some(id=>d.sourceIds?.includes(id)))reviewIssues.push('Dimensional check absent/out of tolerance: '+i.id+'/'+d.name);}}
  add('review',reviewIssues.length?'fail':'pass',reviewIssues,'Render mating face and oblique/geometry-only views; compare to cited sources, count actual pins and check keyed/polarized shapes and dimensions; record hashes and specific defects');
