@@ -6,7 +6,7 @@ import path from 'node:path';
 import {repoRoot} from './roots.mjs';
 import {openStore} from './store.mjs';
 import {hash, json} from './job-files.mjs';
-import {JUDGMENTS, componentDigest, renderGolden, releaseComponent} from './library.mjs';
+import {JUDGMENTS, componentDigest, renderGolden, releaseComponent, loadComponent, librarySources, componentSources} from './library.mjs';
 
 export const SYNTHETIC_SOURCE = {id: 'synthetic-header-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC header drawing (test fixture, not real hardware)', locator: 'Synthetic sheet 1', license: 'redistributable'};
 const lib = 'lib:' + SYNTHETIC_SOURCE.id;
@@ -152,4 +152,52 @@ export async function releaseFixtures({libraryRoot, storeRoot}, refs = Object.ke
     const result = await releaseComponent({libraryRoot, storeRoot}, ref);
     if (!result.released) throw Error(ref + ' was not released: ' + result.issues.join('; '));
   }
+}
+
+// SYNTHETIC job source receipts, in the shape part_build passes to generators. The hashes are placeholders;
+// end-to-end tests attach real files instead.
+export const SYNTHETIC_RECEIPTS = [
+  {id: 'manual', kind: 'manufacturer_manual', file: 'references/synthetic-manual.pdf', locator: 'SYNTHETIC manual p.1', url: null, view: null, sha256: '1'.repeat(64)},
+  {id: 'front', kind: 'manufacturer_photo', file: 'references/synthetic-front.png', locator: 'SYNTHETIC front photo', url: null, view: 'front', sha256: '2'.repeat(64)},
+  {id: 'rear', kind: 'manufacturer_photo', file: 'references/synthetic-rear.png', locator: 'SYNTHETIC rear I/O photo', url: null, view: 'rear_io', sha256: '3'.repeat(64)},
+  {id: 'side', kind: 'manufacturer_photo', file: 'references/synthetic-side.png', locator: 'SYNTHETIC side photo', url: null, view: 'side', sha256: '4'.repeat(64)}
+];
+
+// A SYNTHETIC motherboard: a parametric 2x5 header, a fixed 4-pin header placed from a photo (T0 position),
+// and two contactless mounts, one on the bottom side. Every number is invented for software tests.
+export function syntheticPart() {
+  const evidence = positionTier => ({
+    position: {tier: positionTier, sources: [positionTier === 'T0' ? 'front' : 'manual'], locator: positionTier === 'T0' ? 'SYNTHETIC front photo' : 'SYNTHETIC board drawing p.2'},
+    identity: {tier: 'T1', sources: ['manual'], locator: 'SYNTHETIC connector table p.3'}
+  });
+  return {
+    schemaVersion: '1.0',
+    identity: {kind: 'motherboard', manufacturer: 'SYNTHETIC', model: 'SYNTHETIC test board', revision: null, formFactor: null},
+    extends: null,
+    body: {outlineMm: {width: 120, depth: 100, tier: 'T1', sources: ['manual']}, thicknessMm: {value: 1.6, tier: 'T0', sources: ['side']}},
+    inventory: {complete: true, sources: ['manual']},
+    instances: [
+      {
+        id: 'JHDR1', component: 'pin-header@1.0.0', params: {rows: 2, cols: 5},
+        placement: {positionMm: [20, 0, 15], rotationDeg: 90, side: 'top'}, evidence: evidence('T2'),
+        pinout: Array.from({length: 10}, (_, i) => ({pos: i + 1, function: i % 2 ? 'synthetic_signal_' + (i + 1) : 'ground', direction: i % 2 ? 'bidirectional' : 'reference'}))
+      },
+      {id: 'FAN1', component: 'fan-header@1.0.0', params: {}, placement: {positionMm: [60, 0, 20], rotationDeg: 0, side: 'top'}, evidence: evidence('T0')},
+      {id: 'MH1', component: 'mount-hole@1.0.0', params: {}, placement: {positionMm: [5, 0, 5], rotationDeg: 0, side: 'top'}, evidence: evidence('T2')},
+      {id: 'MH2', component: 'mount-hole@1.0.0', params: {}, placement: {positionMm: [115, -1.6, 95], rotationDeg: 0, side: 'bottom'}, evidence: evidence('T2')}
+    ],
+    facts: []
+  };
+}
+
+// Load fixture components the way part_build resolves them, for generator unit tests.
+export async function fixtureComponents({libraryRoot, storeRoot}, refs = Object.keys(FIXTURE_COMPONENTS)) {
+  const components = new Map();
+  for (const ref of refs) {
+    const [id, version] = ref.split('@');
+    const loaded = await loadComponent(path.join(libraryRoot, 'components', id, version));
+    const {entries} = await librarySources({libraryRoot, storeRoot}, [...componentSources(loaded.component)]);
+    components.set(ref, {...loaded, ref, releaseSha256: null, sources: [...entries].map(([sourceId, entry]) => ({...entry, id: sourceId}))});
+  }
+  return components;
 }
