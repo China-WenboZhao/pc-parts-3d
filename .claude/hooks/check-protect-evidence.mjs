@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {mkdtempSync,symlinkSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {decide} from './protect-evidence.mjs';
 const hook=fileURLToPath(new URL('./protect-evidence.mjs',import.meta.url));
 let passed=0;
 const test=(name,fn)=>{fn();passed++;console.log('PASS '+name);};
-const exitCode=input=>{try{execFileSync(process.execPath,[hook],{input,stdio:['pipe','pipe','pipe']});return 0;}catch(e){return e.status;}};
+const exitCode=(input,script=hook)=>{try{execFileSync(process.execPath,[script],{input,stdio:['pipe','pipe','pipe']});return 0;}catch(e){return e.status;}};
 const bash=command=>decide({tool_name:'Bash',tool_input:{command}}).block;
 test('Writing release.json is blocked',()=>assert.equal(decide({tool_name:'Write',tool_input:{file_path:'/repo/jobs/a/release.json'}}).block,true));
 test('Editing the evidence ledger is blocked',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/poc/A/evidence-ledger.jsonl'}}).block,true));
@@ -19,4 +22,20 @@ test('Running the PC-part tools is allowed',()=>assert.equal(bash('node skills/p
 test('Hook process exits 2 when blocking',()=>assert.equal(exitCode(JSON.stringify({tool_name:'Bash',tool_input:{command:'rm release.json'}})),2));
 test('Hook process exits 0 when allowing',()=>assert.equal(exitCode(JSON.stringify({tool_name:'Bash',tool_input:{command:'ls'}})),0));
 test('Malformed hook input does not block',()=>assert.equal(exitCode('not json'),0));
+test('Hook run through a symlinked directory still blocks',()=>{
+ const dir=mkdtempSync(path.join(tmpdir(),'pc-hook-link-')),linked=path.join(dir,'hooks');
+ symlinkSync(path.dirname(hook),linked,'dir');
+ const event=JSON.stringify({tool_name:'Bash',tool_input:{command:'rm release.json'}});
+ assert.equal(exitCode(event,path.join(linked,'protect-evidence.mjs')),2);
+});
+test('Editing the workflow.json ledger anchor is blocked',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/poc/A/workflow.json',old_string:'"ledger": {"entries": 3}',new_string:''}}).block,true));
+test('MultiEdit of the workflow.json ledger anchor is blocked',()=>assert.equal(decide({tool_name:'MultiEdit',tool_input:{file_path:'/repo/poc/A/workflow.json',edits:[{old_string:'"target": "dimensioned"',new_string:'"target": "visual_reference"'},{old_string:'"ledger": {',new_string:'"x": {'}]}}).block,true));
+test('Editing an unrelated workflow.json field is allowed',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/poc/A/workflow.json',old_string:'"review": "review.json"',new_string:'"review": "review-v2.json"'}}).block,false));
+test('Writing workflow.json is blocked',()=>assert.equal(decide({tool_name:'Write',tool_input:{file_path:'/tmp/job/workflow.json',content:'{}'}}).block,true));
+test('Protected names match case-insensitively',()=>assert.equal(decide({tool_name:'Write',tool_input:{file_path:'/repo/jobs/a/Release.json'}}).block,true));
+test('Reading with stderr sent to /dev/null is allowed',()=>assert.equal(bash('cat poc/A/release.json 2>/dev/null'),false));
+test('Reading with stderr merged into stdout is allowed',()=>assert.equal(bash('jq . poc/A/release.json 2>&1'),false));
+test('An arrow function in a read-only one-liner is allowed',()=>assert.equal(bash('node -e "const f=x=>x" poc/A/release.json'),false));
+test('Appending to an unrelated file that mentions a protected name is allowed',()=>assert.equal(bash('echo note >> notes.md # about release.json'),false));
+test('Appending to the ledger is blocked',()=>assert.equal(bash('printf x >> poc/A/evidence-ledger.jsonl'),true));
 console.log(passed+' evidence-protection hook tests passed');
