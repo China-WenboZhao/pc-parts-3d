@@ -1,0 +1,91 @@
+// Geometry kernel, GLB export, GLB reader and renderer tests. All geometry here is synthetic.
+import assert from 'node:assert/strict';
+import {access} from 'node:fs/promises';
+import path from 'node:path';
+import {repoRoot} from './roots.mjs';
+import {parseGlb, contactEvidence} from './model-evidence.mjs';
+import {THREE, material, box, cylinder, merge, mesh, group} from '../../../library/kernel/geometry.mjs';
+import {exportGlb} from '../../../generators/shared/glb-export.mjs';
+
+let passed = 0;
+async function test(name, fn) {
+  await fn();
+  passed++;
+  console.log('PASS ' + name);
+}
+const near = (actual, expected, tolerance = 1e-6) => {
+  assert.equal(actual.length, expected.length);
+  actual.forEach((value, index) => assert.ok(Math.abs(value - expected[index]) <= tolerance, 'expected ' + expected + ' but got ' + actual));
+};
+const gold = material('synthetic-gold', [0.8, 0.6, 0.2], 1, 0.3);
+const black = material('synthetic-black', [0.05, 0.05, 0.05]);
+
+// A SYNTHETIC 1x2 header: a housing and two tagged pins, nested under an offset group.
+function syntheticHeader() {
+  const pins = [0, 2.54].map((x, index) => mesh('pin' + (index + 1), box([0.64, 6, 0.64], [x, 3, 0]), gold, {featureType: 'contact', interfaceId: 'J1', contactPosition: index + 1}));
+  const housing = mesh('housing', box([5.08, 2.5, 2.54], [1.27, 1.25, 0]), black);
+  const header = group('interface:J1', [housing, ...pins], [10, 1.6, 20]);
+  header.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+  return group('board', [header]);
+}
+
+await test('Vendored three.js r180 and its addons load without npm', async () => {
+  assert.equal(THREE.REVISION, '180');
+  for (const addon of ['exporters/GLTFExporter.js', 'loaders/GLTFLoader.js', 'utils/BufferGeometryUtils.js', 'controls/OrbitControls.js', 'environments/RoomEnvironment.js']) {
+    await import('../../../vendor/three/examples/jsm/' + addon);
+  }
+  await assert.rejects(access(path.join(repoRoot, 'node_modules')), /ENOENT/);
+});
+
+await test('Kernel helpers build boxes, axis cylinders, merged geometry and named nodes', async () => {
+  const b = box([2, 4, 6], [1, 2, 3]);
+  b.computeBoundingBox();
+  near(b.boundingBox.min.toArray(), [0, 0, 0]);
+  near(b.boundingBox.max.toArray(), [2, 4, 6]);
+  const c = cylinder({radius: 1, height: 10, segments: 8, axis: 'x'});
+  c.computeBoundingBox();
+  near([c.boundingBox.min.x, c.boundingBox.max.x], [-5, 5]);
+  const merged = merge([box([1, 1, 1]), box([1, 1, 1], [3, 0, 0])]);
+  assert.equal(merged.attributes.position.count, 48);
+  assert.throws(() => merge([box([1, 1, 1]), box([1, 1, 1]).deleteAttribute('uv')]), /could not be merged/);
+  const node = mesh('pin1', b, gold, {featureType: 'contact'});
+  assert.equal(node.name, 'pin1');
+  assert.equal(node.userData.featureType, 'contact');
+  assert.equal(gold.name, 'synthetic-gold');
+  near(group('g', [node], [1, 2, 3]).position.toArray(), [1, 2, 3]);
+});
+
+await test('Exported GLBs are in metres and keep names, extras and materials', async () => {
+  const bytes = await exportGlb(syntheticHeader());
+  const gltf = parseGlb(bytes);
+  const header = gltf.nodes.find(n => n.name === 'interface:J1');
+  near(header.translation, [0.01, 0.0016, 0.02]);
+  near(header.rotation, [0, Math.SQRT1_2, 0, Math.SQRT1_2]);
+  assert.equal(header.scale, undefined);
+  const pin = gltf.nodes.find(n => n.name === 'pin2');
+  assert.deepEqual(pin.extras, {featureType: 'contact', interfaceId: 'J1', contactPosition: 2});
+  const accessor = gltf.accessors[gltf.meshes[pin.mesh].primitives[0].attributes.POSITION];
+  near(accessor.min, [0.00222, 0, -0.00032]);
+  near(accessor.max, [0.00286, 0.006, 0.00032]);
+  const goldMaterial = gltf.materials.find(m => m.name === 'synthetic-gold');
+  near(goldMaterial.pbrMetallicRoughness.baseColorFactor, [0.8, 0.6, 0.2, 1]);
+  assert.equal(goldMaterial.pbrMetallicRoughness.metallicFactor, 1);
+  const evidence = contactEvidence(gltf, {id: 'J1', contacts: {positions: {value: 2}, populated: {value: 2, status: 'verified'}}});
+  assert.equal(evidence.annotationCoverage, 'pass');
+});
+
+await test('Exporting the same model twice gives identical bytes and leaves the model in millimetres', async () => {
+  const model = syntheticHeader();
+  const first = await exportGlb(model);
+  assert.deepEqual(await exportGlb(model), first);
+  assert.deepEqual(await exportGlb(syntheticHeader()), first);
+  near(model.children[0].position.toArray(), [10, 1.6, 20]);
+});
+
+await test('Node scale is refused so every exported transform stays rigid', async () => {
+  const model = syntheticHeader();
+  model.children[0].scale.set(2, 2, 2);
+  await assert.rejects(exportGlb(model), /non-unit scale/);
+});
+
+console.log(passed + ' geometry, export, reader and renderer tests passed; all geometry is synthetic.');

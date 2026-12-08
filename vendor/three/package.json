@@ -1,0 +1,10 @@
+{
+  "name": "three",
+  "version": "0.180.0",
+  "description": "Vendored three.js r180 (MIT, see LICENSE). The name and exports let the vendored addons resolve their bare 'three' import by package self-reference, without npm.",
+  "type": "module",
+  "exports": {
+    ".": "./build/three.module.js",
+    "./addons/*": "./examples/jsm/*"
+  }
+}
