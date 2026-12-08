@@ -119,7 +119,7 @@ export async function executeTool(name,input,context={}){
  const open=memory.items.filter(f=>f.blocking),unverified=asset.interfaces.flatMap(obligations).filter(c=>!['verified','not_applicable'].includes(c.evidenceStatus));
  return {
   jobDirectory:root,artifactPaths:state.files,part:state.part,target:state.target,status:report.status,ready:report.ready,next:report.next,
-  stopModelGeneration:report.status==='needs_review'||!!memory.error,historyError:memory.error??null,
+  stopModelGeneration:(report.status==='needs_review'&&report.gates.find(g=>g.integrityError)?.id!=='rebuild')||!!memory.error,historyError:memory.error??null,
   independentWork:report.independentWork,repairQueue:queue,totalOpenFindings:open.length,
   openFindings:open.slice(0,limit).map(f=>({id:f.id,interfaceId:f.interfaceId,feature:f.feature,note:f.note,resolutionStale:!!f.resolution})),
   contractEvidence:{total:asset.interfaces.length*8,unverified:unverified.length,examples:unverified.slice(0,limit).map(c=>({id:c.id,evidenceStatus:c.evidenceStatus,needed:c.needed}))},
