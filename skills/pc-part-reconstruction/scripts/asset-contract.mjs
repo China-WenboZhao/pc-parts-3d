@@ -4,8 +4,8 @@ import {isMain} from './job-files.mjs';
 const states=new Set(['verified','nominal','estimated','unknown']);
 const preciseKinds=new Set(['manufacturer_drawing','manufacturer_cad','physical_measurement']);
 const domains=['mechanical','electrical','firmware','clearance'];
-const genders=new Set(['male_pin','female_contact','edge_pad','spring_contact','unknown']);
-const roles=new Set(['board_header','cable_plug','receptacle','edge_card_receptacle','card_edge','cpu_socket','cpu_package','mount','unknown']);
+export const genders=new Set(['male_pin','female_contact','edge_pad','spring_contact','unknown']);
+export const roles=new Set(['board_header','cable_plug','receptacle','edge_card_receptacle','card_edge','cpu_socket','cpu_package','mount','unknown']);
 const known=f=>f&&f.status==='verified'&&f.value!==null&&f.value!=='unknown';
 export function validateAsset(a){
  const errors=[],fail=m=>errors.push(m);
