@@ -13,3 +13,6 @@ After tool changes, run:
     node skills/pc-part-reconstruction/scripts/check-agent-tools.mjs
     node skills/pc-part-reconstruction/scripts/check-workflow.mjs
     node skills/pc-part-reconstruction/scripts/check-contract.mjs
+    node .claude/hooks/check-protect-evidence.mjs
+
+In Claude Code, the project hook in .claude/settings.json blocks direct writes to release.json, evidence ledgers and registry review files. Use the tools; raise the revision budget only with budget_extend.

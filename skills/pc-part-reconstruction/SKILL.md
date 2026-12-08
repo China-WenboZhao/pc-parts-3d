@@ -14,7 +14,7 @@ The requested default is a realistic, source-like product appearance plus accura
 - Before creating or checking interfaces, read [connector semantics](references/connector-semantics.md).
 - For fit questions or animation, read [assembly rules](references/assembly.md).
 
-Start with part_next. Inspect a specific failing interface, perform one bounded action, then part_verify. After each changed GLB, record model_revision. Missing evidence requires research or a measurement request; stop speculative generation when the revision budget is exhausted. Save a handoff when independent progress is exhausted.
+Start with part_next. Inspect a specific failing interface, perform one bounded action, then part_verify. After each changed GLB, record model_revision; extend the budget only with budget_extend and check existing releases with release_verify. Missing evidence requires research or a measurement request; stop speculative generation when the revision budget is exhausted. Save a handoff when independent progress is exhausted.
 
 ## Essential constraints
 - Identify exact manufacturer/model/variant/revision. Record unknown revisions. A shared chipset, socket or appearance does not establish identical hardware.

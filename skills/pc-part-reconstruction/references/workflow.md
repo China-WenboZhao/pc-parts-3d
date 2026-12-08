@@ -27,7 +27,7 @@ See [appearance and interface representations](appearance-and-interfaces.md) for
 ## Required artifacts
 | File | Required content |
 | --- | --- |
-| workflow.json | schemaVersion:1.0; part.kind/manufacturer/model/revision; target:dimensioned or visual_reference; positive integer maxModelRevisions (default 3); files; sources; revisions |
+| workflow.json | schemaVersion:1.0; part.kind/manufacturer/model/revision; target:dimensioned or visual_reference; positive integer maxModelRevisions (default 3); files; sources; revisions; ledger anchor (tool-written) |
 | asset.json | [Asset contract](asset-contract.md), including source IDs, per-interface semantics, measurements, datums, evidence states and explicit unknown standalone fit |
 | inventory.json | complete:boolean; interfaces:[{id,sourceIds}]; IDs unique and matching the asset |
 | model.json | glb:job-relative path; units:metres; formatReport:job-relative path |
@@ -52,16 +52,16 @@ Run scripts/validate-glb.mjs MODEL.glb REPORT.json [gltf-validator-package-path]
 | Inventory | Complete, unique and reconciled interface IDs with valid citations |
 | Semantics | Contract valid; gender/count/layout/pin functions/keying states consistent |
 | Format | Current Khronos report has no errors/warnings |
-| Appearance | Source-like beauty, mapped surface details/materials, disjoint layer ownership and controlled comparisons |
+| Appearance | Source-like beauty, mapped surface details/materials, disjoint layer ownership and controlled comparisons; renders are PNG/JPEG at their declared viewport size |
 | Socket geometry | Per-interface housing/cavity/contact/key/latch/orientation review with isolated close-ups |
-| Model | Annotation coverage only: mating nodes and per-contact mesh identities/counts valid |
+| Model | Annotation coverage only: mating nodes and per-contact mesh identities/counts valid; the current GLB is a recorded revision |
 | Measurements | Dimensioned target has verified critical geometry, datums and applicable pin/keying evidence |
-| Review | Current file/render hashes, applicable feature checks and dimensional comparisons pass |
+| Review | Current file/render hashes, applicable feature checks and dimensional comparisons pass; socket renders are PNG/JPEG images |
 | Knowledge | Facts belong to this asset and preserve evidence/conditions; positive fit facts need pair assessment |
-| Findings | No unresolved/stale defects or unknowns; history intact |
+| Findings | No unresolved/stale defects or unknowns; history intact and matching its workflow.json anchor; budget raised only through logged extensions; recorded revisions never removed |
 
 Statuses: ready; needs_work; needs_evidence; needs_review (revision limit or damaged history). Invalid job configuration fails before artifact checks. visual_reference must be an explicitly requested target; its receipt cannot establish assembly readiness. No automatic downgrade is allowed.
 
-Release rechecks current inputs and records their hashes and the ledger head. Consumers must recheck freshness. Reviews are evidence-backed assertions; scripts cannot authenticate judgments or replace physical metrology. Standalone release is separate from pair compatibility and path/collision verification.
+Release rechecks current inputs and records their hashes and the ledger head. Consumers must recheck freshness with release_verify. Reviews are evidence-backed assertions; scripts cannot authenticate judgments or replace physical metrology. Standalone release is separate from pair compatibility and path/collision verification.
 
 For many jobs, run the classic workflow.mjs batch JOB_LIST.json with an array of job paths relative to that list. It audits jobs independently; the agent performs generation using [the execution loop](agent-loop.md).

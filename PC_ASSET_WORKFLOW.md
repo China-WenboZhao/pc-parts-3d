@@ -29,7 +29,7 @@ The tool catalog exposes input schemas. For detailed calls and stopping rules, r
 ## Where files go
 Each part has one job directory. workflow.json declares its artifact paths; model.json declares the GLB and validation-report paths. Stored artifact/source/render paths and tool artifact-file arguments are job-relative. Job directories (job/otherJob) and CLI request files (--input) resolve from the host working directory or an absolute path. Downloaded sources default to references/. Verification results and the evidence ledger live in the job root; save the returned handoff there as workflow-handoff.json. release.json is written only after successful verification.
 
-For the current ASUS job, the contract/model are in poc/ASUS_B650E_Max_Gaming_Wifi_W/3d_model/. The remaining manifests, results and ledger are in that job's root. Existing manual_book/ and view/ references stay in place. See the [folder map and artifact contract](skills/pc-part-reconstruction/references/workflow.md).
+For the current ASUS job, asset.json, the manifests, results and ledger are in the job root; the GLB is in outputs/, its generator code in model/, sources in references/ and renders in review/. See the [folder map and artifact contract](skills/pc-part-reconstruction/references/workflow.md).
 
 ## What a pass means
 Keep four questions separate: is the file valid, is the modeled interface accurate, is its source evidence sufficient, and does it fit a particular counterpart?
@@ -44,4 +44,4 @@ Use a separate job per exact part/revision. Reuse connector models by identified
 Knowledge facts retain sources and conditions such as DDR generation, support limits and lane sharing. Pair assessment treats mechanical, electrical, firmware and clearance independently. Assembly animation additionally requires verified mating transforms, retention actions and swept clearance; see [assembly rules](skills/pc-part-reconstruction/references/assembly.md).
 
 ## Checks
-Run the skill's check-agent-tools.mjs and check-workflow.mjs, plus the skill’s check-contract.mjs after changing tools. Current coverage includes 38 tool/persistence, 22 coordinator and 23 connector/evidence cases. Synthetic fixtures test software decisions; they do not certify real hardware.
+Run the skill’s check-agent-tools.mjs, check-workflow.mjs and check-contract.mjs, plus .claude/hooks/check-protect-evidence.mjs, after changing tools. Current coverage includes 50 tool/persistence, 27 coordinator, 23 connector/evidence and 12 hook cases. Synthetic fixtures test software decisions; they do not certify real hardware.
