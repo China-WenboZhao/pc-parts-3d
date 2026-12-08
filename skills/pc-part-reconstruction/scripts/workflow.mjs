@@ -92,6 +92,20 @@ export async function audit(root,state){
  const nextGate=gates.find(g=>g.status!=='pass');
  return {ready,status:ready?'ready':savedFindings.integrityError?'needs_review':loopExhausted?'needs_review':missingPrecision?'needs_evidence':'needs_work',target:state.target,gates,modelSha256:glbHash,assetSha256:asset.sha,modelRevisions:attempts,maxModelRevisions:state.maxModelRevisions,next:savedFindings.integrityError?savedFindings.action:loopExhausted?'Revision budget reached: request review or new evidence; do not keep regenerating':nextGate?.action??'Package verified artifacts',independentWork:missingPrecision?['Build or improve provisional visual geometry with estimated labels','Extract supported knowledge facts','Resolve connector genders, counts and pinout tables without inventing dimensions']:[]};
 }
+// Re-hash the current inputs against release.json. A release describes only the bytes it recorded.
+export async function releaseStatus(root,state){
+ let receipt;
+ try{receipt=await json(await confined(root,'release.json'));}
+ catch(e){if(e.code==='ENOENT')return {present:false};return {present:true,current:false,changedFiles:[],problems:['release.json is unreadable: '+e.message]};}
+ const binding=await snapshot(root,state),problems=[];
+ const names=new Set([...Object.keys(receipt.inputs??{}),...Object.keys(binding.files)]);
+ const changedFiles=[...names].filter(f=>receipt.inputs?.[f]!==binding.files[f]).sort();
+ if(binding.sha256!==receipt.inputSha256)problems.push('Inputs changed since release');
+ let entries=[];
+ try{entries=await readLedger(root);}catch(e){problems.push(e.message);}
+ if(receipt.evidenceLedgerHead&&!entries.some(e=>e.entryHash===receipt.evidenceLedgerHead))problems.push('Evidence ledger no longer contains the release head');
+ return {present:true,current:problems.length===0,releasedAt:receipt.releasedAt,qualityTarget:receipt.qualityTarget,changedFiles,problems};
+}
 export async function runWorkflow(command,jobArg,opts={}){
  if(!command||!jobArg)throw Error('Command and job path required');
  const root=path.resolve(jobArg),statePath=path.join(root,'workflow.json');

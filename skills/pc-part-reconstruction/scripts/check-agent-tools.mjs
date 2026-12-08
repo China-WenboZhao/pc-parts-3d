@@ -29,7 +29,7 @@ async function writeGlb(file,g){let j=Buffer.from(JSON.stringify(g));j=Buffer.co
 const defect=job=>({job,interfaceId:'fan',feature:'pinCount',verdict:'defect',note:'Synthetic mismatch between documented and rendered pins',sourceIds:['cad'],artifactFiles:['render.png']});
 const resolve=(job,id)=>({job,findingId:id,note:'Synthetic correction checked in the section artifact',sourceIds:['cad'],artifactFiles:['section.csv']});
 let passed=0;async function test(name,fn){const f=await fixture();await fn(f);passed++;console.log('PASS '+name);}
-await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,14);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
+await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,15);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
 await test('A silent revision-budget increase fails integrity',async({job})=>{
  await executeTool('part_verify',{job});
  const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
@@ -140,5 +140,27 @@ await test('An anchor that lags behind the ledger is tolerated',async({job})=>{
  const r=await executeTool('part_next',{job});
  assert.equal(r.historyError,null);
  assert.equal(r.totalOpenFindings,2);
+});
+await test('Release verification reports no release before one exists',async({job})=>{
+ assert.equal((await executeTool('release_verify',{job})).present,false);
+});
+await test('Release verification confirms an unchanged release',async({job})=>{
+ assert.equal((await executeTool('part_release',{job})).released,true);
+ const r=await executeTool('release_verify',{job});
+ assert.equal(r.current,true);
+ assert.deepEqual(r.changedFiles,[]);
+});
+await test('Later verification does not make a release stale',async({job})=>{
+ await executeTool('part_release',{job});
+ await executeTool('part_verify',{job});
+ assert.equal((await executeTool('release_verify',{job})).current,true);
+});
+await test('Changed inputs after release are reported as stale',async({job})=>{
+ await executeTool('part_release',{job});
+ await writeFile(path.join(job,'render.png'),'changed render');
+ const r=await executeTool('release_verify',{job});
+ assert.equal(r.current,false);
+ assert.ok(r.changedFiles.includes('render.png'));
+ assert.equal((await executeTool('part_next',{job})).release.current,false);
 });
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

@@ -3,7 +3,7 @@
 import path from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
-import {audit,runWorkflow} from './workflow.mjs';
+import {audit,runWorkflow,releaseStatus} from './workflow.mjs';
 import {confined,json,save} from './job-files.mjs';
 import {findings,recordObservation,resolveObservation,recordVerification,snapshot,extendBudget} from './evidence-ledger.mjs';
 import {assessMating,validateAsset} from './asset-contract.mjs';
@@ -25,6 +25,7 @@ const definitions=[
  ['model_revision','Record a distinct GLB revision, enforcing the model repair budget',{job,reason:str('Specific defects changed; no model change means no new revision')},['job','reason']],
  ['budget_extend','Record a reasoned revision-budget extension in the evidence ledger; editing maxModelRevisions directly fails integrity',{job,additional:{type:'integer',minimum:1,maximum:10},reason:str('Why more model revisions are justified, such as a reviewer decision or new evidence')},['job','additional','reason']],
  ['part_release','Fresh verification and saved-finding gates; no caller-supplied pass flag',{job},['job']],
+ ['release_verify','Re-hash current inputs against release.json and report whether the release still describes these files',{job},['job']],
  ['handoff_export','Return a portable evidence index and investigation state; hashes are not proof of truth',{job},['job']]
 ];
 export const toolDefinitions=definitions.map(([name,description,properties,required])=>({name,description,inputSchema:{type:'object',properties,required,additionalProperties:false}}));
@@ -81,6 +82,7 @@ export async function executeTool(name,input){
  if(name==='observation_resolve')return resolveObservation(root,state,args);
  if(name==='part_verify')return verified(root,state);
  if(name==='part_release'){try{const report=await verified(root,state);if(!report.ready)return {released:false,status:report.status,next:report.next,verificationId:report.verificationId};return runWorkflow('release',root);}catch(e){return {released:false,status:'needs_review',next:e.message};}}
+ if(name==='release_verify')return releaseStatus(root,state);
  let asset;try{asset=await json(await confined(root,state.files.asset));}catch(e){if(!['part_next','handoff_export'].includes(name))throw e;asset={interfaces:[]};}if(['part_next','handoff_export'].includes(name)&&!Array.isArray(asset?.interfaces))asset={interfaces:[]};
  if(name==='interface_inspect'){
   const i=asset.interfaces.find(i=>i.id===args.interfaceId);if(!i)throw Error('Unknown interface ID: '+args.interfaceId);
@@ -98,7 +100,8 @@ export async function executeTool(name,input){
   stopModelGeneration:report.status==='needs_review'||!!memory.error,historyError:memory.error??null,
   independentWork:report.independentWork,repairQueue:queue,totalOpenFindings:open.length,
   openFindings:open.slice(0,limit).map(f=>({id:f.id,interfaceId:f.interfaceId,feature:f.feature,note:f.note,resolutionStale:!!f.resolution})),
-  contractEvidence:{total:asset.interfaces.length*8,unverified:unverified.length,examples:unverified.slice(0,limit).map(c=>({id:c.id,evidenceStatus:c.evidenceStatus,needed:c.needed}))}
+  contractEvidence:{total:asset.interfaces.length*8,unverified:unverified.length,examples:unverified.slice(0,limit).map(c=>({id:c.id,evidenceStatus:c.evidenceStatus,needed:c.needed}))},
+  release:await releaseStatus(root,state)
  };
 
 }
@@ -110,7 +113,7 @@ if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.ur
    let input;if(argv[0]==='--job'&&argv.length===2)input={job:argv[1]};
    else if(argv[0]==='--input'&&argv.length===2){let raw;if(argv[1]==='-'){raw='';for await(const chunk of process.stdin)raw+=chunk;}else raw=await readFile(argv[1],'utf8');input=JSON.parse(raw);}
    else throw Error('Use call TOOL --job JOB or call TOOL --input REQUEST.json (or - for stdin JSON)');
-   const result=await executeTool(name,input);console.log(JSON.stringify({ok:true,tool:name,result},null,2));if(result?.released===false)process.exitCode=2;
+   const result=await executeTool(name,input);console.log(JSON.stringify({ok:true,tool:name,result},null,2));if(result?.released===false||result?.current===false)process.exitCode=2;
   }else throw Error('Use list or call TOOL --job JOB / --input REQUEST.json');
  }catch(e){console.log(JSON.stringify({ok:false,error:e.message}));process.exitCode=1;}
 }
