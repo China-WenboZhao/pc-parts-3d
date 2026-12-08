@@ -13,9 +13,14 @@ export function placementQuaternion(placement) {
 }
 
 // Prefix every node name with the instance ID and tag contact meshes with interfaceId.
+// Later repeats of the same prefixed name get a '#n' suffix to prevent duplicate node names in the GLB.
 function tagInstance(object, id) {
+  const seen = new Map();
   object.traverse(node => {
-    node.name = id + '/' + (node.name || node.type.toLowerCase());
+    const base = id + '/' + (node.name || node.type.toLowerCase());
+    const count = seen.get(base) ?? 0;
+    node.name = count === 0 ? base : base + '#' + count;
+    seen.set(base, count + 1);
     if (node.userData?.featureType === 'contact') node.userData.interfaceId = id;
   });
 }
