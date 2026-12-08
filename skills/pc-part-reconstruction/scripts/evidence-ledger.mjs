@@ -136,9 +136,20 @@ export async function findings(root,state){
  }
  return {entries:entries.length,head:entries.at(-1)?.entryHash??null,binding,items};
 }
-export async function ledgerGate(root,state){
- try{const memory=await findings(root,state),open=memory.items.filter(i=>i.blocking);return {id:'findings',status:open.length?'fail':'pass',issues:open.map(i=>i.id+': '+i.interfaceId+'/'+i.feature+' '+i.verdict+' — '+i.note+(i.resolution?' (resolution stale)':'')),action:'Correct or gather evidence for each saved finding, then resolve it with cited sources and current artifacts; re-run verification'};}
- catch(e){return {id:'findings',status:'fail',integrityError:true,issues:[e.message],action:'Repair invalid/missing evidence or ledger integrity; do not discard investigation history to force release; never edit or remove the workflow.json ledger anchor; a lost ledger must be restored by the user'};}
+export async function openFindings(root, state) {
+ try { const memory = await findings(root, state); return {open: memory.items.filter(i => i.blocking)}; }
+ catch (e) { return {open: [], error: e.message}; }
+}
+export function findingsGate(memory, blocks = null) {
+ if (memory.error) return {id: 'findings', status: 'fail', integrityError: true, issues: [memory.error], action: 'Repair invalid/missing evidence or ledger integrity; do not discard investigation history to force release; never edit or remove the workflow.json ledger anchor; a lost ledger must be restored by the user'};
+ const open = memory.open;
+ const failing = blocks ? open.filter(blocks) : open;
+ const result = {id: 'findings', status: failing.length ? 'fail' : 'pass', issues: failing.map(i => i.id + ': ' + i.interfaceId + '/' + i.feature + ' ' + i.verdict + ' — ' + i.note + (i.resolution ? ' (resolution stale)' : '')), action: 'Correct or gather evidence for each saved finding, then resolve it with cited sources and current artifacts; re-run verification'};
+ if (blocks) result.capping = open.filter(i => !failing.includes(i)).map(i => i.id + ': ' + i.interfaceId + '/' + i.feature + ' caps the tier');
+ return result;
+}
+export async function ledgerGate(root, state, blocks = null) {
+ return findingsGate(await openFindings(root, state), blocks);
 }
 // The logged budget and revision count come from the on-disk state, which a caller's copy may lag behind.
 export async function recordVerification(root,state,report){

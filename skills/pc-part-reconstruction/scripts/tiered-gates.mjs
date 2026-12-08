@@ -5,14 +5,13 @@ import path from 'node:path';
 import {confined, hash, json} from './job-files.mjs';
 import {imageInfo} from './image-info.mjs';
 import {contactEvidence} from './model-evidence.mjs';
-import {findings} from './evidence-ledger.mjs';
 import {JUDGMENTS, effectiveVerdict, verdictStampIssues, librarySources} from './library.mjs';
-import {PART_FILE, buildGates, loadGenerator} from './build-job.mjs';
+import {PART_FILE, buildGates, loadGenerator, GENERATOR_ID} from './build-job.mjs';
 import {FEATURE_TIERS, RELEASE_FLOOR, effectiveRequiredTiers, interfaceTier, partTiers, requiredTiersIssues, tierIndex} from './tiers.mjs';
 
 const GENERATED_FILES = {asset: 'asset.json', inventory: 'inventory.json', model: 'model.json'};
-const GENERATOR_ID = /^[a-z0-9][a-z0-9-]*$/;
 export const INSTANCE_REVIEW_FEATURES = ['type', 'position', 'orientation'];
+export const blocksRelease = i => tierIndex(FEATURE_TIERS[i.feature] ?? 'T0') <= tierIndex(RELEASE_FLOOR.interfaces);
 
 export function tieredConfigurationIssues(state) {
   const issues = [];
@@ -26,6 +25,7 @@ export function tieredConfigurationIssues(state) {
 export async function tieredInit(state, opts, roots) {
   if (!opts.generator) throw Error('Target tiered needs --generator, such as motherboard');
   for (const key of Object.keys(GENERATED_FILES)) if (opts[key]) throw Error('Target tiered writes its own ' + GENERATED_FILES[key] + '; do not pass ' + key);
+  if (!GENERATOR_ID.test(opts.generator)) throw Error('Cannot load generator ' + opts.generator + ': --generator must name a directory under generators/');
   await loadGenerator(roots.generatorsRoot, opts.generator);
   state.build = {generator: opts.generator};
   state.requiredTiers = {...RELEASE_FLOOR};
@@ -79,22 +79,6 @@ export async function tieredReviewGate({root, asset, assetSha, review, receiptId
   return {id: 'review', status: issues.length ? 'fail' : 'pass', issues, action: 'Run part_render, compare each interface close-up with cited sources, and record stamped type, position and orientation verdicts'};
 }
 
-// Findings for tiered jobs: open T0 and T1 findings block release; open T2 and T3 findings only cap tiers.
-export async function tieredFindingsGate(root, state) {
-  try {
-    const memory = await findings(root, state);
-    const open = memory.items.filter(i => i.blocking);
-    const blocking = open.filter(i => tierIndex(FEATURE_TIERS[i.feature] ?? 'T0') <= tierIndex(RELEASE_FLOOR.interfaces));
-    return {
-      id: 'findings', status: blocking.length ? 'fail' : 'pass',
-      issues: blocking.map(i => i.id + ': ' + i.interfaceId + '/' + i.feature + ' ' + i.verdict + ' — ' + i.note + (i.resolution ? ' (resolution stale)' : '')),
-      capping: open.filter(i => !blocking.includes(i)).map(i => i.id + ': ' + i.interfaceId + '/' + i.feature + ' caps the tier'),
-      action: 'Correct or gather evidence for each saved finding, then resolve it with cited sources and current artifacts; re-run verification'
-    };
-  } catch (e) {
-    return {id: 'findings', status: 'fail', integrityError: true, issues: [e.message], action: 'Repair invalid/missing evidence or ledger integrity; do not discard investigation history to force release; never edit or remove the workflow.json ledger anchor; a lost ledger must be restored by the user'};
-  }
-}
 
 // Judgments of a pinned component that pass or are justifiably not applicable. Only usable (released,
 // intact) versions count: their judgments were gated at release.
@@ -147,17 +131,12 @@ export async function tieredUnbuilt(root) {
 }
 
 // The build gates (library, measured, rebuild) plus the tiers gate, which holds the release floor.
-export async function tieredGates({root, state, roots, asset, review, gltf, glbHash, assetSha, gates}) {
+// openFindings: the {open} result from evidence-ledger openFindings(), already filtered to blocking items.
+export async function tieredGates({root, state, roots, asset, review, gltf, glbHash, assetSha, gates, open = []}) {
   const build = await buildGates(root, state, roots);
   const rebuildPassed = build.gates.find(g => g.id === 'rebuild').status === 'pass';
   const appearancePassed = gates.find(g => g.id === 'appearance')?.status === 'pass';
   const reviewFresh = review?.modelSha256 === glbHash && review?.assetSha256 === assetSha;
-  let open = [];
-  try {
-    open = (await findings(root, state)).items.filter(i => i.blocking);
-  } catch {
-    // The findings gate already reports ledger integrity errors.
-  }
   const instances = new Map((build.resolved?.part.instances ?? []).map(i => [i.id, i]));
   const details = {};
   for (const contract of asset.interfaces) {
