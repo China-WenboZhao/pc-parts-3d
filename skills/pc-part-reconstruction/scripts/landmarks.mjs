@@ -33,13 +33,14 @@ export function landmarkPoints(placement, landmark, outlineMm) {
 
 // One landmark against the latest observation of "<interfaceId> <landmark id>" on each registered photo of its view.
 // registrations: [{id, registration}]. The limit is max(3 px, toleranceMm / mm-per-px at the landmark).
-// Returns {status: 'pass' | 'fail' | 'unknown', issues, unknowns}: any miss fails; otherwise a hit passes; a
-// landmark with no registered photo, no observation or only hidden observations is unknown.
+// Returns {status: 'pass' | 'fail' | 'unknown', issues, unknowns}: any miss fails; a hit that cannot be told from a
+// turned or mirrored position is unknown (ambiguous); otherwise a hit passes; a landmark with no registered photo,
+// no observation or only hidden observations is unknown.
 export function judgeLandmark({interfaceId, landmark, points, registrations, observations}) {
   const subject = interfaceId + ' ' + landmark.id, named = interfaceId + ' landmark ' + landmark.id;
   const views = registrations.filter(r => r.registration.target === landmark.view);
   if (!views.length) return {status: 'unknown', issues: [], unknowns: [named + ' has no registered ' + landmark.view + ' photo; register one with photo_register']};
-  const issues = [], hidden = [];
+  const issues = [], hidden = [], ambiguous = [];
   let hit = false;
   for (const {registration} of views) {
     const seen = observationsOf(observations, {sourceId: registration.sourceId, sourceSha256: registration.sourceSha256, subject}).at(-1);
@@ -56,6 +57,12 @@ export function judgeLandmark({interfaceId, landmark, points, registrations, obs
     };
     const distancePx = offPx(points.modelled);
     if (distancePx <= limitPx) {
+      const same = p => Math.hypot(p[0] - points.modelled[0], p[1] - points.modelled[1], p[2] - points.modelled[2]) <= 1e-6;
+      const alike = [['a 180° turn', points.turned], ['mirrored numbering', points.mirrored]].filter(([, p]) => !same(p) && offPx(p) <= limitPx).map(([name]) => name);
+      if (alike.length) {
+        ambiguous.push(named + ' is ambiguous on ' + registration.sourceId + ': ' + alike.join(' and ') + ' also land' + (alike.length > 1 ? '' : 's') + ' within ' + limitPx.toFixed(1) + ' px of the observed ' + SEEN_AS[landmark.kind] + '; observe it on a sharper photo');
+        continue;
+      }
       hit = true;
       continue;
     }
@@ -68,7 +75,8 @@ export function judgeLandmark({interfaceId, landmark, points, registrations, obs
   }
   if (issues.length) return {status: 'fail', issues, unknowns: []};
   if (hit) return {status: 'pass', issues: [], unknowns: []};
-  return {status: 'unknown', issues: [], unknowns: hidden.length ? hidden : [named + ' not observed']};
+  const unknowns = [...ambiguous, ...hidden];
+  return {status: 'unknown', issues: [], unknowns: unknowns.length ? unknowns : [named + ' not observed']};
 }
 
 // Every registration in registrations/, read as photo_register wrote it. A registration that no longer matches its
@@ -84,7 +92,16 @@ async function readRegistrations(root, state, issues) {
   for (const name of names) {
     const id = name.slice(0, -'.json'.length);
     try {
-      registrations.push({id, ...(await readRegistration(root, id, state))});
+      const result = await readRegistration(root, id, state);
+      const reg = result.registration;
+      const wellFormed = Array.isArray(reg?.homography) && reg.homography.length === 9 && reg.homography.every(Number.isFinite)
+        && ['top', 'rear'].includes(reg?.target)
+        && typeof reg?.sourceId === 'string';
+      if (!wellFormed) {
+        issues.push('Registration ' + id + ' is malformed, so it is not used');
+        continue;
+      }
+      registrations.push({id, ...result});
     } catch (e) {
       issues.push(e.message);
     }
@@ -113,6 +130,25 @@ export async function landmarkGate({root, state, resolved}) {
     observations = await readObservations(root);
   } catch (e) {
     issues.push(OBSERVATIONS_FILE + ' cannot be read: ' + e.message);
+  }
+  if (!Array.isArray(observations)) {
+    issues.push(OBSERVATIONS_FILE + ' has no observations list');
+    observations = [];
+  } else {
+    const valid = [];
+    observations.forEach((entry, index) => {
+      const wellFormed = entry && typeof entry === 'object'
+        && typeof entry.sourceId === 'string'
+        && typeof entry.sourceSha256 === 'string'
+        && typeof entry.subject === 'string'
+        && (
+          (Array.isArray(entry.imagePx) && entry.imagePx.length === 2 && entry.imagePx.every(Number.isFinite)) ||
+          typeof entry.hidden === 'string'
+        );
+      if (wellFormed) valid.push(entry);
+      else issues.push(OBSERVATIONS_FILE + ' entry ' + (index + 1) + ' is malformed, so it is not used');
+    });
+    observations = valid;
   }
   for (const {instance, landmarks, outlineMm} of keyed) {
     const statuses = landmarks.map(landmark => {

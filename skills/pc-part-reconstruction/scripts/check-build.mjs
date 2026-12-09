@@ -30,7 +30,7 @@ import {executeTool} from './agent-tools.mjs';
 import {hash} from './job-files.mjs';
 import {registrationQuad} from './registration.mjs';
 import {placementIssues} from './placements.mjs';
-import {landmarkGate} from './landmarks.mjs';
+import {landmarkGate, judgeLandmark} from './landmarks.mjs';
 import {imageInfo} from './image-info.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
 import {audit, runWorkflow} from './workflow.mjs';
@@ -1429,10 +1429,38 @@ await test('The landmark gate compares each landmark with the blind observation,
   const bareState = await stateOf(bare);
   assert.deepEqual(await landmarkGate({root: bare, state: bareState, resolved: (await generateJob(bare, bareState, roots)).resolved}), {issues: [], unknowns: ['GAP1 landmark missing_contact:10 has no registered top photo; register one with photo_register'], byInterface: {GAP1: 'unknown'}});
   // A malformed observations file is a gate issue, never a throw.
+  const obsOriginalBytes = await readFile(path.join(job, 'review', 'observations.json'));
   await writeFile(path.join(job, 'review', 'observations.json'), '{SYNTHETIC not json');
   const broken = await landmarks();
   assert.match(broken.issues[0], /^review\/observations\.json cannot be read: /);
   assert.deepEqual([broken.status, broken.unknowns, broken.GAP1], ['fail', ['GAP1 landmark missing_contact:10 not observed'], 'unknown']);
+  // A non-array observations list and malformed entries are gate issues, never throws.
+  await writeFile(path.join(job, 'review', 'observations.json'), '{"observations": 5}');
+  assert.ok((await landmarks()).issues.some(i => /review\/observations\.json has no observations list/.test(i)));
+  await writeFile(path.join(job, 'review', 'observations.json'), '{"observations": [null, {"sourceId": "top"}]}');
+  const obsMalformed = await landmarks();
+  assert.ok(obsMalformed.issues.some(i => i === 'review/observations.json entry 1 is malformed, so it is not used'));
+  assert.ok(obsMalformed.issues.some(i => i === 'review/observations.json entry 2 is malformed, so it is not used'));
+  assert.equal(obsMalformed.GAP1, 'unknown');
+  // A registration missing its homography is a gate issue; without it the landmark is unknown.
+  const registrationFile = path.join(job, 'registrations', 'top-board.json');
+  const registrationBytes = await readFile(registrationFile);
+  const {homography: _hom, ...regNoHomography} = JSON.parse(registrationBytes.toString('utf8'));
+  await writeFile(registrationFile, JSON.stringify(regNoHomography, null, 2) + '\n');
+  const {resolved: resolvedForReg} = await gatesOf(job, roots);
+  const noHomography = await landmarkGate({root: job, state: await stateOf(job), resolved: resolvedForReg});
+  assert.ok(noHomography.issues.some(i => i === 'Registration top-board is malformed, so it is not used'));
+  assert.ok(noHomography.unknowns.some(u => u === 'GAP1 landmark missing_contact:10 has no registered top photo; register one with photo_register'));
+  await writeFile(registrationFile, registrationBytes);
+  await writeFile(path.join(job, 'review', 'observations.json'), obsOriginalBytes);
+  // A coarse photo cannot tell the orientations apart: an alternative within the limit makes the landmark unknown,
+  // unless it is the same point (a single row mirrored onto itself).
+  const coarse = {id: 'coarse', registration: {target: 'top', sourceId: 'p', sourceSha256: 's', homography: [0.5, 0, 0, 0, 0.5, 0, 0, 0, 1]}};
+  const gapLandmark = {id: 'missing_contact:10', kind: 'missing_contact', view: 'top', toleranceMm: 1.27};
+  const seenCoarse = [{id: 'obs-1', sourceId: 'p', sourceSha256: 's', subject: 'GAP9 missing_contact:10', imagePx: [5, 5]}];
+  const judgeCoarse = points => judgeLandmark({interfaceId: 'GAP9', landmark: gapLandmark, points, registrations: [coarse], observations: seenCoarse});
+  assert.deepEqual(judgeCoarse({modelled: [10, 0, 10], turned: [14, 0, 10], mirrored: [10, 0, 10]}), {status: 'unknown', issues: [], unknowns: ['GAP9 landmark missing_contact:10 is ambiguous on p: a 180° turn also lands within 3.0 px of the observed gap; observe it on a sharper photo']});
+  assert.equal(judgeCoarse({modelled: [10, 0, 10], turned: [40, 0, 10], mirrored: [10, 0, 10]}).status, 'pass');
 });
 
 await test('An interface whose component has landmarks reaches T0 only while its landmark gate passes', async () => {
