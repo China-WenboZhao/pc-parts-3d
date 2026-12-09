@@ -785,8 +785,12 @@ await test('mating.mjs of a 2.0.0 component reads its lengths from dims and may 
   // Fix 1: divisions are not flagged; a regex literal emits its own issue (spec §7.2: "a regular-expression literal is read as code").
   assert.deepEqual(literalIssues('const half = pitch / 2, q = (a + b) / 2, r = x[0] / 2;'), []);
   const regexMsg = n => 'mating.mjs line ' + n + ' has a regular-expression literal; a 2.0.0 mating.mjs may not use one, because the literal lint reads it as code';
-  assert.ok(literalIssues('const r = /`/;\nconst w = 6.096, h = 2.5;\nconst s = /`/;').includes(regexMsg(1)));
-  assert.ok(literalIssues('const r = /`/;\nconst w = 6.096, h = 2.5;\nconst s = /`/;').includes(regexMsg(3)));
+  assert.deepEqual(literalIssues('const r = /`/;\nconst w = 6.096, h = 2.5;\nconst s = /`/;'), [
+    regexMsg(1),
+    'mating.mjs line 2 uses the literal 6.096; put the dimension in component.json dimensions with its source',
+    'mating.mjs line 2 uses the literal 2.5; put the dimension in component.json dimensions with its source',
+    regexMsg(3)
+  ]);
   assert.ok(literalIssues("const r = /'/; const w = 2.54; // '").includes(regexMsg(1)));
   assert.ok(literalIssues('const r = /a\\//; const w = 2.54;').includes(regexMsg(1)));
   // Fix 2: a 2.0.0 mating.mjs may import only geometry.mjs and profile.mjs from the kernel.
