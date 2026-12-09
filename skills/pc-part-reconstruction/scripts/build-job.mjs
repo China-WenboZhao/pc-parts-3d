@@ -243,7 +243,7 @@ export async function currentRenders(root, modelSha256) {
   } catch {
     return new Map();
   }
-  return new Map(index.modelSha256 === modelSha256 ? index.captures.map(c => [c.renderFile, c]) : []);
+  return new Map(index.modelSha256 === modelSha256 && Array.isArray(index.captures) ? index.captures.map(c => [c.renderFile, c]) : []);
 }
 
 // part_render: mating_face, oblique and geometry_only close-ups of each interface instance in the current

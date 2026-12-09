@@ -909,11 +909,18 @@ await test('part_review starts a new review when the model changes, and refuses 
   const job = await createBuildJob(released);
   await runBuild(job);
   await writeKnowledge(job);
-  await executeTool('part_render', {job, interfaces: ['FAN1']}, {roots: released});
+  const renderResult = await executeTool('part_render', {job, interfaces: ['FAN1', 'JHDR1']}, {roots: released});
   const fan = extra => partReview(job, {target: 'instance', feature: 'type', interfaceIds: ['FAN1'], referenceSourceIds: ['front'], ...extra});
   const first = await fan();
   assert.equal(first.replacedStaleReview, false);
   assert.equal(first.pending.instances.length, 11);
+  // Fix 3 (folded): a renders index of {} is treated as empty; the citation is refused as "not a current render".
+  await writeFile(path.join(job, 'review', 'renders.json'), JSON.stringify({}));
+  await assert.rejects(fan(), /is not a part_render capture/);
+  await executeTool('part_render', {job, interfaces: ['FAN1', 'JHDR1']}, {roots: released});
+  // Fix 2: empty renderFiles and wrong-interface closeups are refused.
+  await assert.rejects(fan({renderFiles: []}), /renderFiles must cite at least one close-up/);
+  await assert.rejects(fan({renderFiles: ['review/closeups/JHDR1-mating_face.png']}), /JHDR1-mating_face\.png is a close-up of JHDR1, not FAN1/);
   await assert.rejects(fan({feature: 'pinCount'}), /An instance feature is one of type, position, orientation/);
   await assert.rejects(fan({interfaceIds: ['FAN9']}), /Unknown interface ID: FAN9/);
   await assert.rejects(fan({referenceSourceIds: ['synthetic-missing']}), /Cite the source receipts the renders were compared with; unknown: synthetic-missing/);
@@ -931,8 +938,15 @@ await test('part_review starts a new review when the model changes, and refuses 
   await executeTool('part_render', {job, interfaces: ['FAN1']}, {roots: released});
   const second = await fan({feature: 'position'});
   assert.equal(second.replacedStaleReview, true);
+  // Fix 1: lock prevents concurrent writes; review.json is unchanged while the lock is held.
+  await writeFile(path.join(job, 'review.lock'), '');
+  const reviewBefore = await readFile(path.join(job, 'review.json'), 'utf8');
+  await assert.rejects(fan({feature: 'orientation'}), /Job review for .* is locked; retry/);
+  assert.equal(await readFile(path.join(job, 'review.json'), 'utf8'), reviewBefore);
+  await unlink(path.join(job, 'review.lock'));
+  await fan({feature: 'orientation'});
   const saved = JSON.parse(await readFile(path.join(job, 'review.json'), 'utf8'));
-  assert.deepEqual(saved.sockets.map(s => s.interfaceId + ':' + Object.keys(s.features).join(',')), ['FAN1:position']);
+  assert.deepEqual(saved.sockets.map(s => s.interfaceId + ':' + Object.keys(s.features).join(',')), ['FAN1:position,orientation']);
 });
 
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

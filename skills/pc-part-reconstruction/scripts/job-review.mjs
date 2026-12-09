@@ -6,7 +6,7 @@
 // A review records the model, contract, inventory and knowledge hashes it was made against. A verdict for files
 // that have changed since starts a new review: no verdict carries over to inputs it did not judge.
 // A separate reviewer agent records verdicts, never the agent that wrote part.json.
-import {readFile} from 'node:fs/promises';
+import {readFile, open, unlink} from 'node:fs/promises';
 import {confined, hash, json, save} from './job-files.mjs';
 import {readGlb} from './glb-reader.mjs';
 import {effectiveVerdict} from './library.mjs';
@@ -75,63 +75,96 @@ export async function recordPartVerdict(root, input) {
   const verdict = {status: input.status, reason: input.reason, reviewer: {type: 'agent', id: input.reviewer, session: input.session}, recordedAt: new Date().toISOString()};
 
   const file = await confined(root, state.files.review, false);
-  let review = null;
+  // Fix 1: exclusive lock around the read-modify-write so a parallel detail 'fail' cannot be overwritten.
+  const lockFile = await confined(root, 'review.lock', false);
+  let lockHandle;
   try {
-    review = await json(file);
+    lockHandle = await open(lockFile, 'wx');
   } catch (e) {
-    if (e.code !== 'ENOENT') throw Error(state.files.review + ' is unreadable: ' + e.message);
+    if (e.code === 'EEXIST') throw Error('Job review for ' + root + ' is locked; retry');
+    throw e;
   }
-  const current = review !== null && Object.entries(hashes).every(([key, value]) => review[key] === value) && Array.isArray(review.sockets);
-  const next = current ? review : {...hashes, renderSha256: {}, sockets: [], appearance: null};
-  next.renderSha256 = next.renderSha256 ?? {};
-  const asset = await json(await confined(root, state.files.asset));
+  try {
+    let review = null;
+    try {
+      review = await json(file);
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw Error(state.files.review + ' is unreadable: ' + e.message);
+    }
+    const current = review !== null && Object.entries(hashes).every(([key, value]) => review[key] === value) && Array.isArray(review.sockets);
+    const next = current ? review : {...hashes, renderSha256: {}, sockets: [], appearance: null};
+    next.renderSha256 = next.renderSha256 ?? {};
+    const asset = await json(await confined(root, state.files.asset));
 
-  if (input.target === 'instance') {
-    if (!INSTANCE_REVIEW_FEATURES.includes(input.feature)) throw Error('An instance feature is one of ' + INSTANCE_REVIEW_FEATURES.join(', '));
-    const ids = input.interfaceIds ?? [];
-    if (!ids.length) throw Error('interfaceIds must name the interfaces judged');
-    for (const id of ids) if (!asset.interfaces.some(i => i.id === id)) throw Error('Unknown interface ID: ' + id);
-    if (input.renderFiles && ids.length !== 1) throw Error('renderFiles applies to one interface; leave it out to cite each interface\'s close-ups');
-    for (const id of ids) {
-      const files = input.renderFiles ?? CLOSEUP_MODES.map(mode => 'review/closeups/' + id + '-' + mode + '.png');
-      for (const f of files) next.renderSha256[f] = (await currentCapture(root, renders, f)).renderSha256;
-      let socket = next.sockets.find(s => s.interfaceId === id);
-      if (!socket) next.sockets.push((socket = {interfaceId: id, features: {}, renderFiles: [], referenceSourceIds: []}));
-      const previous = socket.features[input.feature];
-      socket.features[input.feature] = [...(Array.isArray(previous) ? previous : previous ? [previous] : []), verdict];
-      socket.renderFiles = union(socket.renderFiles, files);
-      socket.referenceSourceIds = union(socket.referenceSourceIds, cited);
-    }
-  } else {
-    const fresh = next.appearance?.modelSha256 === hashes.modelSha256;
-    const appearance = (next.appearance = fresh ? next.appearance : {modelSha256: hashes.modelSha256, features: {}, verdicts: {}, comparisons: [], details: []});
-    if (input.target === 'appearance') {
-      if (!APPEARANCE_FEATURES.includes(input.feature)) throw Error('An appearance feature is one of ' + APPEARANCE_FEATURES.join(', '));
-      const comparisons = [];
-      for (const view of wholePartViews(state.part.kind)) {
-        const photo = cited.find(id => receipts.get(id).kind === 'manufacturer_photo' && receipts.get(id).view === view);
-        if (!photo) throw Error('Cite a manufacturer_photo receipt with view ' + view + ' for the ' + view + ' comparison');
-        for (const mode of VIEW_MODES) {
-          const capture = await currentCapture(root, renders, 'review/views/' + view + '-' + mode + '.png');
-          comparisons.push({...capture, referenceSourceId: photo});
+    if (input.target === 'instance') {
+      if (!INSTANCE_REVIEW_FEATURES.includes(input.feature)) throw Error('An instance feature is one of ' + INSTANCE_REVIEW_FEATURES.join(', '));
+      const ids = input.interfaceIds ?? [];
+      if (!ids.length) throw Error('interfaceIds must name the interfaces judged');
+      for (const id of ids) if (!asset.interfaces.some(i => i.id === id)) throw Error('Unknown interface ID: ' + id);
+      if (input.renderFiles && ids.length !== 1) throw Error('renderFiles applies to one interface; leave it out to cite each interface\'s close-ups');
+      for (const id of ids) {
+        const files = input.renderFiles ?? CLOSEUP_MODES.map(mode => 'review/closeups/' + id + '-' + mode + '.png');
+        // Fix 2: at least one close-up must be cited, and every cited capture must be a close-up of this interface.
+        if (!files.length) throw Error('renderFiles must cite at least one close-up of ' + id);
+        for (const f of files) {
+          const capture = await currentCapture(root, renders, f);
+          if (capture.framing !== 'interface' || capture.interfaceId !== id) throw Error(f + ' is a close-up of ' + (capture.interfaceId ?? capture.view) + ', not ' + id);
+          next.renderSha256[f] = capture.renderSha256;
         }
+        let socket = next.sockets.find(s => s.interfaceId === id);
+        if (!socket) next.sockets.push((socket = {interfaceId: id, features: {}, renderFiles: [], referenceSourceIds: []}));
+        // Fix 3: guard against hand-edited review.json missing these fields.
+        socket.features ??= {};
+        socket.renderFiles ??= [];
+        socket.referenceSourceIds ??= [];
+        const previous = socket.features[input.feature];
+        socket.features[input.feature] = [...(Array.isArray(previous) ? previous : previous ? [previous] : []), verdict];
+        socket.renderFiles = union(socket.renderFiles, files);
+        socket.referenceSourceIds = union(socket.referenceSourceIds, cited);
       }
-      appearance.comparisons = comparisons;
-      appearance.verdicts[input.feature] = [...(appearance.verdicts[input.feature] ?? []), verdict];
-      appearance.features[input.feature] = effectiveVerdict(appearance.verdicts[input.feature]);
     } else {
-      if (!DETAIL_KINDS.includes(input.feature)) throw Error('A detail kind is one of ' + DETAIL_KINDS.join(', '));
-      const {gltf} = readGlb(glb);
-      const name = input.implementedBy;
-      const where = (gltf.nodes ?? []).some(n => n.name === name) ? {nodeName: name} : (gltf.materials ?? []).some(m => m.name === name) ? {materialName: name} : null;
-      if (!where) throw Error('implementedBy must name a node or material in model.glb; ' + (name ?? 'none given') + ' is neither');
-      appearance.verdicts[input.feature] = [...(appearance.verdicts[input.feature] ?? []), {...verdict, ...where, referenceSourceId: cited[0]}];
-      // Only a passing detail counts as implemented; a failing one removes the claim.
-      appearance.details = appearance.details.filter(d => d.kind !== input.feature);
-      const effective = effectiveVerdict(appearance.verdicts[input.feature]);
-      if (effective.status === 'pass') appearance.details.push({kind: input.feature, referenceSourceId: effective.referenceSourceId, ...(effective.nodeName ? {nodeName: effective.nodeName} : {materialName: effective.materialName}), reason: effective.reason, reviewer: effective.reviewer});
+      const fresh = next.appearance?.modelSha256 === hashes.modelSha256;
+      const appearance = (next.appearance = fresh ? next.appearance : {modelSha256: hashes.modelSha256, features: {}, verdicts: {}, comparisons: [], details: []});
+      // Fix 3: guard against hand-edited review.json missing these fields.
+      appearance.verdicts ??= {};
+      appearance.features ??= {};
+      appearance.comparisons ??= [];
+      appearance.details ??= [];
+      if (input.target === 'appearance') {
+        if (!APPEARANCE_FEATURES.includes(input.feature)) throw Error('An appearance feature is one of ' + APPEARANCE_FEATURES.join(', '));
+        const comparisons = [];
+        for (const view of wholePartViews(state.part.kind)) {
+          const photo = cited.find(id => receipts.get(id).kind === 'manufacturer_photo' && receipts.get(id).view === view);
+          if (!photo) throw Error('Cite a manufacturer_photo receipt with view ' + view + ' for the ' + view + ' comparison');
+          for (const mode of VIEW_MODES) {
+            const capture = await currentCapture(root, renders, 'review/views/' + view + '-' + mode + '.png');
+            // Fix 2: appearance must cite whole-part view captures, not closeups.
+            if (capture.framing !== 'whole_part') throw Error('review/views/' + view + '-' + mode + '.png is not a whole-part view capture; run part_render with views');
+            comparisons.push({...capture, referenceSourceId: photo});
+          }
+        }
+        appearance.comparisons = comparisons;
+        appearance.verdicts[input.feature] = [...(appearance.verdicts[input.feature] ?? []), verdict];
+        appearance.features[input.feature] = effectiveVerdict(appearance.verdicts[input.feature]);
+      } else {
+        if (!DETAIL_KINDS.includes(input.feature)) throw Error('A detail kind is one of ' + DETAIL_KINDS.join(', '));
+        // Fix 2: detail must have whole-part view renders in the index before recording.
+        if (![...renders.values()].some(c => c.framing === 'whole_part')) throw Error('Run part_render with whole-part views before recording detail verdicts');
+        const {gltf} = readGlb(glb);
+        const name = input.implementedBy;
+        const where = (gltf.nodes ?? []).some(n => n.name === name) ? {nodeName: name} : (gltf.materials ?? []).some(m => m.name === name) ? {materialName: name} : null;
+        if (!where) throw Error('implementedBy must name a node or material in model.glb; ' + (name ?? 'none given') + ' is neither');
+        appearance.verdicts[input.feature] = [...(appearance.verdicts[input.feature] ?? []), {...verdict, ...where, referenceSourceId: cited[0]}];
+        // Only a passing detail counts as implemented; a failing one removes the claim.
+        appearance.details = appearance.details.filter(d => d.kind !== input.feature);
+        const effective = effectiveVerdict(appearance.verdicts[input.feature]);
+        if (effective.status === 'pass') appearance.details.push({kind: input.feature, referenceSourceId: effective.referenceSourceId, ...(effective.nodeName ? {nodeName: effective.nodeName} : {materialName: effective.materialName}), reason: effective.reason, reviewer: effective.reviewer});
+      }
     }
+    await save(file, next);
+    return {target: input.target, feature: input.feature, verdict, replacedStaleReview: review !== null && !current, pending: pending(next, asset, state.part.kind)};
+  } finally {
+    await lockHandle.close();
+    await unlink(lockFile).catch(() => {});
   }
-  await save(file, next);
-  return {target: input.target, feature: input.feature, verdict, replacedStaleReview: review !== null && !current, pending: pending(next, asset, state.part.kind)};
 }
