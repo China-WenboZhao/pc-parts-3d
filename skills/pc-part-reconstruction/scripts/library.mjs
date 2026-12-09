@@ -13,7 +13,13 @@ import {genders, roles} from './asset-contract.mjs';
 import {TIERS, isTier, tierIndex} from './tiers.mjs';
 import {readGeometry, contactCentres} from './glb-reader.mjs';
 import {DEFAULT_TOLERANCE_MM, gridCell, measureContactGrid, measureOutline} from './measured-checks.mjs';
-import {exportGlb, THREE} from '../../../generators/shared/glb-export.mjs';
+
+// glb-export.mjs loads three.js. It is imported on first use, so importing this module (and, through it,
+// workflow.mjs and agent-tools.mjs) never loads three.js for jobs that do not build or release components.
+let exportModule = null;
+const glbExport = () => (exportModule ??= import('../../../generators/shared/glb-export.mjs'));
+const exportGlb = async object => (await glbExport()).exportGlb(object);
+const threeRevision = async () => (await glbExport()).THREE.REVISION;
 
 export const MAX_PARAM_COMBOS = 256;
 export const STATUSES = ['draft', 'candidate', 'released', 'deprecated'];
@@ -221,7 +227,8 @@ export async function releaseRecordIssues(loaded, libraryRoot) {
   for (const file of Object.keys(record.files ?? {})) if (!files.includes(file)) issues.push(file + ' was removed since release');
   const kernel = await kernelHashes(libraryRoot), recorded = Object.entries(record.kernel ?? {}), changed = recorded.filter(([f, d]) => kernel[f] !== d).map(([f]) => f);
   if (!recorded.length || changed.length) issues.push('library/kernel changed since release (' + (changed.join(', ') || 'no kernel record') + '); release a new component version');
-  if (record.threeRevision !== THREE.REVISION) issues.push('three.js r' + THREE.REVISION + ' differs from r' + record.threeRevision + ' used at release');
+  const revision = await threeRevision();
+  if (record.threeRevision !== revision) issues.push('three.js r' + revision + ' differs from r' + record.threeRevision + ' used at release');
   let sourceIndex = {sources: []};
   try { sourceIndex = await json(path.join(libraryRoot, 'sources', 'index.json')); } catch {}
   for (const s of record.sources ?? []) {
@@ -250,7 +257,13 @@ export async function resolveComponent({libraryRoot, jobRoot = null}, ref) {
     };
   }
   const loaded = await loadComponent(libraryDir);
-  const issues = validateComponent(loaded.component, {id, version}).map(i => ref + ': ' + i);
+  // Released and deprecated versions are trusted through their hash-locked release record: validateComponent
+  // ran when they were released, so a schema rule added later never makes an existing release unusable.
+  const trusted = ['released', 'deprecated'].includes(loaded.component.status);
+  const schema = trusted
+    ? (loaded.component.id === id && loaded.component.version === version ? [] : ['component.json id/version must match its directory ' + ref])
+    : validateComponent(loaded.component, {id, version});
+  const issues = schema.map(i => ref + ': ' + i);
   let releaseSha256 = null;
   if (loaded.component.status !== 'released') issues.push(ref + ' is ' + loaded.component.status + '; only released components can ship');
   if (['released', 'deprecated'].includes(loaded.component.status)) {
@@ -500,7 +513,7 @@ export async function releaseComponent({libraryRoot, storeRoot}, ref) {
   const record = {
     schemaVersion: '1.0', component: ref, releasedAt: new Date().toISOString(),
     componentSha256: loaded.componentSha256, matingSha256: loaded.matingSha256,
-    files, kernel: await kernelHashes(libraryRoot), threeRevision: THREE.REVISION,
+    files, kernel: await kernelHashes(libraryRoot), threeRevision: await threeRevision(),
     golden: golden.combos, sources: [...sources.entries].map(([id, entry]) => ({id, sha256: entry.sha256, license: entry.license}))
   };
   await save(path.join(loaded.dir, 'release.json'), record);

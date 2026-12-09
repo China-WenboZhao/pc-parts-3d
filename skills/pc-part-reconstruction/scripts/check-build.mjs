@@ -1,6 +1,6 @@
 // Generator, build and part_build tests. Every part, component and source here is synthetic.
 import assert from 'node:assert/strict';
-import {readFile, writeFile, access, unlink} from 'node:fs/promises';
+import {readFile, writeFile, access, unlink, mkdir} from 'node:fs/promises';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -573,6 +573,76 @@ await test('The whole loop runs through agent tools, and its release still repor
   assert.equal(tampered.status, 'needs_review');
   assert.equal(tampered.next, 'Run part_build; never edit generated outputs by hand');
   assert.match(tampered.gates.find(g => g.id === 'measured').issues.join('; '), /JHDR1 contacts: Contact 3 is 0\.5000 mm from its grid cell/);
+});
+
+await test('A hand-made job switched to target tiered fails its build gates until part_build generates the outputs', async () => {
+  const generated = await builtJob();
+  const job = path.join(released.jobsRoot, 'motherboard', 'synthetic-hand-made');
+  await runWorkflow('init', job, {kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC test board', target: 'visual_reference'}, released);
+  await mkdir(path.join(job, 'references'));
+  for (const receipt of SYNTHETIC_RECEIPTS) {
+    await writeFile(path.join(job, receipt.file), await readFile(path.join(generated, receipt.file)));
+    await runWorkflow('attach-source', job, {id: receipt.id, kind: receipt.kind, file: receipt.file, locator: receipt.locator, view: receipt.view ?? undefined});
+  }
+  for (const name of ['model.glb', 'asset.json', 'inventory.json', 'model.json']) await writeFile(path.join(job, name), await readFile(path.join(generated, name)));
+  await runWorkflow('record-revision', job, {reason: 'SYNTHETIC hand-made model'});
+  await updateWorkflow(job, state => {
+    state.target = 'tiered';
+    state.build = {generator: 'motherboard'};
+  });
+  const report = await audit(job, await stateOf(job), released);
+  assert.equal(report.ready, false);
+  for (const id of ['library', 'measured', 'rebuild']) assert.match(gateOf(report, id).issues.join('; '), /part\.json is missing or unreadable/, id);
+  // part_build adopts the hand-made revision only because the generated GLB has exactly the same bytes.
+  await writeFile(path.join(job, 'part.json'), await readFile(path.join(generated, 'part.json')));
+  const result = await runBuild(job, 'SYNTHETIC first generated build');
+  assert.deepEqual([result.revision, result.written], [null, ['build-manifest.json']]);
+  assert.equal(gateOf(await gatesOf(job), 'rebuild').status, 'pass');
+});
+
+await test('A stale inventory or knowledge review counts toward no tier, and on the last revision it asks for a re-review', async () => {
+  const job = await createBuildJob(released);
+  await updateWorkflow(job, state => {
+    state.maxModelRevisions = 1;
+  });
+  await runBuild(job, 'SYNTHETIC only build');
+  await reviewTieredJob(job);
+  assert.equal((await verify(job)).ready, true);
+  const knowledge = JSON.parse(await readFile(path.join(job, 'knowledge.json'), 'utf8'));
+  knowledge.facts.push({id: 'fan1-pins', subject: 'FAN1', predicate: 'pin_count', value: 4, status: 'verified', sourceIds: ['manual'], conditions: ['SYNTHETIC test only']});
+  await writeFile(path.join(job, 'knowledge.json'), JSON.stringify(knowledge, null, 2) + '\n');
+  const report = await verify(job);
+  assert.deepEqual(gateOf(report, 'review').issues, ['Inventory/knowledge review missing or stale']);
+  assert.deepEqual(report.tiers.tiers.interfaces, {JHDR1: null, FAN1: null, MH1: null, MH2: null});
+  // The revision budget is spent, but only the review is stale: re-review, do not stop.
+  assert.equal(report.status, 'needs_work');
+  assert.match(report.next, /Run part_render, compare each interface close-up/);
+});
+
+await test('An interface missing from the instance review loses its tier while the others keep theirs', async () => {
+  const job = await reviewedJob();
+  const review = JSON.parse(await readFile(path.join(job, 'review.json'), 'utf8'));
+  review.sockets = review.sockets.filter(s => s.interfaceId !== 'FAN1');
+  await writeFile(path.join(job, 'review.json'), JSON.stringify(review, null, 2) + '\n');
+  const report = await verify(job);
+  assert.deepEqual(gateOf(report, 'review').issues, ['No instance review: FAN1']);
+  assert.deepEqual(report.tiers.tiers.interfaces, {JHDR1: 'T2', FAN1: null, MH1: 'T2', MH2: 'T2'});
+  assert.match(gateOf(report, 'tiers').issues.join('; '), /FAN1 needs for T0: socket\.orientation not passed; review\.type not passed; review\.position not passed; review\.orientation not passed/);
+});
+
+await test('A sources index entry changed after part_build fails the references and library gates', async () => {
+  const fresh = resolveRoots(await createLibrary());
+  await releaseFixtures(fresh);
+  const job = await reviewedJob(fresh);
+  assert.equal((await verify(job, fresh)).ready, true);
+  const indexFile = path.join(fresh.libraryRoot, 'sources', 'index.json');
+  const index = JSON.parse(await readFile(indexFile, 'utf8'));
+  index.sources[0].sha256 = await openStore(fresh.storeRoot).put(Buffer.from('SYNTHETIC revised header drawing'));
+  await writeFile(indexFile, JSON.stringify(index, null, 2) + '\n');
+  const report = await verify(job, fresh);
+  assert.match(gateOf(report, 'references').issues.join('; '), /Library source lib:synthetic-header-drawing changed after part_build; run part_build/);
+  assert.match(gateOf(report, 'library').issues.join('; '), /Library source lib:synthetic-header-drawing changed since release; release a new component version/);
+  assert.equal(report.ready, false);
 });
 
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

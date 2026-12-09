@@ -48,10 +48,17 @@ export async function libraryReceiptIds(roots, asset) {
 
 // The per-instance review: type, position and orientation, each with a stamped verdict, on hashed renders and
 // cited sources. Contact gender, counts, layout and keying come from measured checks and component judgments.
-export async function tieredReviewGate({root, asset, assetSha, review, receiptIds, glbHash, inventorySha, knowledgeSha}) {
+// The instance review is current only for the model, contract, inventory and knowledge it was made against.
+// The review gate and the tier checks both use this, so a stale review never counts toward a tier.
+export function tieredReviewFreshness({review, glbHash, assetSha, inventorySha, knowledgeSha}) {
   const issues = [];
   if (review?.knowledgeSha256 !== knowledgeSha || review?.inventorySha256 !== inventorySha) issues.push('Inventory/knowledge review missing or stale');
   if (!review || review.modelSha256 !== glbHash || review.assetSha256 !== assetSha) issues.push('Review missing or stale after model/contract changes');
+  return issues;
+}
+
+export async function tieredReviewGate({root, asset, assetSha, review, receiptIds, glbHash, inventorySha, knowledgeSha}) {
+  const issues = tieredReviewFreshness({review, glbHash, assetSha, inventorySha, knowledgeSha});
   for (const i of asset.interfaces) {
     const socket = review?.sockets?.find(s => s.interfaceId === i.id);
     if (!socket) {
@@ -132,11 +139,11 @@ export async function tieredUnbuilt(root) {
 
 // The build gates (library, measured, rebuild) plus the tiers gate, which holds the release floor.
 // openFindings: the {open} result from evidence-ledger openFindings(), already filtered to blocking items.
-export async function tieredGates({root, state, roots, asset, review, gltf, glbHash, assetSha, gates, open = []}) {
+export async function tieredGates({root, state, roots, asset, review, gltf, glbHash, assetSha, inventorySha, knowledgeSha, gates, open = []}) {
   const build = await buildGates(root, state, roots);
   const rebuildPassed = build.gates.find(g => g.id === 'rebuild').status === 'pass';
   const appearancePassed = gates.find(g => g.id === 'appearance')?.status === 'pass';
-  const reviewFresh = review?.modelSha256 === glbHash && review?.assetSha256 === assetSha;
+  const reviewFresh = tieredReviewFreshness({review, glbHash, assetSha, inventorySha, knowledgeSha}).length === 0;
   const instances = new Map((build.resolved?.part.instances ?? []).map(i => [i.id, i]));
   const details = {};
   for (const contract of asset.interfaces) {

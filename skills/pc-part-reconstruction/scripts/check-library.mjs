@@ -4,6 +4,8 @@ import {mkdtemp, readFile, writeFile, readdir, mkdir, symlink} from 'node:fs/pro
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
 import {hash} from './job-files.mjs';
 import {openStore} from './store.mjs';
 import {repoRoot, resolveRoots} from './roots.mjs';
@@ -448,6 +450,46 @@ await test('A changed sources index entry makes a released version unusable', as
   const resolved = await resolveComponent({libraryRoot}, 'fan-header@1.0.0');
   assert.equal(resolved.usable, false);
   assert.match(resolved.issues.join('; '), /Library source lib:synthetic-header-drawing changed since release/);
+});
+
+// Static imports of a module and everything it reaches through relative paths. Dynamic import() is not followed.
+const staticImports = (file, seen = new Set()) => {
+  if (seen.has(file)) return seen;
+  seen.add(file);
+  const text = readFileSync(file, 'utf8');
+  for (const match of text.matchAll(/\bfrom\s*['"](\.[^'"]+)['"]|\bimport\s*['"](\.[^'"]+)['"]/g)) staticImports(path.resolve(path.dirname(file), match[1] ?? match[2]), seen);
+  return seen;
+};
+
+await test('Importing workflow.mjs or agent-tools.mjs does not load three.js', async () => {
+  for (const entry of ['workflow.mjs', 'agent-tools.mjs']) {
+    const reached = [...staticImports(fileURLToPath(new URL('./' + entry, import.meta.url)))].map(f => path.relative(repoRoot, f));
+    assert.ok(reached.includes('skills/pc-part-reconstruction/scripts/library.mjs'), entry + ' should reach library.mjs');
+    assert.deepEqual(reached.filter(f => f.startsWith('vendor/three/') || f.startsWith('library/kernel/') || f.startsWith('generators/')), [], entry);
+  }
+});
+
+await test('A released version is trusted through its release record, even when a newer schema rule rejects it', async () => {
+  const {libraryRoot, storeRoot} = await createLibrary();
+  await releaseFixtures({libraryRoot, storeRoot}, ['fan-header@1.0.0']);
+  const dir = componentDir(libraryRoot, 'fan-header@1.0.0');
+  // Simulate a version released before validateComponent required "family": drop it and re-lock the record.
+  const {family, ...older} = await readJson(path.join(dir, 'component.json'));
+  await writeFile(path.join(dir, 'component.json'), JSON.stringify(older, null, 2) + '\n');
+  const recordFile = path.join(dir, 'release.json');
+  await writeFile(recordFile, JSON.stringify({...await readJson(recordFile), componentSha256: componentDigest(older)}, null, 2) + '\n');
+  assert.deepEqual(validateComponent(older, {id: 'fan-header', version: '1.0.0'}), ['family is required']);
+  const resolved = await resolveComponent({libraryRoot}, 'fan-header@1.0.0');
+  assert.equal(resolved.usable, true, resolved.issues.join('; '));
+  // An unreleased version is still validated, and a released one copied to another directory is refused.
+  const draft = fixture('mount-hole@1.0.0');
+  delete draft.component.family;
+  await writeComponent(libraryRoot, 'mount-hole@1.0.0', draft);
+  assert.match((await resolveComponent({libraryRoot}, 'mount-hole@1.0.0')).issues.join('; '), /mount-hole@1\.0\.0: family is required/);
+  const copy = path.join(libraryRoot, 'components', 'fan-header', '1.0.1');
+  await mkdir(copy, {recursive: true});
+  for (const file of ['component.json', 'mating.mjs', 'release.json']) await writeFile(path.join(copy, file), await readFile(path.join(dir, file)));
+  assert.match((await resolveComponent({libraryRoot}, 'fan-header@1.0.1')).issues.join('; '), /component\.json id\/version must match its directory fan-header@1\.0\.1/);
 });
 
 console.log(passed + ' store and library tests passed; all components and sources are synthetic.');
