@@ -12,6 +12,7 @@ import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIX
 import {validatePart} from '../../../generators/shared/part.mjs';
 import {placementQuaternion} from '../../../generators/shared/assemble.mjs';
 import {generate, generator, SIDE_MATERIALS} from '../../../generators/motherboard/generate.mjs';
+import {ATX, atxHoleCentres, measureAtx, kindRules} from '../../../generators/motherboard/kind-rules.mjs';
 import {FEATURE_MATERIALS} from '../../../generators/shared/part.mjs';
 import {homography, projectPoint, viewUv} from '../../../generators/shared/appearance.mjs';
 import {boardBody} from '../../../generators/shared/body.mjs';
@@ -1120,6 +1121,95 @@ await test('View UVs must be finite wherever they are assigned', async () => {
   const side = material('SYNTHETIC side', [0.1, 0.1, 0.1]), photo = material('SYNTHETIC photo', [1, 1, 1]);
   const top = {material: photo, uv: () => [Number.NaN, 0], viewId: 'top-photo'};
   assert.throws(() => boardBody({width: 120, depth: 100, thickness: 1.6, sideMaterial: side, top}), /Appearance view top-photo gives a non-finite UV on body; check its registration and image size/);
+});
+
+// This test pins the rule's constants, so it uses the real ATX 2.2 Figure 3 numbers. It is the one stated exception
+// to the synthetic-only suite. The PDF itself is never used; the gate tests below use a SYNTHETIC stand-in.
+await test('The ATX rule takes the Figure 3 holes from datum A and passes a board built to 3.1 in inches or in millimetres', async () => {
+  // Hand-computed from ATX 2.2 Figure 3: datum A is 0.400 in from the rear edge and 0.650 in from the slot-end edge.
+  const expected = {A: [10.16, 288.29], C: [10.16, 163.83], F: [33.02, 6.35], G: [165.1, 288.29], H: [165.1, 163.83], J: [165.1, 6.35], K: [237.49, 288.29], L: [237.49, 163.83], M: [237.49, 6.35]};
+  const centres = atxHoleCentres({rearEdgeMm: 0, slotEdgeMm: 304.8});
+  assert.deepEqual(Object.keys(centres), Object.keys(expected));
+  for (const [letter, centre] of Object.entries(expected)) near(centres[letter], centre, 1e-9);
+  const board = (width, depth) => ({min: [0, -1.6, 0], max: [width, 0, depth]});
+  const on = (holes, letters) => letters.map(letter => ({id: 'MH_' + letter, centreMm: holes[letter]}));
+  const letters = Object.keys(expected);
+  assert.deepEqual(measureAtx({outline: board(243.84, 304.8), claims: on(centres, letters)}), {issues: [], verified: letters.map(l => 'MH_' + l), holes: Object.fromEntries(letters.map(l => [l, 'MH_' + l]))});
+  assert.deepEqual(measureAtx({outline: board(244, 305), claims: on(atxHoleCentres({rearEdgeMm: 0, slotEdgeMm: 305}), ['A', 'M'])}).verified, ['MH_A', 'MH_M']);
+  // Bypass attempts: 0.05 mm off its hole, on hole B (no longer used), two on one hole, and a board 4.8 mm short.
+  const atx = claims => measureAtx({outline: board(243.84, 304.8), claims});
+  assert.deepEqual(atx([{id: 'MH1', centreMm: [centres.A[0] + 0.05, centres.A[1]]}]), {issues: ['MH1 is 0.0500 mm from ATX hole A (tolerance 0.01 mm)'], verified: [], holes: {}});
+  assert.deepEqual(atx([{id: 'MH1', centreMm: [10.16, 304.8 - 25.4 * (0.65 + 3.1)]}]).issues, ['MH1 is 45.7200 mm from ATX hole C (tolerance 0.01 mm)']);
+  assert.deepEqual(atx([{id: 'MH1', centreMm: centres.M}, {id: 'MH2', centreMm: centres.M}]).issues, ['MH2 and MH1 both sit on ATX hole M']);
+  assert.deepEqual(atx([{id: 'MH1', centreMm: null}]).issues, ['MH1 has no interface node to measure']);
+  const short = measureAtx({outline: board(243.84, 300), claims: on(atxHoleCentres({rearEdgeMm: 0, slotEdgeMm: 300}), ['A'])});
+  assert.deepEqual(short, {issues: ['ATX board depth (z) is 300.0000 mm, expected 304.8 mm (tolerance 0.25 mm)'], verified: [], holes: {A: 'MH_A'}});
+  assert.deepEqual(kindRules.map(rule => [rule.id, rule.source]), [['atx', 'lib:atx-specification-2-2']]);
+  assert.equal(ATX.source, 'lib:atx-specification-2-2');
+});
+
+// A SYNTHETIC ATX board in its own library: the syntheticPart headers on a 243.84 x 304.8 mm board, MH1 on ATX hole
+// A and MH2, on the bottom side, on M. The outline and both mounts cite the job receipt atx, a store copy of the
+// library's stand-in for lib:atx-specification-2-2. The stand-in is a sentence, not the specification.
+const atxRoots = resolveRoots(await createLibrary());
+await releaseFixtures(atxRoots);
+const atxStandIn = path.join(path.dirname(atxRoots.libraryRoot), 'atx-stand-in.pdf');
+await writeFile(atxStandIn, 'SYNTHETIC stand-in for lib:atx-specification-2-2 in software tests; not the ATX specification');
+await executeTool('library_source_import', {id: 'atx-specification-2-2', kind: 'standard', title: 'SYNTHETIC ATX specification stand-in', locator: 'SYNTHETIC Figure 3', license: 'restricted', path: atxStandIn}, {roots: atxRoots});
+function atxPart({formFactor = 'ATX', depth = 304.8, offsetMm = 0} = {}) {
+  const part = syntheticPart();
+  part.identity.formFactor = formFactor;
+  Object.assign(part.body.outlineMm, {width: 243.84, depth, tier: 'T2', sources: ['atx', 'manual']});
+  const holes = atxHoleCentres({rearEdgeMm: 0, slotEdgeMm: depth});
+  const [mh1, mh2] = part.instances.filter(i => i.id.startsWith('MH'));
+  mh1.placement.positionMm = [holes.A[0] + offsetMm, 0, holes.A[1]];
+  mh2.placement.positionMm = [holes.M[0], -1.6, holes.M[1]];
+  for (const mount of [mh1, mh2]) mount.evidence.position = {tier: 'T2', sources: ['atx'], locator: 'SYNTHETIC ATX Figure 3'};
+  return part;
+}
+async function atxJob(part, {roots = atxRoots, file = atxStandIn} = {}) {
+  const job = await createBuildJob(roots, {part});
+  await executeTool('source_import', {job, id: 'atx', kind: 'standard', path: file, locator: 'SYNTHETIC ATX Figure 3'}, {roots});
+  await runBuild(job, 'SYNTHETIC ATX build', roots);
+  return job;
+}
+
+await test('A position citing the ATX specification counts as T2 only while the measured gate finds it on its ATX hole', async () => {
+  const onHoles = await atxJob(atxPart());
+  assert.deepEqual((await gatesOf(onHoles, atxRoots)).measured, {
+    JHDR1: {contacts: 'pass', frames: 'pass'}, FAN1: {contacts: 'pass', frames: 'pass'},
+    MH1: {contacts: 'pass', frames: 'pass', placement: 'pass'}, MH2: {contacts: 'pass', frames: 'pass', placement: 'pass'}
+  });
+  await reviewTieredJob(onHoles);
+  const passing = await verify(onHoles, atxRoots);
+  assert.equal(passing.ready, true, JSON.stringify(passing.gates.filter(g => g.status !== 'pass')));
+  assert.deepEqual(passing.tiers.tiers.interfaces, {JHDR1: 'T2', FAN1: 'T1', MH1: 'T2', MH2: 'T2'});
+  // Bypass attempt: MH1 claims the standard from 0.05 mm away. Its placement counts as T0 and the measured gate fails.
+  const off = await atxJob(atxPart({offsetMm: 0.05}));
+  await reviewTieredJob(off);
+  const failing = await verify(off, atxRoots);
+  assert.deepEqual(gateOf(failing, 'measured').issues, ['kind rule atx: MH1 is 0.0500 mm from ATX hole A (tolerance 0.01 mm)']);
+  assert.deepEqual(failing.tiers.tiers.interfaces, {JHDR1: 'T2', FAN1: 'T1', MH1: 'T1', MH2: 'T2'});
+  assert.match(failing.tiers.details.MH1.missing.T2.join('; '), /instance tier T0 is below T2 \(shape T2, placement T0\)/);
+  assert.equal(failing.ready, false);
+});
+
+await test('The ATX rule fails a citation from a board that is not ATX, a board of the wrong size and a library without the standard', async () => {
+  const measuredIssues = async job => issuesOf(await gatesOf(job, atxRoots), 'measured');
+  const outside = what => 'kind rule atx: ' + what + ' cites lib:atx-specification-2-2, but the rule covers only boards with identity.formFactor "ATX"';
+  assert.equal(await measuredIssues(await atxJob(atxPart({formFactor: null}))), ['body.outlineMm', 'MH1 position', 'MH2 position'].map(outside).join('; '));
+  const short = await atxJob(atxPart({depth: 300}));
+  assert.equal(await measuredIssues(short), 'kind rule atx: ATX board depth (z) is 300.0000 mm, expected 304.8 mm (tolerance 0.25 mm)');
+  assert.equal((await gatesOf(short, atxRoots)).measured.MH1.placement, 'fail');
+  // A receipt is the standard by its bytes, not its name: other bytes under the ID atx make no ATX claim.
+  const otherBytes = path.join(path.dirname(atxRoots.libraryRoot), 'not-atx.pdf');
+  await writeFile(otherBytes, 'SYNTHETIC document that is not the ATX stand-in');
+  const unrelated = await atxJob(atxPart({offsetMm: 0.05}), {file: otherBytes});
+  assert.equal(await measuredIssues(unrelated), '');
+  assert.equal((await gatesOf(unrelated, atxRoots)).measured.MH1.placement, undefined);
+  // The shared test library has no lib:atx-specification-2-2, so an ATX board there cannot be checked.
+  const missing = await atxJob(atxPart(), {roots: released});
+  assert.equal(issuesOf(await gatesOf(missing), 'measured'), 'kind rule atx: Library source lib:atx-specification-2-2 is not in library/sources/index.json');
 });
 
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

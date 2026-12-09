@@ -13,6 +13,8 @@ import {assembleInstances, buildManifest, jsonBytes} from '../shared/assemble.mj
 import {assetId, assetJson, inventoryJson, modelJson} from '../shared/contract.mjs';
 
 export const generator = {id: 'motherboard', version: '0.3.0'};
+// The motherboard kind rules, which part_build's measured gate runs against model.glb. They change no output.
+export {kindRules} from './kind-rules.mjs';
 
 const solderMask = material('pcb-solder-mask', [0.05, 0.22, 0.12], 0, 0.6);
 // The photos supply the colour, so photo materials are white; metalness and roughness follow e48523c build.js

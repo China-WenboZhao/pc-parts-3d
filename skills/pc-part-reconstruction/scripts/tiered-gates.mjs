@@ -151,8 +151,10 @@ export async function tieredGates({root, state, roots, asset, review, gltf, glbH
     const resolved = build.resolved?.components.get(instance?.component);
     const judged = await componentJudgments(resolved);
     const passed = passedChecks({contract, gltf, appearancePassed, judged, socket: review?.sockets?.find(s => s.interfaceId === contract.id), reviewFresh, measured: build.measured[contract.id], rebuildPassed});
+    // A position citing a kind rule's standard counts only when the rule verifies it; a failed claim counts as T0.
+    const placementTier = build.measured[contract.id]?.placement === 'fail' ? 'T0' : instance?.evidence.position.tier;
     details[contract.id] = resolved
-      ? interfaceTier({matingRole: resolved.component.matingRole, pinoutRequired: resolved.component.pinoutRequired, shapeTier: resolved.component.shapeTier, placementTier: instance.evidence.position.tier, contract, passed, findings: open.filter(f => f.interfaceId === contract.id)})
+      ? interfaceTier({matingRole: resolved.component.matingRole, pinoutRequired: resolved.component.pinoutRequired, shapeTier: resolved.component.shapeTier, placementTier, contract, passed, findings: open.filter(f => f.interfaceId === contract.id)})
       : {tier: null, missing: {T0: ['interface is not a part.json instance that part_build can resolve'], T1: [], T2: [], T3: []}, cappedBy: []};
   }
   const requiredTiers = effectiveRequiredTiers(state.requiredTiers);

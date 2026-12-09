@@ -96,6 +96,17 @@
       "sha256": "215d678e54f15e8868566433de76adc3438e7961d2f6a81c803b5f390855c011",
       "bytes": 77258,
       "importedAt": "2026-12-09T04:17:29.064Z"
+    },
+    {
+      "id": "atx-specification-2-2",
+      "kind": "standard",
+      "title": "ATX Specification Version 2.2, Intel Corporation 2003-2004",
+      "locator": "Version 2.2, 26 pages: 3.1 Board Size p. 9; 3.2 Mounting Hole Placement, Table 2 p. 9 and Figure 2 p. 10; Figure 3 Sample ATX Layout Diagram p. 12, dimensions in inches from datum hole A",
+      "license": "redistributable",
+      "sha256": "f6eac560afb88f08c0631e93837d29917c00be5b4a093a9f0140b03ee11a4e9e",
+      "bytes": 432044,
+      "url": "https://web.archive.org/web/20130116112640id_/http://www.formfactors.org/developer/specs/atx2_2.pdf",
+      "importedAt": "2026-12-09T06:04:41.560Z"
     }
   ]
 }
