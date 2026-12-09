@@ -34,6 +34,7 @@ export async function photoObserve(root, {sourceId, subject, imagePx, hidden, cr
   if (!SUBJECT.test(subject)) throw Error('subject must be "<interface ID> <landmark id>" or one set name such as mounting-hole');
   if (imagePx !== undefined && hidden !== undefined) throw Error('Give imagePx or hidden with a reason, not both');
   if (imagePx === undefined && hidden === undefined) throw Error('Give imagePx, or hidden with a reason');
+  if (imagePx !== undefined && !(Array.isArray(imagePx) && imagePx.length === 2 && imagePx.every(Number.isFinite))) throw Error('imagePx must be [x, y] in full-image pixels');
   const stamp = stampOf({agent: observer, session}, 'observer');
   const stampProblems = stampIssues(stamp, 'observer');
   if (stampProblems.length) throw Error(stampProblems.join('; '));

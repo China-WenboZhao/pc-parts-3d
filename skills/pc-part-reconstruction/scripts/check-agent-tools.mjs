@@ -5,6 +5,7 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {executeTool,toolDefinitions} from './agent-tools.mjs';
+import {photoObserve} from './observations.mjs';
 import {audit,runWorkflow} from './workflow.mjs';
 import {prepareFidelity,syntheticPng,drawnPng} from './test-fidelity-fixture.mjs';
 import {validateAsset} from './asset-contract.mjs';
@@ -566,6 +567,10 @@ await test('photo_observe records blind observations read off photo_crop crops, 
   await assert.rejects(observe({imagePx: [96, 37], observer: 'synthetic-author'}), /The observer shares id synthetic-author with the author stamp in registrations\/front-top\.json; an observer must be a separate agent with its own session/);
   await assert.rejects(observe({imagePx: [96, 37], session: 'synthetic-author-1'}), /The observer shares session synthetic-author-1 with the author stamp/);
   await assert.rejects(observe({imagePx: [96, 37, 1]}), /imagePx must have 2 items/);
+  // Direct calls that bypass executeTool's schema validation must also be refused.
+  const roots = resolveRoots({});
+  await assert.rejects(photoObserve(job, {sourceId: 'photo', subject: 'JHDR1 missing_contact:9', imagePx: [96, 37, 1], crop: crop.file, ...observer}, roots), /imagePx must be \[x, y\] in full-image pixels/);
+  await assert.rejects(photoObserve(job, {sourceId: 'photo', subject: 'JHDR1 missing_contact:9', imagePx: [96, Number.NaN], crop: crop.file, ...observer}, roots), /imagePx must be \[x, y\] in full-image pixels/);
   assert.deepEqual(await stored(), ['obs-1', 'obs-2']);
 });
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');
