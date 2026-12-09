@@ -127,4 +127,23 @@ test('A tiered job\'s review.json and review/renders.json are blocked; a non-tie
  assert.equal(decide({tool_name:'Edit',tool_input:{file_path:path.join(legacyJob,'review.json'),old_string:'a',new_string:'b'}}).block,false);
  assert.equal(bashInRepo('echo {} > jobs/fan/synthetic-legacy/review.json'),false);
 });
+test('Edits and shell writes that change a workflow.json receipt license, sha256, store or file are blocked',()=>{
+ const job=path.join(repo,'jobs','motherboard','synthetic-receipts'),file=path.join(job,'workflow.json');
+ mkdirSync(job,{recursive:true});
+ const receipt={id:'manual',kind:'manufacturer_manual',file:null,store:true,sha256:'1'.repeat(64),license:'restricted'};
+ writeFileSync(file,JSON.stringify({schemaVersion:'1.0',target:'tiered',files:{review:'review.json'},sources:[receipt]},null,2)+'\n');
+ const edit=(old_string,new_string)=>decide({tool_name:'Edit',tool_input:{file_path:file,old_string,new_string}});
+ assert.equal(edit('"license": "restricted"','"license": "redistributable"').block,true);
+ assert.match(edit('"license": "restricted"','"license": "redistributable"').reason,/source receipts/i);
+ // The value alone, without its key, still changes the receipt on disk.
+ assert.equal(edit('"restricted"','"redistributable"').block,true);
+ assert.equal(edit('"store": true','"store": false').block,true);
+ assert.equal(edit('"file": null','"file": "references/manual.pdf"').block,true);
+ assert.equal(decide({tool_name:'MultiEdit',tool_input:{file_path:file,edits:[{old_string:'"tiered"',new_string:'"tiered"'},{old_string:'111',new_string:'222'}]}}).block,true);
+ assert.equal(bashInRepo('sed -i "" s/restricted/redistributable/ jobs/motherboard/synthetic-receipts/workflow.json'),true);
+ assert.equal(bashInRepo('node -e "const fs=require(\'fs\'),f=\'jobs/motherboard/synthetic-receipts/workflow.json\',s=JSON.parse(fs.readFileSync(f));s.sources[0].license=\'redistributable\';fs.writeFileSync(f,JSON.stringify(s))"'),true);
+ // Other fields stay editable, and reading the receipts is allowed.
+ assert.equal(edit('"review": "review.json"','"review": "review-v2.json"').block,false);
+ assert.equal(bashInRepo('jq .sources jobs/motherboard/synthetic-receipts/workflow.json'),false);
+});
 console.log(passed+' evidence-protection hook tests passed');

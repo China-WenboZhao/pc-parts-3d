@@ -26,11 +26,48 @@ const redirectTarget=/>[>|&]?\s*((?:"[^"]*"|'[^']*'|[^\s;&|<>()"'])+)/g;
 const substitutedTarget=/>[>|&]?\s*(\$\(|`)/;
 const writeTokens=/\brm\b|\bmv\b|\bcp\b|\btee\b|\btruncate\b|\bdd\b|\bsed\s+(-\w+\s+)*-\w*i|\bperl\s+-\w*i|writeFile|appendFile|unlink|rmSync|renameSync|copyFile|createWriteStream|\bgit\s+(checkout|restore|rm|mv)\b/;
 
-function workflowDecision(tool,input){
+// The source receipt fields that carry provenance and license. release.json takes its license from the receipts, so
+// a receipt changed by hand could release restricted bytes as redistributable.
+const RECEIPT_FIELDS=['license','sha256','store','file'];
+const receiptKey=new RegExp('(^|\\W)('+RECEIPT_FIELDS.join('|')+')"');
+const receiptReason='Source receipts in workflow.json (license, sha256, store, file) are written only by source_fetch, source_attach and source_import. Do not change them by hand; ask the user to.';
+const receiptValues=state=>JSON.stringify((Array.isArray(state?.sources)?state.sources:[]).map(s=>RECEIPT_FIELDS.map(f=>s?.[f]??null)));
+
+// Apply an Edit or MultiEdit to workflow.json as it is on disk and report whether any receipt field changes. A file
+// that cannot be read or parsed, before or after, is left to the key check.
+function editChangesReceipts(file,cwd,input){
+ let before;
+ try{
+  before=readFileSync(path.resolve(cwd,file),'utf8');
+ }catch{
+  return false;
+ }
+ let after=before;
+ for(const e of Array.isArray(input.edits)?input.edits:[input]){
+  if(typeof e?.old_string!=='string'||typeof e?.new_string!=='string'||!e.old_string)continue;
+  after=e.replace_all?after.split(e.old_string).join(e.new_string):after.replace(e.old_string,()=>e.new_string);
+ }
+ try{
+  return receiptValues(JSON.parse(before))!==receiptValues(JSON.parse(after));
+ }catch{
+  return false;
+ }
+}
+
+function workflowDecision(tool,input,file,cwd){
  if(tool==='Write')return {block:true,reason:'workflow.json is tool-managed; do not rewrite it whole. Use the PC-part tools, or Edit for targeted fixes to other fields.'};
  const texts=[input.old_string,input.new_string,...(Array.isArray(input.edits)?input.edits:[]).flatMap(e=>[e?.old_string,e?.new_string])];
  if(texts.some(t=>typeof t==='string'&&t.includes('ledger"')))return {block:true,reason:'The ledger anchor in workflow.json is written only by the PC-part tools. Never edit or remove it; a lost ledger must be restored by the user.'};
+ if(texts.some(t=>typeof t==='string'&&receiptKey.test(t))||editChangesReceipts(file,cwd,input))return {block:true,reason:receiptReason};
  return {block:false};
+}
+
+// A shell command that writes workflow.json and mentions a receipt field or a license value.
+const receiptWords=/\b(license|sha256|store|file)\b|redistributable|restricted/i;
+function shellWritesReceipts(command){
+ if(!/workflow\.json/i.test(command)||!receiptWords.test(command))return false;
+ const text=command.replace(harmlessRedirects,' ');
+ return substitutedTarget.test(text)||[...text.matchAll(redirectTarget)].some(m=>workflowFile.test(m[1].replace(/["']/g,'')))||writeTokens.test(text);
 }
 
 // A redirect writes a protected file only when its target token names one; other write commands block whenever a protected name appears.
@@ -116,8 +153,9 @@ export function decide(event){
   if(libraryFile)return {block:true,reason:path.basename(file)+' in the library is written only by '+libraryFile[1]+'. Use the tool, or ask the user to change it by hand.'};
   const verdictTool=tieredVerdictTool(file,cwd);
   if(verdictTool)return {block:true,reason:verdictReason(verdictTool)};
-  if(workflowFile.test(file))return workflowDecision(tool,input);
+  if(workflowFile.test(file))return workflowDecision(tool,input,file,cwd);
  }
+ if(tool==='Bash'&&shellWritesReceipts(String(input.command??'')))return {block:true,reason:receiptReason};
  if(tool==='Bash'&&shellWritesEvidence(String(input.command??'')))return {block:true,reason:'This command appears to modify a tool-owned evidence file (release.json, evidence-ledger.jsonl, registry calibration or review policy, a library component review.json or library/sources/index.json). Use the PC-part tools instead, or ask the user to run it.'};
  if(tool==='Bash'){const refs=shellWritesReleased(String(input.command??''),cwd);if(refs.length)return {block:true,reason:releasedReason(refs)};}
  if(tool==='Bash'){

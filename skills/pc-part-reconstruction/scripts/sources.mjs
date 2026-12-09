@@ -17,6 +17,24 @@ export const licenseOf = source => (source?.license === 'redistributable' ? 'red
 // The most restrictive license among the inputs: redistributable only when every input is.
 export const restrictiveLicense = sources => (sources.every(s => licenseOf(s) === 'redistributable') ? 'redistributable' : 'restricted');
 
+// A receipt's license at release. A store receipt whose bytes are also a library source takes the more restrictive
+// of the two licenses, so a receipt loosened by hand cannot release restricted library bytes as redistributable.
+// librarySources: entries of library/sources/index.json, {sha256, license}.
+export function receiptLicense(receipt, librarySources = []) {
+  const sameBytes = isStoreReceipt(receipt) ? librarySources.filter(s => s?.sha256 === receipt.sha256) : [];
+  return restrictiveLicense([receipt, ...sameBytes]);
+}
+
+// The entries of library/sources/index.json; none while the index does not exist.
+export async function librarySourceEntries(libraryRoot) {
+  try {
+    return (await json(path.join(libraryRoot, 'sources', 'index.json'))).sources ?? [];
+  } catch (e) {
+    if (e.code === 'ENOENT') return [];
+    throw e;
+  }
+}
+
 export function licenseIssue(license) {
   return license === undefined || LICENSES.includes(license) ? null : 'license must be restricted or redistributable';
 }
@@ -59,9 +77,7 @@ export async function importJobSource(root, input, {storeRoot, libraryRoot}) {
   if (input.kind === 'manufacturer_photo' && !imageInfo(bytes)) throw Error('Photo sources must be PNG or JPEG bytes');
   // Check library index for sha256 collision with a more restrictive license.
   if (libraryRoot) {
-    let libIndex = {sources: []};
-    try { libIndex = await json(path.join(libraryRoot, 'sources', 'index.json')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-    const libEntry = (libIndex.sources ?? []).find(s => s.sha256 === sha256);
+    const libEntry = (await librarySourceEntries(libraryRoot)).find(s => s.sha256 === sha256);
     if (libEntry) licenseLoosen('lib:' + libEntry.id, libEntry.license, input.license);
   }
   await openStore(storeRoot).put(bytes);

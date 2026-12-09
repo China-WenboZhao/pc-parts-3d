@@ -14,7 +14,7 @@ import {createLibrary,approveComponent} from './test-library-fixture.mjs';
 import {openStore} from './store.mjs';
 import {resolveRoots} from './roots.mjs';
 import {librarySources} from './library.mjs';
-import {restrictiveLicense} from './sources.mjs';
+import {restrictiveLicense,receiptLicense} from './sources.mjs';
 const cli=fileURLToPath(new URL('./agent-tools.mjs',import.meta.url)),oldCli=fileURLToPath(new URL('./workflow.mjs',import.meta.url));
 async function fixture(){
  const job=await mkdtemp(path.join(tmpdir(),'pc-agent-tools-test-')),put=async(n,v)=>writeFile(path.join(job,n),JSON.stringify(v)),field=value=>({value,status:'verified',sourceIds:['cad']});
@@ -442,5 +442,25 @@ await test('Every agent tool is named in references/agent-loop.md, and no instru
     if ((await read(file)).includes('poc/ASUS_B650E_Max_Gaming_Wifi_W')) stale.push(file);
   }
   assert.deepEqual(stale, []);
+});
+await test('A store receipt stated redistributable whose bytes are a restricted library source releases as restricted', async ({job}) => {
+  const roots = await createLibrary();
+  const file = path.join(await importDir(), 'shared-drawing.pdf');
+  await writeFile(file, 'SYNTHETIC drawing bytes shared by a job receipt and a library source');
+  await executeTool('source_import', {job, id: 'drawing', kind: 'manufacturer_drawing', path: file, locator: 'SYNTHETIC sheet 1', license: 'redistributable'}, {roots});
+  await executeTool('library_source_import', {id: 'synthetic-shared-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC shared drawing', locator: 'SYNTHETIC sheet 1', license: 'restricted', path: file}, {roots});
+  // Every receipt says redistributable; tests write workflow.json directly, outside the hook.
+  const workflowFile = path.join(job, 'workflow.json');
+  const state = JSON.parse(await readFile(workflowFile, 'utf8'));
+  state.sources.find(s => s.id === 'cad').license = 'redistributable';
+  await writeFile(workflowFile, JSON.stringify(state, null, 2) + '\n');
+  const released = await executeTool('part_release', {job}, {roots});
+  assert.equal(released.released, true, released.next);
+  assert.equal(released.license, 'restricted');
+  const drawing = state.sources.find(s => s.id === 'drawing');
+  assert.equal(receiptLicense(drawing, [{sha256: drawing.sha256, license: 'restricted'}]), 'restricted');
+  assert.equal(receiptLicense(drawing, [{sha256: '0'.repeat(64), license: 'restricted'}]), 'redistributable');
+  assert.equal(receiptLicense(drawing, [{sha256: drawing.sha256, license: 'redistributable'}]), 'redistributable');
+  assert.equal(receiptLicense({...drawing, license: undefined}, []), 'restricted');
 });
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');
