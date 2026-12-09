@@ -1280,4 +1280,18 @@ await test('A recorded appearance detail cites the first manufacturer_photo amon
   await assert.rejects(partReview(job, {target: 'detail', feature: 'surfacePattern', referenceSourceIds: ['manual'], implementedBy: 'body'}), /Cite the manufacturer_photo receipt that shows the surfacePattern detail/);
 });
 
+await test('A position citing a reconstruction is a measured issue, and its placement counts as T0', async () => {
+  const part = syntheticPart();
+  part.instances[1].evidence.position.sources = ['front', 'old-model'];
+  const job = await createBuildJob(released, {part});
+  await writeFile(path.join(job, 'references', 'old-model.json'), 'SYNTHETIC earlier model registration; not evidence');
+  await runWorkflow('attach-source', job, {id: 'old-model', kind: 'reconstruction', file: 'references/old-model.json', locator: 'SYNTHETIC earlier model'});
+  const built = await runBuild(job);
+  assert.equal(built.built, true);
+  const gates = await gatesOf(job);
+  assert.equal(issuesOf(gates, 'measured'), 'FAN1 position cites old-model, a reconstruction; no earlier model counts as evidence for a position, an orientation or a dimension');
+  assert.deepEqual(gates.measured.FAN1, {contacts: 'pass', frames: 'pass', placement: 'fail'});
+  assert.equal(gates.measured.JHDR1.placement, undefined);
+});
+
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

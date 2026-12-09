@@ -13,6 +13,7 @@ import {interfaceViews, partViews} from './render.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
 import {receiptBytes} from './sources.mjs';
 import {imageInfo} from './image-info.mjs';
+import {reconstructionIssues} from './policies.mjs';
 import {wholePartViews} from './review-vocabulary.mjs';
 
 export const PART_FILE = 'part.json';
@@ -215,6 +216,19 @@ async function measureKindRules({resolved, geometry, roots}) {
   return {issues, placement};
 }
 
+// The evidence rules for instance positions. No earlier model counts as evidence (spec §2.1): a position citing a
+// reconstruction is a measured issue, and its placement counts as T0. Returns {issues, failed: [instance IDs]}.
+function placementPolicy(resolved) {
+  const issues = [], failed = [];
+  for (const instance of resolved.part.instances) {
+    const found = reconstructionIssues(instance.evidence?.position?.sources, resolved.sources, instance.id + ' position');
+    if (!found.length) continue;
+    issues.push(...found);
+    failed.push(instance.id);
+  }
+  return {issues, failed};
+}
+
 // The library, measured and rebuild gates of a generated job. Never throws: when the build cannot run, all
 // three gates fail with the reason. The rebuild gate marks integrityError when an output no longer matches
 // build-manifest.json, which means it was changed outside part_build.
@@ -243,6 +257,9 @@ export async function buildGates(root, state, roots) {
     measured.issues.push(...kind.issues);
     for (const [id, status] of Object.entries(kind.placement)) measured.byInterface[id].placement = status;
   }
+  const policy = placementPolicy(resolved);
+  measured.issues.push(...policy.issues);
+  for (const id of policy.failed) if (measured.byInterface[id]) measured.byInterface[id].placement = 'fail';
   const gate = (id, issues, extra = {}) => ({id, status: issues.length ? 'fail' : 'pass', issues, ...extra});
   return {
     gates: [
