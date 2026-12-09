@@ -1,4 +1,5 @@
-// Store and component library tests. Every component and source here is synthetic test data in temp directories.
+// Library source and component library tests. Every component and source here is synthetic test data in temp
+// directories.
 import assert from 'node:assert/strict';
 import {mkdtemp, readFile, writeFile, readdir, mkdir, symlink, unlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -7,18 +8,17 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {hash} from './job-files.mjs';
-import {openStore} from './store.mjs';
 import {repoRoot, resolveRoots} from './roots.mjs';
-import {importLibrarySource} from './sources.mjs';
+import {importLibrarySource, librarySourceBytes, sourceExtension} from './sources.mjs';
 import {parseRef, canonicalJson, componentDigest, componentSources, validateParams, paramCombos, validateComponent, scanMatingSource, validateExpected, loadComponent, resolveComponent, goldenTest, statedKeying, MAX_PARAM_COMBOS, releaseRecordIssues, componentLandmarks, literalIssues} from './library.mjs';
 import {FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, LANDMARK_COMPONENTS, EVIDENCE_COMPONENTS, createLibrary, writeComponent, writeJobComponent} from './test-library-fixture.mjs';
 import {THREE} from '../../../library/kernel/geometry.mjs';
 import {renderGolden, effectiveVerdict, releaseComponent, deprecateComponent, libraryImpact, recordComponentVerdict, JUDGMENTS} from './library.mjs';
-import {approveComponent, releaseFixtures, syntheticMeasurementRecord, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
+import {approveComponent, releaseFixtures, syntheticMeasurementRecord, writeLibrarySourceBytes, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
 import {imageInfo} from './image-info.mjs';
 import {statedKeying as sharedStatedKeying} from '../../../generators/shared/keying.mjs';
 import {loadRubric, rubricBrief} from './rubric.mjs';
-import {LAYOUT} from './paths.mjs';
+import {LAYOUT, LIBRARY_LAYOUT, libraryPaths} from './paths.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -26,56 +26,67 @@ async function test(name, fn) {
   passed++;
   console.log('PASS ' + name);
 }
-const tempStore = async () => openStore(path.join(await mkdtemp(path.join(tmpdir(), 'pc-store-test-')), 'store'));
+const tempLibrary = async () => path.join(await mkdtemp(path.join(tmpdir(), 'pc-library-sources-test-')), 'library');
 
-await test('The store keeps bytes at sha256/<first two hex chars>/<hash>', async () => {
-  const store = await tempStore();
-  const bytes = Buffer.from('SYNTHETIC store object');
-  const digest = await store.put(bytes);
-  assert.equal(digest, hash(bytes));
-  assert.equal(store.pathFor(digest), path.join(store.root, 'sha256', digest.slice(0, 2), digest));
-  assert.deepEqual(await readFile(store.pathFor(digest)), bytes);
-  assert.equal(await store.has(digest), true);
-  assert.deepEqual(await store.get(digest), bytes);
+await test('A library source\'s bytes live beside the index at library/sources/<id>.<ext>, the file its entry names', async () => {
+  const libraryRoot = await tempLibrary(), library = libraryPaths(libraryRoot);
+  assert.deepEqual([library.sources, library.sourceIndex, library.sourceFile('a.pdf')], [libraryRoot + '/sources', libraryRoot + '/' + LIBRARY_LAYOUT.sourceIndex, libraryRoot + '/sources/a.pdf']);
+  assert.equal(LIBRARY_LAYOUT.sourceIndex, 'sources/index.json');
+  const bytes = Buffer.from('SYNTHETIC library source');
+  const written = await writeLibrarySourceBytes(libraryRoot, 'synthetic-a', bytes, '.txt');
+  assert.deepEqual(written, {file: 'synthetic-a.txt', sha256: hash(bytes), bytes: bytes.length});
+  assert.deepEqual(await readdir(library.sources), ['synthetic-a.txt']);
+  assert.deepEqual(await librarySourceBytes(libraryRoot, {id: 'synthetic-a', ...written}), bytes);
 });
 
-await test('Putting the same bytes twice is idempotent and leaves no temp files', async () => {
-  const store = await tempStore();
-  const bytes = Buffer.from('SYNTHETIC repeated object');
-  assert.equal(await store.put(bytes), await store.put(bytes));
-  const digest = hash(bytes);
-  assert.deepEqual(await readdir(path.dirname(store.pathFor(digest))), [digest]);
+await test('Library source bytes that changed, are missing or are not at <id>.<ext> are refused', async () => {
+  const libraryRoot = await tempLibrary();
+  const entry = {id: 'synthetic-b', ...await writeLibrarySourceBytes(libraryRoot, 'synthetic-b', Buffer.from('SYNTHETIC original'))};
+  await writeFile(libraryPaths(libraryRoot).sourceFile(entry.file), 'tampered');
+  await assert.rejects(librarySourceBytes(libraryRoot, entry), {message: 'library/sources/synthetic-b.txt does not match its sha256'});
+  await assert.rejects(librarySourceBytes(libraryRoot, {...entry, id: 'synthetic-c', file: 'synthetic-c.txt'}), {message: 'library/sources/synthetic-c.txt is missing'});
+  for (const file of ['../synthetic-b.txt', 'other.txt', 'synthetic-b', 'synthetic-b.TXT', undefined]) await assert.rejects(librarySourceBytes(libraryRoot, {...entry, file}), /its entry must name its file, library\/sources\/synthetic-b\.<ext>, beside library\/sources\/index\.json/);
 });
 
-await test('A corrupted store object is never returned', async () => {
-  const store = await tempStore();
-  const digest = await store.put(Buffer.from('SYNTHETIC original'));
-  await writeFile(store.pathFor(digest), 'tampered');
-  await assert.rejects(store.get(digest), /does not match its hash/);
-  await assert.rejects(store.put(Buffer.from('SYNTHETIC original')), /does not match its hash/);
+await test('A source file\'s extension is its name\'s, else the content type\'s, else the bytes\' signature, else .bin', async () => {
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), Buffer.alloc(8)]);
+  assert.deepEqual([
+    sourceExtension('Manual.PDF'), sourceExtension('w2000', 'image/png'), sourceExtension('detail', 'text/html; charset=utf-8'),
+    sourceExtension('drawing.pdf', 'text/plain;charset=UTF-8'), sourceExtension('download', 'application/octet-stream', Buffer.from('%PDF-1.7')),
+    sourceExtension('photo', null, png), sourceExtension('notes', null, Buffer.from('SYNTHETIC')), sourceExtension('.env'), sourceExtension('a.toolongext'),
+    sourceExtension('page', null, Buffer.from('\n<!DOCTYPE html>\n<html><body>SYNTHETIC</body></html>')), sourceExtension('page', null, Buffer.from('<HTML lang="en">')),
+    sourceExtension('page', null, Buffer.from('<htmlish>SYNTHETIC'))
+  ], ['.pdf', '.png', '.html', '.pdf', '.pdf', '.png', '.bin', '.bin', '.bin', '.html', '.html', '.bin']);
 });
 
-await test('Missing objects and malformed keys are refused', async () => {
-  const store = await tempStore();
-  assert.equal(await store.has('0'.repeat(64)), false);
-  await assert.rejects(store.get('0'.repeat(64)), /Store has no object/);
-  for (const key of ['../../etc/passwd', 'A'.repeat(64), '0'.repeat(63), null]) assert.throws(() => store.pathFor(key), /lowercase sha256/);
+await test('library_source_import writes library/sources/<id>.<ext> once and names it in the index; other bytes there are never overwritten', async () => {
+  const roots = resolveRoots(await createLibrary()), library = libraryPaths(roots.libraryRoot);
+  const file = path.join(path.dirname(roots.libraryRoot), 'synthetic-drawing.pdf'), bytes = Buffer.from('%PDF SYNTHETIC drawing for software tests; not real hardware');
+  await writeFile(file, bytes);
+  const entry = await importLibrarySource(roots, {id: 'synthetic-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC drawing', locator: 'SYNTHETIC sheet 1', license: 'redistributable', path: file});
+  assert.deepEqual([entry.id, entry.file, entry.sha256], ['lib:synthetic-drawing', 'synthetic-drawing.pdf', hash(bytes)]);
+  assert.deepEqual(await readFile(library.sourceFile('synthetic-drawing.pdf')), bytes);
+  const index = JSON.parse(await readFile(library.sourceIndex, 'utf8'));
+  assert.equal(index.sources.find(s => s.id === 'synthetic-drawing').file, 'synthetic-drawing.pdf');
+  await writeFile(library.sourceFile('synthetic-squatter.pdf'), 'SYNTHETIC other bytes');
+  await assert.rejects(importLibrarySource(roots, {id: 'synthetic-squatter', kind: 'manufacturer_drawing', title: 'SYNTHETIC', locator: 'SYNTHETIC', license: 'redistributable', path: file}), {message: 'library/sources/synthetic-squatter.pdf already exists with other bytes; source files are never overwritten'});
+  assert.equal(JSON.parse(await readFile(library.sourceIndex, 'utf8')).sources.some(s => s.id === 'synthetic-squatter'), false);
 });
 
-await test('Default roots resolve from the repository and can be overridden', async () => {
+await test('Default roots resolve from the repository and can be overridden, with no store', async () => {
   assert.deepEqual(resolveRoots(), {
-    repoRoot, libraryRoot: path.join(repoRoot, 'library'), storeRoot: path.join(repoRoot, 'store'),
+    repoRoot, libraryRoot: path.join(repoRoot, 'library'),
     jobsRoot: path.join(repoRoot, 'jobs'), generatorsRoot: path.join(repoRoot, 'generators')
   });
-  assert.equal(resolveRoots({storeRoot: '/tmp/elsewhere'}).storeRoot, path.resolve('/tmp/elsewhere'));
+  assert.equal(resolveRoots({libraryRoot: '/tmp/elsewhere'}).libraryRoot, path.resolve('/tmp/elsewhere'));
   await readFile(path.join(repoRoot, 'AGENTS.md'));
 });
 
-await test('Store objects are tracked by git LFS', async () => {
-  const attributes = execFileSync('git', ['check-attr', 'filter', 'diff', 'merge', '--', 'store/sha256/ab/' + 'ab'.repeat(32)], {cwd: repoRoot, encoding: 'utf8'});
-  assert.match(attributes, /filter: lfs/);
-  assert.match(attributes, /diff: lfs/);
-  assert.match(attributes, /merge: lfs/);
+await test('Source bytes, work/ images and the job GLB are tracked by git LFS; the library index and job specs are not', async () => {
+  const attributes = file => execFileSync('git', ['check-attr', 'filter', 'diff', 'merge', '--', file], {cwd: repoRoot, encoding: 'utf8'});
+  const lfs = ['jobs/motherboard/synthetic-board/resources/manual.pdf', 'jobs/motherboard/synthetic-board/resources/front.png', 'library/sources/synthetic-drawing.pdf', 'library/sources/synthetic-page.html', 'jobs/motherboard/synthetic-board/work/crops/front-0-0-10-10.png', 'jobs/motherboard/synthetic-board/work/views/front-beauty.png', 'jobs/motherboard/synthetic-board/work/page.png', 'jobs/motherboard/synthetic-board/output/model.glb'];
+  for (const file of lfs) assert.match(attributes(file), /filter: lfs\n.*diff: lfs\n.*merge: lfs/, file);
+  for (const file of ['library/sources/index.json', 'jobs/motherboard/synthetic-board/workflow.json', 'jobs/motherboard/synthetic-board/spec/part.json', 'jobs/motherboard/synthetic-board/work/workflow-report.json', 'jobs/motherboard/synthetic-board/output/model.json', 'store/sha256/ab/' + 'ab'.repeat(32)]) assert.doesNotMatch(attributes(file), /lfs/, file);
 });
 
 const fixture = ref => structuredClone(FIXTURE_COMPONENTS[ref]);
@@ -250,13 +261,13 @@ await test('Golden renders cover every combination and mode, deterministically',
 });
 
 await test('A candidate releases end to end on agent verdicts alone', async () => {
-  const {libraryRoot, storeRoot} = await createLibrary();
-  const refused = await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0');
+  const {libraryRoot} = await createLibrary();
+  const refused = await releaseComponent({libraryRoot}, 'fan-header@1.0.0');
   assert.equal(refused.released, false);
   assert.deepEqual(refused.gates.map(g => g.id + ':' + g.status), ['schema:pass', 'golden:pass', 'renders:fail', 'judgments:fail', 'sources:pass']);
   await renderGolden({libraryRoot}, 'fan-header@1.0.0');
   await approveComponent(libraryRoot, 'fan-header@1.0.0', {reviewer: AGENT_REVIEWER});
-  const result = await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0');
+  const result = await releaseComponent({libraryRoot}, 'fan-header@1.0.0');
   assert.equal(result.released, true, (result.issues ?? []).join('; '));
   const dir = componentDir(libraryRoot, 'fan-header@1.0.0');
   const record = await readJson(path.join(dir, 'release.json'));
@@ -272,16 +283,16 @@ await test('A candidate releases end to end on agent verdicts alone', async () =
 });
 
 await test('Only candidates can be released, and released versions never change', async () => {
-  const {libraryRoot, storeRoot} = await createLibrary();
+  const {libraryRoot} = await createLibrary();
   const draft = fixture('mount-hole@1.0.0');
   draft.component.status = 'draft';
   await writeComponent(libraryRoot, 'mount-hole@1.0.0', draft);
   await renderGolden({libraryRoot}, 'mount-hole@1.0.0');
   await approveComponent(libraryRoot, 'mount-hole@1.0.0');
-  assert.match((await releaseComponent({libraryRoot, storeRoot}, 'mount-hole@1.0.0')).issues.join(), /status is draft; set it to candidate/);
-  await releaseFixtures({libraryRoot, storeRoot}, ['pin-header@1.0.0']);
+  assert.match((await releaseComponent({libraryRoot}, 'mount-hole@1.0.0')).issues.join(), /status is draft; set it to candidate/);
+  await releaseFixtures({libraryRoot}, ['pin-header@1.0.0']);
   await assert.rejects(renderGolden({libraryRoot}, 'pin-header@1.0.0'), /is released; released versions never change/);
-  await assert.rejects(releaseComponent({libraryRoot, storeRoot}, 'pin-header@1.0.0'), /is released/);
+  await assert.rejects(releaseComponent({libraryRoot}, 'pin-header@1.0.0'), /is released/);
   const dir = componentDir(libraryRoot, 'pin-header@1.0.0');
   await writeFile(path.join(dir, 'golden', 'combo-0-oblique.png'), 'tampered');
   await writeFile(path.join(dir, 'notes.txt'), 'added after release');
@@ -291,8 +302,8 @@ await test('Only candidates can be released, and released versions never change'
 });
 
 await test('A changed kernel or three.js revision makes released versions unusable', async () => {
-  const {libraryRoot, storeRoot} = await createLibrary();
-  await releaseFixtures({libraryRoot, storeRoot}, ['fan-header@1.0.0']);
+  const {libraryRoot} = await createLibrary();
+  await releaseFixtures({libraryRoot}, ['fan-header@1.0.0']);
   const file = path.join(componentDir(libraryRoot, 'fan-header@1.0.0'), 'release.json');
   const record = await readJson(file);
   await writeFile(file, JSON.stringify({...record, kernel: {'geometry.mjs': '0'.repeat(64)}, threeRevision: '179'}, null, 2) + '\n');
@@ -309,16 +320,16 @@ await test('The latest human verdict takes precedence over agent verdicts', asyn
   assert.equal(effectiveVerdict([fail(AGENT_REVIEWER), pass(HUMAN_REVIEWER), fail(AGENT_REVIEWER)]).status, 'pass');
   assert.equal(effectiveVerdict([pass(AGENT_REVIEWER), fail(AGENT_REVIEWER)]).status, 'fail');
   assert.equal(effectiveVerdict(undefined), null);
-  const {libraryRoot, storeRoot} = await createLibrary();
+  const {libraryRoot} = await createLibrary();
   await renderGolden({libraryRoot}, 'fan-header@1.0.0');
   await approveComponent(libraryRoot, 'fan-header@1.0.0', {overrides: {polarization: [pass(AGENT_REVIEWER), fail(HUMAN_REVIEWER)]}});
-  const result = await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0');
+  const result = await releaseComponent({libraryRoot}, 'fan-header@1.0.0');
   assert.equal(result.released, false);
   assert.deepEqual(gateOf(result, 'judgments').issues, ['polarization failed (human synthetic-user): SYNTHETIC ramp is on the wrong side']);
 });
 
 await test('Every verdict needs a reviewer stamp, a reason and cited golden renders', async () => {
-  const {libraryRoot, storeRoot} = await createLibrary();
+  const {libraryRoot} = await createLibrary();
   await renderGolden({libraryRoot}, 'fan-header@1.0.0');
   const files = ['golden/combo-0-mating_face.png'];
   await approveComponent(libraryRoot, 'fan-header@1.0.0', {overrides: {
@@ -328,7 +339,7 @@ await test('Every verdict needs a reviewer stamp, a reason and cited golden rend
     contactLayout: {status: 'pass', reason: ' ', reviewer: AGENT_REVIEWER, renderFiles: files},
     polarization: {status: 'pass', reason: 'SYNTHETIC', reviewer: AGENT_REVIEWER, renderFiles: ['golden/not-a-golden-render.png']}
   }});
-  const issues = gateOf(await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0'), 'judgments').issues;
+  const issues = gateOf(await releaseComponent({libraryRoot}, 'fan-header@1.0.0'), 'judgments').issues;
   assert.deepEqual(issues, [
     'housingProfile: each verdict needs reviewer {type: human|agent, id, session}',
     'contactShape: each verdict needs reviewer {type: human|agent, id, session}',
@@ -339,27 +350,27 @@ await test('Every verdict needs a reviewer stamp, a reason and cited golden rend
 });
 
 await test('Only cavity and retention may be not applicable, plus contact judgments on mounts', async () => {
-  const {libraryRoot, storeRoot} = await createLibrary();
+  const {libraryRoot} = await createLibrary();
   await renderGolden({libraryRoot}, 'fan-header@1.0.0');
   await approveComponent(libraryRoot, 'fan-header@1.0.0', {overrides: {contactShape: {status: 'not_applicable', reason: 'SYNTHETIC', reviewer: AGENT_REVIEWER, renderFiles: ['golden/combo-0-oblique.png']}}});
-  assert.deepEqual(gateOf(await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0'), 'judgments').issues, ['contactShape cannot be not_applicable for this component']);
-  await releaseFixtures({libraryRoot, storeRoot}, ['mount-hole@1.0.0']);
+  assert.deepEqual(gateOf(await releaseComponent({libraryRoot}, 'fan-header@1.0.0'), 'judgments').issues, ['contactShape cannot be not_applicable for this component']);
+  await releaseFixtures({libraryRoot}, ['mount-hole@1.0.0']);
 });
 
 await test('Review and renders go stale when component.json or mating.mjs change', async () => {
-  const {libraryRoot, storeRoot} = await createLibrary();
+  const {libraryRoot} = await createLibrary();
   await renderGolden({libraryRoot}, 'fan-header@1.0.0');
   await approveComponent(libraryRoot, 'fan-header@1.0.0');
   const changed = fixture('fan-header@1.0.0');
   changed.component.keying = 'synthetic-ramp-v2';
   await writeComponent(libraryRoot, 'fan-header@1.0.0', changed);
-  const result = await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0');
+  const result = await releaseComponent({libraryRoot}, 'fan-header@1.0.0');
   assert.match(gateOf(result, 'renders').issues.join(), /Golden renders are stale/);
   assert.match(gateOf(result, 'judgments').issues.join(), /review\.json is stale/);
 });
 
 await test('Tampered golden renders fail the renders gate', async () => {
-  const {libraryRoot, storeRoot} = await createLibrary();
+  const {libraryRoot} = await createLibrary();
   await renderGolden({libraryRoot}, 'fan-header@1.0.0');
   await approveComponent(libraryRoot, 'fan-header@1.0.0');
   const dir = componentDir(libraryRoot, 'fan-header@1.0.0');
@@ -367,7 +378,7 @@ await test('Tampered golden renders fail the renders gate', async () => {
   const record = await readJson(path.join(dir, 'golden', 'renders.json'));
   record.renders[0].viewport = [512, 512];
   await writeFile(path.join(dir, 'golden', 'renders.json'), JSON.stringify(record));
-  const issues = gateOf(await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0'), 'renders').issues;
+  const issues = gateOf(await releaseComponent({libraryRoot}, 'fan-header@1.0.0'), 'renders').issues;
   assert.deepEqual(issues, [
     'Golden render golden/combo-0-mating_face.png is 256x256 but declares 512,512',
     'Golden render hash differs: golden/combo-0-oblique.png',
@@ -375,21 +386,23 @@ await test('Tampered golden renders fail the renders gate', async () => {
   ]);
 });
 
-await test('Component sources must resolve through the sources index to intact store bytes', async () => {
-  const {libraryRoot, storeRoot} = await createLibrary();
+await test('Component sources must resolve through the sources index to intact bytes at library/sources/<id>.<ext>', async () => {
+  const {libraryRoot} = await createLibrary();
   await renderGolden({libraryRoot}, 'fan-header@1.0.0');
   await approveComponent(libraryRoot, 'fan-header@1.0.0');
-  const index = await readJson(path.join(libraryRoot, 'sources', 'index.json'));
-  await writeFile(openStore(storeRoot).pathFor(index.sources[0].sha256), 'tampered');
-  assert.match(gateOf(await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0'), 'sources').issues.join(), /Library source lib:synthetic-header-drawing: Store object .* does not match its hash/);
-  await writeFile(path.join(libraryRoot, 'sources', 'index.json'), JSON.stringify({sources: []}));
-  assert.deepEqual(gateOf(await releaseComponent({libraryRoot, storeRoot}, 'fan-header@1.0.0'), 'sources').issues, ['Library source lib:synthetic-header-drawing is not in library/sources/index.json']);
+  const library = libraryPaths(libraryRoot), index = await readJson(library.sourceIndex);
+  await writeFile(library.sourceFile(index.sources[0].file), 'tampered');
+  assert.deepEqual(gateOf(await releaseComponent({libraryRoot}, 'fan-header@1.0.0'), 'sources').issues, ['Library source lib:synthetic-header-drawing: library/sources/synthetic-header-drawing.txt does not match its sha256']);
+  await unlink(library.sourceFile(index.sources[0].file));
+  assert.deepEqual(gateOf(await releaseComponent({libraryRoot}, 'fan-header@1.0.0'), 'sources').issues, ['Library source lib:synthetic-header-drawing: library/sources/synthetic-header-drawing.txt is missing']);
+  await writeFile(library.sourceIndex, JSON.stringify({sources: []}));
+  assert.deepEqual(gateOf(await releaseComponent({libraryRoot}, 'fan-header@1.0.0'), 'sources').issues, ['Library source lib:synthetic-header-drawing is not in library/sources/index.json']);
 });
 
 await test('Deprecating a released version makes it unusable and keeps its content hash', async () => {
-  const {libraryRoot, storeRoot} = await createLibrary();
+  const {libraryRoot} = await createLibrary();
   await assert.rejects(deprecateComponent({libraryRoot}, 'fan-header@1.0.0', 'SYNTHETIC'), /Only a released version can be deprecated/);
-  await releaseFixtures({libraryRoot, storeRoot}, ['fan-header@1.0.0']);
+  await releaseFixtures({libraryRoot}, ['fan-header@1.0.0']);
   await assert.rejects(deprecateComponent({libraryRoot}, 'fan-header@1.0.0', ' '), /Explain why/);
   const before = await resolveComponent({libraryRoot}, 'fan-header@1.0.0');
   assert.deepEqual(await deprecateComponent({libraryRoot}, 'fan-header@1.0.0', 'SYNTHETIC ramp moved in 1.0.1'), {deprecated: true, component: 'fan-header@1.0.0', reason: 'SYNTHETIC ramp moved in 1.0.1'});
@@ -418,8 +431,8 @@ await test('library_impact lists jobs pinning a version and jobs on other versio
 });
 
 await test('An added kernel file keeps the version usable; a changed recorded file does not', async () => {
-  const {libraryRoot, storeRoot} = await createLibrary();
-  await releaseFixtures({libraryRoot, storeRoot}, ['fan-header@1.0.0']);
+  const {libraryRoot} = await createLibrary();
+  await releaseFixtures({libraryRoot}, ['fan-header@1.0.0']);
   const loaded = await loadComponent(componentDir(libraryRoot, 'fan-header@1.0.0'));
   // Create a temp root with a real (editable) copy of kernel and vendor beside library.
   const tmpRoot = await mkdtemp(path.join(tmpdir(), 'pc-kernel-copy-test-'));
@@ -442,8 +455,8 @@ await test('An added kernel file keeps the version usable; a changed recorded fi
 });
 
 await test('A changed sources index entry makes a released version unusable', async () => {
-  const {libraryRoot, storeRoot} = await createLibrary();
-  await releaseFixtures({libraryRoot, storeRoot}, ['fan-header@1.0.0']);
+  const {libraryRoot} = await createLibrary();
+  await releaseFixtures({libraryRoot}, ['fan-header@1.0.0']);
   // Confirm usable before the change.
   assert.equal((await resolveComponent({libraryRoot}, 'fan-header@1.0.0')).usable, true);
   // Re-point the index entry to a different sha256.
@@ -477,8 +490,8 @@ await test('Importing workflow.mjs or agent-tools.mjs does not load three.js', a
 });
 
 await test('A released version is trusted through its release record, even when a newer schema rule rejects it', async () => {
-  const {libraryRoot, storeRoot} = await createLibrary();
-  await releaseFixtures({libraryRoot, storeRoot}, ['fan-header@1.0.0']);
+  const {libraryRoot} = await createLibrary();
+  await releaseFixtures({libraryRoot}, ['fan-header@1.0.0']);
   const dir = componentDir(libraryRoot, 'fan-header@1.0.0');
   // Simulate a version released before validateComponent required "family": drop it and re-lock the record.
   const {family, ...older} = await readJson(path.join(dir, 'component.json'));
@@ -772,7 +785,7 @@ await test('mating.mjs of a 2.0.0 component reads its lengths from dims and may 
     'mating.mjs line 4 uses the literal 0.85; put the dimension in component.json dimensions with its source'
   ]);
   // build() and expected() receive the dimension table as dims, and the 2.0.0 header passes the golden test.
-  const {libraryRoot, storeRoot} = await createLibrary();
+  const {libraryRoot} = await createLibrary();
   const ref = 'ruled-header@2.0.0', definition = structuredClone(EVIDENCE_COMPONENTS[ref]);
   await writeComponent(libraryRoot, ref, definition);
   const loaded = await loadComponent(componentDir(libraryRoot, ref));
@@ -781,9 +794,9 @@ await test('mating.mjs of a 2.0.0 component reads its lengths from dims and may 
   // A literal in mating.mjs fails the schema gate of the release; a 1.0.0 component is not linted.
   const lines = definition.mating.split('\n').length;
   await writeComponent(libraryRoot, ref, {...definition, mating: definition.mating + 'export const SYNTHETIC_WIDTH = 0.635;\n'});
-  const refused = await releaseComponent({libraryRoot, storeRoot}, ref);
+  const refused = await releaseComponent({libraryRoot}, ref);
   assert.deepEqual(refused.gates.find(g => g.id === 'schema').issues, ['mating.mjs line ' + lines + ' uses the literal 0.635; put the dimension in component.json dimensions with its source']);
-  assert.deepEqual((await releaseComponent({libraryRoot, storeRoot}, 'pin-header@1.0.0')).gates.find(g => g.id === 'schema').issues, []);
+  assert.deepEqual((await releaseComponent({libraryRoot}, 'pin-header@1.0.0')).gates.find(g => g.id === 'schema').issues, []);
   // Fix 1: divisions are not flagged; a regex literal emits its own issue (spec §7.2: "a regular-expression literal is read as code").
   assert.deepEqual(literalIssues('const half = pitch / 2, q = (a + b) / 2, r = x[0] / 2;'), []);
   const regexMsg = n => 'mating.mjs line ' + n + ' has a regular-expression literal; a 2.0.0 mating.mjs may not use one, because the literal lint reads it as code';
@@ -797,13 +810,13 @@ await test('mating.mjs of a 2.0.0 component reads its lengths from dims and may 
   assert.ok(literalIssues('const r = /a\\//; const w = 2.54;').includes(regexMsg(1)));
   // Fix 2: a 2.0.0 mating.mjs may import only geometry.mjs and profile.mjs from the kernel.
   await writeComponent(libraryRoot, ref, {...definition, mating: definition.mating + "import {SYNTHETIC} from '../../../kernel/header-lengths.mjs';\n"});
-  const refused2 = await releaseComponent({libraryRoot, storeRoot}, ref);
+  const refused2 = await releaseComponent({libraryRoot}, ref);
   assert.ok(refused2.gates.find(g => g.id === 'schema').issues.some(i => i.includes("imports '../../../kernel/header-lengths.mjs'; a 2.0.0 mating.mjs may import only")));
 });
 
 await test('The shape tier of a 2.0.0 component is the lowest tier of its dimension sources, and no dimension cites a reconstruction', async () => {
   const roots = resolveRoots(await createLibrary());
-  const {libraryRoot, storeRoot} = roots;
+  const {libraryRoot} = roots;
   const addSource = async (id, kind, title) => {
     const file = path.join(path.dirname(libraryRoot), id + '.json');
     // A physical_measurement source is a photo_measure record; this one measures the 2.54 mm pitch.
@@ -818,7 +831,7 @@ await test('The shape tier of a 2.0.0 component is the lowest tier of its dimens
     await writeComponent(libraryRoot, ref, definition);
     await renderGolden({libraryRoot}, ref);
     await approveComponent(libraryRoot, ref);
-    return releaseComponent({libraryRoot, storeRoot}, ref);
+    return releaseComponent({libraryRoot}, ref);
   };
   // A pitch measured on a photo is T1, so the stated T2 is refused.
   definition.component.dimensions.pitch.sourceId = 'lib:synthetic-pitch-measurement';
@@ -843,7 +856,7 @@ await test('The shape tier of a 2.0.0 component is the lowest tier of its dimens
     await writeComponent(libraryRoot, m1ref, m1);
     await renderGolden({libraryRoot}, m1ref);
     await approveComponent(libraryRoot, m1ref);
-    return releaseComponent({libraryRoot, storeRoot}, m1ref);
+    return releaseComponent({libraryRoot}, m1ref);
   };
   m1.component.dimensions.pitch.source = 'lib:synthetic-old-model';
   let m1result = await m1release();
@@ -947,7 +960,7 @@ await test('The review rubric loads with unique item IDs and gives each brief, a
 
 await test('From 2.0.0 a dimension citing a physical_measurement source releases only within the photo_measure record\'s distance and uncertainty', async () => {
   const roots = resolveRoots(await createLibrary());
-  const {libraryRoot, storeRoot} = roots;
+  const {libraryRoot} = roots;
   const addRecord = async (id, record) => {
     const file = path.join(path.dirname(libraryRoot), id + '.json');
     await writeFile(file, JSON.stringify(record) + '\n');
@@ -957,9 +970,9 @@ await test('From 2.0.0 a dimension citing a physical_measurement source releases
   await addRecord('synthetic-pitch-near', syntheticMeasurementRecord('synthetic-pitch-near', 2.56, 0.05));
   // An entry of kind physical_measurement whose bytes are not a photo_measure record, as an import before this rule allowed.
   const notes = Buffer.from('SYNTHETIC pitch notes, for software tests; not real hardware');
-  await openStore(storeRoot).put(notes);
-  const indexFile = path.join(libraryRoot, 'sources', 'index.json'), index = JSON.parse(await readFile(indexFile, 'utf8'));
-  index.sources.push({id: 'synthetic-pitch-notes', kind: 'physical_measurement', title: 'SYNTHETIC pitch notes', locator: 'SYNTHETIC', license: 'redistributable', sha256: hash(notes), bytes: notes.length});
+  const written = await writeLibrarySourceBytes(libraryRoot, 'synthetic-pitch-notes', notes);
+  const indexFile = libraryPaths(libraryRoot).sourceIndex, index = JSON.parse(await readFile(indexFile, 'utf8'));
+  index.sources.push({id: 'synthetic-pitch-notes', kind: 'physical_measurement', title: 'SYNTHETIC pitch notes', locator: 'SYNTHETIC', license: 'redistributable', ...written});
   await writeFile(indexFile, JSON.stringify(index, null, 2) + '\n');
   const ref = 'ruled-header@2.0.0', definition = structuredClone(EVIDENCE_COMPONENTS[ref]);
   definition.component.shapeTier = 'T1';
@@ -968,7 +981,7 @@ await test('From 2.0.0 a dimension citing a physical_measurement source releases
     await writeComponent(libraryRoot, ref, definition);
     await renderGolden({libraryRoot}, ref);
     await approveComponent(libraryRoot, ref);
-    return releaseComponent({libraryRoot, storeRoot}, ref);
+    return releaseComponent({libraryRoot}, ref);
   };
   let result = await release('lib:synthetic-pitch-far');
   assert.deepEqual(result.issues, ['dimension pitch is 2.54 mm, outside lib:synthetic-pitch-far, which measures 2.6 ± 0.05 mm']);
@@ -990,4 +1003,4 @@ await test('A golden combination whose landmarks are malformed or throw counts a
     await assert.rejects(polarization(), keyed);
   }
 });
-console.log(passed + ' store and library tests passed; all components and sources are synthetic.');
+console.log(passed + ' library source and component library tests passed; all components and sources are synthetic.');

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,symlinkSync,mkdirSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,symlinkSync,mkdirSync,writeFileSync,copyFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -21,7 +21,10 @@ test('Reading evidence files is allowed',()=>assert.equal(bash('cat poc/A/releas
 test('Running the PC-part tools is allowed',()=>assert.equal(bash('node skills/pc-part-reconstruction/scripts/agent-tools.mjs call part_release --job poc/A 2>&1'),false));
 test('Hook process exits 2 when blocking',()=>assert.equal(exitCode(JSON.stringify({tool_name:'Bash',tool_input:{command:'rm release.json'}})),2));
 test('Hook process exits 0 when allowing',()=>assert.equal(exitCode(JSON.stringify({tool_name:'Bash',tool_input:{command:'ls'}})),0));
-test('Malformed hook input does not block',()=>assert.equal(exitCode('not json'),0));
+test('Malformed hook input does not block unless it names a path under jobs/',()=>{
+ assert.equal(exitCode('not json'),0);
+ assert.equal(exitCode('{"tool_name":"Write","tool_input":{"file_path":"jobs/fan/a/evidence/review.json"'),2);
+});
 test('Hook run through a symlinked directory still blocks',()=>{
  const dir=mkdtempSync(path.join(tmpdir(),'pc-hook-link-')),linked=path.join(dir,'hooks');
  symlinkSync(path.dirname(hook),linked,'dir');
@@ -84,12 +87,12 @@ test('cwd-relative paths to library review.json and sources/index.json are block
  assert.equal(decide({tool_name:'Edit',cwd:draft,tool_input:{file_path:'review.json',old_string:'a',new_string:'b'}}).block,true);
  assert.equal(decide({tool_name:'Write',cwd:path.join(repo,'library'),tool_input:{file_path:'sources/index.json',content:'{}'}}).block,true);
 });
-test('Absolute paths with /. or .. that resolve to protected library files are blocked; index.json.bak is not blocked',()=>{
+test('Absolute paths with /. or .. that resolve to protected library files are blocked; review.json.bak beside a draft is not',()=>{
  const dot=path.join(repo,'library')+'/./sources/index.json';
  const dotdot=path.join(repo,'library','components','synthetic-new','1.0.0')+'/../1.0.0/review.json';
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:dot,content:'{}'}}).block,true);
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:dotdot,content:'{}'}}).block,true);
- assert.equal(bash('echo {} > library/sources/index.json.bak'),false);
+ assert.equal(bashInRepo('echo {} > library/components/synthetic-header/1.1.0/review.json.bak'),false);
 });
 test('Writing a library component review.json is blocked',()=>{
  const result=inRepo('Write',{file_path:path.join(draft,'review.json'),content:'{}'});
@@ -98,7 +101,26 @@ test('Writing a library component review.json is blocked',()=>{
 });
 test('Writing the library sources index is blocked',()=>{
  assert.match(decide({tool_name:'Write',tool_input:{file_path:'/repo/library/sources/index.json',content:'{}'}}).reason,/index\.json in the library is written only by library_source_import/);
- assert.equal(decide({tool_name:'Write',tool_input:{file_path:'/repo/library/sources/notes.md',content:'x'}}).block,false);
+});
+test('Every file under library/sources/, the library source bytes as well as the index, is blocked for every write path; reads are allowed',()=>{
+ for(const file of ['library/sources/atx-specification-2-2.pdf','library/sources/notes.md','library/sources/index.json.bak','library/sources/new/page.html']){
+  for(const tool of ['Edit','Write','MultiEdit'])assert.equal(inRepo(tool,{file_path:file,content:'x',old_string:'a',new_string:'b',edits:[{old_string:'a',new_string:'b'}]}),true,tool+' '+file);
+  assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(repo,file),content:'x'}}).block,true,'absolute Write '+file);
+  assert.equal(decide({tool_name:'Write',cwd:path.join(repo,'library','kernel'),tool_input:{file_path:'../sources/'+path.basename(file),content:'x'}}).block,true,'Write from kernel/ '+file);
+  for(const command of ['echo {} > '+file,'printf x >> '+file,'rm '+file,'mv /tmp/x '+file,'cp /tmp/x '+file,'sed -i "" s/a/b/ '+file,'tee '+file+' < /tmp/x','node -e "require(\'fs\').writeFileSync(\''+file+'\',\'x\')"','git checkout -- '+file,'echo {} > $(echo '+file+')','echo {} > library//sources/./'+file.slice('library/sources/'.length)])
+   assert.equal(bashInRepo(command),true,command);
+  assert.equal(bashInRepo('cat '+file),false,'cat '+file);
+  assert.equal(bashInRepo('shasum -a 256 '+file+' 2>&1'),false,'shasum '+file);
+ }
+ assert.match(decide({tool_name:'Write',cwd:repo,tool_input:{file_path:'library/sources/notes.md',content:'x'}}).reason,/notes\.md is in library\/sources\/, which holds the library source files and their index, and is written only by library_source_import\./);
+ assert.match(decide({tool_name:'Bash',cwd:repo,tool_input:{command:'rm library/sources/atx-specification-2-2.pdf'}}).reason,/library\/sources\/.*written only by library_source_import/);
+ assert.equal(bashInRepo('git rm -r -q library/sources'),true);
+ assert.equal(bashInRepo('cp /tmp/x.pdf library/sources/'),true);
+ // Copying a source away, staging it, and files merely named like the folder stay allowed.
+ assert.equal(bashInRepo('cp library/sources/atx-specification-2-2.pdf /tmp/atx.pdf'),false);
+ assert.equal(bashInRepo('git add library/sources'),false);
+ assert.equal(bashInRepo('echo x > library/sources-notes.md'),false);
+ assert.equal(inRepo('Write',{file_path:'library/kernel/sources.mjs',content:'x'}),false);
 });
 test('Shell writes to a component review or the sources index are blocked, reads are allowed',()=>{
  assert.equal(bash('echo {} > library/components/synthetic-header/1.1.0/review.json'),true);
@@ -106,8 +128,9 @@ test('Shell writes to a component review or the sources index are blocked, reads
  assert.equal(bash('cat library/components/synthetic-header/1.1.0/review.json'),false);
  assert.equal(bash('jq .sources library/sources/index.json 2>&1'),false);
 });
-// SYNTHETIC jobs in the paths.mjs layout: one tiered and one dimensioned. Everything under a job's evidence/ folder,
-// and its output/release.json, is tool-written for every target; a directory is a job when it holds workflow.json.
+// SYNTHETIC jobs in the paths.mjs layout: one tiered and one dimensioned. Everything under a job's evidence/ and
+// resources/ folders, and its output/release.json, is tool-written for every target; a directory is a job when it
+// holds workflow.json.
 const tieredJob=path.join(repo,'jobs','motherboard','synthetic-tiered');
 const legacyJob=path.join(repo,'jobs','fan','synthetic-legacy');
 for(const job of [tieredJob,legacyJob])mkdirSync(path.join(job,'evidence'),{recursive:true});
@@ -128,9 +151,12 @@ const JOB_EVIDENCE=[
  ['evidence/format.json',/written only by scripts\/validate-glb\.mjs\./,false],
  ['evidence/notes.md',/written only by the PC-part tools\./,false],
  ['evidence/registrations/notes.md',/written only by photo_register/,false],
+ ['resources/manual.pdf',/resources\/ folder and is written only by source_fetch, source_attach or source_import; a source file never changes\./,false],
+ ['resources/front.png',/written only by source_fetch, source_attach or source_import/,false],
+ ['resources/notes.md',/written only by source_fetch, source_attach or source_import/,false],
  ['output/release.json',/part_release/,true]
 ];
-test('Every file under a job\'s evidence/ folder, and its output/release.json, is blocked for every target and every write path, naming its tool',()=>{
+test('Every file under a job\'s evidence/ and resources/ folders, and its output/release.json, is blocked for every target and every write path, naming its tool',()=>{
  for(const job of [tieredJob,legacyJob])for(const [file,owner,named] of JOB_EVIDENCE){
   const target=path.join(job,file),rel=path.relative(repo,target);
   const edit=decide({tool_name:'Edit',tool_input:{file_path:target,old_string:'a',new_string:'b'}});
@@ -147,9 +173,11 @@ test('Every file under a job\'s evidence/ folder, and its output/release.json, i
   assert.equal(bashInRepo('jq . '+rel+' 2>&1'),false,'jq '+rel);
   if(!named)assert.equal(bashInRepo('cp '+rel+' /tmp/evidence-backup'),false,'cp from '+rel);
  }
- // Removing the evidence folder, or a folder in it, is a write too.
+ // Removing the evidence or resources folder, or a folder in it, is a write too.
  assert.equal(bashInRepo('rm -r jobs/fan/synthetic-legacy/evidence'),true);
  assert.equal(bashInRepo('rm -rf jobs/motherboard/synthetic-tiered/evidence/registrations'),true);
+ assert.equal(bashInRepo('rm -r jobs/fan/synthetic-legacy/resources'),true);
+ assert.equal(bashInRepo('git rm -r jobs/motherboard/synthetic-tiered/resources'),true);
 });
 test('A shell refusal names the tools that write the job evidence it touches',()=>{
  const reason=command=>decide({tool_name:'Bash',cwd:repo,tool_input:{command}}).reason;
@@ -157,6 +185,8 @@ test('A shell refusal names the tools that write the job evidence it touches',()
  assert.match(reason('rm jobs/fan/synthetic-legacy/evidence/registrations/front-top.json'),/Use photo_register instead/);
  assert.match(reason('cp /tmp/x jobs/fan/synthetic-legacy/evidence/measurements/placements.json'),/Use placement_measure instead/);
  assert.match(reason('sed -i "" s/a/b/ jobs/fan/synthetic-legacy/evidence/review.json jobs/fan/synthetic-legacy/evidence/renders.json'),/Use part_render or part_review instead/);
+ assert.match(reason('cp /tmp/x.pdf jobs/fan/synthetic-legacy/resources/manual.pdf'),/job's resources\/ folder, which only the PC-part tools write\. Use source_fetch, source_attach or source_import instead/);
+ assert.match(reason('rm jobs/fan/synthetic-legacy/resources/manual.pdf jobs/fan/synthetic-legacy/evidence/review.json'),/job's evidence\/ or resources\/ folder, which only the PC-part tools write\. Use part_review or source_fetch, source_attach or source_import instead/);
 });
 test('Paths to job evidence are normalised before matching',()=>{
  for(const file of ['evidence//review.json','evidence/./review.json','./evidence/review.json','../synthetic-tiered/evidence/review.json','spec/../evidence/renders.json','evidence/registrations//front-top.json']){
@@ -169,8 +199,8 @@ test('Paths to job evidence are normalised before matching',()=>{
  // The hook process reads cwd from the event.
  assert.equal(exitCode(JSON.stringify({tool_name:'Write',cwd:repo,tool_input:{file_path:'jobs/fan/synthetic-legacy/evidence/review.json',content:'{}'}})),2);
 });
-test('A job\'s spec/, resources/, work/, scripts/ and generated outputs stay editable, and so does an evidence/ folder outside a job',()=>{
- for(const job of [tieredJob,legacyJob])for(const file of ['spec/part.json','spec/knowledge.json','spec/components/local-fan/1.0.0/component.json','resources/manual.pdf','work/closeups/J1-oblique.png','work/crops/index.json','scripts/check-regression.mjs','output/model.glb','output/model.json']){
+test('A job\'s spec/, work/, scripts/ and generated outputs stay editable, and so do evidence/ and resources/ folders outside a job',()=>{
+ for(const job of [tieredJob,legacyJob])for(const file of ['spec/part.json','spec/knowledge.json','spec/components/local-fan/1.0.0/component.json','work/closeups/J1-oblique.png','work/crops/index.json','work/staged-manual.pdf','scripts/check-regression.mjs','output/model.glb','output/model.json']){
   const target=path.join(job,file),rel=path.relative(repo,target);
   assert.equal(decide({tool_name:'Write',tool_input:{file_path:target,content:'{}'}}).block,false,'Write '+rel);
   assert.equal(bashInRepo('echo {} > '+rel),false,'redirect '+rel);
@@ -178,21 +208,25 @@ test('A job\'s spec/, resources/, work/, scripts/ and generated outputs stay edi
  const outside=path.join(repo,'docs','evidence','review.json');
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:outside,content:'{}'}}).block,false);
  assert.equal(bashInRepo('echo {} > docs/evidence/review.json'),false);
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(repo,'docs','resources','manual.pdf'),content:'x'}}).block,false);
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(tieredJob,'work','resources','manual.pdf'),content:'x'}}).block,false);
  // output/ holds only release.json among the tool-written files.
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(legacyJob,'output','release.json.bak'),content:'{}'}}).block,false);
 });
-test('Edits and shell writes that change a workflow.json receipt license, sha256, store or file are blocked',()=>{
+test('Edits and shell writes that change a workflow.json receipt license, sha256 or file are blocked',()=>{
  const job=path.join(repo,'jobs','motherboard','synthetic-receipts'),file=path.join(job,'workflow.json');
  mkdirSync(job,{recursive:true});
- const receipt={id:'manual',kind:'manufacturer_manual',file:null,store:true,sha256:'1'.repeat(64),license:'restricted'};
+ const receipt={id:'manual',kind:'manufacturer_manual',file:'resources/manual.pdf',sha256:'1'.repeat(64),license:'restricted'};
  writeFileSync(file,JSON.stringify({schemaVersion:'1.0',target:'tiered',sources:[receipt]},null,2)+'\n');
  const edit=(old_string,new_string)=>decide({tool_name:'Edit',tool_input:{file_path:file,old_string,new_string}});
  assert.equal(edit('"license": "restricted"','"license": "redistributable"').block,true);
- assert.match(edit('"license": "restricted"','"license": "redistributable"').reason,/source receipts/i);
+ assert.match(edit('"license": "restricted"','"license": "redistributable"').reason,/source receipts in workflow\.json \(license, sha256, file\)/i);
  // The value alone, without its key, still changes the receipt on disk.
  assert.equal(edit('"restricted"','"redistributable"').block,true);
- assert.equal(edit('"store": true','"store": false').block,true);
- assert.equal(edit('"file": null','"file": "resources/manual.pdf"').block,true);
+ assert.equal(edit('"file": "resources/manual.pdf"','"file": "resources/manual.png"').block,true);
+ assert.equal(edit('"resources/manual.pdf"','"resources/other.pdf"').block,true);
+ // Part of the value, compared on disk before and after the edit.
+ assert.equal(edit('manual.pdf','other.pdf').block,true);
  assert.equal(decide({tool_name:'MultiEdit',tool_input:{file_path:file,edits:[{old_string:'"tiered"',new_string:'"tiered"'},{old_string:'111',new_string:'222'}]}}).block,true);
  assert.equal(bashInRepo('sed -i "" s/restricted/redistributable/ jobs/motherboard/synthetic-receipts/workflow.json'),true);
  assert.equal(bashInRepo('node -e "const fs=require(\'fs\'),f=\'jobs/motherboard/synthetic-receipts/workflow.json\',s=JSON.parse(fs.readFileSync(f));s.sources[0].license=\'redistributable\';fs.writeFileSync(f,JSON.stringify(s))"'),true);
@@ -247,5 +281,37 @@ test('Every per-file rule the hook had before the job layout is covered by the e
  // The name-based rules still hold anywhere, in a job or not.
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:'/repo/anywhere/release.json',content:'{}'}}).block,true);
  assert.equal(bash('rm /repo/anywhere/evidence-ledger.lock'),true);
+});
+// Fail closed. A copy of the hook in a temporary repository without skills/ cannot load paths.mjs, so it cannot tell
+// a job's tool-written files from the rest.
+test('When paths.mjs cannot be loaded the hook blocks every write under jobs/ and keeps the rules that need no layout',()=>{
+ const bare=mkdtempSync(path.join(tmpdir(),'pc-hook-bare-')),script=path.join(bare,'.claude','hooks','protect-evidence.mjs');
+ mkdirSync(path.dirname(script),{recursive:true});
+ copyFileSync(hook,script);
+ const run=event=>{try{execFileSync(process.execPath,[script],{input:JSON.stringify({cwd:bare,...event}),stdio:['pipe','pipe','pipe']});return {status:0,stderr:''};}catch(e){return {status:e.status,stderr:String(e.stderr)};}};
+ const edit=file=>run({tool_name:'Edit',tool_input:{file_path:file,old_string:'a',new_string:'b'}}).status;
+ const shell=(command,cwd=bare)=>run({tool_name:'Bash',cwd,tool_input:{command}}).status;
+ // Every write under jobs/, even to a file the layout leaves editable.
+ const refused=run({tool_name:'Edit',tool_input:{file_path:'jobs/fan/a/spec/part.json',old_string:'a',new_string:'b'}});
+ assert.equal(refused.status,2);
+ assert.match(refused.stderr,/paths\.mjs failed to load: .*blocks every write under jobs\//);
+ assert.equal(run({tool_name:'Write',tool_input:{file_path:path.join(bare,'jobs','fan','a','work','a.png'),content:'x'}}).status,2);
+ assert.equal(run({tool_name:'NotebookEdit',tool_input:{notebook_path:'jobs/fan/a/work/n.ipynb',new_source:'x'}}).status,2);
+ for(const command of ['rm -r jobs/fan/a','echo x > jobs/fan/a/work/n.txt','cp /tmp/x jobs/fan/a/resources/manual.pdf','cd jobs/fan/a && sed -i "" s/a/b/ spec/part.json','node -e "require(\'fs\').writeFileSync(\'jobs/fan/a/spec/part.json\',\'{}\')"'])assert.equal(shell(command),2,command);
+ assert.equal(shell('echo x > notes.txt',path.join(bare,'jobs','fan','a')),2);
+ // Reads, and writes outside jobs/, stay allowed.
+ assert.equal(edit('docs/notes.md'),0);
+ for(const command of ['cat jobs/fan/a/evidence/review.json','ls jobs','echo x > docs/n.txt','jq . jobs/fan/a/workflow.json 2>&1'])assert.equal(shell(command),0,command);
+ // The rules that need no layout still hold.
+ assert.equal(edit('library/sources/index.json'),2);
+ assert.equal(shell('rm release.json'),2);
+ assert.equal(shell('rm library/sources/atx-specification-2-2.pdf'),2);
+});
+test('A call the hook throws on while classifying is blocked under jobs/ and allowed elsewhere',()=>{
+ const flaky=file=>{let calls=0;return {toString(){if(calls++===0)throw Error('SYNTHETIC classification failure');return file;}};};
+ const refused=decide({tool_name:'Write',tool_input:{file_path:flaky('/repo/jobs/fan/a/spec/part.json'),content:'x'}});
+ assert.equal(refused.block,true);
+ assert.match(refused.reason,/SYNTHETIC classification failure.*blocks every write under jobs\//);
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:flaky('/repo/docs/notes.md'),content:'x'}}).block,false);
 });
 console.log(passed+' evidence-protection hook tests passed');

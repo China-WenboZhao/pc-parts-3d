@@ -84,7 +84,7 @@ export async function resolveBuild(root, state, roots) {
     if (receipt.kind !== 'manufacturer_photo') continue;
     let bytes;
     try {
-      bytes = await receiptBytes(root, receipt, roots);
+      bytes = await receiptBytes(root, receipt);
     } catch (e) {
       throw Error('Appearance source ' + receipt.id + ' is unreadable: ' + e.message);
     }
@@ -421,7 +421,7 @@ async function renderOverlays(root, state, roots, ids) {
   if (!registrations.length) throw Error('This job has no registration; register a photo with photo_register before rendering overlays');
   const photos = new Map(), overlays = [];
   for (const {id: registrationId, registration, sha256} of registrations) {
-    if (!photos.has(registration.sourceId)) photos.set(registration.sourceId, decodePng((await photoReceipt(root, registration.sourceId, roots)).bytes));
+    if (!photos.has(registration.sourceId)) photos.set(registration.sourceId, decodePng((await photoReceipt(root, registration.sourceId)).bytes));
     const photo = photos.get(registration.sourceId);
     const plane = point => onPlane(registration.target, point);
     const toPx = point => projectPoint(registration.homography, plane(point));

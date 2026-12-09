@@ -5,7 +5,7 @@ import {readFile, readdir, access, mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {hash, json, save, withFileLock} from './job-files.mjs';
-import {openStore} from './store.mjs';
+import {librarySourceBytes} from './sources.mjs';
 import {imageInfo} from './image-info.mjs';
 import {rotateVector} from './transform.mjs';
 import {interfaceViews} from './render.mjs';
@@ -18,7 +18,7 @@ import {DEFAULT_TOLERANCE_MM, contactCell, contactSegments, contactTotal, measur
 import {checkRawMeasurement} from './measurements.mjs';
 import {DIMENSION_SOURCE_TIERS, derivedShapeTier, evidenceRulesApply, photoMeasureRecord, reconstructionIssues} from './policies.mjs';
 import {loadRubric, rubricIssues} from './rubric.mjs';
-import {jobPaths} from './paths.mjs';
+import {jobPaths, libraryPaths, LIBRARY_LAYOUT} from './paths.mjs';
 
 // glb-export.mjs loads three.js. It is imported on first use, so importing this module (and, through it,
 // workflow.mjs and agent-tools.mjs) never loads three.js for jobs that do not build or release components.
@@ -414,7 +414,7 @@ export async function listFiles(dir, prefix = '') {
 }
 
 export async function kernelHashes(libraryRoot) {
-  const dir = path.join(libraryRoot, 'kernel'), out = {};
+  const dir = libraryPaths(libraryRoot).kernel, out = {};
   for (const file of (await listFiles(dir)).filter(f => f.endsWith('.mjs'))) out[file] = hash(await readFile(path.join(dir, file)));
   return out;
 }
@@ -437,7 +437,7 @@ export async function releaseRecordIssues(loaded, libraryRoot) {
   const revision = await threeRevision();
   if (record.threeRevision !== revision) issues.push('three.js r' + revision + ' differs from r' + record.threeRevision + ' used at release');
   let sourceIndex = {sources: []};
-  try { sourceIndex = await json(path.join(libraryRoot, 'sources', 'index.json')); } catch {}
+  try { sourceIndex = await json(libraryPaths(libraryRoot).sourceIndex); } catch {}
   for (const s of record.sources ?? []) {
     const entry = (sourceIndex.sources ?? []).find(e => 'lib:' + e.id === s.id);
     if (!entry || entry.sha256 !== s.sha256 || entry.license !== s.license) issues.push('Library source ' + s.id + ' changed since release; release a new component version');
@@ -449,7 +449,7 @@ export async function releaseRecordIssues(loaded, libraryRoot) {
 // Job-local components are reported but not loaded: their code runs only after promotion into the library.
 export async function resolveComponent({libraryRoot, jobRoot = null}, ref) {
   const {id, version} = parseRef(ref);
-  const libraryDir = path.join(libraryRoot, 'components', id, version);
+  const libraryDir = libraryPaths(libraryRoot).componentDir(id, version);
   const jobDir = jobRoot ? jobPaths(jobRoot).componentDir(id, version) : null;
   const inLibrary = await exists(path.join(libraryDir, 'component.json'));
   const inJob = jobDir ? await exists(path.join(jobDir, 'component.json')) : false;
@@ -646,7 +646,7 @@ const contactPassRefused = (component, judgment, status) =>
 
 const versionDir = (libraryRoot, ref) => {
   const {id, version} = parseRef(ref);
-  return path.join(libraryRoot, 'components', id, version);
+  return libraryPaths(libraryRoot).componentDir(id, version);
 };
 
 async function editableComponent(libraryRoot, ref) {
@@ -824,7 +824,7 @@ function componentKeyed(loaded) {
 // verdict answers the review rubric items of its judgment (references/review-rubric.json). A review made
 // for other content is replaced: none of its verdicts describe the current component.json and mating.mjs. A
 // separate reviewer agent records verdicts, never the component author.
-export async function recordComponentVerdict({libraryRoot, storeRoot}, input) {
+export async function recordComponentVerdict({libraryRoot}, input) {
   const loaded = await editableComponent(libraryRoot, input.component);
   if (!JUDGMENTS.includes(input.judgment)) throw Error('judgment must be one of ' + JUDGMENTS.join(', '));
   if (!['pass', 'fail', 'not_applicable'].includes(input.status)) throw Error('status must be pass, fail or not_applicable');
@@ -852,7 +852,7 @@ export async function recordComponentVerdict({libraryRoot, storeRoot}, input) {
     if (issues.length) throw Error(issues.join('; '));
   }
   const sourceIds = input.sourceIds ?? [];
-  const sources = await librarySources({libraryRoot, storeRoot}, [...new Set([...sourceIds, ...(features ?? []).flatMap(f => f.seenIn)])]);
+  const sources = await librarySources({libraryRoot}, [...new Set([...sourceIds, ...(features ?? []).flatMap(f => f.seenIn)])]);
   if (sources.issues.length) throw Error(sources.issues.join('; '));
   const verdict = {
     status: input.status, reason: input.reason, reviewer: {type: 'agent', id: input.reviewer, session: input.session},
@@ -875,16 +875,16 @@ export async function recordComponentVerdict({libraryRoot, storeRoot}, input) {
   });
 }
 
-// Gate 5 and the references gate: lib:<id> resolves through library/sources/index.json to store bytes with that hash.
-export async function librarySources({libraryRoot, storeRoot}, ids) {
+// Gate 5 and the references gate: lib:<id> resolves through library/sources/index.json to the file it names,
+// library/sources/<id>.<ext>, whose bytes have the entry's hash.
+export async function librarySources({libraryRoot}, ids) {
   const entries = new Map(), issues = [];
   let index = {sources: []};
   try {
-    index = await json(path.join(libraryRoot, 'sources', 'index.json'));
+    index = await json(libraryPaths(libraryRoot).sourceIndex);
   } catch {
-    if (ids.length) issues.push('library/sources/index.json is missing or unreadable');
+    if (ids.length) issues.push('library/' + LIBRARY_LAYOUT.sourceIndex + ' is missing or unreadable');
   }
-  const store = openStore(storeRoot);
   for (const id of ids) {
     const entry = id.startsWith('lib:') ? (index.sources ?? []).find(s => s.id === id.slice(4)) : null;
     if (!entry) {
@@ -896,7 +896,7 @@ export async function librarySources({libraryRoot, storeRoot}, ids) {
       continue;
     }
     try {
-      await store.get(entry.sha256);
+      await librarySourceBytes(libraryRoot, entry);
       entries.set(id, entry);
     } catch (e) {
       issues.push('Library source ' + id + ': ' + e.message);
@@ -920,12 +920,12 @@ export function dimensionSourceIssues(component, entries) {
 
 // Under the evidence rules a dimension citing a physical_measurement source is the distance of that photo_measure
 // record: its valueMm lies within the record's distanceMm ± uncertaintyMm. entries: the resolved library sources.
-export async function measuredDimensionIssues(component, entries, storeRoot) {
-  const issues = [], store = openStore(storeRoot);
+export async function measuredDimensionIssues(component, entries, libraryRoot) {
+  const issues = [];
   for (const [name, d] of Object.entries(component.dimensions ?? {})) {
     const entry = entries.get(d?.sourceId);
     if (entry?.kind !== 'physical_measurement') continue;
-    const {record, issues: malformed} = photoMeasureRecord(await store.get(entry.sha256));
+    const {record, issues: malformed} = photoMeasureRecord(await librarySourceBytes(libraryRoot, entry));
     if (!record || malformed.length) {
       issues.push('dimension ' + name + ' cites ' + d.sourceId + ', a physical_measurement that is not a photo_measure record');
       continue;
@@ -936,7 +936,7 @@ export async function measuredDimensionIssues(component, entries, storeRoot) {
 }
 
 // Run the five component gates and, when all pass, write release.json and mark the version released.
-export async function releaseComponent({libraryRoot, storeRoot}, ref) {
+export async function releaseComponent({libraryRoot}, ref) {
   const loaded = await editableComponent(libraryRoot, ref);
   const gate = (id, issues) => ({id, status: issues.length ? 'fail' : 'pass', issues});
   // Under the evidence rules mating.mjs is linted for literals (spec §7.2) and restricted to two kernel modules.
@@ -951,11 +951,11 @@ export async function releaseComponent({libraryRoot, storeRoot}, ref) {
   if (loaded.component.status !== 'candidate') schema.push('status is ' + loaded.component.status + '; set it to candidate when the version is ready for release');
   const golden = await goldenTest(loaded);
   const renders = await goldenRenderIssues(loaded);
-  const sources = await librarySources({libraryRoot, storeRoot}, [...componentSources(loaded.component)]);
+  const sources = await librarySources({libraryRoot}, [...componentSources(loaded.component)]);
   const sourceIssues = [...sources.issues];
   if (evidence) {
     sourceIssues.push(...dimensionSourceIssues(loaded.component, sources.entries));
-    sourceIssues.push(...await measuredDimensionIssues(loaded.component, sources.entries, storeRoot));
+    sourceIssues.push(...await measuredDimensionIssues(loaded.component, sources.entries, libraryRoot));
   } else {
     // §2.1 and §2.2 also apply to M1 (non-evidence-rules) releases: a reconstruction source is refused, and a source
     // whose kind gives a tier must not be stated above that tier in the dimension.

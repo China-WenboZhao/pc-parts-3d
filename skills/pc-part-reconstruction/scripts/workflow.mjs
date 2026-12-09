@@ -1,19 +1,18 @@
 #!/usr/bin/env node
 // Agent-driven workflow coordinator. It verifies artifacts/evidence; it does not call an AI service.
-import {readFile,writeFile,mkdir,stat} from 'node:fs/promises';
+import {readFile,mkdir,stat} from 'node:fs/promises';
 import {confined,hash,json,save,isMain} from './job-files.mjs';
-import {findings,openFindings,findingsGate,snapshot,readLedger,updateWorkflow,isStoreReceipt} from './evidence-ledger.mjs';
+import {findings,openFindings,findingsGate,snapshot,readLedger,updateWorkflow} from './evidence-ledger.mjs';
 import path from 'node:path';
 import {validateAsset} from './asset-contract.mjs';
 import {parseGlb,contactEvidence} from './model-evidence.mjs';
 import {fidelityGates} from './fidelity-gates.mjs';
 import {imageInfo} from './image-info.mjs';
 import {resolveRoots} from './roots.mjs';
-import {openStore} from './store.mjs';
-import {licenseIssue,restrictiveLicense,receiptLicense,librarySourceEntries,MAX_SOURCE_BYTES,SOURCE_ID,assertNewSource,fetchFollowingHttps} from './sources.mjs';
+import {restrictiveLicense,receiptLicense,librarySourceEntries,receiptBytes,fetchJobSource,attachJobSource} from './sources.mjs';
 import {tieredConfigurationIssues,tieredInit,libraryReceiptIds,tieredReviewGate,tieredAppearanceGate,blocksRelease,tieredGates,tieredUnbuilt} from './tiered-gates.mjs';
 import {escapesGate,escapeState} from './escapes.mjs';
-import {LAYOUT,resourceFile} from './paths.mjs';
+import {LAYOUT} from './paths.mjs';
 const kinds=new Set(['motherboard','memory','gpu','fan','cooler','psu','case','cable']);
 function configurationIssues(state) {
  const issues=[];
@@ -45,13 +44,8 @@ export async function audit(root,state,roots=resolveRoots()){
  const identityIssues=[];for(const key of ['manufacturer','model','revision'])if(state.part[key]!=null&&a.identity?.[key]!==state.part[key])identityIssues.push('Requested '+key+' and asset identity disagree');
  add('identity',identityIssues.length?'fail':'pass',identityIssues,'Resolve exact manufacturer/model/variant/revision before reusing geometry');
  const receiptIds=new Set(),referenceIssues=[];
- for(const r of state.sources??[]){
-  if(isStoreReceipt(r)){
-   try{await openStore(roots.storeRoot).get(r.sha256);receiptIds.add(r.id);}
-   catch(e){referenceIssues.push('Store object for source '+r.id+' is missing or corrupt: '+e.message);}
-   continue;
-  }
-  try{const b=await readFile(await confined(root,r.file));if(hash(b)!==r.sha256)referenceIssues.push('Changed source bytes: '+r.id);else receiptIds.add(r.id);}catch{referenceIssues.push('Missing source bytes: '+r.id);}}
+ // Every receipt's bytes are at its file, resources/<id>.<ext>, and match its sha256.
+ for(const r of state.sources??[]){try{await receiptBytes(root,r);receiptIds.add(r.id);}catch(e){referenceIssues.push(e.message);}}
  const library=tiered?await libraryReceiptIds(roots,a):{ids:new Set(),issues:[]};referenceIssues.push(...library.issues);
  for(const id of new Set([...verifiedSourceIds(a),...verifiedSourceIds(knowledge?.value)]))if(!receiptIds.has(id)&&!library.ids.has(id))referenceIssues.push('Verified claim lacks a current local source receipt: '+id);
  if(new Set((state.sources??[]).map(s=>s.id)).size!==state.sources.length)referenceIssues.push('Duplicate source receipt IDs');
@@ -106,7 +100,7 @@ export async function audit(root,state,roots=resolveRoots()){
  add('knowledge',knowledgeIssues.length?'fail':'pass',knowledgeIssues,'Extract source-backed facts such as DDR generation, lane sharing and limits; preserve conditions and unknowns; do not turn labels into fit guarantees');
  const fidelity=await fidelityGates(root,a,model?.value,review?.value,gltf,receiptIds,glbHash,state.part.kind);
  gates.push(...(tiered?fidelity.filter(g=>g.id==='appearance').map(g=>tieredAppearanceGate(g,q)):fidelity));
- const memory=await openFindings(root,state,roots);gates.push(findingsGate(memory,tiered?blocksRelease:null));
+ const memory=await openFindings(root,state);gates.push(findingsGate(memory,tiered?blocksRelease:null));
  // An escape stays open until escape_close records its prevention, even after its linked findings are resolved.
  gates.push(await escapesGate(root));
  const tiering=tiered?await tieredGates({root,state,roots,asset:a,review:q,gltf,glbHash,assetSha:asset.sha,inventorySha:inventory?.sha,knowledgeSha:knowledge?.sha,gates,open:memory.open}):null;if(tiering)gates.push(...tiering.gates);
@@ -118,21 +112,21 @@ export async function audit(root,state,roots=resolveRoots()){
 // The ledger entries after a release that block it (spec §8: an open escape blocks release): each escape recorded
 // after the release head that is still open, and each observation defect recorded after it that still blocks, as
 // the findings gate counts it. When the head is not in the ledger, every entry counts as later.
-async function laterBlockers(root,state,roots,entries,head){
+async function laterBlockers(root,state,entries,head){
  const released=entries.find(e=>e.entryHash===head)?.sequence??0,later=entries.filter(e=>e.sequence>released),problems=[];
  const open=new Set(escapeState(entries).open.map(e=>e.id));
  for(const e of later)if(e.type==='escape'&&e.payload?.action==='record'&&open.has(e.payload.id))problems.push('Escape '+e.payload.id+' was recorded after the release and is open; an open escape blocks release');
  const observed=new Set(later.filter(e=>e.type==='observation').map(e=>e.payload?.id));
  if(!observed.size)return problems;
  let memory;
- try{memory=await findings(root,state,roots);}catch(e){return [...problems,'The findings recorded after the release cannot be read: '+e.message];}
+ try{memory=await findings(root,state);}catch(e){return [...problems,'The findings recorded after the release cannot be read: '+e.message];}
  const blocks=state.target==='tiered'?blocksRelease:()=>true;
  for(const i of memory.items)if(observed.has(i.id)&&i.verdict==='defect'&&i.blocking&&blocks(i))problems.push('Finding '+i.id+' was recorded after the release and is an open blocking defect');
  return problems;
 }
 // Re-hash the current inputs against release.json. A release describes only the bytes it recorded, and stops being
 // current once an open escape or an open blocking defect is recorded after it.
-export async function releaseStatus(root,state,roots=resolveRoots()){
+export async function releaseStatus(root,state){
  let receipt;
  try{receipt=await json(await confined(root,LAYOUT.release));}
  catch(e){if(e.code==='ENOENT')return {present:false};return {present:true,current:false,changedFiles:[],problems:[LAYOUT.release+' is unreadable: '+e.message]};}
@@ -143,8 +137,7 @@ export async function releaseStatus(root,state,roots=resolveRoots()){
  let entries=[];
  try{entries=await readLedger(root);}catch(e){problems.push(e.message);}
  if(receipt.evidenceLedgerHead&&!entries.some(e=>e.entryHash===receipt.evidenceLedgerHead))problems.push('Evidence ledger no longer contains the release head');
- problems.push(...await laterBlockers(root,state,roots,entries,receipt.evidenceLedgerHead));
- for(const r of state.sources??[]){if(isStoreReceipt(r)){try{await openStore(roots.storeRoot).get(r.sha256);}catch(e){problems.push('Source '+r.id+' store object '+r.sha256+' is missing or corrupt: '+e.message);}}}
+ problems.push(...await laterBlockers(root,state,entries,receipt.evidenceLedgerHead));
  return {present:true,current:problems.length===0,releasedAt:receipt.releasedAt,qualityTarget:receipt.qualityTarget,changedFiles,problems};
 }
 // A model revision must fit the budget and change the GLB.
@@ -170,23 +163,9 @@ export async function runWorkflow(command,jobArg,opts={},roots=resolveRoots(),{f
  if(command==='batch'){const jobs=await json(path.resolve(jobArg));const results=[];for(const j of jobs){try{const r=path.resolve(path.dirname(path.resolve(jobArg)),j),s=await json(path.join(r,LAYOUT.workflow)),a=await audit(r,s,roots);results.push({job:j,status:a.status,ready:a.ready,next:a.next});}catch(e){results.push({job:j,status:'invalid',error:e.message});}}return results;}
  const state=await json(await confined(root,LAYOUT.workflow));
  if(command==='record-revision'&&state.build)throw Error('This job is generated; part_build records its model revisions');
- if(command==='fetch'||command==='attach-source'){
-  if(!opts.id||!SOURCE_ID.test(opts.id)||!opts.kind||!opts.locator)throw Error('--id, --kind and --locator required');
-  assertNewSource(state,opts.id);
-  const licenseProblem=licenseIssue(opts.license);
-  if(licenseProblem)throw Error(licenseProblem);
-  let file,bytes,url=opts.url??null;
-  if(command==='fetch'){const u=new URL(url);if(u.protocol!=='https:')throw Error('Fetch requires HTTPS');const response=await fetchFollowingHttps(u,url,fetchImpl);if(!response.ok)throw Error('Download HTTP '+response.status);const chunks=[];let total=0;for await(const chunk of response.body){total+=chunk.length;if(total>MAX_SOURCE_BYTES)throw Error('Source exceeds 100 MiB limit');chunks.push(chunk);}bytes=Buffer.concat(chunks);if(!bytes.length)throw Error('Empty source');await mkdir(path.join(root,LAYOUT.resources),{recursive:true});let ext=path.extname(u.pathname);if(!/^\.[a-z0-9]{1,7}$/i.test(ext))ext=bytes.subarray(0,4).toString()==='%PDF'?'.pdf':bytes.subarray(0,4).toString('hex')==='89504e47'?'.png':'.bin';if(ext.toLowerCase()==='.pdf'&&bytes.subarray(0,4).toString()!=='%PDF')throw Error('PDF URL returned non-PDF bytes');if(opts.kind==='manufacturer_photo'&&!(bytes.subarray(0,4).toString('hex')==='89504e47'||bytes.subarray(0,2).toString('hex')==='ffd8'||bytes.subarray(8,12).toString()==='WEBP'))throw Error('Photo source did not return PNG/JPEG/WebP bytes');file=resourceFile(opts.id,ext);}
-  else{file=opts.file;bytes=await readFile(await confined(root,file));}
-  const receipt={id:opts.id,kind:opts.kind,file,url,locator:opts.locator,view:opts.view??null,sha256:hash(bytes),bytes:bytes.length,retrievedAt:new Date().toISOString(),...(opts.license?{license:opts.license}:{})};
-  // The download or read ran unlocked; re-check the ID against the on-disk state before saving the receipt.
-  await updateWorkflow(root,async current=>{
-   assertNewSource(current,opts.id);
-   if(command==='fetch')await writeFile(await confined(root,file,false),bytes,{flag:'wx'});
-   current.sources.push(receipt);
-  });
-  return receipt;
- }
+ // Both write the bytes to resources/<id>.<ext> and record the receipt (sources.mjs).
+ if(command==='fetch')return fetchJobSource(root,opts,fetchImpl);
+ if(command==='attach-source')return attachJobSource(root,opts);
  let beforeRelease=null;if(command==='release'){try{beforeRelease={binding:await snapshot(root,state),head:(await readLedger(root)).at(-1)?.entryHash??null};}catch(e){return {released:false,status:'needs_review',next:e.message};}}
  const report=await audit(root,state,roots);
  if(command==='check'||command==='next'){await save(await confined(root,LAYOUT.report,false),report);return command==='next'?{status:report.status,next:report.next,independentWork:report.independentWork,gates:report.gates.map(g=>({id:g.id,status:g.status,issueCount:g.issues.length,examples:g.issues.slice(0,3)}))}:report;}

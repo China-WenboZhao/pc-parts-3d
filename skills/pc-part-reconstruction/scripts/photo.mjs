@@ -179,20 +179,20 @@ export async function cropIndex(root) {
   }
 }
 
-// The receipt and bytes of a photo receipt. Only PNG photos can be cropped.
-export async function photoReceipt(root, sourceId, roots) {
+// The receipt and bytes of a photo receipt, checked against its sha256. Only PNG photos can be cropped.
+export async function photoReceipt(root, sourceId) {
   const state = await json(await confined(root, LAYOUT.workflow));
   const receipt = (state.sources ?? []).find(s => s.id === sourceId);
   if (!receipt) throw Error('Unknown source receipt ' + sourceId);
   if (receipt.kind !== 'manufacturer_photo') throw Error(sourceId + ' is a ' + receipt.kind + ' receipt, not a manufacturer_photo');
-  const bytes = await receiptBytes(root, receipt, roots);
+  const bytes = await receiptBytes(root, receipt);
   if (imageInfo(bytes)?.format !== 'png') throw Error('photo_crop reads PNG photos only');
   return {state, receipt, bytes};
 }
 
 // photo_crop: write work/crops/<sourceId>-<x0>-<y0>-<x1>-<y1>.png and list it in work/crops/index.json (paths.mjs).
-export async function photoCrop(root, {sourceId, boxPx, scale}, roots) {
-  const {receipt, bytes} = await photoReceipt(root, sourceId, roots);
+export async function photoCrop(root, {sourceId, boxPx, scale}) {
+  const {receipt, bytes} = await photoReceipt(root, sourceId);
   const photo = decodePng(bytes);
   const box = boxPx;
   if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isInteger) || box[0] < 0 || box[1] < 0 || box[0] >= box[2] || box[1] >= box[3] || box[2] > photo.width || box[3] > photo.height) {

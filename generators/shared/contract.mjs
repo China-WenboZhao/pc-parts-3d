@@ -6,7 +6,7 @@
 import {citedSourceIds} from './part.mjs';
 import {statedKeying} from './keying.mjs';
 import {contactCell, contactTotal} from './layout.mjs';
-import {isStoreReceipt, licenseOf} from './receipts.mjs';
+import {licenseOf} from './receipts.mjs';
 const TIERS = ['T0', 'T1', 'T2', 'T3'];
 const tierIndex = tier => TIERS.indexOf(tier);
 const identityState = tier => (tierIndex(tier) >= 1 ? 'verified' : 'estimated');
@@ -88,13 +88,11 @@ function interfaceContract(placed) {
   };
 }
 
-// A job source names its job file or, for a store receipt, its content address. A missing license is restricted.
+// A job source names its job file, resources/<id>.<ext>. A missing license is restricted.
 function jobSource(s) {
   return {
-    id: s.id, kind: s.kind, ...(s.file ? {file: s.file} : {}), locator: s.locator,
-    ...(s.url ? {url: s.url} : isStoreReceipt(s) ? {url: 'store:sha256:' + s.sha256} : {}),
-    ...(s.view ? {view: s.view} : {}), ...(isStoreReceipt(s) ? {sha256: s.sha256} : {}),
-    license: licenseOf(s)
+    id: s.id, kind: s.kind, ...(s.title ? {title: s.title} : {}), ...(s.file ? {file: s.file} : {}), locator: s.locator,
+    ...(s.url ? {url: s.url} : {}), ...(s.view ? {view: s.view} : {}), license: licenseOf(s)
   };
 }
 

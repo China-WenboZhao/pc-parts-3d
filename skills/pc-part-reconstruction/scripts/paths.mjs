@@ -4,7 +4,7 @@
 //
 // jobs/<kind>/<slug>/
 //   workflow.json   the job: request, source receipts, revisions and the ledger anchor (tool-managed)
-//   resources/      fetched sources
+//   resources/      the source bytes, one <source id>.<ext> per receipt (source_fetch, source_attach, source_import)
 //   spec/           what the author agent derives: part.json, knowledge.json, components/
 //   evidence/       tool-written records that a gate or a ledger binding checks; never edited by hand
 //   work/           regenerable by a tool from other files: crops, close-ups, views, overlays, reports
@@ -80,6 +80,32 @@ export const workFile = name => LAYOUT.work + '/' + name;
 
 // True when the job-relative path is the folder or lies inside it.
 export const within = (folder, relative) => relative === folder || String(relative).startsWith(folder + '/');
+
+// The component library, relative to its root (library/ in the repository, a temporary folder in tests):
+//   components/<id>/<version>/   component versions
+//   kernel/                      the geometry modules components import
+//   sources/index.json           the library source index (library_source_import)
+//   sources/<id>.<ext>           each library source's bytes, beside the index, which names the file
+export const LIBRARY_LAYOUT = Object.freeze({
+  components: 'components',
+  kernel: 'kernel',
+  sources: 'sources',
+  sourceIndex: 'sources/index.json'
+});
+export const librarySourceFile = name => LIBRARY_LAYOUT.sources + '/' + name;
+export const libraryComponentDir = (id, version) => LIBRARY_LAYOUT.components + '/' + id + '/' + version;
+
+// Absolute paths of one library root, joined with '/' like jobPaths.
+export function libraryPaths(libraryRoot) {
+  const base = String(libraryRoot).replace(/[\/\\]+$/, '');
+  const at = relative => base + '/' + relative;
+  return Object.freeze({
+    root: base,
+    ...Object.fromEntries(Object.entries(LIBRARY_LAYOUT).map(([key, relative]) => [key, at(relative)])),
+    sourceFile: name => at(librarySourceFile(name)),
+    componentDir: (id, version) => at(libraryComponentDir(id, version))
+  });
+}
 
 // Absolute paths of one job: every LAYOUT entry, and the per-record helpers. The job directory is joined with '/',
 // which Node's file APIs accept on every platform.

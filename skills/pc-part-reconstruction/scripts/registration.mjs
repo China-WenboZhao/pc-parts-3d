@@ -164,7 +164,7 @@ export async function photoRegister(root, {id, sourceId, target, points, checkPo
   if (points.length < 4) throw Error('Registration ' + id + ' needs at least four points');
   if (checkPoints.length < 2) throw Error('Registration ' + id + ' needs at least two check points');
   const stamp = stampOf({agent: author, session}, 'author');
-  const {state, receipt, bytes} = await photoReceipt(root, sourceId, roots);
+  const {state, receipt, bytes} = await photoReceipt(root, sourceId);
   const ids = [...new Set([...points, ...checkPoints].map(p => p?.sourceId).filter(text))];
   const cited = await citedSources(state, ids, roots);
   const issues = [

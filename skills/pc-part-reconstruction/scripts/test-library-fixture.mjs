@@ -4,7 +4,6 @@ import {mkdtemp, mkdir, writeFile, symlink, readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {repoRoot, resolveRoots} from './roots.mjs';
-import {openStore} from './store.mjs';
 import {hash, json} from './job-files.mjs';
 import {JUDGMENTS, componentDigest, renderGolden, releaseComponent, loadComponent, librarySources, componentSources} from './library.mjs';
 import {runWorkflow} from './workflow.mjs';
@@ -12,10 +11,19 @@ import {partRender} from './build-job.mjs';
 import {executeTool} from './agent-tools.mjs';
 import {syntheticPng, drawnPng} from './test-fidelity-fixture.mjs';
 import {projectPoint} from '../../../generators/shared/appearance.mjs';
-import {LAYOUT, jobPaths, resourceFile, workFile} from './paths.mjs';
+import {LAYOUT, jobPaths, libraryPaths, resourceFile, workFile} from './paths.mjs';
 
-export const SYNTHETIC_SOURCE = {id: 'synthetic-header-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC header drawing (test fixture, not real hardware)', locator: 'Synthetic sheet 1', license: 'redistributable'};
+export const SYNTHETIC_SOURCE = {id: 'synthetic-header-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC header drawing (test fixture, not real hardware)', locator: 'Synthetic sheet 1', license: 'redistributable', file: 'synthetic-header-drawing.txt'};
 const lib = 'lib:' + SYNTHETIC_SOURCE.id;
+
+// Write SYNTHETIC library source bytes beside the index, at library/sources/<id><extension> (paths.mjs), and return
+// the index fields they give: {file, sha256, bytes}. The index itself is left to the caller.
+export async function writeLibrarySourceBytes(libraryRoot, id, bytes, extension = '.txt') {
+  const library = libraryPaths(libraryRoot), file = id + extension;
+  await mkdir(library.sources, {recursive: true});
+  await writeFile(library.sourceFile(file), bytes);
+  return {file, sha256: hash(bytes), bytes: bytes.length};
+}
 
 const header = `import {box, material, mesh, group} from '../../../kernel/geometry.mjs';
 // SYNTHETIC test component: invented 2.54 mm grid, not a real connector.
@@ -244,7 +252,7 @@ export function build(params, dims) {
 
 export async function writeComponent(libraryRoot, ref, definition) {
   const [id, version] = ref.split('@');
-  return writeComponentDir(path.join(libraryRoot, 'components', id, version), definition);
+  return writeComponentDir(libraryPaths(libraryRoot).componentDir(id, version), definition);
 }
 
 // A job-local component, in the job's own components folder (paths.mjs).
@@ -260,18 +268,18 @@ async function writeComponentDir(dir, {component, mating}) {
   return dir;
 }
 
-// A temporary library, store and jobs root holding the synthetic candidate components.
+// A temporary library and jobs root holding the synthetic candidate components and the synthetic library source.
 // The kernel is a symlink to the repository kernel, so component imports resolve to the same three.js module.
 export async function createLibrary() {
   const root = await mkdtemp(path.join(tmpdir(), 'pc-library-test-'));
-  const libraryRoot = path.join(root, 'library'), storeRoot = path.join(root, 'store'), jobsRoot = path.join(root, 'jobs');
-  await mkdir(path.join(libraryRoot, 'sources'), {recursive: true});
+  const libraryRoot = path.join(root, 'library'), jobsRoot = path.join(root, 'jobs'), library = libraryPaths(libraryRoot);
+  await mkdir(library.sources, {recursive: true});
   await mkdir(jobsRoot, {recursive: true});
-  await symlink(path.join(repoRoot, 'library', 'kernel'), path.join(libraryRoot, 'kernel'), 'dir');
-  const sha256 = await openStore(storeRoot).put(Buffer.from('SYNTHETIC header drawing for software tests; not real hardware'));
-  await writeFile(path.join(libraryRoot, 'sources', 'index.json'), JSON.stringify({sources: [{...SYNTHETIC_SOURCE, sha256}]}, null, 2) + '\n');
+  await symlink(path.join(repoRoot, 'library', 'kernel'), library.kernel, 'dir');
+  const {sha256} = await writeLibrarySourceBytes(libraryRoot, SYNTHETIC_SOURCE.id, Buffer.from('SYNTHETIC header drawing for software tests; not real hardware'));
+  await writeFile(library.sourceIndex, JSON.stringify({sources: [{...SYNTHETIC_SOURCE, sha256}]}, null, 2) + '\n');
   for (const [ref, definition] of Object.entries(FIXTURE_COMPONENTS)) await writeComponent(libraryRoot, ref, structuredClone(definition));
-  return {root, libraryRoot, storeRoot, jobsRoot};
+  return {root, libraryRoot, jobsRoot};
 }
 
 export const AGENT_REVIEWER = {type: 'agent', id: 'synthetic-reviewer', session: 'synthetic-session-1'};
@@ -281,7 +289,7 @@ export const HUMAN_REVIEWER = {type: 'human', id: 'synthetic-user', session: 'sy
 // overrides: {judgmentName: verdict | verdict[]} replaces the default passing verdict.
 export async function approveComponent(libraryRoot, ref, {reviewer = AGENT_REVIEWER, overrides = {}} = {}) {
   const [id, version] = ref.split('@');
-  const dir = path.join(libraryRoot, 'components', id, version);
+  const dir = libraryPaths(libraryRoot).componentDir(id, version);
   const component = await json(path.join(dir, 'component.json'));
   const renders = await json(path.join(dir, 'golden', 'renders.json'));
   const mount = component.matingRole === 'mount';
@@ -301,22 +309,22 @@ export async function approveComponent(libraryRoot, ref, {reviewer = AGENT_REVIE
 }
 
 // Render, approve (agent verdicts) and release synthetic components; throws when a release is refused.
-export async function releaseFixtures({libraryRoot, storeRoot}, refs = Object.keys(FIXTURE_COMPONENTS)) {
+export async function releaseFixtures({libraryRoot}, refs = Object.keys(FIXTURE_COMPONENTS)) {
   for (const ref of refs) {
     await renderGolden({libraryRoot}, ref);
     await approveComponent(libraryRoot, ref);
-    const result = await releaseComponent({libraryRoot, storeRoot}, ref);
+    const result = await releaseComponent({libraryRoot}, ref);
     if (!result.released) throw Error(ref + ' was not released: ' + result.issues.join('; '));
   }
 }
 
-// SYNTHETIC job source receipts, in the shape part_build passes to generators. The hashes are placeholders;
-// end-to-end tests attach real files instead.
+// SYNTHETIC job source receipts, in the shape part_build passes to generators, each naming resources/<id>.<ext>. The
+// hashes are placeholders; end-to-end tests attach real files instead.
 export const SYNTHETIC_RECEIPTS = [
-  {id: 'manual', kind: 'manufacturer_manual', file: resourceFile('synthetic-manual', '.pdf'), locator: 'SYNTHETIC manual p.1', url: null, view: null, sha256: '1'.repeat(64)},
-  {id: 'front', kind: 'manufacturer_photo', file: resourceFile('synthetic-front', '.png'), locator: 'SYNTHETIC front photo', url: null, view: 'front', sha256: '2'.repeat(64)},
-  {id: 'rear', kind: 'manufacturer_photo', file: resourceFile('synthetic-rear', '.png'), locator: 'SYNTHETIC rear I/O photo', url: null, view: 'rear_io', sha256: '3'.repeat(64)},
-  {id: 'side', kind: 'manufacturer_photo', file: resourceFile('synthetic-side', '.png'), locator: 'SYNTHETIC side photo', url: null, view: 'side', sha256: '4'.repeat(64)}
+  {id: 'manual', kind: 'manufacturer_manual', file: resourceFile('manual', '.pdf'), locator: 'SYNTHETIC manual p.1', url: null, view: null, sha256: '1'.repeat(64)},
+  {id: 'front', kind: 'manufacturer_photo', file: resourceFile('front', '.png'), locator: 'SYNTHETIC front photo', url: null, view: 'front', sha256: '2'.repeat(64)},
+  {id: 'rear', kind: 'manufacturer_photo', file: resourceFile('rear', '.png'), locator: 'SYNTHETIC rear I/O photo', url: null, view: 'rear_io', sha256: '3'.repeat(64)},
+  {id: 'side', kind: 'manufacturer_photo', file: resourceFile('side', '.png'), locator: 'SYNTHETIC side photo', url: null, view: 'side', sha256: '4'.repeat(64)}
 ];
 
 // A SYNTHETIC motherboard: a parametric 2x5 header, a fixed 4-pin header placed from a photo (T0 position),
@@ -358,12 +366,12 @@ export const syntheticAppearance = () => ({
 export const syntheticImages = (id = 'front') => new Map([[id, {bytes: syntheticPng(32, 32, id), mimeType: 'image/png', width: 32, height: 32}]]);
 
 // Load fixture components the way part_build resolves them, for generator unit tests.
-export async function fixtureComponents({libraryRoot, storeRoot}, refs = Object.keys(FIXTURE_COMPONENTS)) {
+export async function fixtureComponents({libraryRoot}, refs = Object.keys(FIXTURE_COMPONENTS)) {
   const components = new Map();
   for (const ref of refs) {
     const [id, version] = ref.split('@');
-    const loaded = await loadComponent(path.join(libraryRoot, 'components', id, version));
-    const {entries} = await librarySources({libraryRoot, storeRoot}, [...componentSources(loaded.component)]);
+    const loaded = await loadComponent(libraryPaths(libraryRoot).componentDir(id, version));
+    const {entries} = await librarySources({libraryRoot}, [...componentSources(loaded.component)]);
     components.set(ref, {...loaded, ref, releaseSha256: null, sources: [...entries].map(([sourceId, entry]) => ({...entry, id: sourceId}))});
   }
   return components;
@@ -371,6 +379,17 @@ export async function fixtureComponents({libraryRoot, storeRoot}, refs = Object.
 
 // Bytes for each SYNTHETIC receipt: a text stand-in for the manual and labelled synthetic PNGs for the photos.
 const receiptBytes = receipt => (receipt.kind === 'manufacturer_photo' ? syntheticPng(32, 32, receipt.id) : Buffer.from('SYNTHETIC ' + receipt.id + ' for software tests; not real hardware'));
+
+// Stage each SYNTHETIC receipt's bytes in work/, where an agent may write, and attach it: source_attach copies it
+// into resources/<id>.<ext>, the receipt's file, which only the source tools write.
+async function attachSyntheticReceipts(job, attach) {
+  for (const receipt of SYNTHETIC_RECEIPTS) {
+    const staged = workFile('staged-' + path.posix.basename(receipt.file));
+    await mkdir(path.dirname(jobPaths(job).file(staged)), {recursive: true});
+    await writeFile(jobPaths(job).file(staged), receiptBytes(receipt));
+    await attach({id: receipt.id, kind: receipt.kind, file: staged, locator: receipt.locator, ...(receipt.view ? {view: receipt.view} : {})});
+  }
+}
 
 // A SYNTHETIC tiered build job under jobsRoot/motherboard/: initialised with the motherboard generator, its
 // receipts attached through the workflow, and part.json written. Nothing is built yet.
@@ -380,11 +399,7 @@ export async function createBuildJob(roots, {part = syntheticPart(), measure = t
   const job = await mkdtemp(path.join(jobsRoot, 'motherboard', 'synthetic-board-'));
   await runWorkflow('init', job, {kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC test board', target: 'tiered', generator: 'motherboard'}, resolveRoots(roots));
   const paths = jobPaths(job);
-  await mkdir(paths.resources);
-  for (const receipt of SYNTHETIC_RECEIPTS) {
-    await writeFile(paths.file(receipt.file), receiptBytes(receipt));
-    await runWorkflow('attach-source', job, {id: receipt.id, kind: receipt.kind, file: receipt.file, locator: receipt.locator, view: receipt.view ?? undefined});
-  }
+  await attachSyntheticReceipts(job, input => runWorkflow('attach-source', job, input));
   await mkdir(paths.spec, {recursive: true});
   await writeFile(paths.part, JSON.stringify(part, null, 2) + '\n');
   if (measure) await measureFixturePlacements(job, {roots});
@@ -419,9 +434,9 @@ export function syntheticMeasurementRecord(name, distanceMm, uncertaintyMm = 0.0
 // author, with the holes as check points. Both cite the synthetic board drawing, the receipt 'manual'.
 export async function registerFixturePhoto(job, {roots, id = 'top-board'} = {}) {
   const call = (tool, args) => executeTool(tool, {job, ...args}, {roots});
-  await mkdir(jobPaths(job).resources, {recursive: true});
-  await writeFile(jobPaths(job).resourceFile('synthetic-top', '.png'), syntheticTopPhoto());
-  await call('source_attach', {id: 'top', kind: 'manufacturer_photo', file: resourceFile('synthetic-top', '.png'), locator: 'SYNTHETIC top photo, 0.5 mm per px', view: 'front'});
+  await mkdir(jobPaths(job).work, {recursive: true});
+  await writeFile(jobPaths(job).workFile('synthetic-top.png'), syntheticTopPhoto());
+  await call('source_attach', {id: 'top', kind: 'manufacturer_photo', file: workFile('synthetic-top.png'), locator: 'SYNTHETIC top photo, 0.5 mm per px', view: 'front'});
   const crop = await call('photo_crop', {sourceId: 'top', boxPx: [0, 0, SYNTHETIC_TOP.width, SYNTHETIC_TOP.height]});
   for (const imagePx of [[20, 20], [240, 200]]) await call('photo_observe', {sourceId: 'top', subject: 'mounting-hole', imagePx, crop: crop.file, ...FIXTURE_OBSERVER});
   const drawing = (name, boardMm, what) => ({name, boardMm, sourceId: 'manual', locator: 'SYNTHETIC board drawing p.2: ' + what});
@@ -533,11 +548,7 @@ export async function runSyntheticLoop(roots, job) {
   }
   await call('part_init', {job, kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC test board', target: 'tiered', generator: 'motherboard'});
   const paths = jobPaths(job);
-  await mkdir(paths.resources);
-  for (const receipt of SYNTHETIC_RECEIPTS) {
-    await writeFile(paths.file(receipt.file), receiptBytes(receipt));
-    await call('source_attach', {job, id: receipt.id, kind: receipt.kind, file: receipt.file, locator: receipt.locator, ...(receipt.view ? {view: receipt.view} : {})});
-  }
+  await attachSyntheticReceipts(job, input => call('source_attach', {job, ...input}));
   await next('attached');
   await mkdir(paths.spec, {recursive: true});
   await writeFile(paths.part, JSON.stringify(syntheticPart(), null, 2) + '\n');

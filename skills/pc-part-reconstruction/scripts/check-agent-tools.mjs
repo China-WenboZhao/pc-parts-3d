@@ -12,12 +12,11 @@ import {validateAsset} from './asset-contract.mjs';
 import {hash} from './job-files.mjs';
 import {findings,readLedger,recordVerification,appendLocked} from './evidence-ledger.mjs';
 import {createLibrary,approveComponent,registerFixturePhoto,syntheticMeasurementRecord,SYNTHETIC_TOP,FIXTURE_AUTHOR,FIXTURE_OBSERVER} from './test-library-fixture.mjs';
-import {openStore} from './store.mjs';
 import {resolveRoots} from './roots.mjs';
 import {librarySources} from './library.mjs';
 import {restrictiveLicense,receiptLicense,MAX_SOURCE_BYTES} from './sources.mjs';
-import {LAYOUT,resourceFile,workFile} from './paths.mjs';
-const L=LAYOUT,SOURCE=resourceFile('source','.step'),RENDER=workFile('render.png'),SECTION=workFile('section.csv');
+import {LAYOUT,libraryPaths,resourceFile,workFile} from './paths.mjs';
+const L=LAYOUT,SOURCE=resourceFile('cad','.step'),RENDER=workFile('render.png'),SECTION=workFile('section.csv');
 const cli=fileURLToPath(new URL('./agent-tools.mjs',import.meta.url)),oldCli=fileURLToPath(new URL('./workflow.mjs',import.meta.url));
 // Writes a job file, creating its folder first.
 const save=async(job,rel,bytes)=>{await mkdir(path.dirname(path.join(job,rel)),{recursive:true});await writeFile(path.join(job,rel),bytes);};
@@ -287,23 +286,30 @@ await test('Library tools take no job or root arguments', async () => {
 const importDir = async () => mkdtemp(path.join(tmpdir(), 'pc-import-test-'));
 const stateOf = async job => JSON.parse(await readFile(path.join(job, 'workflow.json'), 'utf8'));
 
-await test('source_import stores the bytes, records a store receipt, and the references gate checks the store object', async ({job}) => {
+await test('source_import copies the bytes to resources/<id>.<ext>, records a receipt naming that file, and the references gate checks it', async ({job}) => {
   const roots = await createLibrary();
   const photo = syntheticPng(32, 32, 'SYNTHETIC imported photo'), file = path.join(await importDir(), 'photo.png');
   await writeFile(file, photo);
-  const receipt = await executeTool('source_import', {job, id: 'old-photo', kind: 'manufacturer_photo', path: file, locator: 'SYNTHETIC photo from an old commit', view: 'front', sha256: hash(photo), origin: 'SYNTHETIC git abc1234 photo.png'}, {roots});
-  assert.deepEqual([receipt.file, receipt.store, receipt.sha256, receipt.license, receipt.origin, receipt.view], [null, true, hash(photo), 'restricted', 'SYNTHETIC git abc1234 photo.png', 'front']);
-  const store = openStore(roots.storeRoot);
-  assert.deepEqual(await store.get(hash(photo)), photo);
-  assert.equal((await stateOf(job)).sources.at(-1).id, 'old-photo');
+  const receipt = await executeTool('source_import', {job, id: 'old-photo', kind: 'manufacturer_photo', path: file, locator: 'SYNTHETIC photo from an old commit', title: 'SYNTHETIC old photo', view: 'front', sha256: hash(photo), origin: 'SYNTHETIC git abc1234 photo.png'}, {roots});
+  assert.deepEqual([receipt.file, 'store' in receipt, receipt.title, receipt.sha256, receipt.license, receipt.origin, receipt.view], [resourceFile('old-photo', '.png'), false, 'SYNTHETIC old photo', hash(photo), 'restricted', 'SYNTHETIC git abc1234 photo.png', 'front']);
+  assert.deepEqual(await readFile(path.join(job, receipt.file)), photo);
+  assert.deepEqual((await stateOf(job)).sources.at(-1), receipt);
   const references = async () => (await audit(job, await stateOf(job), resolveRoots(roots))).gates.find(g => g.id === 'references');
   assert.equal((await references()).status, 'pass', (await references()).issues.join('; '));
-  // An observation may cite a store receipt; its evidence is the content address, not a job file.
+  // An observation citing the receipt binds its file and hash.
   const entry = await executeTool('observation_record', {job, interfaceId: 'fan', feature: 'position', verdict: 'unknown', note: 'SYNTHETIC position needs the imported photo', sourceIds: ['old-photo'], artifactFiles: [RENDER]}, {roots});
-  assert.deepEqual(entry.payload.evidence.sources, [{id: 'old-photo', store: true, sha256: hash(photo)}]);
+  assert.deepEqual(entry.payload.evidence.sources, [{id: 'old-photo', file: resourceFile('old-photo', '.png'), sha256: hash(photo)}]);
   assert.equal((await findings(job, await stateOf(job))).items[0].current, true);
-  await unlink(store.pathFor(hash(photo)));
-  assert.match((await references()).issues.join('; '), /Store object for source old-photo is missing or corrupt: Store has no object/);
+  await writeFile(path.join(job, receipt.file), 'SYNTHETIC changed bytes');
+  assert.match((await references()).issues.join('; '), /Source old-photo bytes changed since its receipt: resources\/old-photo\.png does not match its sha256/);
+  assert.equal((await findings(job, await stateOf(job))).items[0].current, false);
+  await unlink(path.join(job, receipt.file));
+  assert.match((await references()).issues.join('; '), /Source old-photo has no bytes at resources\/old-photo\.png/);
+  // A receipt that names another file is refused, even when its bytes match.
+  const moved = await stateOf(job);
+  await writeFile(path.join(job, L.work, 'moved.png'), photo);
+  moved.sources.find(s => s.id === 'old-photo').file = workFile('moved.png');
+  assert.match((await audit(job, moved, resolveRoots(roots))).gates.find(g => g.id === 'references').issues.join('; '), /Source old-photo must name its bytes at resources\/old-photo\.<ext>, not work\/moved\.png/);
   // Refused: changed bytes, a reused ID, and a photo that is not an image.
   await assert.rejects(executeTool('source_import', {job, id: 'old-photo-2', kind: 'manufacturer_photo', path: file, locator: 'x', sha256: '0'.repeat(64)}, {roots}), /Imported bytes hash [0-9a-f]{64}, not the expected 0{64}/);
   await assert.rejects(executeTool('source_import', {job, id: 'old-photo', kind: 'manufacturer_photo', path: file, locator: 'x'}, {roots}), /Source ID already exists/);
@@ -328,16 +334,17 @@ await test('A release records the most restrictive input license, and receipts c
   assert.equal(restrictiveLicense([{license: 'redistributable'}, {license: 'public domain'}]), 'restricted');
 });
 
-await test('library_source_import stores the bytes and adds a permanent library source', async () => {
+await test('library_source_import copies the bytes to library/sources/<id>.<ext> and adds a permanent library source naming the file', async () => {
   const roots = await createLibrary();
   const file = path.join(await importDir(), 'drawing.pdf'), bytes = Buffer.from('SYNTHETIC drawing bytes');
   await writeFile(file, bytes);
   const input = {id: 'synthetic-imported-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC imported drawing', locator: 'SYNTHETIC sheet 2', license: 'restricted', path: file, url: 'https://example.invalid/drawing.pdf'};
   const entry = await executeTool('library_source_import', input, {roots});
   assert.equal(entry.id, 'lib:synthetic-imported-drawing');
-  const index = JSON.parse(await readFile(path.join(roots.libraryRoot, 'sources', 'index.json'), 'utf8'));
+  const library = libraryPaths(roots.libraryRoot), index = JSON.parse(await readFile(library.sourceIndex, 'utf8'));
   assert.deepEqual(index.sources.map(s => s.id), ['synthetic-header-drawing', 'synthetic-imported-drawing']);
-  assert.deepEqual([index.sources[1].sha256, index.sources[1].license, index.sources[1].url, index.sources[1].bytes], [hash(bytes), 'restricted', 'https://example.invalid/drawing.pdf', 23]);
+  assert.deepEqual([index.sources[1].sha256, index.sources[1].license, index.sources[1].url, index.sources[1].bytes, index.sources[1].file], [hash(bytes), 'restricted', 'https://example.invalid/drawing.pdf', 23, 'synthetic-imported-drawing.pdf']);
+  assert.deepEqual(await readFile(library.sourceFile('synthetic-imported-drawing.pdf')), bytes);
   assert.deepEqual((await librarySources(resolveRoots(roots), ['lib:synthetic-imported-drawing'])).issues, []);
   await assert.rejects(executeTool('library_source_import', input, {roots}), /Library source lib:synthetic-imported-drawing already exists; library sources are permanent/);
   await assert.rejects(executeTool('library_source_import', {...input, id: 'lib:synthetic-x'}, {roots}), /without the lib: prefix/);
@@ -345,33 +352,32 @@ await test('library_source_import stores the bytes and adds a permanent library 
   await assert.rejects(executeTool('library_source_import', {...input, id: 'synthetic-z', job: '/tmp'}, {roots}), /Unknown argument: job/);
 });
 
-await test('release_verify and evidence currency detect a deleted or corrupt store object', async ({job}) => {
+await test('release_verify and evidence currency detect a deleted or changed source file in resources/', async ({job}) => {
   const roots = await createLibrary();
-  const photo = syntheticPng(32, 32, 'SYNTHETIC store-ph photo');
-  const tmpFile = path.join(await importDir(), 'store-ph.png');
+  const photo = syntheticPng(32, 32, 'SYNTHETIC imported photo');
+  const tmpFile = path.join(await importDir(), 'imported.png');
   await writeFile(tmpFile, photo);
-  const receipt = await executeTool('source_import', {job, id: 'store-ph', kind: 'manufacturer_photo', path: tmpFile, locator: 'SYNTHETIC imported photo', view: 'side'}, {roots});
-  const store = openStore(roots.storeRoot);
-  // Release with the store object present
+  const receipt = await executeTool('source_import', {job, id: 'imported', kind: 'manufacturer_photo', path: tmpFile, locator: 'SYNTHETIC imported photo', view: 'side'}, {roots});
+  // Release with the source file present; the release binds it.
   const released = await executeTool('part_release', {job}, {roots});
   assert.equal(released.released, true, released.next);
+  assert.equal(released.inputs[receipt.file], hash(photo));
   assert.equal((await executeTool('release_verify', {job}, {roots})).current, true);
-  // Record observation citing the store receipt
-  const obs = await executeTool('observation_record', {job, interfaceId: 'fan', feature: 'position', verdict: 'unknown', note: 'SYNTHETIC store-ph evidence', sourceIds: ['store-ph'], artifactFiles: [RENDER]}, {roots});
-  assert.equal((await findings(job, await stateOf(job), resolveRoots(roots))).items.find(f => f.id === obs.payload.id).current, true);
-  // Delete the store object
-  await unlink(store.pathFor(receipt.sha256));
-  // release_verify detects missing object
+  const obs = await executeTool('observation_record', {job, interfaceId: 'fan', feature: 'position', verdict: 'unknown', note: 'SYNTHETIC imported evidence', sourceIds: ['imported'], artifactFiles: [RENDER]}, {roots});
+  const current = async () => (await findings(job, await stateOf(job))).items.find(f => f.id === obs.payload.id).current;
+  assert.equal(await current(), true);
+  // A deleted source file: the release no longer describes the inputs, and the observation is stale.
+  await unlink(path.join(job, receipt.file));
   const stale = await executeTool('release_verify', {job}, {roots});
   assert.equal(stale.current, false);
-  assert.ok(stale.problems.some(p => /store-ph|missing or corrupt/.test(p)), JSON.stringify(stale.problems));
-  // Observation is no longer current
-  assert.equal((await findings(job, await stateOf(job), resolveRoots(roots))).items.find(f => f.id === obs.payload.id).current, false);
-  // Corrupt the object: release_verify also fails (second case)
-  await writeFile(store.pathFor(receipt.sha256), Buffer.from('SYNTHETIC corrupt'));
+  assert.ok(stale.changedFiles.includes(receipt.file), JSON.stringify(stale.changedFiles));
+  assert.equal(await current(), false);
+  // Changed bytes at the same path: the same.
+  await writeFile(path.join(job, receipt.file), Buffer.from('SYNTHETIC corrupt'));
   const corrupt = await executeTool('release_verify', {job}, {roots});
   assert.equal(corrupt.current, false);
-  assert.ok(corrupt.problems.some(p => /store-ph|does not match|missing or corrupt/.test(p)), JSON.stringify(corrupt.problems));
+  assert.ok(corrupt.changedFiles.includes(receipt.file), JSON.stringify(corrupt.changedFiles));
+  assert.equal(await current(), false);
 });
 
 await test('License loosening on re-import is refused; same license under a new ID succeeds', async ({job}) => {
@@ -450,7 +456,7 @@ await test('Every agent tool is named in references/agent-loop.md, and no instru
   }
   assert.deepEqual(stale, []);
 });
-await test('A store receipt stated redistributable whose bytes are a restricted library source releases as restricted', async ({job}) => {
+await test('A receipt stated redistributable whose bytes are a restricted library source releases as restricted', async ({job}) => {
   const roots = await createLibrary();
   const file = path.join(await importDir(), 'shared-drawing.pdf');
   await writeFile(file, 'SYNTHETIC drawing bytes shared by a job receipt and a library source');
@@ -506,7 +512,7 @@ await test('Imports ignore the hidden directories in the repository root\'s own 
   const roots = {...(await createLibrary()), repoRoot};
   const importPath = (id, file) => executeTool('source_import', {job, id, kind: 'manufacturer_manual', path: file, locator: 'SYNTHETIC p.1'}, {roots});
   const receipt = await importPath('worktree-manual', path.join(repoRoot, 'inputs', 'x.pdf'));
-  assert.deepEqual([receipt.store, receipt.sha256], [true, hash(bytes)]);
+  assert.deepEqual([receipt.file, receipt.sha256], [resourceFile('worktree-manual', '.pdf'), hash(bytes)]);
   await assert.rejects(importPath('worktree-dotfile', path.join(repoRoot, '.env')), /Refusing to import .*\.env.*hidden file or directory/);
   await assert.rejects(importPath('outside-dot-dir', path.join(outside, 'credentials')), /Refusing to import .*\.aws.*hidden file or directory/);
   // library_source_import reads files the same way.
@@ -676,7 +682,9 @@ await test('library_source_import fetches an HTTPS URL when no path is given, wi
   const entry = await executeTool('library_source_import', input, {roots, fetch: serve(bytes)});
   assert.deepEqual([entry.id, entry.license, entry.sha256, entry.bytes, entry.url], ['lib:synthetic-fetched-drawing', 'restricted', hash(bytes), bytes.length, 'https://example.invalid/drawing.pdf']);
   assert.deepEqual(requested, ['https://example.invalid/drawing.pdf']);
-  assert.deepEqual(await openStore(roots.storeRoot).get(hash(bytes)), bytes);
+  // The URL's file name gives the extension.
+  assert.equal(entry.file, 'synthetic-fetched-drawing.pdf');
+  assert.deepEqual(await readFile(libraryPaths(roots.libraryRoot).sourceFile(entry.file)), bytes);
   // A redirect to another HTTPS URL is followed, and the entry records the URL that was given.
   const bytes2 = Buffer.from('%PDF SYNTHETIC drawing behind a redirect, for software tests; not real hardware');
   const hops = [];
@@ -839,6 +847,33 @@ await test('source_fetch follows at most five redirects, checking HTTPS on every
  }finally{
   globalThis.fetch=realFetch;
  }
+});
+await test('source_fetch names its file resources/<id>.<ext> from the URL\'s file name, else the content type, else .bin, and source_attach copies a job file there',async({job})=>{
+ const realFetch=globalThis.fetch;
+ globalThis.fetch=async()=>{throw Error('SYNTHETIC: no test opens a connection');};
+ try{
+  const photo=syntheticPng(16,16,'SYNTHETIC gallery photo');
+  const serve=(body,type)=>async()=>new Response(body,{status:200,headers:{'content-type':type}});
+  const fetched=await executeTool('source_fetch',{job,id:'gallery-front',kind:'manufacturer_photo',url:'https://example.invalid/gallery/w2000',locator:'SYNTHETIC gallery image',title:'SYNTHETIC gallery front',view:'front'},{fetch:serve(photo,'image/png')});
+  assert.deepEqual([fetched.file,fetched.title,fetched.sha256],[resourceFile('gallery-front','.png'),'SYNTHETIC gallery front',hash(photo)]);
+  assert.deepEqual(await readFile(path.join(job,fetched.file)),photo);
+  const page=await executeTool('source_fetch',{job,id:'press',kind:'press_release',url:'https://example.invalid/news/detail/1069/synthetic',locator:'SYNTHETIC paragraph'},{fetch:serve('<!DOCTYPE html><p>SYNTHETIC</p>','text/html; charset=utf-8')});
+  assert.equal(page.file,resourceFile('press','.html'));
+  const blob=await executeTool('source_fetch',{job,id:'blob',kind:'manufacturer_cad',url:'https://example.invalid/download',locator:'SYNTHETIC'},{fetch:serve(new Uint8Array([1,2,3]),'application/octet-stream')});
+  assert.equal(blob.file,resourceFile('blob','.bin'));
+ }finally{
+  globalThis.fetch=realFetch;
+ }
+ // source_attach copies a job file into resources/, the extension from its name; the original stays where it was.
+ const rendered=syntheticPng(16,16,'SYNTHETIC rendered page');
+ await save(job,workFile('page-15.png'),rendered);
+ const attached=await executeTool('source_attach',{job,id:'layout',kind:'manufacturer_manual',file:workFile('page-15.png'),locator:'SYNTHETIC page 15 rendered'});
+ assert.equal(attached.file,resourceFile('layout','.png'));
+ assert.deepEqual([await readFile(path.join(job,attached.file)),await readFile(path.join(job,workFile('page-15.png')))],[rendered,rendered]);
+ // Other bytes already at resources/<id>.<ext> are never overwritten, and no receipt is recorded.
+ await save(job,resourceFile('squatter','.png'),'SYNTHETIC other bytes');
+ await assert.rejects(executeTool('source_attach',{job,id:'squatter',kind:'manufacturer_manual',file:workFile('page-15.png'),locator:'SYNTHETIC'}),{message:'resources/squatter.png already exists with other bytes; source files are never overwritten'});
+ assert.deepEqual((await stateOf(job)).sources.map(s=>s.id),['cad','gallery-front','press','blob','layout']);
 });
 await test('A refused placement_measure or photo_measure leaves no measurements directory',async({job})=>{
  await writeFile(path.join(job,'manual.txt'),'SYNTHETIC board drawing for software tests');

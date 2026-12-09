@@ -1,61 +1,6 @@
 {
   "sources": [
     {
-      "id": "asus-e25799-manual",
-      "kind": "manufacturer_manual",
-      "title": "ASUS B650E MAX GAMING WIFI W user guide, English edition E25799",
-      "locator": "E25799 web PDF, 53 pages; PDF page numbers equal the printed page numbers. 1.2 Motherboard layout p. 15; 1.2.1 Layout contents and header pinouts pp. 16-24; 1.2.2 Rear I/O connection p. 25; 1.3 CPU installation p. 27; 1.5 M.2 module installation p. 30",
-      "license": "restricted",
-      "sha256": "2bfc03aebbb9e259aa79748e19777f80830dc54574078bcef9ac08a94527446c",
-      "bytes": 2522889,
-      "url": "https://dlcdnets.asus.com/pub/ASUS/mb/SocketAM5/B650E_MAX_GAMING_WIFI_W/E25799_B650E_MAX_GAMING_WIFI_W_EM_WEB.pdf",
-      "importedAt": "2026-12-09T04:17:28.644Z"
-    },
-    {
-      "id": "asus-e25799-layout",
-      "kind": "manufacturer_manual",
-      "title": "ASUS E25799 page 15, 1.2 Motherboard layout, rendered as an image",
-      "locator": "The whole PDF page 15 of E25799 rendered at 1072 x 1608 px (e48523c references/layout.png)",
-      "license": "restricted",
-      "sha256": "0a94b86aa91831b8ff3b7b138e62867981a14e3a19a5ff02de10ded67ea66e2d",
-      "bytes": 106975,
-      "url": "https://dlcdnets.asus.com/pub/ASUS/mb/SocketAM5/B650E_MAX_GAMING_WIFI_W/E25799_B650E_MAX_GAMING_WIFI_W_EM_WEB.pdf",
-      "importedAt": "2026-12-09T04:17:28.695Z"
-    },
-    {
-      "id": "asus-b650e-max-gaming-wifi-w-front",
-      "kind": "manufacturer_photo",
-      "title": "ASUS B650E MAX GAMING WIFI W product image, component side",
-      "locator": "ASUS white SKU gallery, component-side orthogonal product image, 2000 x 2000 px PNG",
-      "license": "restricted",
-      "sha256": "bd23a97a19d5f0e01634ed86b41045ee7a1d51f1a1112ac6170fa2406ad8620f",
-      "bytes": 3920684,
-      "url": "https://dlcdnwebimgs.asus.com/gain/1fccdd14-f858-44fd-86f4-afbf736f4533/w2000",
-      "importedAt": "2026-12-09T04:17:28.748Z"
-    },
-    {
-      "id": "asus-b650e-max-gaming-wifi-w-rear",
-      "kind": "manufacturer_photo",
-      "title": "ASUS B650E MAX GAMING WIFI W product image, rear I/O face",
-      "locator": "ASUS white SKU gallery, rear IO face, 2000 x 2000 px PNG",
-      "license": "restricted",
-      "sha256": "cdf81fb7530ba2687143590a1577c26ad2a730c091a34df95a47b09071cf09de",
-      "bytes": 1337023,
-      "url": "https://dlcdnwebimgs.asus.com/gain/91b22242-5257-4dfa-b48b-ac0af7df62df/w2000",
-      "importedAt": "2026-12-09T04:17:28.798Z"
-    },
-    {
-      "id": "asus-b650e-max-gaming-wifi-w-side",
-      "kind": "manufacturer_photo",
-      "title": "ASUS B650E MAX GAMING WIFI W product image, oblique view",
-      "locator": "ASUS white SKU gallery, oblique view, 2000 x 2000 px PNG",
-      "license": "restricted",
-      "sha256": "7bf278448cc7157aebc78043413ca313bc5434b005b26412df62cb9c03b50911",
-      "bytes": 3379130,
-      "url": "https://dlcdnwebimgs.asus.com/gain/ccc7e2a9-7a07-4d58-97de-0da01147802c/w2000",
-      "importedAt": "2026-12-09T04:17:28.853Z"
-    },
-    {
       "id": "molex-sd-47053-001",
       "kind": "manufacturer_drawing",
       "title": "Molex SD-47053-001, 4 pin header housing with friction lock (47053-1000)",
@@ -64,7 +9,8 @@
       "sha256": "f4a7517e64a26386e591da55230674c8b43b3628e904d2de76c0fc235a0a9eda",
       "bytes": 146564,
       "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/470/47053/470531000_sd.pdf",
-      "importedAt": "2026-12-09T04:17:28.909Z"
+      "file": "molex-sd-47053-001.pdf",
+      "importedAt": "2026-12-09T23:46:11.742Z"
     },
     {
       "id": "amd-computex-2022-am5",
@@ -75,27 +21,8 @@
       "sha256": "c1dc08ddd6f19868c96358367de1e8fd26b27a46df920f1daf96d49450a3e969",
       "bytes": 53411,
       "url": "https://ir.amd.com/news-events/press-releases/detail/1069/amdshowcases-industry-leading-gaming-commercial-and-mainstream-pc-technologies-at-computex-2022",
-      "importedAt": "2026-12-09T04:17:28.962Z"
-    },
-    {
-      "id": "e48523c-asus-build-js",
-      "kind": "reconstruction",
-      "title": "e48523c ASUS B650E MAX GAMING WIFI W reconstruction, model/build.js",
-      "locator": "git e48523c:poc/ASUS_B650E_Max_Gaming_Wifi_W/model/build.js, the three.js builders in 900 px registration-grid units",
-      "license": "restricted",
-      "sha256": "a203348e861dc72b04cf7c8d3a088ba79c45968d83ba781f1cfc095dfcc6d8fb",
-      "bytes": 15418,
-      "importedAt": "2026-12-09T04:17:29.015Z"
-    },
-    {
-      "id": "e48523c-asus-registration",
-      "kind": "reconstruction",
-      "title": "e48523c ASUS B650E MAX GAMING WIFI W photo registration, model/registration.json",
-      "locator": "git e48523c:poc/ASUS_B650E_Max_Gaming_Wifi_W/model/registration.json, part placements and sizes on the 900 px grid of front.png and rear.png",
-      "license": "restricted",
-      "sha256": "215d678e54f15e8868566433de76adc3438e7961d2f6a81c803b5f390855c011",
-      "bytes": 77258,
-      "importedAt": "2026-12-09T04:17:29.064Z"
+      "file": "amd-computex-2022-am5.html",
+      "importedAt": "2026-12-09T23:46:11.802Z"
     },
     {
       "id": "atx-specification-2-2",
@@ -106,7 +33,8 @@
       "sha256": "f6eac560afb88f08c0631e93837d29917c00be5b4a093a9f0140b03ee11a4e9e",
       "bytes": 432044,
       "url": "https://web.archive.org/web/20130116112640id_/http://www.formfactors.org/developer/specs/atx2_2.pdf",
-      "importedAt": "2026-12-09T06:04:41.560Z"
+      "file": "atx-specification-2-2.pdf",
+      "importedAt": "2026-12-09T23:46:11.859Z"
     }
   ]
 }

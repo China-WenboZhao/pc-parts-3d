@@ -31,7 +31,7 @@ export const observationsOf = (observations, {sourceId, sourceSha256, subject}) 
 const SUBJECT = /^\S+( \S+)?$/;
 
 // photo_observe: append one stamped observation to evidence/observations.json (paths.mjs).
-export async function photoObserve(root, {sourceId, subject, imagePx, hidden, crop, observer, session}, roots) {
+export async function photoObserve(root, {sourceId, subject, imagePx, hidden, crop, observer, session}) {
   if (!SUBJECT.test(subject)) throw Error('subject must be "<interface ID> <landmark id>" or one set name such as mounting-hole');
   if (imagePx !== undefined && hidden !== undefined) throw Error('Give imagePx or hidden with a reason, not both');
   if (imagePx === undefined && hidden === undefined) throw Error('Give imagePx, or hidden with a reason');
@@ -39,7 +39,7 @@ export async function photoObserve(root, {sourceId, subject, imagePx, hidden, cr
   const stamp = stampOf({agent: observer, session}, 'observer');
   const stampProblems = stampIssues(stamp, 'observer');
   if (stampProblems.length) throw Error(stampProblems.join('; '));
-  const {receipt, bytes} = await photoReceipt(root, sourceId, roots);
+  const {receipt, bytes} = await photoReceipt(root, sourceId);
   const record = (await cropIndex(root)).get(crop);
   if (!record || record.sourceId !== sourceId || record.sourceSha256 !== receipt.sha256) throw Error(crop + ' is not a photo_crop crop of ' + sourceId + '; crop the photo with photo_crop first');
   if (hash(await readFile(await confined(root, crop))) !== record.sha256) throw Error(crop + ' no longer matches its photo_crop record; crop it again');

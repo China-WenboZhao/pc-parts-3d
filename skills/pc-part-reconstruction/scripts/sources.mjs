@@ -1,16 +1,16 @@
-// Source imports and licenses. A job receipt names a job file (source_fetch, source_attach) or an object in the
-// content-addressed store (source_import). Store objects never change, so a store receipt is bound by the hash
-// that workflow.json records, and the references gate checks that the object is still in the store.
-// Library sources live in library/sources/index.json, with their bytes in the store; they are permanent.
-import {readFile, mkdir, realpath, stat} from 'node:fs/promises';
+// Source imports and licenses. Every job receipt in workflow.json names its bytes in the job, at
+// resources/<id>.<ext> (paths.mjs), and records their sha256; source_fetch, source_attach and source_import write
+// them, and every reader checks the bytes against the receipt before use. workflow.json's receipts are the one index.
+// Library sources live beside library/sources/index.json, at library/sources/<id>.<ext>, which the index names; they
+// are written by library_source_import and are permanent.
+import {readFile, writeFile, mkdir, realpath, stat} from 'node:fs/promises';
 import path from 'node:path';
 import {confined, hash, json, save} from './job-files.mjs';
-import {openStore} from './store.mjs';
 import {imageInfo} from './image-info.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
-import {isStoreReceipt, licenseOf} from '../../../generators/shared/receipts.mjs';
+import {licenseOf} from '../../../generators/shared/receipts.mjs';
 import {repoRoot as defaultRepoRoot} from './roots.mjs';
-import {LAYOUT} from './paths.mjs';
+import {LAYOUT, LIBRARY_LAYOUT, libraryPaths, librarySourceFile, resourceFile} from './paths.mjs';
 import {photoMeasureRecord} from './policies.mjs';
 
 export const LICENSES = ['restricted', 'redistributable'];
@@ -23,18 +23,18 @@ export {licenseOf};
 // The most restrictive license among the inputs: redistributable only when every input is.
 export const restrictiveLicense = sources => (sources.every(s => licenseOf(s) === 'redistributable') ? 'redistributable' : 'restricted');
 
-// A receipt's license at release. A store receipt whose bytes are also a library source takes the more restrictive
-// of the two licenses, so a receipt loosened by hand cannot release restricted library bytes as redistributable.
+// A receipt's license at release. A receipt whose bytes are also a library source takes the more restrictive of the
+// two licenses, so a receipt loosened by hand cannot release restricted library bytes as redistributable.
 // librarySources: entries of library/sources/index.json, {sha256, license}.
 export function receiptLicense(receipt, librarySources = []) {
-  const sameBytes = isStoreReceipt(receipt) ? librarySources.filter(s => s?.sha256 === receipt.sha256) : [];
+  const sameBytes = librarySources.filter(s => s?.sha256 === receipt?.sha256);
   return restrictiveLicense([receipt, ...sameBytes]);
 }
 
 // The entries of library/sources/index.json; none while the index does not exist.
 export async function librarySourceEntries(libraryRoot) {
   try {
-    return (await json(path.join(libraryRoot, 'sources', 'index.json'))).sources ?? [];
+    return (await json(libraryPaths(libraryRoot).sourceIndex)).sources ?? [];
   } catch (e) {
     if (e.code === 'ENOENT') return [];
     throw e;
@@ -45,13 +45,80 @@ export function licenseIssue(license) {
   return license === undefined || LICENSES.includes(license) ? null : 'license must be restricted or redistributable';
 }
 
-// The bytes a job receipt names: the store object for a store receipt, else the job file, which must still
-// match the receipt's hash. The store verifies its objects' hashes on every read.
-export async function receiptBytes(root, receipt, {storeRoot}) {
-  if (isStoreReceipt(receipt)) return openStore(storeRoot).get(receipt.sha256);
-  const bytes = await readFile(await confined(root, receipt.file));
-  if (hash(bytes) !== receipt.sha256) throw Error('Source ' + receipt.id + ' bytes changed since its receipt');
+// The extension of a source file: the original file name's, else the content type's (for a fetch), else the one the
+// bytes' signature gives (PDF, PNG, JPEG, WebP or an HTML page), else .bin. Always lowercase, with its dot.
+const CONTENT_TYPES = {
+  'application/pdf': '.pdf', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif',
+  'image/svg+xml': '.svg', 'image/tiff': '.tif', 'text/html': '.html', 'application/xhtml+xml': '.html', 'text/plain': '.txt',
+  'text/csv': '.csv', 'application/json': '.json', 'application/xml': '.xml', 'text/xml': '.xml', 'application/zip': '.zip',
+  'model/step': '.step', 'application/step': '.step', 'model/gltf-binary': '.glb'
+};
+export const SOURCE_EXTENSION = /^\.[a-z0-9]{1,7}$/;
+export function sourceExtension(name, contentType = null, bytes = null) {
+  const own = path.extname(String(name ?? '')).toLowerCase();
+  if (SOURCE_EXTENSION.test(own)) return own;
+  const typed = CONTENT_TYPES[String(contentType ?? '').split(';')[0].trim().toLowerCase()];
+  if (typed) return typed;
+  if (bytes?.length) {
+    if (bytes.subarray(0, 4).toString('latin1') === '%PDF') return '.pdf';
+    const format = imageInfo(bytes)?.format;
+    if (format === 'png') return '.png';
+    if (format === 'jpeg') return '.jpg';
+    if (bytes.subarray(0, 4).toString('latin1') === 'RIFF' && bytes.subarray(8, 12).toString('latin1') === 'WEBP') return '.webp';
+    if (/^\s*<(!doctype\s+html|html)[\s>]/i.test(bytes.subarray(0, 512).toString('utf8'))) return '.html';
+  }
+  return '.bin';
+}
+
+// Null when a receipt names its bytes where the source tools write them, resources/<id>.<ext>; else the problem.
+export const receiptFileIssue = receipt => {
+  const extension = typeof receipt?.file === 'string' ? path.posix.extname(receipt.file) : '';
+  return SOURCE_EXTENSION.test(extension) && receipt.file === resourceFile(receipt.id, extension) ? null : 'Source ' + receipt?.id + ' must name its bytes at ' + resourceFile(receipt?.id, '.<ext>') + ', not ' + receipt?.file;
+};
+
+// The bytes a job receipt names, at its file in the job, which must still match the receipt's sha256.
+export async function receiptBytes(root, receipt) {
+  const misplaced = receiptFileIssue(receipt);
+  if (misplaced) throw Error(misplaced);
+  let bytes;
+  try {
+    bytes = await readFile(await confined(root, receipt.file));
+  } catch (e) {
+    if (e.code === 'ENOENT') throw Error('Source ' + receipt.id + ' has no bytes at ' + receipt.file);
+    throw e;
+  }
+  if (hash(bytes) !== receipt.sha256) throw Error('Source ' + receipt.id + ' bytes changed since its receipt: ' + receipt.file + ' does not match its sha256');
   return bytes;
+}
+
+// A library-relative path as messages name it, under library/.
+const inLibrary = relative => 'library/' + relative;
+
+// The bytes of a library source entry, at library/sources/<file>, which must match the entry's sha256.
+export async function librarySourceBytes(libraryRoot, entry) {
+  const name = entry?.file;
+  if (typeof name !== 'string' || name !== entry.id + path.extname(name) || !SOURCE_EXTENSION.test(path.extname(name))) throw Error('its entry must name its file, ' + inLibrary(librarySourceFile(entry?.id + '.<ext>')) + ', beside ' + inLibrary(LIBRARY_LAYOUT.sourceIndex));
+  let bytes;
+  try {
+    bytes = await readFile(libraryPaths(libraryRoot).sourceFile(name));
+  } catch (e) {
+    if (e.code === 'ENOENT') throw Error(inLibrary(librarySourceFile(name)) + ' is missing');
+    throw e;
+  }
+  if (hash(bytes) !== entry.sha256) throw Error(inLibrary(librarySourceFile(name)) + ' does not match its sha256');
+  return bytes;
+}
+
+// Write a source's bytes once. A file already holding the same bytes is kept, as when source_attach names the
+// receipt's own file or an import was interrupted; a file with other bytes is refused, never overwritten.
+async function writeSourceBytes(file, bytes, label) {
+  await mkdir(path.dirname(file), {recursive: true});
+  try {
+    await writeFile(file, bytes, {flag: 'wx'});
+  } catch (e) {
+    if (e.code !== 'EEXIST') throw e;
+    if (hash(await readFile(file)) !== hash(bytes)) throw Error(label + ' already exists with other bytes; source files are never overwritten');
+  }
 }
 
 // The first hidden name (starting with '.') on a resolved path, such as .ssh, .aws or .env, or null. For a path
@@ -63,7 +130,7 @@ function hiddenSegment(file, repoRoots) {
 }
 
 // Bytes of a local file to import, checked against the expected hash when one is given. Imports copy bytes into the
-// committed store, so only a regular file of at most MAX_SOURCE_BYTES is read, and never one whose path, or the
+// committed repository, so only a regular file of at most MAX_SOURCE_BYTES is read, and never one whose path, or the
 // path a symlink leads to, passes through a hidden file or directory, where credentials and configuration live.
 async function importBytes(input, repoRoot = defaultRepoRoot) {
   if (typeof input.path !== 'string' || !input.path) throw Error('path must name a local file to import');
@@ -87,7 +154,7 @@ async function importBytes(input, repoRoot = defaultRepoRoot) {
   if (!bytes.length) throw Error('Empty source');
   const sha256 = hash(bytes);
   if (input.sha256 !== undefined && input.sha256 !== sha256) throw Error('Imported bytes hash ' + sha256 + ', not the expected ' + input.sha256);
-  return {bytes, sha256};
+  return {bytes, sha256, name: path.basename(file)};
 }
 
 // The response of an HTTPS URL, given as given, the caller having checked that the URL itself is HTTPS. Redirects are
@@ -108,9 +175,23 @@ export async function fetchFollowingHttps(url, given, fetchImpl = fetch) {
   return response;
 }
 
-// Bytes of an HTTPS URL to import (spec §7.4): HTTPS on every hop (fetchFollowingHttps), at most MAX_SOURCE_BYTES,
-// read as a stream so a larger body is never held, and checked against the expected hash when one is given. The
-// bytes are data: they go into the store and are never run. fetchImpl replaces the global fetch for tests.
+// The body of a response, read as a stream so a body over MAX_SOURCE_BYTES is never held. Downloads are data: they
+// are written into resources/ or library/sources/ and never run.
+async function responseBytes(response) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of response.body ?? []) {
+    total += chunk.length;
+    if (total > MAX_SOURCE_BYTES) throw Error('Source exceeds 100 MiB limit');
+    chunks.push(chunk);
+  }
+  const bytes = Buffer.concat(chunks);
+  if (!bytes.length) throw Error('Empty source');
+  return bytes;
+}
+
+// Bytes of an HTTPS URL to import (spec §7.4): HTTPS on every hop (fetchFollowingHttps), at most MAX_SOURCE_BYTES, and
+// checked against the expected hash when one is given. fetchImpl replaces the global fetch for tests.
 async function fetchBytes(input, fetchImpl = fetch) {
   let url;
   try {
@@ -121,18 +202,10 @@ async function fetchBytes(input, fetchImpl = fetch) {
   if (url.protocol !== 'https:') throw Error('url ' + input.url + ' is not HTTPS; library_source_import fetches only HTTPS URLs');
   const response = await fetchFollowingHttps(url, input.url, fetchImpl);
   if (!response.ok) throw Error('Download HTTP ' + response.status + ' for ' + input.url);
-  const chunks = [];
-  let total = 0;
-  for await (const chunk of response.body ?? []) {
-    total += chunk.length;
-    if (total > MAX_SOURCE_BYTES) throw Error('Source exceeds 100 MiB limit');
-    chunks.push(chunk);
-  }
-  const bytes = Buffer.concat(chunks);
-  if (!bytes.length) throw Error('Empty source');
+  const bytes = await responseBytes(response);
   const sha256 = hash(bytes);
   if (input.sha256 !== undefined && input.sha256 !== sha256) throw Error('Fetched bytes hash ' + sha256 + ', not the expected ' + input.sha256);
-  return {bytes, sha256};
+  return {bytes, sha256, name: path.posix.basename(url.pathname), contentType: response.headers.get('content-type')};
 }
 
 // A job source ID: letters, digits, underscores and dashes, starting with a letter or digit.
@@ -149,64 +222,108 @@ function licenseLoosen(existingId, existingLicense, newLicense) {
     throw Error('These bytes are already recorded as restricted (' + existingId + '); import them as restricted');
 }
 
-// Copy a local file into the store and record a store-backed receipt in the job's workflow.json.
-export async function importJobSource(root, input, {storeRoot, libraryRoot, repoRoot}) {
-  if (!input.id || !SOURCE_ID.test(input.id) || !input.kind || !input.locator) throw Error('id, kind and locator required');
+// The arguments every job source writer takes: an ID, a kind, a locator and, when given, a known license.
+function checkJobSourceInput(input, label = 'id, kind and locator required') {
+  if (!input.id || !SOURCE_ID.test(input.id) || !input.kind || !input.locator) throw Error(label);
   const problem = licenseIssue(input.license);
   if (problem) throw Error(problem);
-  assertNewSource(await json(await confined(root, LAYOUT.workflow)), input.id);
-  const {bytes, sha256} = await importBytes(input, repoRoot);
-  if (input.kind === 'manufacturer_photo' && !imageInfo(bytes)) throw Error('Photo sources must be PNG or JPEG bytes');
-  // Check library index for sha256 collision with a more restrictive license.
-  if (libraryRoot) {
-    const libEntry = (await librarySourceEntries(libraryRoot)).find(s => s.sha256 === sha256);
-    if (libEntry) licenseLoosen('lib:' + libEntry.id, libEntry.license, input.license);
-  }
-  await openStore(storeRoot).put(bytes);
-  const receipt = {
-    id: input.id, kind: input.kind, file: null, store: true, url: input.url ?? null, locator: input.locator, view: input.view ?? null,
-    sha256, bytes: bytes.length, retrievedAt: new Date().toISOString(), license: input.license ?? 'restricted', origin: input.origin ?? null
-  };
-  // The file was read unlocked; re-check the ID and sha256 against the on-disk state before saving the receipt.
-  await updateWorkflow(root, current => {
-    assertNewSource(current, input.id);
-    const existing = current.sources.find(s => s.sha256 === sha256);
-    if (existing) licenseLoosen(existing.id, existing.license, input.license);
+}
+
+// A new job receipt for bytes now at file, resources/<id>.<ext>.
+const jobReceipt = (input, file, bytes, extra) => ({
+  id: input.id, kind: input.kind, ...(input.title ? {title: input.title} : {}), file, url: input.url ?? null, locator: input.locator,
+  view: input.view ?? null, sha256: hash(bytes), bytes: bytes.length, retrievedAt: new Date().toISOString(), ...extra
+});
+
+// Write the bytes to the receipt's file and record the receipt, both under the workflow lock. The bytes were read
+// unlocked, so the ID is re-checked against the on-disk state first; checkSameBytes refuses loosening the license
+// of bytes another receipt records.
+async function recordJobSource(root, receipt, bytes, {checkSameBytes = false} = {}) {
+  await updateWorkflow(root, async current => {
+    assertNewSource(current, receipt.id);
+    if (checkSameBytes) {
+      const existing = current.sources.find(s => s.sha256 === receipt.sha256);
+      if (existing) licenseLoosen(existing.id, existing.license, receipt.license);
+    }
+    await writeSourceBytes(await confined(root, receipt.file, false), bytes, receipt.file);
     current.sources.push(receipt);
   });
   return receipt;
 }
 
-// Copy a local file into the store, or fetch an HTTPS URL when no path is given (spec §7.4), and add it to
-// library/sources/index.json under a new, permanent ID. A missing license counts as restricted. fetchImpl replaces
-// the global fetch for tests. There is no library writer lock: run one library import at a time.
-export async function importLibrarySource({libraryRoot, storeRoot, repoRoot, fetchImpl}, input) {
+// source_fetch: download an HTTPS URL into resources/<id>.<ext>. The extension is the URL's file name's, else the
+// response content type's. fetchImpl replaces the global fetch for tests.
+export async function fetchJobSource(root, input, fetchImpl = fetch) {
+  checkJobSourceInput(input, '--id, --kind and --locator required');
+  assertNewSource(await json(await confined(root, LAYOUT.workflow)), input.id);
+  const url = new URL(input.url);
+  if (url.protocol !== 'https:') throw Error('Fetch requires HTTPS');
+  const response = await fetchFollowingHttps(url, input.url, fetchImpl);
+  if (!response.ok) throw Error('Download HTTP ' + response.status);
+  const bytes = await responseBytes(response);
+  const extension = sourceExtension(path.posix.basename(url.pathname), response.headers.get('content-type'), bytes);
+  if (extension === '.pdf' && bytes.subarray(0, 4).toString('latin1') !== '%PDF') throw Error('PDF URL returned non-PDF bytes');
+  if (input.kind === 'manufacturer_photo' && !(bytes.subarray(0, 4).toString('hex') === '89504e47' || bytes.subarray(0, 2).toString('hex') === 'ffd8' || bytes.subarray(8, 12).toString('latin1') === 'WEBP')) throw Error('Photo source did not return PNG/JPEG/WebP bytes');
+  return recordJobSource(root, jobReceipt(input, resourceFile(input.id, extension), bytes, input.license ? {license: input.license} : {}), bytes);
+}
+
+// source_attach: copy a file already inside the job into resources/<id>.<ext>, the extension its name's. A file that
+// is already the receipt's own file is hashed where it is.
+export async function attachJobSource(root, input) {
+  checkJobSourceInput(input, '--id, --kind and --locator required');
+  if (typeof input.file !== 'string' || !input.file) throw Error('file must name a job file to attach');
+  assertNewSource(await json(await confined(root, LAYOUT.workflow)), input.id);
+  const bytes = await readFile(await confined(root, input.file));
+  const file = resourceFile(input.id, sourceExtension(input.file, null, bytes));
+  return recordJobSource(root, jobReceipt(input, file, bytes, input.license ? {license: input.license} : {}), bytes);
+}
+
+// source_import: copy a local file into resources/<id>.<ext>, the extension its name's, and record its receipt.
+export async function importJobSource(root, input, {libraryRoot, repoRoot}) {
+  checkJobSourceInput(input);
+  assertNewSource(await json(await confined(root, LAYOUT.workflow)), input.id);
+  const {bytes, sha256, name} = await importBytes(input, repoRoot);
+  if (input.kind === 'manufacturer_photo' && !imageInfo(bytes)) throw Error('Photo sources must be PNG or JPEG bytes');
+  // The same bytes in the library with a more restrictive license are refused.
+  if (libraryRoot) {
+    const libEntry = (await librarySourceEntries(libraryRoot)).find(s => s.sha256 === sha256);
+    if (libEntry) licenseLoosen('lib:' + libEntry.id, libEntry.license, input.license);
+  }
+  const receipt = jobReceipt(input, resourceFile(input.id, sourceExtension(name, null, bytes)), bytes, {license: input.license ?? 'restricted', origin: input.origin ?? null});
+  return recordJobSource(root, receipt, bytes, {checkSameBytes: true});
+}
+
+// Copy a local file, or fetch an HTTPS URL when no path is given (spec §7.4), into library/sources/<id>.<ext>, and add
+// it to library/sources/index.json under a new, permanent ID. The extension is the file name's, else the content
+// type's. A missing license counts as restricted. fetchImpl replaces the global fetch for tests. There is no library
+// writer lock: run one library import at a time.
+export async function importLibrarySource({libraryRoot, repoRoot, fetchImpl}, input) {
   if (typeof input.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(input.id)) throw Error('Library source id must be lowercase letters, digits and dashes, without the lib: prefix');
   const license = input.license ?? 'restricted';
   if (!LICENSES.includes(license)) throw Error('license must be restricted or redistributable');
   if (input.path === undefined && input.url === undefined) throw Error('Give path, a local file to import, or url, an HTTPS URL to fetch');
-  const indexFile = path.join(libraryRoot, 'sources', 'index.json');
+  const library = libraryPaths(libraryRoot);
   let index = {sources: []};
   try {
-    index = await json(indexFile);
+    index = await json(library.sourceIndex);
   } catch (e) {
-    if (e.code !== 'ENOENT') throw Error('library/sources/index.json is unreadable: ' + e.message);
+    if (e.code !== 'ENOENT') throw Error(inLibrary(LIBRARY_LAYOUT.sourceIndex) + ' is unreadable: ' + e.message);
   }
   if (index.sources.some(s => s.id === input.id)) throw Error('Library source lib:' + input.id + ' already exists; library sources are permanent; use a new ID for new content');
-  const {bytes, sha256} = input.path !== undefined ? await importBytes(input, repoRoot) : await fetchBytes(input, fetchImpl);
+  const {bytes, sha256, name, contentType} = input.path !== undefined ? await importBytes(input, repoRoot) : await fetchBytes(input, fetchImpl);
   // A physical_measurement gives a dimension T1, so it must be a photo_measure record, and a record no other kind.
   const measurement = photoMeasureRecord(bytes);
   if (input.kind === 'physical_measurement' && (!measurement.record || measurement.issues.length)) throw Error('A physical_measurement library source must be a photo_measure record, ' + LAYOUT.dimensions + '/<name>.json as photo_measure writes it' + (measurement.issues.length ? ': ' + measurement.issues.join('; ') : ''));
   if (input.kind !== 'physical_measurement' && measurement.record) throw Error('These bytes are a photo_measure record; import them as kind physical_measurement, which gives T1, not as ' + input.kind);
   const existingBySha = (index.sources ?? []).find(s => s.sha256 === sha256);
   if (existingBySha) licenseLoosen('lib:' + existingBySha.id, existingBySha.license, license);
-  await openStore(storeRoot).put(bytes);
+  const file = input.id + sourceExtension(name, contentType, bytes);
+  await writeSourceBytes(library.sourceFile(file), bytes, inLibrary(librarySourceFile(file)));
   const entry = {
     id: input.id, kind: input.kind, title: input.title, locator: input.locator, license, sha256, bytes: bytes.length,
-    ...(input.url ? {url: input.url} : {}), importedAt: new Date().toISOString()
+    ...(input.url ? {url: input.url} : {}), file, importedAt: new Date().toISOString()
   };
   index.sources.push(entry);
-  await mkdir(path.dirname(indexFile), {recursive: true});
-  await save(indexFile, index);
+  await save(library.sourceIndex, index);
   return {...entry, id: 'lib:' + input.id};
 }

@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {validateAsset} from './asset-contract.mjs';
 import {contactEvidence} from './model-evidence.mjs';
 import {readGeometry, bounds, readGlb, readAccessor} from './glb-reader.mjs';
-import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, syntheticAppearance, syntheticImages, releaseFixtures, createBuildJob, rewriteGlb, writeComponent, writeJobComponent, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER, registerFixturePhoto, measureFixturePlacements, LANDMARK_COMPONENTS, FIXTURE_OBSERVER} from './test-library-fixture.mjs';
+import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, syntheticAppearance, syntheticImages, releaseFixtures, createBuildJob, rewriteGlb, writeComponent, writeJobComponent, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER, registerFixturePhoto, measureFixturePlacements, LANDMARK_COMPONENTS, FIXTURE_OBSERVER, writeLibrarySourceBytes} from './test-library-fixture.mjs';
 import {validatePart} from '../../../generators/shared/part.mjs';
 import {placementQuaternion} from '../../../generators/shared/assemble.mjs';
 import {generate, generator, SIDE_MATERIALS} from '../../../generators/motherboard/generate.mjs';
@@ -35,9 +35,8 @@ import {decodePng} from './photo.mjs';
 import {imageInfo} from './image-info.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
 import {audit, runWorkflow} from './workflow.mjs';
-import {openStore} from './store.mjs';
 import {loadRubric} from './rubric.mjs';
-import {LAYOUT as L, resourceFile, closeupFile} from './paths.mjs';
+import {LAYOUT as L, libraryPaths, resourceFile, closeupFile} from './paths.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -547,15 +546,15 @@ await test('A hand-edited generated output needs review, and changed part.json m
   assert.equal(gateOf(await gatesOf(job), 'rebuild').status, 'pass');
 });
 
-await test('Library sources count as receipts only while their store bytes are intact', async () => {
+await test('Library sources count as receipts only while their bytes at library/sources/<id>.<ext> are intact', async () => {
   const fresh = resolveRoots(await createLibrary());
   await releaseFixtures(fresh);
   const job = await reviewedJob(fresh);
   assert.equal((await verify(job, fresh)).ready, true);
-  const [source] = JSON.parse(await readFile(path.join(fresh.libraryRoot, 'sources', 'index.json'), 'utf8')).sources;
-  await writeFile(openStore(fresh.storeRoot).pathFor(source.sha256), 'SYNTHETIC corrupted bytes');
+  const library = libraryPaths(fresh.libraryRoot), [source] = JSON.parse(await readFile(library.sourceIndex, 'utf8')).sources;
+  await writeFile(library.sourceFile(source.file), 'SYNTHETIC corrupted bytes');
   const report = await verify(job, fresh);
-  assert.match(gateOf(report, 'references').issues.join('; '), /Library source lib:synthetic-header-drawing/);
+  assert.match(gateOf(report, 'references').issues.join('; '), /Library source lib:synthetic-header-drawing: library\/sources\/synthetic-header-drawing\.txt does not match its sha256/);
   assert.match(gateOf(report, 'library').issues.join('; '), /lib:synthetic-header-drawing/);
   assert.equal(report.ready, false);
 });
@@ -662,9 +661,9 @@ await test('A sources index entry changed after part_build fails the references 
   await releaseFixtures(fresh);
   const job = await reviewedJob(fresh);
   assert.equal((await verify(job, fresh)).ready, true);
-  const indexFile = path.join(fresh.libraryRoot, 'sources', 'index.json');
+  const indexFile = libraryPaths(fresh.libraryRoot).sourceIndex;
   const index = JSON.parse(await readFile(indexFile, 'utf8'));
-  index.sources[0].sha256 = await openStore(fresh.storeRoot).put(Buffer.from('SYNTHETIC revised header drawing'));
+  Object.assign(index.sources[0], await writeLibrarySourceBytes(fresh.libraryRoot, 'synthetic-header-drawing', Buffer.from('SYNTHETIC revised header drawing')));
   await writeFile(indexFile, JSON.stringify(index, null, 2) + '\n');
   const report = await verify(job, fresh);
   assert.match(gateOf(report, 'references').issues.join('; '), /Library source lib:synthetic-header-drawing changed after part_build; run part_build/);
@@ -711,14 +710,14 @@ await test('Segmented, keyed and unmodelled connectors get matching contracts, a
   assert.equal(result.gates.find(g => g.id === 'measured').status, 'pass', issuesOf(result, 'measured'));
 });
 
-await test('Store receipts appear in asset.json by content address, and every job source states its license', async () => {
-  const sources = SYNTHETIC_RECEIPTS.map(r => (r.id === 'side' ? {...r, file: null, store: true, license: 'redistributable'} : r));
+await test('Job receipts appear in asset.json by their files in resources/, and every job source states its license', async () => {
+  const sources = SYNTHETIC_RECEIPTS.map(r => (r.id === 'side' ? {...r, title: 'SYNTHETIC side photo title', license: 'redistributable'} : r));
   const files = await generate({part: syntheticPart(), partSha256: 'f'.repeat(64), layout: L, sources, components});
   const asset = JSON.parse(files[L.asset].toString('utf8'));
   assert.deepEqual(validateAsset(asset).errors, []);
   const byId = Object.fromEntries(asset.sources.map(s => [s.id, s]));
-  assert.deepEqual(byId.side, {id: 'side', kind: 'manufacturer_photo', locator: 'SYNTHETIC side photo', url: 'store:sha256:' + '4'.repeat(64), view: 'side', sha256: '4'.repeat(64), license: 'redistributable'});
-  assert.deepEqual([byId.manual.file, byId.manual.license], [resourceFile('synthetic-manual', '.pdf'), 'restricted']);
+  assert.deepEqual(byId.side, {id: 'side', kind: 'manufacturer_photo', title: 'SYNTHETIC side photo title', file: resourceFile('side', '.png'), locator: 'SYNTHETIC side photo', view: 'side', license: 'redistributable'});
+  assert.deepEqual([byId.manual.file, byId.manual.license], [resourceFile('manual', '.pdf'), 'restricted']);
 });
 
 await test('An unmodelled connector is not credited with measured contacts and stays at T0', async () => {
@@ -737,7 +736,7 @@ await test('An unmodelled connector is not credited with measured contacts and s
   assert.ok(missing.T1.includes('contract.positions not verified with sources'), missing.T1.join('; '));
   assert.ok(missing.T2.includes('measured.contacts not passed'), missing.T2.join('; '));
 });
-await test('part_build embeds the photo from its receipt, a job file or a store object, and stops when the file changed', async () => {
+await test('part_build embeds the photo from its receipt\'s file in resources/, attached or imported, and stops when the file changed', async () => {
   const part = {...syntheticPart(), appearance: syntheticAppearance()};
   const job = await createBuildJob(released, {part});
   const embedded = async () => {
@@ -746,20 +745,20 @@ await test('part_build embeds the photo from its receipt, a job file or a store 
     return bin.subarray(view.byteOffset, view.byteOffset + view.byteLength);
   };
   assert.equal((await runBuild(job, 'SYNTHETIC textured build')).built, true);
-  assert.deepEqual(await embedded(), await readFile(path.join(job, L.resources, 'synthetic-front.png')));
+  assert.deepEqual(await embedded(), await readFile(path.join(job, resourceFile('front', '.png'))));
   const photo = syntheticPng(16, 16, 'SYNTHETIC imported top photo'), file = path.join(await mkdtemp(path.join(tmpdir(), 'pc-photo-import-')), 'top.png');
   await writeFile(file, photo);
-  await executeTool('source_import', {job, id: 'top-store', kind: 'manufacturer_photo', path: file, locator: 'SYNTHETIC imported top photo'}, {roots: released});
-  const fromStore = structuredClone(part);
-  fromStore.appearance.views[0].source = 'top-store';
-  await writeFile(path.join(job, L.part), JSON.stringify(fromStore, null, 2) + '\n');
-  assert.equal((await runBuild(job, 'SYNTHETIC store photo')).built, true);
+  await executeTool('source_import', {job, id: 'top-imported', kind: 'manufacturer_photo', path: file, locator: 'SYNTHETIC imported top photo'}, {roots: released});
+  const fromImport = structuredClone(part);
+  fromImport.appearance.views[0].source = 'top-imported';
+  await writeFile(path.join(job, L.part), JSON.stringify(fromImport, null, 2) + '\n');
+  assert.equal((await runBuild(job, 'SYNTHETIC imported photo')).built, true);
   assert.deepEqual(await embedded(), photo);
   await writeFile(path.join(job, L.part), JSON.stringify(part, null, 2) + '\n');
-  await writeFile(path.join(job, L.resources, 'synthetic-front.png'), syntheticPng(32, 32, 'SYNTHETIC changed front'));
-  await assert.rejects(runBuild(job, 'SYNTHETIC changed photo'), /Appearance source front is unreadable: Source front bytes changed since its receipt/);
+  await writeFile(path.join(job, resourceFile('front', '.png')), syntheticPng(32, 32, 'SYNTHETIC changed front'));
+  await assert.rejects(runBuild(job, 'SYNTHETIC changed photo'), /Appearance source front is unreadable: Source front bytes changed since its receipt: resources\/front\.png does not match its sha256/);
   // A view image with zero dimensions is refused before generation.
-  await writeFile(path.join(job, L.resources, 'synthetic-front.png'), syntheticPng(32, 32, 'front'));
+  await writeFile(path.join(job, resourceFile('front', '.png')), syntheticPng(32, 32, 'front'));
   const zeroPng = syntheticPng(0, 32, 'SYNTHETIC zero-width photo');
   const zeroFile = path.join(await mkdtemp(path.join(tmpdir(), 'pc-zero-ph-')), 'zero.png');
   await writeFile(zeroFile, zeroPng);
@@ -1169,8 +1168,8 @@ await test('The ATX rule takes the Figure 3 holes from datum A and passes a boar
 });
 
 // A SYNTHETIC ATX board in its own library: the syntheticPart headers on a 243.84 x 304.8 mm board, MH1 on ATX hole
-// A and MH2, on the bottom side, on M. The outline and both mounts cite the job receipt atx, a store copy of the
-// library's stand-in for lib:atx-specification-2-2. The stand-in is a sentence, not the specification.
+// A and MH2, on the bottom side, on M. The outline and both mounts cite the job receipt atx, a copy in resources/ of
+// the library's stand-in for lib:atx-specification-2-2. The stand-in is a sentence, not the specification.
 const atxRoots = resolveRoots(await createLibrary());
 await releaseFixtures(atxRoots);
 const atxStandIn = path.join(path.dirname(atxRoots.libraryRoot), 'atx-stand-in.pdf');

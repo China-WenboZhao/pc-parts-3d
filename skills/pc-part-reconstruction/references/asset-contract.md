@@ -11,7 +11,7 @@ Measurement: {value:number|null, unit:"mm", status, toleranceMm:number|null, sou
 - estimated: reconstructed/photo-based; record calibration, use null for unknown uncertainty.
 - unknown: value and tolerance are null.
 
-Sources: id, kind, title, url or file, locator, and license (restricted or redistributable). Kinds: manufacturer_manual, manufacturer_photo, manufacturer_drawing, manufacturer_cad, standard, physical_measurement, press_release, reconstruction (an earlier model's files, cited for what they show) and inference. A generated asset lists every source that part.json and its pinned components cite: job receipts by their IDs, with sha256 for store-backed ones, and library sources as lib:<id>. Physical measurements include instrument, uncertaintyMm, date. Generic supplier evidence uses scope generic_candidate and cannot verify exact-part geometry.
+Sources: id, kind, title, url or file, locator, and license (restricted or redistributable). Kinds: manufacturer_manual, manufacturer_photo, manufacturer_drawing, manufacturer_cad, standard, physical_measurement, press_release, reconstruction (an earlier model's files, cited for what they show) and inference. A generated asset lists every source that part.json and its pinned components cite: job receipts by their IDs, with their files (resources/<id>.<ext>), and library sources as lib:<id>, with their sha256. Physical measurements include instrument, uncertaintyMm, date. Generic supplier evidence uses scope generic_candidate and cannot verify exact-part geometry.
 
 Interfaces: id, nodeName, label, matingRole, housing gender and contact gender, family, key, sourceIds;
 geometry {status, sourceIds, criticalDimensions:measurement[], complete:boolean, omittedFeatures:string[]};

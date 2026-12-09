@@ -6,7 +6,7 @@ Every job has the same layout, defined in scripts/paths.mjs; no other module nam
 ~~~text
 jobs/<kind>/<slug>/
   workflow.json                           tool-managed: identity, target, source receipts, revisions, ledger anchor
-  resources/                              fetched sources (source_fetch writes resources/<id><ext>)
+  resources/                              source bytes, one <id>.<ext> per receipt (source_fetch, source_attach, source_import); the hook blocks direct writes
   spec/                                   agent-written
     part.json                             tiered: identity, body, inventory, appearance, pinned instances and evidence
     knowledge.json                        sourced facts and conditions
@@ -35,7 +35,7 @@ jobs/<kind>/<slug>/
 
 The initializer creates only workflow.json; the tools create the folders they write. For a dimensioned or visual_reference job the agent writes output/asset.json, output/inventory.json, output/model.json and output/model.glb. No tool writes such a job's evidence/review.json yet, and the hook blocks agent writes under evidence/, so in Claude Code the user writes it.
 
-Store-backed sources keep their bytes in store/sha256/<first two hex characters>/<sha256>, tracked with git LFS, not in the job.
+Sources live beside their users. Every job source is a file in the job's resources/, named by its source ID: resources/<id>.<ext>. The extension comes from the original file name, else from a fetch's content type, else from the bytes' signature (PDF, PNG, JPEG, WebP), else .bin. source_fetch downloads into it, source_import copies a local file into it, and source_attach copies a file already in the job, such as a page rendered into work/, into it (a file already at resources/<id>.<ext> is hashed in place). A file already there with other bytes is refused, never overwritten. workflow.json's receipts are the one index; there is no separate sources list. Library sources live beside library/sources/index.json, at library/sources/<id>.<ext>, the file name each index entry records. Source bytes, work/ images and the job GLB are git LFS objects (.gitattributes): jobs/\*\*/resources/\*\*, library/sources/\*\* except index.json, jobs/\*\*/work/\*\*/\*.png and jobs/\*\*/output/model.glb.
 
 See [appearance and interface representations](appearance-and-interfaces.md) for mandatory model.layers and review.appearance/socketGeometry fields. These apply to both accuracy targets; missing fidelity reviews fail.
 
@@ -49,7 +49,7 @@ See [appearance and interface representations](appearance-and-interfaces.md) for
 | review.json | Current modelSha256, assetSha256, inventorySha256, knowledgeSha256; renderSha256 mapping each render path to its actual SHA-256; sockets; dimensions |
 | knowledge.json | assetId; facts:[{id,subject,predicate,value,status,sourceIds,locator,conditions}] |
 
-Source receipts contain id, kind, file, url, locator, view, sha256, bytes, retrievedAt and license (restricted or redistributable; a missing license counts as restricted). A store-backed receipt from source_import has file null and store true, and its bytes are checked in the store. Sources supporting verified claims require current local receipts. Exact manual/CAD plus front/side/rear-I/O views are required for a motherboard unless exact-part CAD supplies the reference. Duplicate image bytes cannot establish different views. Generic supplier drawings do not establish the installed connector identity.
+Source receipts contain id, kind, title (when given), file (resources/<id>.<ext>), url, locator, view, sha256, bytes, retrievedAt and license (restricted or redistributable; a missing license counts as restricted); source_import adds origin. Every reader (the references gate, photo_crop, photo_observe, photo_register, part_build, part_render and the evidence ledger) checks the bytes at the receipt's file against its sha256 before use, and a mismatch, a missing file or a receipt naming another path is an error. Sources supporting verified claims require current local receipts. Exact manual/CAD plus front/side/rear-I/O views are required for a motherboard unless exact-part CAD supplies the reference. Duplicate image bytes cannot establish different views. Generic supplier drawings do not establish the installed connector identity.
 
 Each socket review contains interfaceId, features, renderFiles and referenceSourceIds. Features: type/contactGender/pinCount/pinLayout/keying/opening/position/orientation, each {status,reason}. Type/position/orientation must pass; connector contact/keying checks must pass. N/A needs a reason and is limited to genuinely inapplicable checks, such as contact fields on a contactless mount. Render real mating faces plus oblique/geometry-only views; hash the saved images.
 
@@ -75,7 +75,7 @@ Run scripts/validate-glb.mjs JOB/output/model.glb JOB/evidence/format.json [gltf
 | Knowledge | Facts belong to this asset and preserve evidence/conditions; positive fit facts need pair assessment |
 | Findings | No unresolved/stale defects or unknowns; history intact and matching its workflow.json anchor; budget raised only through logged extensions; recorded revisions never removed |
 | Escapes | No open escape: escape_close has closed every escape_record entry with the gate, test or rubric item that would have caught it |
-| Library | Tiered: every pinned component version is released and intact, and its cited library sources are intact in the store |
+| Library | Tiered: every pinned component version is released and intact, and the bytes of its cited library sources at library/sources/<id>.<ext> match their index entries |
 | Measured | Tiered: contacts sit on their component grid and mating frames match part.json placements, measured from the GLB; the generator's kind rules, such as the ATX rule, verify the outline and the positions that cite a form-factor standard; a position citing a placement_measure measurement matches it; each landmark lands on its blind photo_observe mark (the landmark gate), and one not observed, hidden or ambiguous is listed as unknown |
 | Rebuild | Tiered: regenerating from part.json and the pinned components reproduces the current outputs; a changed output is an integrity error |
 | Tiers | Tiered: every interface reaches T1 and appearance reaches T0, the release floor; release.json lists interfaces below requiredTiers in tierGap |
@@ -84,6 +84,6 @@ For tiered jobs the measurements gate does not apply. The review gate checks the
 
 Statuses: ready; needs_work; needs_evidence; needs_review (revision limit or damaged history). Invalid job configuration fails before artifact checks. visual_reference must be an explicitly requested target; its receipt cannot establish assembly readiness. No automatic downgrade is allowed.
 
-Release rechecks current inputs and records their hashes, the ledger head and the most restrictive license among the inputs. A store receipt whose bytes are also a library source counts with the more restrictive of the two licenses. Consumers must recheck freshness with release_verify. It reports changed inputs and lost ledger history only; a defect or unknown recorded after release does not make it report current:false, so also check part_next's findings gate and its escapes counts. Reviews are evidence-backed assertions; scripts cannot authenticate judgments or replace physical metrology. Standalone release is separate from pair compatibility and path/collision verification.
+Release rechecks current inputs and records their hashes, the ledger head and the most restrictive license among the inputs. A receipt whose bytes are also a library source counts with the more restrictive of the two licenses. Consumers must recheck freshness with release_verify. It reports changed inputs and lost ledger history only; a defect or unknown recorded after release does not make it report current:false, so also check part_next's findings gate and its escapes counts. Reviews are evidence-backed assertions; scripts cannot authenticate judgments or replace physical metrology. Standalone release is separate from pair compatibility and path/collision verification.
 
 For many jobs, run the classic workflow.mjs batch JOB_LIST.json with an array of job paths relative to that list. It audits jobs independently; the agent performs generation using [the execution loop](agent-loop.md).

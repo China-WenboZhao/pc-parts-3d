@@ -1,22 +1,35 @@
 #!/usr/bin/env node
-// PreToolUse hook: stops agent tool calls from writing tool-owned evidence files directly.
+// PreToolUse hook: stops agent tool calls from writing tool-owned evidence and source files directly.
 // A guard rail for cooperating agents, not tamper-proofing: people and indirect scripts can still write these files.
 import {readFileSync,realpathSync,existsSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {LAYOUT,within} from '../../skills/pc-part-reconstruction/scripts/paths.mjs';
 
-const escapeRegExp=text=>text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+// The job layout comes from paths.mjs. When it cannot be loaded the hook cannot classify job paths, so it fails
+// closed (failClosed): every write under a jobs/ folder is blocked until paths.mjs loads again.
+let layout;
+try{
+ layout=await import('../../skills/pc-part-reconstruction/scripts/paths.mjs');
+}catch(e){
+ layout={error:e};
+}
+const LAYOUT=layout.LAYOUT??{},within=layout.within??(()=>false);
+
+const escapeRegExp=text=>String(text).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+const EDIT_TOOLS=['Edit','Write','MultiEdit','NotebookEdit'];
 const protectedPaths=[
  /(^|[\/\\])release\.json$/i,
  /(^|[\/\\])evidence-ledger\.(jsonl|lock)$/i,
  /(^|[\/\\])registry[\/\\](calibration\.jsonl|review-policy\.json)$/i
 ];
-// Library files that one PC-part tool writes: component verdicts (component_review) and the sources index
-// (library_source_import). A job's own review.json is not one of them.
+// Library files that one PC-part tool writes: component verdicts (component_review), and everything under
+// library/sources/, the library source files and their index (library_source_import). A job's own review.json is not
+// one of them. [pattern, tool, what the file is].
+const librarySourcePath=/(^|[\/\\])library[\/\\]sources([\/\\]|$)/i;
 const toolWrittenLibraryFiles=[
- [/(^|[\/\\])library[\/\\]components[\/\\][^\/\\]+[\/\\][^\/\\]+[\/\\]review\.json$/i,'component_review'],
- [/(^|[\/\\])library[\/\\]sources[\/\\]index\.json$/i,'library_source_import']
+ [/(^|[\/\\])library[\/\\]components[\/\\][^\/\\]+[\/\\][^\/\\]+[\/\\]review\.json$/i,'component_review',file=>path.basename(file)+' in the library'],
+ [/(^|[\/\\])library[\/\\]sources[\/\\]index\.json$/i,'library_source_import',file=>path.basename(file)+' in the library'],
+ [librarySourcePath,'library_source_import',file=>path.basename(file)+' is in library/sources/, which holds the library source files and their index, and']
 ];
 const protectedNames=/release\.json|evidence-ledger\.(jsonl|lock)|calibration\.jsonl|review-policy\.json|library[\/\\]components[\/\\][^\s'"<>|;&()]+[\/\\]review\.json(?=$|[\s'"<>|;&()])|library[\/\\]sources[\/\\]index\.json(?=$|[\s'"<>|;&()])/i;
 const workflowName=new RegExp(escapeRegExp(LAYOUT.workflow),'i');
@@ -36,9 +49,9 @@ const cpDestinations=text=>text.split(/&&|\|\||[;|]/).map(segment=>segment.trim(
 
 // The source receipt fields that carry provenance and license. release.json takes its license from the receipts, so
 // a receipt changed by hand could release restricted bytes as redistributable.
-const RECEIPT_FIELDS=['license','sha256','store','file'];
+const RECEIPT_FIELDS=['license','sha256','file'];
 const receiptKey=new RegExp('(^|\\W)('+RECEIPT_FIELDS.join('|')+')"');
-const receiptReason='Source receipts in '+LAYOUT.workflow+' (license, sha256, store, file) are written only by source_fetch, source_attach and source_import. Do not change them by hand; ask the user to.';
+const receiptReason='Source receipts in '+LAYOUT.workflow+' (license, sha256, file) are written only by source_fetch, source_attach and source_import. Do not change them by hand; ask the user to.';
 const receiptValues=state=>JSON.stringify((Array.isArray(state?.sources)?state.sources:[]).map(s=>RECEIPT_FIELDS.map(f=>s?.[f]??null)));
 
 // A tiered job's target decides which gates the audit runs: switching it away from tiered by hand, even for a
@@ -94,7 +107,7 @@ function shellWritesTieredConfig(command,cwd){
 }
 
 // A shell command that writes workflow.json and mentions a receipt field or a license value.
-const receiptWords=/\b(license|sha256|store|file)\b|redistributable|restricted/i;
+const receiptWords=/\b(license|sha256|file)\b|redistributable|restricted/i;
 function shellWritesReceipts(command){
  if(!workflowName.test(command)||!receiptWords.test(command))return false;
  const text=command.replace(harmlessRedirects,' ');
@@ -138,11 +151,13 @@ function shellWritesReleased(command,cwd){
 
 const releasedReason=refs=>refs.join(', ')+(refs.length>1?' are':' is')+' released; released component versions never change. Copy the version to a new version directory, change that, and release it with component_release.';
 
-// A job's tool-written files (paths.mjs): everything under its evidence/ folder, and its output/release.json. A
-// directory is a job when it holds workflow.json. Each evidence file has one owner, [file or folder, tool, note],
-// named in the refusal; the folder as a whole, and any file in it without a listed owner, belongs to the PC-part tools.
+// A job's tool-written files (paths.mjs): everything under its evidence/ folder, its source files in resources/, and
+// its output/release.json. A directory is a job when it holds workflow.json. Each file has one owner, [file or
+// folder, tool, note], named in the refusal; a folder as a whole, and any file in it without a listed owner, belongs
+// to the PC-part tools.
 const LEDGER_TOOLS='observation_record, observation_resolve, escape_record, escape_close, acceptance_record, part_verify, part_release and budget_extend';
 const EVIDENCE_OWNERS=[
+ [LAYOUT.resources,'source_fetch, source_attach or source_import','a source file never changes'],
  [LAYOUT.ledger,LEDGER_TOOLS],[LAYOUT.ledgerLock,LEDGER_TOOLS],
  [LAYOUT.review,'part_review'],[LAYOUT.reviewLock,'part_review'],
  [LAYOUT.renders,'part_render'],
@@ -161,14 +176,14 @@ function jobEvidence(file,cwd){
  const resolved=path.resolve(cwd,String(file).replace(/["']/g,''));
  for(let dir=path.dirname(resolved);;dir=path.dirname(dir)){
   const relative=path.relative(dir,resolved).split(path.sep).join('/');
-  if((within(LAYOUT.evidence,relative)||relative===LAYOUT.release)&&existsSync(path.join(dir,LAYOUT.workflow)))return {job:dir,relative,...ownerOf(relative)};
+  if((within(LAYOUT.evidence,relative)||within(LAYOUT.resources,relative)||relative===LAYOUT.release)&&existsSync(path.join(dir,LAYOUT.workflow)))return {job:dir,relative,folder:relative.split('/')[0],...ownerOf(relative)};
   if(path.dirname(dir)===dir)return null;
  }
 }
-const evidenceReason=hit=>hit.relative+' is in a job\'s '+(hit.relative===LAYOUT.release?LAYOUT.output:LAYOUT.evidence)+'/ folder and is written only by '+hit.tool+(hit.note?'; '+hit.note:'')+'. Use the tool, or ask the user to change it by hand.';
+const evidenceReason=hit=>hit.relative+' is in a job\'s '+hit.folder+'/ folder and is written only by '+hit.tool+(hit.note?'; '+hit.note:'')+'. Use the tool, or ask the user to change it by hand.';
 
-// The job evidence a shell command writes: through a redirect, a cp destination, or a write command or a command
-// substitution in a command that names the file. Paths are normalised first (pathWords).
+// The tool-written job files a shell command writes: through a redirect, a cp destination, or a write command or a
+// command substitution in a command that names the file. Paths are normalised first (pathWords).
 function shellWritesJobEvidence(command,cwd){
  const text=command.replace(harmlessRedirects,' ');
  const named=value=>pathWords(value,cwd).map(file=>jobEvidence(file,cwd)).filter(Boolean);
@@ -176,31 +191,93 @@ function shellWritesJobEvidence(command,cwd){
  for(const m of text.matchAll(redirectTarget))hits.push(...named(m[1]));
  for(const destination of cpDestinations(text))hits.push(...named(destination));
  if(versionWriteTokens.test(text)||substitutedTarget.test(text))hits.push(...named(text));
- return [...new Set(hits.map(hit=>hit.tool))].sort();
+ return hits;
 }
+const jobEvidenceReason=hits=>{
+ const folders=[...new Set(hits.map(hit=>hit.folder+'/'))].sort(),owners=[...new Set(hits.map(hit=>hit.tool))].sort();
+ return 'This command appears to modify a file in a job\'s '+folders.join(' or ')+' folder, which only the PC-part tools write. Use '+owners.join(' or ')+' instead, or ask the user to run it.';
+};
 
-export function decide(event){
- const tool=event?.tool_name,input=event?.tool_input??{},cwd=typeof event?.cwd==='string'?event.cwd:process.cwd();
- if(['Edit','Write','MultiEdit','NotebookEdit'].includes(tool)){
-  const file=String(input.file_path??input.notebook_path??'');
+// A shell command that writes under library/sources/: through a redirect, a cp destination, or a write command or a
+// command substitution in a command that names a path there. Reading and copying a file away stay allowed.
+function shellWritesLibrarySources(command,cwd){
+ if(!/library[\/\\]+sources/i.test(command))return false;
+ const text=command.replace(harmlessRedirects,' ');
+ const named=value=>pathWords(value,cwd).some(file=>librarySourcePath.test(file));
+ return [...text.matchAll(redirectTarget)].some(m=>named(m[1]))||cpDestinations(text).some(named)||((versionWriteTokens.test(text)||substitutedTarget.test(text))&&named(text));
+}
+const librarySourcesReason='This command appears to modify library/sources/, which holds the library source files and their index and is written only by library_source_import. Use the tool, or ask the user to run it.';
+
+const eventParts=event=>({tool:event?.tool_name,input:event?.tool_input??{},cwd:typeof event?.cwd==='string'?event.cwd:process.cwd()});
+const editedFile=input=>String(input.file_path??input.notebook_path??'');
+
+// The rules that need no job layout: names protected anywhere, released component versions and the library's
+// tool-written files.
+function fixedDecision(tool,input,cwd){
+ if(EDIT_TOOLS.includes(tool)){
+  const file=editedFile(input);
   if(protectedPaths.some(p=>p.test(file)))return {block:true,reason:path.basename(file)+' is written only by the PC-part tools (part_release, observation_record, observation_resolve, part_verify, budget_extend). Use the tool, or ask the user to change it by hand.'};
   const releasedFile=releasedVersions(file,cwd);if(releasedFile.length)return {block:true,reason:releasedReason(releasedFile)};
   const resolved=path.resolve(cwd,file);
   const libraryFile=toolWrittenLibraryFiles.find(([pattern])=>pattern.test(resolved));
-  if(libraryFile)return {block:true,reason:path.basename(file)+' in the library is written only by '+libraryFile[1]+'. Use the tool, or ask the user to change it by hand.'};
-  const evidence=jobEvidence(file,cwd);
-  if(evidence)return {block:true,reason:evidenceReason(evidence)};
-  if(workflowFile.test(resolved))return workflowDecision(tool,input,file,cwd);
+  if(libraryFile)return {block:true,reason:libraryFile[2](file)+' is written only by '+libraryFile[1]+'. Use the tool, or ask the user to change it by hand.'};
  }
- if(tool==='Bash'&&shellWritesReceipts(String(input.command??'')))return {block:true,reason:receiptReason};
- if(tool==='Bash'&&shellWritesTieredConfig(String(input.command??''),cwd))return {block:true,reason:tieredConfigReason};
- if(tool==='Bash'&&shellWritesEvidence(String(input.command??'')))return {block:true,reason:'This command appears to modify a tool-owned evidence file (release.json, evidence-ledger.jsonl, registry calibration or review policy, a library component review.json or library/sources/index.json). Use the PC-part tools instead, or ask the user to run it.'};
- if(tool==='Bash'){const refs=shellWritesReleased(String(input.command??''),cwd);if(refs.length)return {block:true,reason:releasedReason(refs)};}
  if(tool==='Bash'){
-  const owners=shellWritesJobEvidence(String(input.command??''),cwd);
-  if(owners.length)return {block:true,reason:'This command appears to modify a file in a job\'s '+LAYOUT.evidence+'/ folder, which only the PC-part tools write. Use '+owners.join(' or ')+' instead, or ask the user to run it.'};
+  const command=String(input.command??'');
+  if(shellWritesEvidence(command))return {block:true,reason:'This command appears to modify a tool-owned evidence file (release.json, evidence-ledger.jsonl, registry calibration or review policy, a library component review.json or library/sources/index.json). Use the PC-part tools instead, or ask the user to run it.'};
+  const refs=shellWritesReleased(command,cwd);if(refs.length)return {block:true,reason:releasedReason(refs)};
+  if(shellWritesLibrarySources(command,cwd))return {block:true,reason:librarySourcesReason};
  }
  return {block:false};
+}
+
+function classify(event){
+ const {tool,input,cwd}=eventParts(event);
+ if(EDIT_TOOLS.includes(tool)){
+  const fixed=fixedDecision(tool,input,cwd);if(fixed.block)return fixed;
+  const file=editedFile(input);
+  const evidence=jobEvidence(file,cwd);
+  if(evidence)return {block:true,reason:evidenceReason(evidence)};
+  if(workflowFile.test(path.resolve(cwd,file)))return workflowDecision(tool,input,file,cwd);
+ }
+ if(tool==='Bash'){
+  const command=String(input.command??'');
+  if(shellWritesReceipts(command))return {block:true,reason:receiptReason};
+  if(shellWritesTieredConfig(command,cwd))return {block:true,reason:tieredConfigReason};
+  const fixed=fixedDecision(tool,input,cwd);if(fixed.block)return fixed;
+  const hits=shellWritesJobEvidence(command,cwd);
+  if(hits.length)return {block:true,reason:jobEvidenceReason(hits)};
+ }
+ return {block:false};
+}
+
+// Fail closed. When paths.mjs cannot be loaded, or classifying the call throws, the hook cannot tell a job's
+// tool-written files from the rest: it keeps the rules that need no layout and blocks every write under a folder
+// named jobs. A shell command writes when it has a write command, a redirect or a command substitution.
+const underJobs=file=>String(file).split(/[\/\\]+/).some(segment=>segment.toLowerCase()==='jobs');
+const shellWrites=command=>{const text=command.replace(harmlessRedirects,' ');return writeTokens.test(text)||substitutedTarget.test(text)||[...text.matchAll(redirectTarget)].length>0;};
+function failClosed(event,error){
+ const {tool,input,cwd}=eventParts(event);
+ try{
+  const fixed=fixedDecision(tool,input,cwd);if(fixed.block)return fixed;
+ }catch{}
+ const reason='The evidence hook cannot classify job files ('+(layout.error?'paths.mjs failed to load: ':'')+(error?.message??error)+'), so it blocks every write under jobs/ until that is fixed. Fix skills/pc-part-reconstruction/scripts/paths.mjs or the hook, or ask the user to make the change.';
+ try{
+  if(EDIT_TOOLS.includes(tool))return {block:underJobs(path.resolve(cwd,editedFile(input))),reason};
+  if(tool==='Bash'){const command=String(input.command??'');return {block:shellWrites(command)&&pathWords(command,cwd).some(underJobs),reason};}
+ }catch{
+  return {block:true,reason};
+ }
+ return {block:false};
+}
+
+export function decide(event){
+ if(layout.error)return failClosed(event,layout.error);
+ try{
+  return classify(event);
+ }catch(e){
+  return failClosed(event,e);
+ }
 }
 
 // Compare real paths: node resolves symlinks in import.meta.url but not in argv[1].
@@ -210,9 +287,21 @@ function isMain(){
 }
 
 if(isMain()){
- let event;
- try{event=JSON.parse(readFileSync(0,'utf8'));}catch{process.exit(0);}
- const result=decide(event);
+ let text='',event;
+ try{
+  text=readFileSync(0,'utf8');
+  event=JSON.parse(text);
+ }catch{
+  // Input that is not JSON cannot be classified: it is blocked when it names a path under jobs/.
+  if(/(^|[^\w.-])jobs[\/\\]/i.test(text)){process.stderr.write('The evidence hook could not parse this tool call, which names a path under jobs/, so it is blocked.\n');process.exit(2);}
+  process.exit(0);
+ }
+ let result;
+ try{
+  result=decide(event);
+ }catch(e){
+  result={block:true,reason:'The evidence hook failed ('+e.message+'), so it blocks this call.'};
+ }
  if(result.block){process.stderr.write(result.reason+'\n');process.exit(2);}
  process.exit(0);
 }

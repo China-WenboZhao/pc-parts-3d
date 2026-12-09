@@ -30,9 +30,9 @@ const objects=description=>({type:'array',description,items:{type:'object'}});
 const object=description=>({type:'object',description});
 const definitions=[
  ['part_init','Initialize a part job; refuses overwriting existing state',{job,kind:str('motherboard|memory|gpu|fan|cooler|psu|case|cable'),manufacturer:str('Manufacturer'),name:str('Exact model including variant'),revision:str('Exact revision if known'),target:str('dimensioned, visual_reference or tiered; default dimensioned'),generator:str('For target tiered: generator directory under generators/, such as motherboard')},['job','kind','manufacturer','name']],
- ['source_fetch','Download an HTTPS source and save a content-hashed receipt',{job,id:str('Stable source ID'),kind:str('manufacturer_manual|manufacturer_drawing|manufacturer_cad|manufacturer_photo|physical_measurement'),url:str('HTTPS URL'),locator:str('Page, figure or drawing revision'),view:str('For photos: front|rear_io|side'),license},['job','id','kind','url','locator']],
- ['source_attach','Hash a source already stored inside this job',{job,id:str('Source ID'),kind:str('Source category'),file:str('Job-relative existing file'),locator:str('Page, figure or drawing revision'),url:str('Original source URL if available'),view:str('Photo view'),license},['job','id','kind','file','locator']],
- ['source_import','Copy a local file into the content-addressed store and record a store-backed source receipt; with sha256, changed bytes are refused',{job,id:str('Stable source ID'),kind:str('Source category'),path:localPath,locator:str('Page, figure or drawing revision'),sha256:str('Expected sha256 of the file'),url:str('Original source URL if known'),view:str('For photos: front|rear_io|side'),license,origin:str('Where the bytes came from, such as a git commit and path')},['job','id','kind','path','locator']],
+ ['source_fetch','Download an HTTPS source into '+LAYOUT.resources+'/<id>.<ext>, the extension from the URL\'s file name, else the content type, else the bytes, else .bin, and record a content-hashed receipt in '+LAYOUT.workflow,{job,id:str('Stable source ID'),kind:str('manufacturer_manual|manufacturer_drawing|manufacturer_cad|manufacturer_photo|physical_measurement'),url:str('HTTPS URL'),locator:str('Page, figure or drawing revision'),title:str('Document title'),view:str('For photos: front|rear_io|side'),license},['job','id','kind','url','locator']],
+ ['source_attach','Copy a file already inside this job, such as a page rendered into '+LAYOUT.work+'/, into '+LAYOUT.resources+'/<id>.<ext>, the extension from its name, else the bytes, else .bin, and record a content-hashed receipt; a file that is already '+LAYOUT.resources+'/<id>.<ext> is hashed in place',{job,id:str('Source ID'),kind:str('Source category'),file:str('Job-relative existing file'),locator:str('Page, figure or drawing revision'),title:str('Document title'),url:str('Original source URL if available'),view:str('Photo view'),license},['job','id','kind','file','locator']],
+ ['source_import','Copy a local file into '+LAYOUT.resources+'/<id>.<ext>, the extension from its name, else the bytes, else .bin, and record a content-hashed receipt; with sha256, changed bytes are refused',{job,id:str('Stable source ID'),kind:str('Source category'),path:localPath,locator:str('Page, figure or drawing revision'),title:str('Document title'),sha256:str('Expected sha256 of the file'),url:str('Original source URL if known'),view:str('For photos: front|rear_io|side'),license,origin:str('Where the bytes came from, such as a git commit and path')},['job','id','kind','path','locator']],
  ['part_next','Resume from files and investigation memory; return a bounded repair/evidence queue',{job,limit:{type:'integer',minimum:1,maximum:50}},['job']],
  ['interface_inspect','Inspect one socket, its evidence obligations, actual tagged contact nodes and saved findings',{job,interfaceId:str('Stable interface ID')},['job','interfaceId']],
  ['knowledge_query','Query source-backed facts; returns conditions and uncertainty, never infers fit from names',{job,query:str('Case-insensitive text to search'),limit:{type:'integer',minimum:1,maximum:50}},['job','query']],
@@ -61,7 +61,7 @@ const definitions=[
  ['photo_register','Fit a photo registration and write it to '+LAYOUT.registrations+'/<id>.json: at least four points read off photo_crop crops, each with the board position a cited non-reconstruction source gives; accepted only if an independent observer\'s photo_observe check points land within max(2 px, 0.25 mm); called by the author, never the observer',{job,id:str('Registration ID, such as front-top'),sourceId:str('PNG manufacturer_photo receipt ID'),target:str('top|rear'),points:objects('At least four {name, imagePx: [x, y], boardMm: [x, z], sourceId, locator}; the first four, in order around the board, carry the photo texture'),checkPoints:objects('At least two {name, boardMm: [x, z], sourceId, locator}: where the cited source puts the points the observer marked'),checkSubject:str('The photo_observe subject of the check points; default mounting-hole'),author:str('Author agent ID'),session:str('Registration session ID')},['job','id','sourceId','target','points','checkPoints','author','session']],
  ['placement_measure','Measure one housing on a registered photo and append it to '+LAYOUT.placements+': its four corners read off a photo_crop crop, mapped to board mm, give the centre, the long-axis angle modulo 180, the size and the uncertainty; part.json cites it as evidence.position.measurementId; called by the author',{job,interfaceId:str('Instance ID in part.json'),registrationId:str('Accepted photo_register registration'),cornersPx:{type:'array',description:'The four housing corners [x, y] in full-image px, in order around the housing',items:{type:'array',items:{type:'number'},minItems:2,maxItems:2},minItems:4,maxItems:4},heightMm:{type:'number',description:'Optional housing height from the component drawing'},author:str('Author agent ID'),session:str('Measurement session ID')},['job','interfaceId','registrationId','cornersPx','author','session']],
  ['photo_measure','Measure one distance between two points of a registered photo, read off a photo_crop crop, and write it once to '+LAYOUT.dimensions+'/<name>.json with its uncertainty and method; a component dimension cites it after library_source_import as kind physical_measurement, at T1; called by the author',{job,registrationId:str('Accepted photo_register registration'),aPx:numbers('First end [x, y] in full-image px',2,2),bPx:numbers('Second end [x, y] in full-image px',2,2),name:str('Measurement name: lowercase letters, digits and dashes, such as sata-housing-length'),note:str('What was measured, between which edges'),author:str('Author agent ID'),session:str('Measurement session ID')},['job','registrationId','aPx','bPx','name','note','author','session']],
- ['library_source_import','Copy a local file, or fetch an HTTPS URL when path is absent, into the store and add it to library/sources/index.json as a new, permanent library source; the license defaults to restricted',{id:str('Library source ID without the lib: prefix'),kind:str('Source category'),title:str('Document title'),locator:str('Edition, page or figure'),license:str('restricted|redistributable; default restricted'),path:localPath,sha256:str('Expected sha256 of the bytes'),url:str('HTTPS URL: fetched, up to 100 MiB, when path is absent; else recorded as the original source')},['id','kind','title','locator']]
+ ['library_source_import','Copy a local file, or fetch an HTTPS URL when path is absent, into library/sources/<id>.<ext>, the extension from the file name, else the content type, else the bytes, else .bin, and add it to library/sources/index.json, which names the file, as a new, permanent library source; the license defaults to restricted',{id:str('Library source ID without the lib: prefix'),kind:str('Source category'),title:str('Document title'),locator:str('Edition, page or figure'),license:str('restricted|redistributable; default restricted'),path:localPath,sha256:str('Expected sha256 of the bytes'),url:str('HTTPS URL: fetched, up to 100 MiB, when path is absent; else recorded as the original source')},['id','kind','title','locator']]
 ];
 export const toolDefinitions=definitions.map(([name,description,properties,required])=>({name,description,inputSchema:{type:'object',properties,required,additionalProperties:false}}));
 // One argument against its schema: string, integer, number, boolean, object, or an array of any of these.
@@ -111,8 +111,8 @@ async function contacts(root,state,iface) {
   return contactEvidence(gltf,iface);
  } catch(e) {return {count:null,annotationCoverage:'unknown',error:e.message};}
 }
-async function memoryForResume(root,state,roots) {
- try {return await findings(root,state,roots);}
+async function memoryForResume(root,state) {
+ try {return await findings(root,state);}
  catch(e) {return {entries:null,head:null,binding:await snapshot(root,state),items:[],error:e.message};}
 }
 async function verified(root,state,roots){const before=await snapshot(root,state);const report=await audit(root,state,roots);if((await snapshot(root,state)).sha256!==before.sha256)throw Error('Job inputs changed during verification; retry against stable artifacts');await save(await confined(root,LAYOUT.report,false),report);const record=await recordVerification(root,state,report);return {...report,verificationId:record.sequence,ledgerHead:record.entryHash};}
@@ -125,7 +125,7 @@ const libraryTools = {
   library_impact: (input, roots) => libraryImpact(roots, input.component),
   library_source_import: (input, roots, context) => importLibrarySource({...roots, fetchImpl: context.fetch}, input)
 };
-// context.roots replaces the repository's library, store, jobs and generators directories, and context.fetch the
+// context.roots replaces the repository's library, jobs and generators directories, and context.fetch the
 // global fetch for source_fetch and library_source_import's URL imports. Only in-process callers (tests and the demo script) pass
 // them; the CLI always uses the repository directories and the network.
 export async function executeTool(name,input,context={}){
@@ -138,8 +138,8 @@ export async function executeTool(name,input,context={}){
  if(name==='source_fetch')return runWorkflow('fetch',root,args,roots,{fetchImpl:context.fetch});
  if(name==='source_attach')return runWorkflow('attach-source',root,args);
  if(name==='source_import')return importJobSource(root,args,roots);
- if(name==='photo_crop')return photoCrop(root,args,roots);
- if(name==='photo_observe')return photoObserve(root,args,roots);
+ if(name==='photo_crop')return photoCrop(root,args);
+ if(name==='photo_observe')return photoObserve(root,args);
  if(name==='photo_register')return photoRegister(root,args,roots);
  if(name==='placement_measure')return placementMeasure(root,args);
  if(name==='photo_measure')return photoMeasure(root,args);
@@ -155,15 +155,15 @@ export async function executeTool(name,input,context={}){
  if(name==='escape_close')return escapeClose(root,args,{gateIds:(await audit(root,state,roots)).gates.map(g=>g.id),repoRoot:roots.repoRoot});
  if(name==='part_verify')return verified(root,state,roots);
  if(name==='part_release'){try{const report=await verified(root,state,roots);if(!report.ready)return {released:false,status:report.status,next:report.next,verificationId:report.verificationId};return runWorkflow('release',root,{},roots);}catch(e){return {released:false,status:'needs_review',next:e.message};}}
- if(name==='release_verify')return releaseStatus(root,state,roots);
+ if(name==='release_verify')return releaseStatus(root,state);
  let asset;try{asset=await json(await confined(root,LAYOUT.asset));}catch(e){if(!['part_next','handoff_export'].includes(name))throw e;asset={interfaces:[]};}if(['part_next','handoff_export'].includes(name)&&!Array.isArray(asset?.interfaces))asset={interfaces:[]};
  if(name==='interface_inspect'){
   const i=asset.interfaces.find(i=>i.id===args.interfaceId);if(!i)throw Error('Unknown interface ID: '+args.interfaceId);
-  const memory=await memoryForResume(root,state,roots),claims=obligations(i);return {interface:i,obligations:claims,sourceReceipts:(state.sources??[]).filter(s=>new Set([...(i.sourceIds??[]),...claims.flatMap(c=>c.sourceIds)]).has(s.id)),modeledContacts:await contacts(root,state,i),contractValidation:validateAsset(asset),historyError:memory.error??null,findings:memory.items.filter(f=>f.interfaceId===i.id),note:'Evidence states describe source-backed contract claims; modeledContacts checks annotation coverage. Neither establishes physical accuracy by itself'};
+  const memory=await memoryForResume(root,state),claims=obligations(i);return {interface:i,obligations:claims,sourceReceipts:(state.sources??[]).filter(s=>new Set([...(i.sourceIds??[]),...claims.flatMap(c=>c.sourceIds)]).has(s.id)),modeledContacts:await contacts(root,state,i),contractValidation:validateAsset(asset),historyError:memory.error??null,findings:memory.items.filter(f=>f.interfaceId===i.id),note:'Evidence states describe source-backed contract claims; modeledContacts checks annotation coverage. Neither establishes physical accuracy by itself'};
  }
  if(name==='knowledge_query'){const knowledge=await json(await confined(root,LAYOUT.knowledge)),needle=args.query.toLowerCase(),matching=(knowledge.facts??[]).filter(f=>JSON.stringify(f).toLowerCase().includes(needle));return {assetId:asset.assetId,total:matching.length,facts:matching.slice(0,args.limit??20),note:'Preserve fact sources, conditions and uncertainty; use mating_assess for pair claims'};}
  if(name==='mating_assess'){const otherRoot=path.resolve(args.otherJob);await confined(otherRoot,LAYOUT.workflow);const other=await json(await confined(otherRoot,LAYOUT.asset));return assessMating(asset,args.interfaceId,other,args.otherInterfaceId);}
- const report=await audit(root,state,roots),memory=await memoryForResume(root,state,roots);
+ const report=await audit(root,state,roots),memory=await memoryForResume(root,state);
  if(name==='handoff_export')return {schemaVersion:'1.0',jobDirectory:root,suggestedFile:LAYOUT.handoff,part:state.part,target:state.target,artifacts:memory.binding,sourceReceipts:state.sources,report:compact(report),findings:memory.items,escapes:await escapeCounts(root),history:{entries:memory.entries,head:memory.head,error:memory.error??null},resume:'Read SKILL.md, call part_next, inspect a failing interface, perform one bounded action, then part_verify. Recheck all hashes locally; this index does not authorize claims.'};
  const limit=args.limit??3;
  const queue=report.gates.filter(g=>g.status!=='pass').map(g=>({gate:g.id,status:g.status,issueCount:g.issues.length,examples:g.issues.slice(0,limit),action:g.action}));
@@ -175,7 +175,7 @@ export async function executeTool(name,input,context={}){
   openFindings:open.slice(0,limit).map(f=>({id:f.id,interfaceId:f.interfaceId,feature:f.feature,note:f.note,resolutionStale:!!f.resolution})),
   escapes:await escapeCounts(root),
   contractEvidence:{total:asset.interfaces.length*8,unverified:unverified.length,examples:unverified.slice(0,limit).map(c=>({id:c.id,evidenceStatus:c.evidenceStatus,needed:c.needed}))},
-  release:await releaseStatus(root,state,roots)
+  release:await releaseStatus(root,state)
  };
 
 }

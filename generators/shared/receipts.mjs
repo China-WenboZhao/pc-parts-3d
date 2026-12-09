@@ -1,8 +1,6 @@
-// Source receipt rules shared by the generated contract (contract.mjs), the evidence ledger and the source tools.
+// Source receipt rules shared by the generated contract (contract.mjs) and the source tools.
 // Pure, with no imports: generators cannot import from skills/, and the tools must not load three.js.
-
-// A store receipt (source_import) names its bytes by content address in the store; other receipts name a job file.
-export const isStoreReceipt = source => source?.store === true;
+// Every job receipt names its bytes at resources/<id>.<ext> in the job, with their sha256.
 
 // A missing or unrecognised license counts as restricted.
 export const licenseOf = source => (source?.license === 'redistributable' ? 'redistributable' : 'restricted');
