@@ -1,0 +1,66 @@
+{
+  "schemaVersion": "1.0",
+  "component": "ddr5-udimm-slot@1.0.0",
+  "releasedAt": "2026-12-09T05:38:21.454Z",
+  "componentSha256": "3af7ecb410fad61eaaaded307af2a0a38d8e19788617133ecd1d3f2608844a13",
+  "matingSha256": "f4a09ec062c74081600aa2e22af174baf6de5e5cbe83bf5449560262db4e7615",
+  "files": {
+    "golden/combo-0-geometry_only.png": "95b8adc39ff474b49278fe2bcb914728b48b1e68fc130bd8fcb85dae052ca8be",
+    "golden/combo-0-mating_face.png": "984dcfc627e60bed9d62012352e89fd769d4d5c0667b928cbf03f84edc0a8660",
+    "golden/combo-0-oblique.png": "bd24ec786b06fa60df6b135d267bad3f2d6004627253c087fd741572147163de",
+    "golden/combo-1-geometry_only.png": "95b8adc39ff474b49278fe2bcb914728b48b1e68fc130bd8fcb85dae052ca8be",
+    "golden/combo-1-mating_face.png": "3a5197b62e64a5d0c1e6b5460b6d9560964c7caf49bc32f5e3a7d2ce87713ded",
+    "golden/combo-1-oblique.png": "950f2a6848f48c4931805f7be14520c508ce514be177ee224f9a2c663bcdc326",
+    "golden/renders.json": "98d2bac39562a2a899ee6f08e6573172f2ce25d5ebe27b00d5f7c4df951807ec",
+    "mating.mjs": "f4a09ec062c74081600aa2e22af174baf6de5e5cbe83bf5449560262db4e7615",
+    "review.json": "55f010c83a6c0d0de1058bfa889fafd6a5ef1f9d9b83a2f90f086f8b8c7c2171"
+  },
+  "kernel": {
+    "geometry.mjs": "2516b0c80b1c3df2456e981391ff0530c45a7e3864a9124bcbc5fe4d2addb76a",
+    "profile.mjs": "90753a578904294750fc853e1c0105544215ee58f55d2018b33a322d99fede3d"
+  },
+  "threeRevision": "180",
+  "golden": [
+    {
+      "params": {
+        "housing": "graphite"
+      },
+      "keying": "key notch after the 67th contact of each row",
+      "glbSha256": "c73ed135735b691588138f598f3fb65365bfd2e11b0a0ca553824b0fc1396af1"
+    },
+    {
+      "params": {
+        "housing": "gray"
+      },
+      "keying": "key notch after the 67th contact of each row",
+      "glbSha256": "dc15bfadfc41469dd5cc3127c7f51cb39cac3c0e3aab6703f78714d80c120435"
+    }
+  ],
+  "sources": [
+    {
+      "id": "lib:e48523c-asus-build-js",
+      "sha256": "a203348e861dc72b04cf7c8d3a088ba79c45968d83ba781f1cfc095dfcc6d8fb",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:e48523c-asus-registration",
+      "sha256": "215d678e54f15e8868566433de76adc3438e7961d2f6a81c803b5f390855c011",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:asus-e25799-manual",
+      "sha256": "2bfc03aebbb9e259aa79748e19777f80830dc54574078bcef9ac08a94527446c",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:asus-e25799-layout",
+      "sha256": "0a94b86aa91831b8ff3b7b138e62867981a14e3a19a5ff02de10ded67ea66e2d",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:asus-b650e-max-gaming-wifi-w-front",
+      "sha256": "bd23a97a19d5f0e01634ed86b41045ee7a1d51f1a1112ac6170fa2406ad8620f",
+      "license": "restricted"
+    }
+  ]
+}

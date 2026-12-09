@@ -1,0 +1,178 @@
+{
+  "componentSha256": "3af7ecb410fad61eaaaded307af2a0a38d8e19788617133ecd1d3f2608844a13",
+  "matingSha256": "f4a09ec062c74081600aa2e22af174baf6de5e5cbe83bf5449560262db4e7615",
+  "judgments": {
+    "housingProfile": [
+      {
+        "status": "pass",
+        "reason": "combo-0-oblique.png and combo-0-geometry_only.png show a long narrow bar with symmetric raised latch structures at both ends, consistent with the DIMM_A1 and DIMM_B1 crops (dark/graphite slot body) and DIMM_A2 and DIMM_B2 crops (lighter gray slot body). combo-1 renders match the gray housing param. The housing color split (graphite #27282c for A1/B1, gray #55555b for A2/B2) matches what the crops and provenance note say. At T1 tier the outer proportions and color family are correct for both parameter combinations.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-ddr5-udimm-slot",
+          "session": "plan3-task19-ddr5-udimm-slot"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png",
+          "golden/combo-1-geometry_only.png",
+          "golden/combo-1-mating_face.png",
+          "golden/combo-1-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:asus-e25799-layout",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:34:44.338Z"
+      }
+    ],
+    "cavity": [
+      {
+        "status": "pass",
+        "reason": "mating.mjs builds a recess block 12mm wide, 8mm tall, full slot length L (the dark interior channel #16171a), plus a housing-material key-notch block at z=-13. combo-0-geometry_only.png shows the channel opening from the side. The DIMM_A1, DIMM_B1 (graphite) and DIMM_A2, DIMM_B2 (gray) crops all show a narrow channel opening along the slot body. At T1 tier the recess interior and key-notch protrusion agree with the real part.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-ddr5-udimm-slot",
+          "session": "plan3-task19-ddr5-udimm-slot"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png",
+          "golden/combo-1-geometry_only.png",
+          "golden/combo-1-mating_face.png",
+          "golden/combo-1-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:34:46.210Z"
+      }
+    ],
+    "contactShape": [
+      {
+        "status": "pass",
+        "reason": "mating.mjs models each contact as a small rectangular gold block (1.05 x 6.6 x 0.72 registration px, gold alloy material #b39868). component.json declares gender spring_contact and matingRole edge_card_receptacle. combo-0-mating_face.png and combo-1-mating_face.png show fine contact elements along the slot channel. The DIMM_A1, DIMM_A2, DIMM_B1, DIMM_B2 crops all show the characteristic fine gold spring fingers along the channel interior, consistent with an edge-card receptacle at T1 tier. Both housing combos share the same contact geometry.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-ddr5-udimm-slot",
+          "session": "plan3-task19-ddr5-udimm-slot"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png",
+          "golden/combo-1-geometry_only.png",
+          "golden/combo-1-mating_face.png",
+          "golden/combo-1-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:34:47.891Z"
+      }
+    ],
+    "contactLayout": [
+      {
+        "status": "pass",
+        "reason": "mating.mjs expected() declares 288 populated contacts, 0 missing, in 2 rows of 144 (positions 1-144 and 145-288). Each row is split into two segments by the key notch: 67 before (z=-167 to -16 px) and 77 after (z=-9 to 167 px). Manual page 16 and layout.png both label every slot DDR5 DIMM, 64-bit, 288-pin module for DIMM_A1, A2, B1, B2. The crops of all four instances show two rows of closely-spaced contacts along the full slot length. The 67+77=144 per row, 2 rows = 288 total is internally consistent and matches the manual.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-ddr5-udimm-slot",
+          "session": "plan3-task19-ddr5-udimm-slot"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png",
+          "golden/combo-1-geometry_only.png",
+          "golden/combo-1-mating_face.png",
+          "golden/combo-1-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-e25799-manual",
+          "lib:asus-e25799-layout",
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:34:49.848Z"
+      }
+    ],
+    "polarization": [
+      {
+        "status": "pass",
+        "reason": "component.json keying states 'key notch after the 67th contact of each row'. mating.mjs places the notch as a housing-material block at z=-13 (the gap between z=-16 and z=-9, the contact-free zone between the two segments). The asymmetric split (67 before, 77 after) correctly models the off-center DDR5 key that prevents wrong-generation module insertion. combo-0-geometry_only.png shows a subtle mid-slot feature near z=-13. The DIMM_A1 and DIMM_B1 crops (graphite) show the characteristic off-center notch break in the contact rows. Both housing combos share identical polarization geometry.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-ddr5-udimm-slot",
+          "session": "plan3-task19-ddr5-udimm-slot"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png",
+          "golden/combo-1-geometry_only.png",
+          "golden/combo-1-mating_face.png",
+          "golden/combo-1-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:e48523c-asus-build-js",
+          "lib:asus-e25799-manual"
+        ],
+        "recordedAt": "2026-12-09T05:34:52.113Z"
+      }
+    ],
+    "retention": [
+      {
+        "status": "pass",
+        "reason": "mating.mjs builds retention latches at both ends: an extruded latch-base profile (tapered six-vertex shape, 24mm extrusion height) and a cap block at z=+(L/2+7) and z=-(L/2+7). combo-0-geometry_only.png shows raised structures at both ends of the slot body. DIMM_A1, DIMM_A2, DIMM_B1, DIMM_B2 crops all show the characteristic end-latch tabs present at both slot ends. At T1 tier, both latches are present and their bulk shape agrees with the real part. Both housing combos share identical retention geometry.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-ddr5-udimm-slot",
+          "session": "plan3-task19-ddr5-udimm-slot"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png",
+          "golden/combo-1-geometry_only.png",
+          "golden/combo-1-mating_face.png",
+          "golden/combo-1-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:34:52.208Z"
+      }
+    ],
+    "matingFace": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png and combo-1-mating_face.png (orthographic from +Y, insertion axis) show a narrow rectangular opening: the slot is very thin in X (~6-7mm at PX=305/803 scale) and long in Z (~144mm). The outline from expected() is -190 to +190 px in Z and -9 to +9 px in X, which projects as a very narrow vertical strip in the +Y view, consistent with both mating_face renders. The DIMM_A1 and DIMM_A2 crops show the slot opening face-on as a channel aligned with this axis. Both housing combos produce the same outline with only color variation.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-ddr5-udimm-slot",
+          "session": "plan3-task19-ddr5-udimm-slot"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png",
+          "golden/combo-1-geometry_only.png",
+          "golden/combo-1-mating_face.png",
+          "golden/combo-1-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:34:52.297Z"
+      }
+    ]
+  }
+}

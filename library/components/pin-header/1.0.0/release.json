@@ -1,0 +1,216 @@
+{
+  "schemaVersion": "1.0",
+  "component": "pin-header@1.0.0",
+  "releasedAt": "2026-12-09T05:38:20.685Z",
+  "componentSha256": "e93747c9a42acd535ada80abda43c3b588c0aa88bb4a1195017c2535e29674a7",
+  "matingSha256": "1a2442ed1346acdaf60c2bd9684e65b25ccc8c3d2435b1e01023a68e7e978994",
+  "files": {
+    "golden/combo-0-geometry_only.png": "591cc32f157ed9d8a269cfeaec6666edb5899d3274d40f6e01e433dc201fad72",
+    "golden/combo-0-mating_face.png": "3e95d7747f7378add40fbcb92917437c43228e1931ca87203713f50b64004e76",
+    "golden/combo-0-oblique.png": "4d27794436c64a57cf1763d390d72aeb19c919efd20b744e50fe156bf18907cb",
+    "golden/combo-1-geometry_only.png": "a8b7b4e1c1b8d4afaa55cef5911b92474a62d6121927d02957ec538b1d16ace4",
+    "golden/combo-1-mating_face.png": "53c97ecdcc5c9750b59caf81d5e5f83b619264304bf42f574fb0a409d6a648b6",
+    "golden/combo-1-oblique.png": "28037a44cb42d0e19e02b90d2a8263a7df331062e20a7f2034fa88369d63020d",
+    "golden/combo-10-geometry_only.png": "8f36a99b323912162b61ae3b5484e6d1d114bfcb35cb8e453e6da0ed354869a8",
+    "golden/combo-10-mating_face.png": "d10e561929af9f9fde331e76ec537f1da2c33a8731854b9f845252b988f63eb1",
+    "golden/combo-10-oblique.png": "661c7c671ec3cff174e142c4d0cae641c8969bede6caacd7555d35d86457acf7",
+    "golden/combo-2-geometry_only.png": "a8b7b4e1c1b8d4afaa55cef5911b92474a62d6121927d02957ec538b1d16ace4",
+    "golden/combo-2-mating_face.png": "a6a2d8e116672c8ffcfbcecf50bc314b6c20409de7cc30d4caf34788f32e0d90",
+    "golden/combo-2-oblique.png": "5e686023527ad52ef7e0b55439b2f41a528dfb3668a87560c23dd9c92a2e621d",
+    "golden/combo-3-geometry_only.png": "a8b7b4e1c1b8d4afaa55cef5911b92474a62d6121927d02957ec538b1d16ace4",
+    "golden/combo-3-mating_face.png": "f10864bfe7947c4891b70c24acad70b6a180a6ecd5d215bb0219975452b059f3",
+    "golden/combo-3-oblique.png": "f683fba816e66617cb469380709e7309c196bc0e76608c40048addb15cd419d1",
+    "golden/combo-4-geometry_only.png": "c8e290601b07e88e2c1a42d6378714fd46155d63d5f3c22180fdf90d3619e281",
+    "golden/combo-4-mating_face.png": "32f6b79a9657fd8d498496151ba37817dafea7915986e59c155102c980cb9e3b",
+    "golden/combo-4-oblique.png": "7ac94c69d73c654c504412084da9b3e1239a9afbcc38ab41b25f0177aad27bf4",
+    "golden/combo-5-geometry_only.png": "c8e290601b07e88e2c1a42d6378714fd46155d63d5f3c22180fdf90d3619e281",
+    "golden/combo-5-mating_face.png": "1cc9b44c60a91e965a4abd3c69ad87339883e6dd76a877827241384639d7e2b4",
+    "golden/combo-5-oblique.png": "f7a746eb787daf9ed6195df955df8cdaed60011b582fa10db65d371edc9a548b",
+    "golden/combo-6-geometry_only.png": "748a9c8ecfae7efc9a0309fdf14ccac7e2df309403e562bbfc15c9444f648829",
+    "golden/combo-6-mating_face.png": "20ca33437bc7df62f25b198511d3c8c259fb4abfa30a3b254617f4d8fb2e4894",
+    "golden/combo-6-oblique.png": "9257455acc83839948d836b45a03a41710b2ba38b8d03765dc5c0915fed1a656",
+    "golden/combo-7-geometry_only.png": "748a9c8ecfae7efc9a0309fdf14ccac7e2df309403e562bbfc15c9444f648829",
+    "golden/combo-7-mating_face.png": "3ea73e8e08eaec236b7ffb6ce7ae88b3338e95661ab2a393a0f294529b3da13a",
+    "golden/combo-7-oblique.png": "3e201f4006f06434ae948701b1897d2ee22329656600ad50d7ccafcd771cbe99",
+    "golden/combo-8-geometry_only.png": "ccb0907ee64521beea6728f97c1d9f8fbe0f9c83cf854415220879947529887d",
+    "golden/combo-8-mating_face.png": "c685d7eb6db2f3cef16459670aae95752e3ec56c1014865675b90e72b7306bfa",
+    "golden/combo-8-oblique.png": "692a31881400920be65f4d8a5390fa0d27c7a0534b99299c38874687244de421",
+    "golden/combo-9-geometry_only.png": "ccb0907ee64521beea6728f97c1d9f8fbe0f9c83cf854415220879947529887d",
+    "golden/combo-9-mating_face.png": "356a7191bb7b7891dbc7cfcb00bb730fc5e80b13466ba293d149d80bd6815dfe",
+    "golden/combo-9-oblique.png": "a1212616d77587276d75454589c4f99a0d0e0013c21ba97179d48366cb5f7b93",
+    "golden/renders.json": "424d3424bfef1687ca2eeb710a70578a912f26326f402002d5f29ed944d20d1d",
+    "mating.mjs": "1a2442ed1346acdaf60c2bd9684e65b25ccc8c3d2435b1e01023a68e7e978994",
+    "review.json": "f5009fedcf01e43aad03ef8420e41c492f9cefc652b9c32218326a3dce69c81d"
+  },
+  "kernel": {
+    "geometry.mjs": "2516b0c80b1c3df2456e981391ff0530c45a7e3864a9124bcbc5fe4d2addb76a",
+    "profile.mjs": "90753a578904294750fc853e1c0105544215ee58f55d2018b33a322d99fede3d"
+  },
+  "threeRevision": "180",
+  "golden": [
+    {
+      "params": {
+        "style": "fan",
+        "rows": 1,
+        "cols": 4,
+        "pitchPx": 6.68,
+        "keyPosition": 0,
+        "housing": "graphite"
+      },
+      "keying": "friction ramp behind positions 1 to 3",
+      "glbSha256": "fa538df4bc6447cbc36447b1926089ecda80c542651e497f742d394fca9de757"
+    },
+    {
+      "params": {
+        "style": "open",
+        "rows": 1,
+        "cols": 4,
+        "pitchPx": 6.68,
+        "keyPosition": 3,
+        "housing": "ivory"
+      },
+      "keying": "no pin at position 3",
+      "glbSha256": "b94d20dd50a65ff8996e020fe58980ac293ff4b6e6f874729b5fc6491401b325"
+    },
+    {
+      "params": {
+        "style": "open",
+        "rows": 1,
+        "cols": 4,
+        "pitchPx": 6.68,
+        "keyPosition": 2,
+        "housing": "graphite"
+      },
+      "keying": "no pin at position 2",
+      "glbSha256": "9973fa87f9944600139a091b3ffe05609d9deb9a755b1f479b65d105ec196ab4"
+    },
+    {
+      "params": {
+        "style": "open",
+        "rows": 1,
+        "cols": 2,
+        "pitchPx": 6.68,
+        "keyPosition": 0,
+        "housing": "graphite"
+      },
+      "keying": "none",
+      "glbSha256": "2a9e01e6b6959074482f7cda6fcd4d16ba7fecc793d28ecc031b1c7a37f9fe73"
+    },
+    {
+      "params": {
+        "style": "open",
+        "rows": 2,
+        "cols": 5,
+        "pitchPx": 6.68,
+        "keyPosition": 8,
+        "housing": "graphite"
+      },
+      "keying": "no pin at position 8",
+      "glbSha256": "25e0cf51b496592bc4ec7cc153951fd1fa74cc9e5f7fa1e604a82045285b2b17"
+    },
+    {
+      "params": {
+        "style": "open",
+        "rows": 2,
+        "cols": 5,
+        "pitchPx": 6.68,
+        "keyPosition": 10,
+        "housing": "graphite"
+      },
+      "keying": "no pin at position 10",
+      "glbSha256": "dd495324b9905869f69f5f18964ed822afd3fcd73a14e811ab807ab42a0bc010"
+    },
+    {
+      "params": {
+        "style": "open",
+        "rows": 2,
+        "cols": 7,
+        "pitchPx": 5.25,
+        "keyPosition": 11,
+        "housing": "graphite"
+      },
+      "keying": "no pin at position 11",
+      "glbSha256": "564d8f159544d51ce0a7d2497d5a941215eec1c3c7a88669fdcffd7c85590731"
+    },
+    {
+      "params": {
+        "style": "open",
+        "rows": 2,
+        "cols": 7,
+        "pitchPx": 5.25,
+        "keyPosition": 14,
+        "housing": "graphite"
+      },
+      "keying": "no pin at position 14",
+      "glbSha256": "ca01d052b1678b7012b7ee1932710f71ae6849c94f4e639a57929f11df4f5f5d"
+    },
+    {
+      "params": {
+        "style": "shrouded",
+        "rows": 2,
+        "cols": 5,
+        "pitchPx": 6.68,
+        "keyPosition": 9,
+        "housing": "graphite"
+      },
+      "keying": "shroud notch, no pin at position 9",
+      "glbSha256": "87bbc3e6b44ba3c4195200d20c0d3aa5deabf09d629e333779690815a4a389df"
+    },
+    {
+      "params": {
+        "style": "shrouded",
+        "rows": 2,
+        "cols": 5,
+        "pitchPx": 6.68,
+        "keyPosition": 10,
+        "housing": "graphite"
+      },
+      "keying": "shroud notch, no pin at position 10",
+      "glbSha256": "95375773fcf27e9ed6b195b9f89cd20881dd717cd91ae55144edbdf01cd032b6"
+    },
+    {
+      "params": {
+        "style": "shrouded",
+        "rows": 2,
+        "cols": 10,
+        "pitchPx": 5.25,
+        "keyPosition": 20,
+        "housing": "graphite"
+      },
+      "keying": "shroud notch, no pin at position 20",
+      "glbSha256": "f627029fbca60c47dc1a7759121e0b08f93e352924df8e50112538e5ed61a0ff"
+    }
+  ],
+  "sources": [
+    {
+      "id": "lib:e48523c-asus-build-js",
+      "sha256": "a203348e861dc72b04cf7c8d3a088ba79c45968d83ba781f1cfc095dfcc6d8fb",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:e48523c-asus-registration",
+      "sha256": "215d678e54f15e8868566433de76adc3438e7961d2f6a81c803b5f390855c011",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:asus-e25799-manual",
+      "sha256": "2bfc03aebbb9e259aa79748e19777f80830dc54574078bcef9ac08a94527446c",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:asus-b650e-max-gaming-wifi-w-front",
+      "sha256": "bd23a97a19d5f0e01634ed86b41045ee7a1d51f1a1112ac6170fa2406ad8620f",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:asus-b650e-max-gaming-wifi-w-side",
+      "sha256": "7bf278448cc7157aebc78043413ca313bc5434b005b26412df62cb9c03b50911",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:molex-sd-47053-001",
+      "sha256": "f4a7517e64a26386e591da55230674c8b43b3628e904d2de76c0fc235a0a9eda",
+      "license": "restricted"
+    }
+  ]
+}

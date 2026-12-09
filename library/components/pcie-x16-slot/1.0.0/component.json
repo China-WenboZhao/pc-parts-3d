@@ -1,26 +1,55 @@
 {
   "id": "pcie-x16-slot",
   "version": "1.0.0",
-  "status": "draft",
+  "status": "released",
   "family": "PCI Express x16 slot",
   "matingRole": "edge_card_receptacle",
   "gender": "spring_contact",
   "pinoutRequired": false,
   "params": {
-    "armor": {"enum": ["metal", "plastic"]},
-    "population": {"enum": ["full", "unknown"]}
+    "armor": {
+      "enum": [
+        "metal",
+        "plastic"
+      ]
+    },
+    "population": {
+      "enum": [
+        "full",
+        "unknown"
+      ]
+    }
   },
   "golden": {
     "params": [
-      {"armor": "metal", "population": "full"},
-      {"armor": "plastic", "population": "unknown"}
+      {
+        "armor": "metal",
+        "population": "full"
+      },
+      {
+        "armor": "plastic",
+        "population": "unknown"
+      }
     ]
   },
   "keying": "key gap after the 11th contact from the bracket end",
-  "frame": {"origin": "slot centre line on the board top", "insertionAxis": [0, 1, 0]},
+  "frame": {
+    "origin": "slot centre line on the board top",
+    "insertionAxis": [
+      0,
+      1,
+      0
+    ]
+  },
   "supplierParts": [],
   "mates": [],
   "shapeTier": "T1",
-  "sources": ["lib:e48523c-asus-build-js", "lib:e48523c-asus-registration", "lib:asus-e25799-manual", "lib:asus-e25799-layout", "lib:asus-b650e-max-gaming-wifi-w-front"],
+  "sources": [
+    "lib:e48523c-asus-build-js",
+    "lib:e48523c-asus-registration",
+    "lib:asus-e25799-manual",
+    "lib:asus-e25799-layout",
+    "lib:asus-b650e-max-gaming-wifi-w-front"
+  ],
   "provenance": "Ported from e48523c model/build.js pcie() in registration pixels, scaled by 305/803 mm per px. armor metal with population full is PCIEX16_G5; the other three slots are plastic with their contact population unresolved."
 }

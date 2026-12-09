@@ -1,17 +1,31 @@
 {
   "id": "coin-cell-holder",
   "version": "1.0.0",
-  "status": "draft",
+  "status": "released",
   "family": "coin-cell holder",
   "matingRole": "receptacle",
   "gender": "unknown",
   "pinoutRequired": false,
-  "contacts": {"modeled": false},
+  "contacts": {
+    "modeled": false
+  },
   "keying": null,
-  "frame": {"origin": "holder centre on the board top", "insertionAxis": [0, 1, 0]},
+  "frame": {
+    "origin": "holder centre on the board top",
+    "insertionAxis": [
+      0,
+      1,
+      0
+    ]
+  },
   "supplierParts": [],
   "mates": [],
   "shapeTier": "T1",
-  "sources": ["lib:e48523c-asus-build-js", "lib:e48523c-asus-registration", "lib:asus-e25799-layout", "lib:asus-b650e-max-gaming-wifi-w-front"],
+  "sources": [
+    "lib:e48523c-asus-build-js",
+    "lib:e48523c-asus-registration",
+    "lib:asus-e25799-layout",
+    "lib:asus-b650e-max-gaming-wifi-w-front"
+  ],
   "provenance": "Ported from the battery branch of e48523c model/build.js misc() in registration pixels, scaled by 305/803 mm per px. The battery contacts are hidden in the photos and not modelled."
 }

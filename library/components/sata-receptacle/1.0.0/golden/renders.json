@@ -1,0 +1,204 @@
+{
+  "componentSha256": "80e7c3efcdac396eb70fb0abec7582271ca1918767af63cdf0c32785e01931d8",
+  "matingSha256": "2c868c112e6dcea19726f751990c976651e5be34cac72cdefa88c1f5165fe73c",
+  "renders": [
+    {
+      "params": {
+        "entry": "vertical"
+      },
+      "keying": "L-shaped slot",
+      "mode": "mating_face",
+      "file": "golden/combo-0-mating_face.png",
+      "sha256": "73d8f3fe19df7cbc1010654adebc417e534335449996c0382bfddc408ee8c51e",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          0,
+          38.41111896872378,
+          0
+        ],
+        "target": [
+          0,
+          3.228517947718501,
+          0
+        ],
+        "up": [
+          0,
+          0,
+          -1
+        ],
+        "orthographicScale": 8.73599024489522
+      },
+      "interfacePixels": 90
+    },
+    {
+      "params": {
+        "entry": "vertical"
+      },
+      "keying": "L-shaped slot",
+      "mode": "oblique",
+      "file": "golden/combo-0-oblique.png",
+      "sha256": "ff8a72be20bc079abdcb6a890fe80cfa11a2b92795e942a0e620fa3b84835768",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "perspective",
+        "position": [
+          22.38123657150279,
+          29.33996061447175,
+          22.38123657150279
+        ],
+        "target": [
+          0,
+          3.228517947718501,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "fov": 30
+      },
+      "interfacePixels": 167
+    },
+    {
+      "params": {
+        "entry": "vertical"
+      },
+      "keying": "L-shaped slot",
+      "mode": "geometry_only",
+      "file": "golden/combo-0-geometry_only.png",
+      "sha256": "995bbf9c923297a9c2802bd7a99f51402276fa1dd462d333ff1f3b2894599b06",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          35.182601021005276,
+          3.228517947718501,
+          0
+        ],
+        "target": [
+          0,
+          3.228517947718501,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "orthographicScale": 3.712795639876276
+      },
+      "interfacePixels": 210
+    },
+    {
+      "params": {
+        "entry": "side"
+      },
+      "keying": "L-shaped slot",
+      "mode": "mating_face",
+      "file": "golden/combo-1-mating_face.png",
+      "sha256": "afdc82f8de7d8c46f4de143b344b02c86c988328bca2937877698d119aaf27f4",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          0,
+          4.557907930575311,
+          -35.46847748144583
+        ],
+        "target": [
+          0,
+          4.557907930575311,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "orthographicScale": 8.73599024489522
+      },
+      "interfacePixels": 90
+    },
+    {
+      "params": {
+        "entry": "side"
+      },
+      "keying": "L-shaped slot",
+      "mode": "oblique",
+      "file": "golden/combo-1-oblique.png",
+      "sha256": "2ed337983b868d76185180a7dd40397a7088a29bc292099742cedd2912bda0d5",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "perspective",
+        "position": [
+          -22.563095459295763,
+          -18.00518752872045,
+          -26.323611369178384
+        ],
+        "target": [
+          0,
+          4.557907930575311,
+          0
+        ],
+        "up": [
+          0,
+          0,
+          -1
+        ],
+        "fov": 30
+      },
+      "interfacePixels": 168
+    },
+    {
+      "params": {
+        "entry": "side"
+      },
+      "keying": "L-shaped slot",
+      "mode": "geometry_only",
+      "file": "golden/combo-1-geometry_only.png",
+      "sha256": "51cac279016f604f7cc2b7cb8b74782284376e0a1191cfa58ba0459a8d19bcce",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          -35.46847748144583,
+          4.557907930575311,
+          0
+        ],
+        "target": [
+          0,
+          4.557907930575311,
+          0
+        ],
+        "up": [
+          0,
+          0,
+          -1
+        ],
+        "orthographicScale": 3.9311955566518004
+      },
+      "interfacePixels": 198
+    }
+  ]
+}

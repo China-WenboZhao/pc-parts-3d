@@ -1,0 +1,303 @@
+{
+  "componentSha256": "2c0fb50639411ad7561d43e17798c0fa2822d1012a62e74d6e5fc28663c7ed24",
+  "matingSha256": "c72234a101c395bf3874d4ed5b6613a165133fb061e1af3f8d38673c6282a713",
+  "renders": [
+    {
+      "params": {
+        "cols": 2
+      },
+      "keying": "square (S) and chamfered (D) apertures SD / DS",
+      "mode": "mating_face",
+      "file": "golden/combo-0-mating_face.png",
+      "sha256": "06a706d8e3864264b7ae440dbbfc2f9e07a4f0d441e8dae8ff84b479dd340455",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          0,
+          43.89266483793251,
+          0.5317558534443378
+        ],
+        "target": [
+          0,
+          6.077210418879986,
+          0.5317558534443378
+        ],
+        "up": [
+          0,
+          0,
+          -1
+        ],
+        "orthographicScale": 6.07151340227574
+      },
+      "interfacePixels": 208
+    },
+    {
+      "params": {
+        "cols": 2
+      },
+      "keying": "square (S) and chamfered (D) apertures SD / DS",
+      "mode": "oblique",
+      "file": "golden/combo-0-oblique.png",
+      "sha256": "5c358c8c52c31d13d404049615e8e79283e7b9fd925ee9137f3164627542d6d2",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "perspective",
+        "position": [
+          24.056113159637906,
+          34.14267577179088,
+          24.587869013082244
+        ],
+        "target": [
+          0,
+          6.077210418879986,
+          0.5317558534443378
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "fov": 30
+      },
+      "interfacePixels": 157
+    },
+    {
+      "params": {
+        "cols": 2
+      },
+      "keying": "square (S) and chamfered (D) apertures SD / DS",
+      "mode": "geometry_only",
+      "file": "golden/combo-0-geometry_only.png",
+      "sha256": "05b89aa243cd49721310ccde0c9196e8812825eaacf1def6aa546583dd137255",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          37.81545441905252,
+          6.077210418879986,
+          0.5317558534443378
+        ],
+        "target": [
+          0,
+          6.077210418879986,
+          0.5317558534443378
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "orthographicScale": 6.988791981711983
+      },
+      "interfacePixels": 194
+    },
+    {
+      "params": {
+        "cols": 4
+      },
+      "keying": "square (S) and chamfered (D) apertures DSSD / SDDS",
+      "mode": "mating_face",
+      "file": "golden/combo-1-mating_face.png",
+      "sha256": "879162e9c55d2ecc81e40232daa173b0a51d62a5393eca6a180614748e41f1da",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          0,
+          54.83759439060796,
+          0.5317558534443378
+        ],
+        "target": [
+          0,
+          6.077210418879986,
+          0.5317558534443378
+        ],
+        "up": [
+          0,
+          0,
+          -1
+        ],
+        "orthographicScale": 10.52686795592308
+      },
+      "interfacePixels": 128
+    },
+    {
+      "params": {
+        "cols": 4
+      },
+      "keying": "square (S) and chamfered (D) apertures DSSD / SDDS",
+      "mode": "oblique",
+      "file": "golden/combo-1-oblique.png",
+      "sha256": "8a9d0c738aae932b29a448dde896014d48685eb3390e479c140f460a6f9c50eb",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "perspective",
+        "position": [
+          31.01867563279363,
+          42.265665323805884,
+          31.55043148623797
+        ],
+        "target": [
+          0,
+          6.077210418879986,
+          0.5317558534443378
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "fov": 30
+      },
+      "interfacePixels": 174
+    },
+    {
+      "params": {
+        "cols": 4
+      },
+      "keying": "square (S) and chamfered (D) apertures DSSD / SDDS",
+      "mode": "geometry_only",
+      "file": "golden/combo-1-geometry_only.png",
+      "sha256": "05b89aa243cd49721310ccde0c9196e8812825eaacf1def6aa546583dd137255",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          48.760383971727975,
+          6.077210418879986,
+          0.5317558534443378
+        ],
+        "target": [
+          0,
+          6.077210418879986,
+          0.5317558534443378
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "orthographicScale": 6.988791981711983
+      },
+      "interfacePixels": 194
+    },
+    {
+      "params": {
+        "cols": 12
+      },
+      "keying": "square (S) and chamfered (D) apertures SDDSSDDSDSSD / DSSDDSSDSDDS",
+      "mode": "mating_face",
+      "file": "golden/combo-2-mating_face.png",
+      "sha256": "d76362837d23098b796deddf9798644faaed8630a6ea3ae7c020fd85023d0bd9",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          0,
+          114.72700344280304,
+          0.5317558534443378
+        ],
+        "target": [
+          0,
+          6.077210418879986,
+          0.5317558534443378
+        ],
+        "up": [
+          0,
+          0,
+          -1
+        ],
+        "orthographicScale": 29.833406675606962
+      },
+      "interfacePixels": 46
+    },
+    {
+      "params": {
+        "cols": 12
+      },
+      "keying": "square (S) and chamfered (D) apertures SDDSSDDSDSSD / DSSDDSSDSDDS",
+      "mode": "oblique",
+      "file": "golden/combo-2-oblique.png",
+      "sha256": "e39ee07c055495b624ddadd30c0a2f8f97e1c5f2930d57e5076935b20c5f2809",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "perspective",
+        "position": [
+          69.1170251926915,
+          86.71373981035339,
+          69.64878104613584
+        ],
+        "target": [
+          0,
+          6.077210418879986,
+          0.5317558534443378
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "fov": 30
+      },
+      "interfacePixels": 140
+    },
+    {
+      "params": {
+        "cols": 12
+      },
+      "keying": "square (S) and chamfered (D) apertures SDDSSDDSDSSD / DSSDDSSDSDDS",
+      "mode": "geometry_only",
+      "file": "golden/combo-2-geometry_only.png",
+      "sha256": "05b89aa243cd49721310ccde0c9196e8812825eaacf1def6aa546583dd137255",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          108.64979302392305,
+          6.077210418879986,
+          0.5317558534443378
+        ],
+        "target": [
+          0,
+          6.077210418879986,
+          0.5317558534443378
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "orthographicScale": 6.988791981711983
+      },
+      "interfacePixels": 194
+    }
+  ]
+}

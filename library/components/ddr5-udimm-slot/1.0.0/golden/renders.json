@@ -1,0 +1,204 @@
+{
+  "componentSha256": "3af7ecb410fad61eaaaded307af2a0a38d8e19788617133ecd1d3f2608844a13",
+  "matingSha256": "f4a09ec062c74081600aa2e22af174baf6de5e5cbe83bf5449560262db4e7615",
+  "renders": [
+    {
+      "params": {
+        "housing": "graphite"
+      },
+      "keying": "key notch after the 67th contact of each row",
+      "mode": "mating_face",
+      "file": "golden/combo-0-mating_face.png",
+      "sha256": "984dcfc627e60bed9d62012352e89fd769d4d5c0667b928cbf03f84edc0a8660",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          0,
+          294.8457515961454,
+          0
+        ],
+        "target": [
+          0,
+          5.127646494656801,
+          0
+        ],
+        "up": [
+          0,
+          0,
+          -1
+        ],
+        "orthographicScale": 82.99190625548363
+      },
+      "interfacePixels": 10
+    },
+    {
+      "params": {
+        "housing": "graphite"
+      },
+      "keying": "key notch after the 67th contact of each row",
+      "mode": "oblique",
+      "file": "golden/combo-0-oblique.png",
+      "sha256": "bd24ec786b06fa60df6b135d267bad3f2d6004627253c087fd741572147163de",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "perspective",
+        "position": [
+          184.30273092806857,
+          220.1474992440701,
+          184.30273092806857
+        ],
+        "target": [
+          0,
+          5.127646494656801,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "fov": 30
+      },
+      "interfacePixels": 107
+    },
+    {
+      "params": {
+        "housing": "graphite"
+      },
+      "keying": "key notch after the 67th contact of each row",
+      "mode": "geometry_only",
+      "file": "golden/combo-0-geometry_only.png",
+      "sha256": "95b8adc39ff474b49278fe2bcb914728b48b1e68fc130bd8fcb85dae052ca8be",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          289.7181051014886,
+          5.127646494656801,
+          0
+        ],
+        "target": [
+          0,
+          5.127646494656801,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "orthographicScale": 82.99190625548363
+      },
+      "interfacePixels": 16
+    },
+    {
+      "params": {
+        "housing": "gray"
+      },
+      "keying": "key notch after the 67th contact of each row",
+      "mode": "mating_face",
+      "file": "golden/combo-1-mating_face.png",
+      "sha256": "3a5197b62e64a5d0c1e6b5460b6d9560964c7caf49bc32f5e3a7d2ce87713ded",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          0,
+          294.8457515961454,
+          0
+        ],
+        "target": [
+          0,
+          5.127646494656801,
+          0
+        ],
+        "up": [
+          0,
+          0,
+          -1
+        ],
+        "orthographicScale": 82.99190625548363
+      },
+      "interfacePixels": 10
+    },
+    {
+      "params": {
+        "housing": "gray"
+      },
+      "keying": "key notch after the 67th contact of each row",
+      "mode": "oblique",
+      "file": "golden/combo-1-oblique.png",
+      "sha256": "950f2a6848f48c4931805f7be14520c508ce514be177ee224f9a2c663bcdc326",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "perspective",
+        "position": [
+          184.30273092806857,
+          220.1474992440701,
+          184.30273092806857
+        ],
+        "target": [
+          0,
+          5.127646494656801,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "fov": 30
+      },
+      "interfacePixels": 107
+    },
+    {
+      "params": {
+        "housing": "gray"
+      },
+      "keying": "key notch after the 67th contact of each row",
+      "mode": "geometry_only",
+      "file": "golden/combo-1-geometry_only.png",
+      "sha256": "95b8adc39ff474b49278fe2bcb914728b48b1e68fc130bd8fcb85dae052ca8be",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          289.7181051014886,
+          5.127646494656801,
+          0
+        ],
+        "target": [
+          0,
+          5.127646494656801,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "orthographicScale": 82.99190625548363
+      },
+      "interfacePixels": 16
+    }
+  ]
+}

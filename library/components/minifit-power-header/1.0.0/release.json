@@ -1,0 +1,76 @@
+{
+  "schemaVersion": "1.0",
+  "component": "minifit-power-header@1.0.0",
+  "releasedAt": "2026-12-09T05:38:20.827Z",
+  "componentSha256": "2c0fb50639411ad7561d43e17798c0fa2822d1012a62e74d6e5fc28663c7ed24",
+  "matingSha256": "c72234a101c395bf3874d4ed5b6613a165133fb061e1af3f8d38673c6282a713",
+  "files": {
+    "golden/combo-0-geometry_only.png": "05b89aa243cd49721310ccde0c9196e8812825eaacf1def6aa546583dd137255",
+    "golden/combo-0-mating_face.png": "06a706d8e3864264b7ae440dbbfc2f9e07a4f0d441e8dae8ff84b479dd340455",
+    "golden/combo-0-oblique.png": "5c358c8c52c31d13d404049615e8e79283e7b9fd925ee9137f3164627542d6d2",
+    "golden/combo-1-geometry_only.png": "05b89aa243cd49721310ccde0c9196e8812825eaacf1def6aa546583dd137255",
+    "golden/combo-1-mating_face.png": "879162e9c55d2ecc81e40232daa173b0a51d62a5393eca6a180614748e41f1da",
+    "golden/combo-1-oblique.png": "8a9d0c738aae932b29a448dde896014d48685eb3390e479c140f460a6f9c50eb",
+    "golden/combo-2-geometry_only.png": "05b89aa243cd49721310ccde0c9196e8812825eaacf1def6aa546583dd137255",
+    "golden/combo-2-mating_face.png": "d76362837d23098b796deddf9798644faaed8630a6ea3ae7c020fd85023d0bd9",
+    "golden/combo-2-oblique.png": "e39ee07c055495b624ddadd30c0a2f8f97e1c5f2930d57e5076935b20c5f2809",
+    "golden/renders.json": "275cfed05d7abdc8d2c3c3b361fbb77242028c88fe4c7449c5830e826285cbe2",
+    "mating.mjs": "c72234a101c395bf3874d4ed5b6613a165133fb061e1af3f8d38673c6282a713",
+    "review.json": "fe29844fab9b5c223a3fea4c40fa7fd966b2bd39a9910e3cd2c012858ddb2121"
+  },
+  "kernel": {
+    "geometry.mjs": "2516b0c80b1c3df2456e981391ff0530c45a7e3864a9124bcbc5fe4d2addb76a",
+    "profile.mjs": "90753a578904294750fc853e1c0105544215ee58f55d2018b33a322d99fede3d"
+  },
+  "threeRevision": "180",
+  "golden": [
+    {
+      "params": {
+        "cols": 2
+      },
+      "keying": "square (S) and chamfered (D) apertures SD / DS",
+      "glbSha256": "caa5f9350e5b450746478918f38ad5b2bbddb95d032badadb3affbb1d741d18f"
+    },
+    {
+      "params": {
+        "cols": 4
+      },
+      "keying": "square (S) and chamfered (D) apertures DSSD / SDDS",
+      "glbSha256": "6613fae94f2d39c5b9198a684f95d8027954c0c0f7629c93faddf79083fd4869"
+    },
+    {
+      "params": {
+        "cols": 12
+      },
+      "keying": "square (S) and chamfered (D) apertures SDDSSDDSDSSD / DSSDDSSDSDDS",
+      "glbSha256": "147a2e8661239bd79113300f175cc1b4b848fe6b052d4c68bcc9751d3b24ced9"
+    }
+  ],
+  "sources": [
+    {
+      "id": "lib:e48523c-asus-build-js",
+      "sha256": "a203348e861dc72b04cf7c8d3a088ba79c45968d83ba781f1cfc095dfcc6d8fb",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:e48523c-asus-registration",
+      "sha256": "215d678e54f15e8868566433de76adc3438e7961d2f6a81c803b5f390855c011",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:asus-e25799-manual",
+      "sha256": "2bfc03aebbb9e259aa79748e19777f80830dc54574078bcef9ac08a94527446c",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:asus-b650e-max-gaming-wifi-w-front",
+      "sha256": "bd23a97a19d5f0e01634ed86b41045ee7a1d51f1a1112ac6170fa2406ad8620f",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:asus-b650e-max-gaming-wifi-w-side",
+      "sha256": "7bf278448cc7157aebc78043413ca313bc5434b005b26412df62cb9c03b50911",
+      "license": "restricted"
+    }
+  ]
+}

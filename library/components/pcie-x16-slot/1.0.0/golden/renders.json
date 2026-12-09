@@ -1,0 +1,210 @@
+{
+  "componentSha256": "8ef638dea72c6d49694706686ed3ace86388c1e688caf9e09bc5c70ef04a5f90",
+  "matingSha256": "4d85149b1580c4d271f77826ac88dee4a42de54a01e8672d5e16f1ba34450686",
+  "renders": [
+    {
+      "params": {
+        "armor": "metal",
+        "population": "full"
+      },
+      "keying": "key gap after the 11th contact from the bracket end",
+      "mode": "mating_face",
+      "file": "golden/combo-0-mating_face.png",
+      "sha256": "af496f836dd6e2a1daf90098ececc4722d4567fa9b3af1d31ac564933576c9dc",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          -0.09495578706264496,
+          217.15749327865655,
+          0
+        ],
+        "target": [
+          -0.09495578706264496,
+          4.557908046990633,
+          0
+        ],
+        "up": [
+          0,
+          0,
+          -1
+        ],
+        "orthographicScale": 60.387531202286475
+      },
+      "interfacePixels": 28
+    },
+    {
+      "params": {
+        "armor": "metal",
+        "population": "full"
+      },
+      "keying": "key gap after the 11th contact from the bracket end",
+      "mode": "oblique",
+      "file": "golden/combo-0-oblique.png",
+      "sha256": "3dd3c48d797e82621328f0b23daaeb5804623aa3fe59bed7f5212c2d52d1a90d",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "perspective",
+        "position": [
+          135.14921246622953,
+          162.3427710091648,
+          135.24416825329217
+        ],
+        "target": [
+          -0.09495578706264496,
+          4.557908046990633,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "fov": 30
+      },
+      "interfacePixels": 114
+    },
+    {
+      "params": {
+        "armor": "metal",
+        "population": "full"
+      },
+      "keying": "key gap after the 11th contact from the bracket end",
+      "mode": "geometry_only",
+      "file": "golden/combo-0-geometry_only.png",
+      "sha256": "d32370a1c2096b134f58adf6ddd944090abb393c0f1a9f44669f73d49fa87a44",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          212.50462944460327,
+          4.557908046990633,
+          0
+        ],
+        "target": [
+          -0.09495578706264496,
+          4.557908046990633,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "orthographicScale": 7.862391113303601
+      },
+      "interfacePixels": 148
+    },
+    {
+      "params": {
+        "armor": "plastic",
+        "population": "unknown"
+      },
+      "keying": "key gap after the 11th contact from the bracket end",
+      "mode": "mating_face",
+      "file": "golden/combo-1-mating_face.png",
+      "sha256": "804c2d9d0754b2d097b46d835fe82c6c70cf0e71a896cbfa41d1f67c4154cfc0",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          -0.09495578706264496,
+          217.15749327865655,
+          0
+        ],
+        "target": [
+          -0.09495578706264496,
+          4.557908046990633,
+          0
+        ],
+        "up": [
+          0,
+          0,
+          -1
+        ],
+        "orthographicScale": 60.387531202286475
+      },
+      "interfacePixels": 28
+    },
+    {
+      "params": {
+        "armor": "plastic",
+        "population": "unknown"
+      },
+      "keying": "key gap after the 11th contact from the bracket end",
+      "mode": "oblique",
+      "file": "golden/combo-1-oblique.png",
+      "sha256": "8f787e2a78fd5e09da534d704fe651cdb2caa519137ec3e94f3e34bc2ebce58a",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "perspective",
+        "position": [
+          135.14921246622953,
+          162.3427710091648,
+          135.24416825329217
+        ],
+        "target": [
+          -0.09495578706264496,
+          4.557908046990633,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "fov": 30
+      },
+      "interfacePixels": 114
+    },
+    {
+      "params": {
+        "armor": "plastic",
+        "population": "unknown"
+      },
+      "keying": "key gap after the 11th contact from the bracket end",
+      "mode": "geometry_only",
+      "file": "golden/combo-1-geometry_only.png",
+      "sha256": "d32370a1c2096b134f58adf6ddd944090abb393c0f1a9f44669f73d49fa87a44",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          212.50462944460327,
+          4.557908046990633,
+          0
+        ],
+        "target": [
+          -0.09495578706264496,
+          4.557908046990633,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "orthographicScale": 7.862391113303601
+      },
+      "interfacePixels": 148
+    }
+  ]
+}
