@@ -15,6 +15,8 @@ import {genders, roles} from './asset-contract.mjs';
 import {TIERS, isTier, tierIndex} from './tiers.mjs';
 import {readGeometry, contactCentres} from './glb-reader.mjs';
 import {DEFAULT_TOLERANCE_MM, contactCell, contactSegments, contactTotal, measureContactGrid, measureOutline} from './measured-checks.mjs';
+import {checkRawMeasurement} from './measurements.mjs';
+import {derivedShapeTier, evidenceRulesApply, reconstructionIssues} from './policies.mjs';
 
 // glb-export.mjs loads three.js. It is imported on first use, so importing this module (and, through it,
 // workflow.mjs and agent-tools.mjs) never loads three.js for jobs that do not build or release components.
@@ -50,12 +52,12 @@ export function componentDigest(component) {
   return hash(canonicalJson(content));
 }
 
-// Every string under a "source" key or inside a "sources" array, anywhere in the component.
+// Every string under a "source" or "sourceId" key or inside a "sources" array, anywhere in the component.
 export function componentSources(value, found = new Set()) {
   if (Array.isArray(value)) value.forEach(v => componentSources(v, found));
   else if (value && typeof value === 'object') {
     for (const [key, child] of Object.entries(value)) {
-      if (key === 'source' && typeof child === 'string') found.add(child);
+      if ((key === 'source' || key === 'sourceId') && typeof child === 'string') found.add(child);
       else if (key === 'sources' && Array.isArray(child)) child.filter(s => typeof s === 'string').forEach(s => found.add(s));
       else componentSources(child, found);
     }
@@ -99,6 +101,37 @@ export function paramCombos(component) {
   return combos;
 }
 
+// The §7 component rules, for versions from 2.0.0 (spec §7.1 and §7.5, decision D2): a dimension table whose every
+// entry matches its raw reading and cites a library source, the variant the photo shows, and parameters that carry
+// millimetres, counts or names of dimensions, never photo pixels.
+const DIMENSION_NAME = /^[a-z][A-Za-z0-9]*$/;
+const usesEvidenceTable = component => component.variantObserved !== undefined
+  || Object.values(component.dimensions ?? {}).some(d => d && typeof d === 'object' && ['valueMm', 'raw', 'sourceId'].some(key => key in d));
+
+function evidenceRuleIssues(component) {
+  const issues = [], dimensions = Object.entries(component.dimensions ?? {});
+  if (!dimensions.length) issues.push('a component authored under the evidence rules needs a dimensions table, {<name>: {valueMm, raw: {value, unit, locator}, sourceId}}');
+  for (const [name, d] of dimensions) {
+    if (!DIMENSION_NAME.test(name)) issues.push('dimension ' + name + ' must be a camelCase name, so mating.mjs can read it as dims.' + name);
+    if (!(Number.isFinite(d?.valueMm) && d.valueMm > 0) || typeof d?.sourceId !== 'string' || !d.sourceId) {
+      issues.push('dimension ' + name + ' needs valueMm > 0, raw {value, unit, locator} and a lib: sourceId');
+      continue;
+    }
+    const raw = checkRawMeasurement({value: d.valueMm, raw: d.raw, status: 'verified'});
+    if (!raw.valid) issues.push('dimension ' + name + ': ' + raw.reason);
+    if (d.toleranceMm !== undefined && !(Number.isFinite(d.toleranceMm) && d.toleranceMm >= 0)) issues.push('dimension ' + name + ' toleranceMm must be a number >= 0');
+  }
+  const variant = component.variantObserved;
+  if (typeof variant?.sourceId !== 'string' || !['locator', 'description'].every(key => typeof variant?.[key] === 'string' && variant[key].trim())) {
+    issues.push('variantObserved needs sourceId, locator and description: the variant the photo shows, which the drawing must be for');
+  }
+  for (const [name, spec] of Object.entries(component.params ?? {})) {
+    if (/px$/i.test(name)) issues.push('param ' + name + ' is in photo pixels; parameters carry millimetres, counts or names of dimensions, never photo-grid units');
+    else if (Array.isArray(spec?.enum) && spec.enum.some(v => typeof v === 'number' && !Number.isInteger(v)) && !name.endsWith('Mm')) issues.push('param ' + name + ' has fractional values, so it carries millimetres; name it ' + name + 'Mm');
+  }
+  return issues;
+}
+
 // Static component.json rules. where = {id, version} from the directory path.
 export function validateComponent(component, where) {
   const issues = [];
@@ -135,14 +168,18 @@ export function validateComponent(component, where) {
   }
   if (component.pinoutRequired === true && pinout === undefined && !Object.keys(component.params ?? {}).length) issues.push('pinoutRequired without params needs a static contacts.pinout');
   if (!isTier(component.shapeTier)) issues.push('shapeTier must be one of ' + TIERS.join(', '));
-  for (const [name, d] of Object.entries(component.dimensions ?? {})) {
-    if (!(Number.isFinite(d?.value) && d.value > 0) || !(Number.isFinite(d?.toleranceMm) && d.toleranceMm >= 0) || !isTier(d?.tier) || typeof d?.source !== 'string') {
-      issues.push('dimension ' + name + ' needs value > 0, toleranceMm >= 0, tier and source');
-    } else if (tierIndex(component.shapeTier) >= 2 && tierIndex(d.tier) < tierIndex(component.shapeTier)) {
-      issues.push('dimension ' + name + ' is ' + d.tier + ', below shapeTier ' + component.shapeTier);
+  if (evidenceRulesApply(component.version)) issues.push(...evidenceRuleIssues(component));
+  else if (usesEvidenceTable(component)) issues.push('components authored under the evidence rules start at 2.0.0');
+  else {
+    for (const [name, d] of Object.entries(component.dimensions ?? {})) {
+      if (!(Number.isFinite(d?.value) && d.value > 0) || !(Number.isFinite(d?.toleranceMm) && d.toleranceMm >= 0) || !isTier(d?.tier) || typeof d?.source !== 'string') {
+        issues.push('dimension ' + name + ' needs value > 0, toleranceMm >= 0, tier and source');
+      } else if (tierIndex(component.shapeTier) >= 2 && tierIndex(d.tier) < tierIndex(component.shapeTier)) {
+        issues.push('dimension ' + name + ' is ' + d.tier + ', below shapeTier ' + component.shapeTier);
+      }
     }
+    if (tierIndex(component.shapeTier) >= 2 && !Object.keys(component.dimensions ?? {}).length) issues.push('shapeTier ' + component.shapeTier + ' needs sourced dimensions');
   }
-  if (tierIndex(component.shapeTier) >= 2 && !Object.keys(component.dimensions ?? {}).length) issues.push('shapeTier ' + component.shapeTier + ' needs sourced dimensions');
   for (const source of componentSources(component)) if (!source.startsWith('lib:')) issues.push('Component source ' + source + ' must be a lib: ID from library/sources/index.json');
   return issues;
 }
@@ -156,6 +193,68 @@ export function scanMatingSource(text) {
   }
   const forbidden = [[/\bimport\s*\(/, 'dynamic import'], [/\brequire\s*\(/, 'require'], [/\bprocess\b/, 'process'], [/\bDate\b/, 'Date'], [/Math\.random/, 'Math.random'], [/\bfetch\s*\(/, 'fetch'], [/\bglobalThis\b/, 'globalThis'], [/\bperformance\b/, 'performance']];
   for (const [pattern, what] of forbidden) if (pattern.test(text)) issues.push('mating.mjs must be pure; it uses ' + what);
+  return issues;
+}
+
+// Under the evidence rules mating.mjs may write only these numbers (spec §7.2); -1 is the unary minus on 1. Every other
+// number is a dimension in component.json with its source. Math constants such as Math.PI are names, not literals.
+export const ALLOWED_LITERALS = [0, 1, 2, 0.5];
+const NUMBER = /^(?:0[xX][\da-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?)n?/;
+
+// The numeric literals of a mating.mjs source outside its comments, strings and template text; the ${} expressions of a
+// template are code. A regular-expression literal is read as code too. Returns one issue per refused literal.
+export function literalIssues(text) {
+  const issues = [], templates = [];
+  let line = 1, depth = 0, i = 0;
+  const skipTo = end => {
+    for (; i < end && i < text.length; i++) if (text[i] === '\n') line++;
+  };
+  // Template text from i up to its closing backtick, or into its next ${ expression.
+  const templateText = () => {
+    while (i < text.length && text[i] !== '`') {
+      if (text[i] === '\\') skipTo(i + 2);
+      else if (text[i] === '$' && text[i + 1] === '{') {
+        i += 2;
+        templates.push(++depth);
+        return;
+      } else skipTo(i + 1);
+    }
+    i++;
+  };
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '/' && text[i + 1] === '/') {
+      const end = text.indexOf('\n', i);
+      skipTo(end < 0 ? text.length : end);
+    } else if (c === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      skipTo(end < 0 ? text.length : end + 2);
+    } else if (c === '"' || c === "'") {
+      i++;
+      while (i < text.length && text[i] !== c && text[i] !== '\n') skipTo(text[i] === '\\' ? i + 2 : i + 1);
+      if (text[i] === c) i++;
+    } else if (c === '`') {
+      i++;
+      templateText();
+    } else if (c === '{') {
+      depth++;
+      i++;
+    } else if (c === '}') {
+      const closesTemplate = templates.at(-1) === depth;
+      depth--;
+      i++;
+      if (closesTemplate) {
+        templates.pop();
+        templateText();
+      }
+    } else if (/[A-Za-z_$]/.test(c)) {
+      while (i < text.length && /[\w$]/.test(text[i])) i++;
+    } else if (/\d/.test(c) || (c === '.' && /\d/.test(text[i + 1] ?? ''))) {
+      const literal = NUMBER.exec(text.slice(i))[0];
+      if (!ALLOWED_LITERALS.includes(Number(literal.replace(/_|n$/g, '')))) issues.push('mating.mjs line ' + line + ' uses the literal ' + literal + '; put the dimension in component.json dimensions with its source');
+      i += literal.length;
+    } else skipTo(i + 1);
+  }
   return issues;
 }
 
@@ -215,6 +314,19 @@ export function validateExpected(expected, label) {
   return issues;
 }
 
+// Under the evidence rules mating.mjs reads every length from dims, the component.json dimension table as
+// {name: valueMm}, which it receives after params (spec §7.1). Callers keep calling build(params), expected(params)
+// and landmarks(params).
+function withDims(matingModule, component) {
+  if (!evidenceRulesApply(component.version)) return matingModule;
+  const dims = Object.freeze(Object.fromEntries(Object.entries(component.dimensions ?? {}).map(([name, d]) => [name, d?.valueMm])));
+  return {
+    build: params => matingModule.build(params, dims),
+    expected: params => matingModule.expected(params, dims),
+    ...(typeof matingModule.landmarks === 'function' ? {landmarks: params => matingModule.landmarks(params, dims)} : {})
+  };
+}
+
 export async function loadComponent(dir) {
   const component = await json(path.join(dir, 'component.json'));
   const matingFile = path.join(dir, 'mating.mjs');
@@ -223,7 +335,7 @@ export async function loadComponent(dir) {
   // The content hash in the URL makes a changed mating.mjs load fresh instead of from the module cache.
   const mating = await import(pathToFileURL(matingFile).href + '?sha256=' + matingSha256);
   if (typeof mating.build !== 'function' || typeof mating.expected !== 'function') throw Error(matingFile + ' must export build(params) and expected(params)');
-  return {dir, component, mating, matingSource: matingBytes.toString('utf8'), componentSha256: componentDigest(component), matingSha256};
+  return {dir, component, mating: withDims(mating, component), matingSource: matingBytes.toString('utf8'), componentSha256: componentDigest(component), matingSha256};
 }
 
 // Relative paths (with /) of every file under dir, sorted.
@@ -375,6 +487,24 @@ export function componentLandmarks(loaded, params) {
 // The keying the contract states for one parameter combination: one rule, shared with generators/shared/contract.mjs.
 export {statedKeying};
 
+// Under the evidence rules the outline from expected() is centred on the frame origin in the board plane (x, z),
+// and also at mid-height (y) for a part inserted from the side, within the contact tolerance. The position rule of
+// placement_measure and the 180° turn of the landmark gate both rely on it.
+export function originIssues(component, expected) {
+  const axis = component.frame?.insertionAxis;
+  const length = finite3(axis) ? Math.hypot(axis[0], axis[1], axis[2]) : 0;
+  if (!length) return ['frame.insertionAxis must be a direction [x, y, z]'];
+  const unit = axis.map(v => v / length);
+  const centre = [0, 1, 2].map(k => (expected.outlineMm.min[k] + expected.outlineMm.max[k]) / 2);
+  const along = centre[0] * unit[0] + centre[1] * unit[1] + centre[2] * unit[2];
+  const offset = centre.map((v, k) => v - along * unit[k]);
+  offset[0] += along * unit[0]; offset[2] += along * unit[2];
+  const distance = Math.hypot(offset[0], offset[1], offset[2]), tolerance = contactTolerance(component);
+  if (distance <= tolerance) return [];
+  const mm = v => String(Number(v.toFixed(3)) || 0);
+  return ['outlineMm is centred at [' + offset.map(mm).join(', ') + '] mm, ' + mm(distance) + ' mm off the frame origin (tolerance ' + tolerance + ' mm); put the origin at the housing centre in the board plane, and at mid-height for a part inserted from the side'];
+}
+
 // Gate 2: for every param combination, build, export, read the GLB back and measure it against expected(),
 // then build again and require identical bytes.
 export async function goldenTest(loaded) {
@@ -423,6 +553,7 @@ export async function goldenTest(loaded) {
     const outline = measureOutline({points: geometry.nodes.flatMap(n => geometry.vertices(n)).map(mm), expected, toleranceMm: contactTolerance(component)});
     issues.push(...outline.issues.map(i => label + ': ' + i));
     issues.push(...componentLandmarks(loaded, params).issues.map(i => label + ': ' + i));
+    if (evidenceRulesApply(component.version)) issues.push(...originIssues(component, expected).map(i => label + ': ' + i));
     try {
       again = await exportGlb(mating.build(structuredClone(params)).object3d);
     } catch (e) {
@@ -642,16 +773,32 @@ export async function librarySources({libraryRoot, storeRoot}, ids) {
   return {entries, issues};
 }
 
+// Under the evidence rules (spec §2.1 and §2.2): no dimension cites a reconstruction, and the stated shapeTier is the
+// lowest tier among the dimension sources. entries: the resolved library sources by lib: ID; a source that did not
+// resolve is already a sources issue.
+export function dimensionSourceIssues(component, entries) {
+  const cited = Object.entries(component.dimensions ?? {}).map(([name, d]) => ({name, id: d?.sourceId, entry: entries.get(d?.sourceId)}));
+  if (cited.some(c => !c.entry)) return [];
+  const reconstruction = cited.flatMap(c => reconstructionIssues([c.id], [{id: c.id, kind: c.entry.kind}], 'dimension ' + c.name));
+  if (reconstruction.length) return reconstruction;
+  const {tier, issues} = derivedShapeTier(cited.map(c => c.entry.kind));
+  if (issues.length) return issues;
+  return tier === component.shapeTier ? [] : ['shapeTier ' + component.shapeTier + ' differs from ' + tier + ', the lowest tier its dimension sources give; state shapeTier ' + tier];
+}
+
 // Run the five component gates and, when all pass, write release.json and mark the version released.
 export async function releaseComponent({libraryRoot, storeRoot}, ref) {
   const loaded = await editableComponent(libraryRoot, ref);
   const gate = (id, issues) => ({id, status: issues.length ? 'fail' : 'pass', issues});
-  const schema = [...validateComponent(loaded.component, parseRef(ref)), ...scanMatingSource(loaded.matingSource)];
+  // Under the evidence rules mating.mjs is also linted for literals (spec §7.2).
+  const evidence = evidenceRulesApply(loaded.component.version);
+  const schema = [...validateComponent(loaded.component, parseRef(ref)), ...scanMatingSource(loaded.matingSource), ...(evidence ? literalIssues(loaded.matingSource) : [])];
   if (loaded.component.status !== 'candidate') schema.push('status is ' + loaded.component.status + '; set it to candidate when the version is ready for release');
   const golden = await goldenTest(loaded);
   const renders = await goldenRenderIssues(loaded);
   const sources = await librarySources({libraryRoot, storeRoot}, [...componentSources(loaded.component)]);
-  const gates = [gate('schema', schema), gate('golden', golden.issues), gate('renders', renders.issues), gate('judgments', await judgmentIssues(loaded, renders.files)), gate('sources', sources.issues)];
+  const sourceIssues = [...sources.issues, ...(evidence ? dimensionSourceIssues(loaded.component, sources.entries) : [])];
+  const gates = [gate('schema', schema), gate('golden', golden.issues), gate('renders', renders.issues), gate('judgments', await judgmentIssues(loaded, renders.files)), gate('sources', sourceIssues)];
   if (gates.some(g => g.status === 'fail')) return {released: false, component: ref, gates, issues: gates.flatMap(g => g.issues)};
   await save(path.join(loaded.dir, 'component.json'), {...loaded.component, status: 'released'});
   const files = {};

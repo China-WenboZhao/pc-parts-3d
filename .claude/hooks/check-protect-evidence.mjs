@@ -213,4 +213,13 @@ test('A tiered job\'s measurements/placements.json is written only by placement_
  assert.equal(bashInRepo('cat jobs/motherboard/synthetic-tiered/measurements/placements.json'),false);
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(legacyJob,'measurements','placements.json'),content:'{}'}}).block,false);
 });
+test('A tiered job\'s measurements/dimensions/*.json are written only by photo_measure, and never change',()=>{
+ const target=path.join(tieredJob,'measurements','dimensions','sata-housing-length.json');
+ assert.match(decide({tool_name:'Write',tool_input:{file_path:target,content:'{}'}}).reason,/written only by photo_measure, and never changes/);
+ assert.equal(inRepo('Edit',{file_path:'jobs/motherboard/synthetic-tiered/measurements/dimensions/sata-housing-length.json',old_string:'a',new_string:'b'}),true);
+ assert.match(decide({tool_name:'Bash',tool_input:{command:'echo {} > jobs/motherboard/synthetic-tiered/measurements/dimensions/sata-housing-length.json'},cwd:repo}).reason,/Use photo_measure instead/);
+ assert.equal(bashInRepo('cat jobs/motherboard/synthetic-tiered/measurements/dimensions/sata-housing-length.json'),false);
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(tieredJob,'measurements','dimensions','notes.md'),content:'x'}}).block,false);
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(legacyJob,'measurements','dimensions','sata-housing-length.json'),content:'{}'}}).block,false);
+});
 console.log(passed+' evidence-protection hook tests passed');

@@ -195,6 +195,52 @@ export function build() {
   }
 };
 
+// A SYNTHETIC header under the evidence rules (spec §7): version 2.0.0, every length in the dimension table with its
+// raw reading and source, mating.mjs reading them from dims and writing only the literals 0, 1, 2 and 0.5, and the
+// frame origin at the housing centre on the board top.
+export const EVIDENCE_COMPONENTS = {
+  'ruled-header@2.0.0': {
+    component: {
+      id: 'ruled-header', version: '2.0.0', status: 'candidate', family: 'synthetic-ruled-header', matingRole: 'board_header', gender: 'male_pin', pinoutRequired: false,
+      params: {cols: {type: 'integer', min: 1, max: 8}},
+      golden: {params: [{cols: 4}]},
+      keying: null,
+      dimensions: {
+        pitch: {valueMm: 2.54, raw: {value: 0.1, unit: 'in', locator: 'SYNTHETIC sheet 1, pitch'}, sourceId: lib},
+        pinLength: {valueMm: 6.096, raw: {value: 0.24, unit: 'in', locator: 'SYNTHETIC sheet 1, pin length'}, sourceId: lib},
+        pinWidth: {valueMm: 0.635, raw: {value: 0.025, unit: 'in', locator: 'SYNTHETIC sheet 1, pin width'}, sourceId: lib},
+        housingHeight: {valueMm: 2.5, raw: {value: 2.5, unit: 'mm', locator: 'SYNTHETIC sheet 1, housing height'}, sourceId: lib}
+      },
+      variantObserved: {sourceId: lib, locator: 'SYNTHETIC sheet 1, view A', description: 'SYNTHETIC straight single-row header'},
+      frame: {origin: 'housing centre on the board top', insertionAxis: [0, 1, 0]},
+      supplierParts: [], mates: [], shapeTier: 'T2'
+    },
+    mating: `import {box, mesh, group} from '../../../kernel/geometry.mjs';
+import {hexMaterial} from '../../../kernel/profile.mjs';
+// SYNTHETIC test component: every length comes from dims, the component.json dimension table.
+const pinMaterial = hexMaterial('synthetic-pin', '#d9a633', 1, 0.5);
+const housingMaterial = hexMaterial('synthetic-housing', '#111214');
+
+export function expected({cols}, dims) {
+  const {pitch, pinLength} = dims;
+  const first = -(cols - 1) * pitch / 2;
+  const positions = [];
+  for (let p = 1; p <= cols; p++) positions.push({position: p, mm: [first + (p - 1) * pitch, pinLength / 2, 0]});
+  return {positions, populated: cols, rows: 1, cols, missing: [], numbering: 'column_major', pitchMm: {row: pitch, col: pitch}, pin1Mm: [first, pinLength / 2, 0],
+    outlineMm: {min: [first - pitch / 2, 0, -pitch / 2], max: [first + (cols - 0.5) * pitch, pinLength, pitch / 2]}};
+}
+
+export function build(params, dims) {
+  const e = expected(params, dims), {pitch, pinLength, pinWidth, housingHeight} = dims;
+  const centre = (e.outlineMm.min[0] + e.outlineMm.max[0]) / 2;
+  const housing = mesh('housing', box([params.cols * pitch, housingHeight, pitch], [centre, housingHeight / 2, 0]), housingMaterial);
+  const pins = e.positions.map(p => mesh('pin' + p.position, box([pinWidth, pinLength, pinWidth], p.mm), pinMaterial, {featureType: 'contact', contactPosition: p.position}));
+  return {object3d: group('ruled-header', [housing, ...pins]), contacts: e.positions.map(p => p.position), frame: {positionMm: [0, 0, 0], quaternion: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2]}, keepOut: []};
+}
+`
+  }
+};
+
 export async function writeComponent(libraryRoot, ref, {component, mating}) {
   const [id, version] = ref.split('@');
   const dir = path.join(libraryRoot, 'components', id, version);

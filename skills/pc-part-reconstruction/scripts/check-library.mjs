@@ -9,8 +9,9 @@ import {fileURLToPath} from 'node:url';
 import {hash} from './job-files.mjs';
 import {openStore} from './store.mjs';
 import {repoRoot, resolveRoots} from './roots.mjs';
-import {parseRef, canonicalJson, componentDigest, componentSources, validateParams, paramCombos, validateComponent, scanMatingSource, validateExpected, loadComponent, resolveComponent, goldenTest, statedKeying, MAX_PARAM_COMBOS, releaseRecordIssues, componentLandmarks} from './library.mjs';
-import {FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, LANDMARK_COMPONENTS, createLibrary, writeComponent} from './test-library-fixture.mjs';
+import {importLibrarySource} from './sources.mjs';
+import {parseRef, canonicalJson, componentDigest, componentSources, validateParams, paramCombos, validateComponent, scanMatingSource, validateExpected, loadComponent, resolveComponent, goldenTest, statedKeying, MAX_PARAM_COMBOS, releaseRecordIssues, componentLandmarks, literalIssues} from './library.mjs';
+import {FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, LANDMARK_COMPONENTS, EVIDENCE_COMPONENTS, createLibrary, writeComponent} from './test-library-fixture.mjs';
 import {THREE} from '../../../library/kernel/geometry.mjs';
 import {renderGolden, effectiveVerdict, releaseComponent, deprecateComponent, libraryImpact, recordComponentVerdict, JUDGMENTS} from './library.mjs';
 import {approveComponent, releaseFixtures, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
@@ -710,6 +711,128 @@ await test('Landmarks are derived from the gaps in expected(), and declared land
   assert.equal(result.status, 'fail');
   assert.ok(result.issues.includes('fan-header@1.0.0 {}: landmark notch is declared twice'), result.issues.join('; '));
   assert.deepEqual(componentLandmarks(await declare("  throw Error('SYNTHETIC landmark failure');"), {}), {landmarks: [], issues: ['landmarks() failed: SYNTHETIC landmark failure']});
+});
+
+await test('Components from 2.0.0 carry a sourced dimension table, the observed variant and parameters in millimetres; earlier versions may not use them', async () => {
+  const ruled = () => structuredClone(EVIDENCE_COMPONENTS['ruled-header@2.0.0'].component);
+  const where = {id: 'ruled-header', version: '2.0.0'};
+  assert.deepEqual(validateComponent(ruled(), where), []);
+  const bad = ruled();
+  // The raw reading of 0.11 in is 2.794 mm, not 2.54.
+  bad.dimensions.pitch.raw.value = 0.11;
+  // The M1 form of a dimension, a missing raw reading, a name mating.mjs cannot read as dims.<name>, a bare source.
+  bad.dimensions.pinLength = {value: 6.096, toleranceMm: 0.01, tier: 'T2', source: 'lib:synthetic-header-drawing'};
+  delete bad.dimensions.pinWidth.raw;
+  bad.dimensions['housing-height'] = bad.dimensions.housingHeight;
+  delete bad.dimensions.housingHeight;
+  bad.dimensions.keyWidth = {valueMm: 1.2, raw: {value: 1.2, unit: 'mm', locator: 'SYNTHETIC sheet 1, key'}, sourceId: 'synthetic-header-drawing'};
+  delete bad.variantObserved.description;
+  bad.params.pitchPx = {enum: [5, 10]};
+  bad.params.offset = {enum: [1.27, 2.54]};
+  bad.params.offsetMm = {enum: [1.27, 2.54]};
+  assert.deepEqual(validateComponent(bad, where), [
+    'dimension pitch: Check raw units/value and source locator',
+    'dimension pinLength needs valueMm > 0, raw {value, unit, locator} and a lib: sourceId',
+    'dimension pinWidth: Verified dimensions require original value/units and locator',
+    'dimension housing-height must be a camelCase name, so mating.mjs can read it as dims.housing-height',
+    'variantObserved needs sourceId, locator and description: the variant the photo shows, which the drawing must be for',
+    'param pitchPx is in photo pixels; parameters carry millimetres, counts or names of dimensions, never photo-grid units',
+    'param offset has fractional values, so it carries millimetres; name it offsetMm',
+    'Component source synthetic-header-drawing must be a lib: ID from library/sources/index.json'
+  ]);
+  const empty = ruled();
+  delete empty.dimensions;
+  assert.deepEqual(validateComponent(empty, where), ['a component authored under the evidence rules needs a dimensions table, {<name>: {valueMm, raw: {value, unit, locator}, sourceId}}']);
+  // Decision D2: a version below 2.0.0 keeps the M1 rules and may not use the evidence-rule fields.
+  const early = ruled();
+  early.version = '1.1.0';
+  assert.deepEqual(validateComponent(early, {id: 'ruled-header', version: '1.1.0'}), ['components authored under the evidence rules start at 2.0.0']);
+  assert.deepEqual(validateComponent(fixture('pin-header@1.0.0').component, {id: 'pin-header', version: '1.0.0'}), []);
+});
+
+await test('mating.mjs of a 2.0.0 component reads its lengths from dims and may write only the literals 0, 1, 2 and 0.5', async () => {
+  // Comments, strings and template text are skipped, and so are digits inside names; template ${} expressions are code.
+  assert.deepEqual(literalIssues([
+    '// SYNTHETIC 2.54 in a comment, /* and 3 */',
+    "const a = 'pin 3', b = \"6.1\", c = `row ${dims.pitch * 2} of 4`, pin1Mm = x1;",
+    '/* 2.54',
+    '   5 */ const d = -1 + 0.5 * 2 - .5 + 0x10;',
+    'const e = `${{f: 2.54}.f}`, g = 1e3, h = 1_000;'
+  ].join('\n')), [
+    'mating.mjs line 4 uses the literal 0x10; put the dimension in component.json dimensions with its source',
+    'mating.mjs line 5 uses the literal 2.54; put the dimension in component.json dimensions with its source',
+    'mating.mjs line 5 uses the literal 1e3; put the dimension in component.json dimensions with its source',
+    'mating.mjs line 5 uses the literal 1_000; put the dimension in component.json dimensions with its source'
+  ]);
+  assert.deepEqual(literalIssues(EVIDENCE_COMPONENTS['ruled-header@2.0.0'].mating), []);
+  assert.deepEqual(literalIssues(fixture('pin-header@1.0.0').mating).slice(0, 2), [
+    'mating.mjs line 3 uses the literal 2.54; put the dimension in component.json dimensions with its source',
+    'mating.mjs line 4 uses the literal 0.85; put the dimension in component.json dimensions with its source'
+  ]);
+  // build() and expected() receive the dimension table as dims, and the 2.0.0 header passes the golden test.
+  const {libraryRoot, storeRoot} = await createLibrary();
+  const ref = 'ruled-header@2.0.0', definition = structuredClone(EVIDENCE_COMPONENTS[ref]);
+  await writeComponent(libraryRoot, ref, definition);
+  const loaded = await loadComponent(componentDir(libraryRoot, ref));
+  assert.deepEqual([loaded.mating.expected({cols: 4}).pin1Mm, loaded.mating.expected({cols: 4}).outlineMm.max], [[-3.81, 3.048, 0], [5.08, 6.096, 1.27]]);
+  assert.equal((await golden(libraryRoot, ref)).status, 'pass');
+  // A literal in mating.mjs fails the schema gate of the release; a 1.0.0 component is not linted.
+  const lines = definition.mating.split('\n').length;
+  await writeComponent(libraryRoot, ref, {...definition, mating: definition.mating + 'export const SYNTHETIC_WIDTH = 0.635;\n'});
+  const refused = await releaseComponent({libraryRoot, storeRoot}, ref);
+  assert.deepEqual(refused.gates.find(g => g.id === 'schema').issues, ['mating.mjs line ' + lines + ' uses the literal 0.635; put the dimension in component.json dimensions with its source']);
+  assert.deepEqual((await releaseComponent({libraryRoot, storeRoot}, 'pin-header@1.0.0')).gates.find(g => g.id === 'schema').issues, []);
+});
+
+await test('The shape tier of a 2.0.0 component is the lowest tier of its dimension sources, and no dimension cites a reconstruction', async () => {
+  const roots = resolveRoots(await createLibrary());
+  const {libraryRoot, storeRoot} = roots;
+  const addSource = async (id, kind, title) => {
+    const file = path.join(path.dirname(libraryRoot), id + '.json');
+    await writeFile(file, JSON.stringify({SYNTHETIC: title + ', for software tests; not real hardware'}) + '\n');
+    await importLibrarySource(roots, {id, kind, title, locator: 'distanceMm', license: 'redistributable', path: file});
+  };
+  await addSource('synthetic-pitch-measurement', 'physical_measurement', 'SYNTHETIC pitch measured on a registered photo');
+  await addSource('synthetic-old-model', 'reconstruction', 'SYNTHETIC earlier model');
+  const ref = 'ruled-header@2.0.0', definition = structuredClone(EVIDENCE_COMPONENTS[ref]);
+  const release = async () => {
+    await writeComponent(libraryRoot, ref, definition);
+    await renderGolden({libraryRoot}, ref);
+    await approveComponent(libraryRoot, ref);
+    return releaseComponent({libraryRoot, storeRoot}, ref);
+  };
+  // A pitch measured on a photo is T1, so the stated T2 is refused.
+  definition.component.dimensions.pitch.sourceId = 'lib:synthetic-pitch-measurement';
+  let result = await release();
+  assert.deepEqual(result.gates.map(g => g.id + ':' + g.status), ['schema:pass', 'golden:pass', 'renders:pass', 'judgments:pass', 'sources:fail']);
+  assert.deepEqual(result.issues, ['shapeTier T2 differs from T1, the lowest tier its dimension sources give; state shapeTier T1']);
+  // An earlier model is never evidence for a dimension.
+  definition.component.dimensions.pinLength.sourceId = 'lib:synthetic-old-model';
+  result = await release();
+  assert.deepEqual(result.issues, ['dimension pinLength cites lib:synthetic-old-model, a reconstruction; no earlier model counts as evidence for a position, an orientation or a dimension']);
+  // With the drawing for the pin length and the stated tier T1, the version releases.
+  definition.component.dimensions.pinLength.sourceId = 'lib:synthetic-header-drawing';
+  definition.component.shapeTier = 'T1';
+  result = await release();
+  assert.equal(result.released, true, (result.issues ?? []).join('; '));
+  assert.deepEqual(result.release.sources.map(s => s.id).sort(), ['lib:synthetic-header-drawing', 'lib:synthetic-pitch-measurement']);
+});
+
+await test('The outline of a 2.0.0 component is centred on its frame origin across the insertion axis', async () => {
+  const {libraryRoot} = await createLibrary();
+  const ref = 'ruled-header@2.0.0', definition = structuredClone(EVIDENCE_COMPONENTS[ref]);
+  // Pin 1 at the origin, as the 1.0.0 headers have it, puts the 4-pin housing centre 3.81 mm along +x.
+  definition.mating = definition.mating.replace('const first = -(cols - 1) * pitch / 2;', 'const first = 0;');
+  await writeComponent(libraryRoot, ref, definition);
+  const result = await golden(libraryRoot, ref);
+  assert.deepEqual(result.issues, ['ruled-header@2.0.0 {"cols":4}: outlineMm is centred at [3.81, 0, 0] mm, 3.81 mm off the frame origin (tolerance 0.01 mm); put the origin at the housing centre in the board plane, and at mid-height for a part inserted from the side']);
+  // Inserted from the side along -x, the part is still measured on the top photo, so the x offset counts, and so
+  // does the height: its origin is at mid-height too.
+  definition.component.frame.insertionAxis = [-1, 0, 0];
+  await writeComponent(libraryRoot, ref, definition);
+  assert.deepEqual((await golden(libraryRoot, ref)).issues, ['ruled-header@2.0.0 {"cols":4}: outlineMm is centred at [3.81, 3.048, 0] mm, 4.879 mm off the frame origin (tolerance 0.01 mm); put the origin at the housing centre in the board plane, and at mid-height for a part inserted from the side']);
+  // A 1.0.0 component keeps its pin-1 origin.
+  assert.equal((await golden(libraryRoot, 'pin-header@1.0.0')).status, 'pass');
 });
 
 console.log(passed + ' store and library tests passed; all components and sources are synthetic.');

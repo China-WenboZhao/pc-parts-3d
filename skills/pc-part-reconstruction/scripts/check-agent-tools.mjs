@@ -35,7 +35,7 @@ async function writeGlb(file,g){let j=Buffer.from(JSON.stringify(g));j=Buffer.co
 const defect=job=>({job,interfaceId:'fan',feature:'pinCount',verdict:'defect',note:'Synthetic mismatch between documented and rendered pins',sourceIds:['cad'],artifactFiles:['render.png']});
 const resolve=(job,id)=>({job,findingId:id,note:'Synthetic correction checked in the section artifact',sourceIds:['cad'],artifactFiles:['section.csv']});
 let passed=0;async function test(name,fn){const f=await fixture();await fn(f);passed++;console.log('PASS '+name);}
-await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,30);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
+await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,31);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
 await test('A silent revision-budget increase fails integrity',async({job})=>{
  await executeTool('part_verify',{job});
  const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
@@ -633,5 +633,28 @@ await test('placement_measure maps housing corners through the registration to a
   await assert.rejects(measure({registrationId: 'elsewhere'}), /Registration elsewhere is not in registrations\//);
   await assert.rejects(measure({author: FIXTURE_OBSERVER.observer}), /The author shares id synthetic-observer with the observer stamp in review\/observations\.json/);
   assert.deepEqual(JSON.parse(await readFile(path.join(job, 'measurements/placements.json'), 'utf8')).placements.map(p => [p.id, p.interfaceId]), [['pm-1', 'JHDR1'], ['pm-2', 'FAN1'], ['pm-3', 'MH1'], ['pm-4', 'TILT1']]);
+});
+await test('photo_measure measures one distance on a registered photo once, and a component cites it through library_source_import', async ({job}) => {
+  await writeFile(path.join(job, 'manual.txt'), 'SYNTHETIC board drawing for software tests');
+  await executeTool('source_attach', {job, id: 'manual', kind: 'manufacturer_manual', file: 'manual.txt', locator: 'SYNTHETIC board drawing'});
+  await registerFixturePhoto(job);
+  // The long side of the drawn JHDR1 housing, 26 px at 0.5 mm per px.
+  const measure = extra => executeTool('photo_measure', {job, registrationId: 'top-board', aPx: [45, 27], bPx: [45, 53], name: 'jhdr1-housing-length', note: 'SYNTHETIC JHDR1 housing length between its short ends', ...FIXTURE_AUTHOR, ...extra});
+  const record = await measure({});
+  assert.deepEqual([record.file, record.aMm, record.bMm, record.distanceMm, record.mmPerPx, record.uncertaintyMm, record.target, record.sourceId], ['measurements/dimensions/jhdr1-housing-length.json', [17.5, 8.5], [17.5, 21.5], 13, 0.5, 0.7071, 'top', 'top']);
+  assert.equal(record.registrationSha256, hash(await readFile(path.join(job, 'registrations/top-board.json'))));
+  assert.deepEqual(record.author, {type: 'agent', id: 'synthetic-author', session: 'synthetic-author-1', role: 'author'});
+  const {file, ...written} = record;
+  assert.deepEqual(JSON.parse(await readFile(path.join(job, file), 'utf8')), written);
+  await assert.rejects(measure({}), /measurements\/dimensions\/jhdr1-housing-length\.json already exists; a measurement never changes, so measure again under a new name/);
+  await assert.rejects(measure({name: 'JHDR1 length'}), /name must be lowercase letters, digits and dashes/);
+  await assert.rejects(measure({name: 'same-point', bPx: [45, 27]}), /aPx and bPx are the same point; mark the two ends of the distance/);
+  await assert.rejects(measure({name: 'outside', bPx: [45, 400]}), /bPx \[45, 400\] lies outside the 260 x 220 px photo/);
+  await assert.rejects(measure({name: 'unregistered', registrationId: 'elsewhere'}), /Registration elsewhere is not in registrations\//);
+  await assert.rejects(measure({name: 'observed', author: FIXTURE_OBSERVER.observer}), /The author shares id synthetic-observer with the observer stamp in review\/observations\.json/);
+  // A component dimension cites the record as a library source of kind physical_measurement.
+  const roots = resolveRoots(await createLibrary());
+  const entry = await executeTool('library_source_import', {id: 'synthetic-jhdr1-housing-length', kind: 'physical_measurement', title: 'SYNTHETIC JHDR1 housing length measured on top-board', locator: 'distanceMm', license: 'redistributable', path: path.join(job, file)}, {roots});
+  assert.deepEqual([entry.id, entry.kind, entry.sha256], ['lib:synthetic-jhdr1-housing-length', 'physical_measurement', hash(await readFile(path.join(job, file)))]);
 });
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

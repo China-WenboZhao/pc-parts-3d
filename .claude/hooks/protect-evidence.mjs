@@ -137,7 +137,8 @@ const releasedReason=refs=>refs.join(', ')+(refs.length>1?' are':' is')+' releas
 
 // A tiered job's tool-written files, by their path inside the job, and the one tool that writes each: part_review
 // writes review.json, part_render review/renders.json, photo_observe review/observations.json, photo_register
-// registrations/<id>.json and placement_measure measurements/placements.json. The job is tiered when the
+// registrations/<id>.json, placement_measure measurements/placements.json and photo_measure
+// measurements/dimensions/<name>.json. The job is tiered when the
 // workflow.json of the directory holding that path says target "tiered"; that target and files.review, which the
 // audit requires to be review.json, cannot be changed by hand (workflowDecision). The files of other jobs stay
 // hand-editable. A person can still change these files outside Claude Code.
@@ -147,6 +148,7 @@ const tieredToolFiles=[
  [/^review\/observations\.json$/i,'photo_observe','review/observations.json in a tiered job is written only by photo_observe. Record the observation with photo_observe, or ask the user to change it by hand.'],
  [/^registrations\/[^/]+\.json$/i,'photo_register','A registration in a tiered job is written only by photo_register, and never changes. Register the photo again under a new id with photo_register, or ask the user to change it by hand.'],
  [/^measurements\/placements\.json$/i,'placement_measure','measurements/placements.json in a tiered job is written only by placement_measure. Measure the housing again with placement_measure, or ask the user to change it by hand.'],
+ [/^measurements\/dimensions\/[^/]+\.json$/i,'photo_measure','A dimension measurement in a tiered job is written only by photo_measure, and never changes. Measure again under a new name with photo_measure, or ask the user to change it by hand.'],
 ];
 function tieredVerdictTool(file,cwd){
  const parts=path.resolve(cwd,String(file).replace(/["']/g,'')).split(/[\/\\]/);

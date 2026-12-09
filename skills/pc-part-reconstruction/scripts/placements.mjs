@@ -95,6 +95,47 @@ export async function placementMeasure(root, {interfaceId, registrationId, corne
   });
 }
 
+// Photo measurement (spec §7.3): one distance between two points of a registered photo, each read off a photo_crop
+// crop. Each end carries the marking uncertainty combined with the registration RMS, so the distance carries √2 times
+// that. A component cites the record after library_source_import as kind physical_measurement, at T1.
+export const DIMENSIONS_DIR = 'measurements/dimensions';
+const MEASUREMENT_NAME = /^[a-z0-9][a-z0-9-]*$/;
+
+// photo_measure: write measurements/dimensions/<name>.json once; a measurement never changes.
+export async function photoMeasure(root, {registrationId, aPx, bPx, name, note, author, session}) {
+  if (typeof name !== 'string' || !MEASUREMENT_NAME.test(name)) throw Error('name must be lowercase letters, digits and dashes, such as sata-housing-length');
+  if (typeof note !== 'string' || !note.trim()) throw Error('note must say what was measured');
+  const stamp = stampOf({agent: author, session}, 'author');
+  const stampProblems = stampIssues(stamp, 'author');
+  if (stampProblems.length) throw Error(stampProblems.join('; '));
+  const state = await json(await confined(root, 'workflow.json'));
+  const {registration, sha256} = await readRegistration(root, registrationId, state);
+  const {width, height} = registration.image;
+  for (const [label, [x, y]] of [['aPx', aPx], ['bPx', bPx]]) if (!(x >= 0 && y >= 0 && x <= width && y <= height)) throw Error(label + ' [' + x + ', ' + y + '] lies outside the ' + width + ' x ' + height + ' px photo');
+  if (aPx[0] === bPx[0] && aPx[1] === bPx[1]) throw Error('aPx and bPx are the same point; mark the two ends of the distance');
+  const toMm = invertHomography(registration.homography);
+  const [aMm, bMm] = [aPx, bPx].map(p => projectPoint(toMm, p));
+  const scale = mmPerPx(registration.homography, [(aMm[0] + bMm[0]) / 2, (aMm[1] + bMm[1]) / 2]);
+  const rmsPx = registration.crossCheck?.rmsPx ?? 0;
+  const file = DIMENSIONS_DIR + '/' + name + '.json';
+  await mkdir(await confined(root, DIMENSIONS_DIR, false), {recursive: true});
+  return withFileLock(await confined(root, 'measurements/dimensions.lock', false), 'The dimension measurements of ' + root + ' are locked; retry', async () => {
+    const independence = independenceIssues(stamp, await jobStamps(root));
+    if (independence.length) throw Error(independence.join('; '));
+    const present = await confined(root, file).then(() => true, e => (e.code === 'ENOENT' ? false : Promise.reject(e)));
+    if (present) throw Error(file + ' already exists; a measurement never changes, so measure again under a new name');
+    const record = {
+      name, registrationId, registrationSha256: sha256, sourceId: registration.sourceId, sourceSha256: registration.sourceSha256, target: registration.target,
+      aPx, bPx, aMm: aMm.map(v => round(v)), bMm: bMm.map(v => round(v)), distanceMm: round(Math.hypot(bMm[0] - aMm[0], bMm[1] - aMm[1])),
+      uncertaintyMm: round(scale * Math.hypot(MARKING_UNCERTAINTY_PX, rmsPx) * Math.SQRT2), mmPerPx: round(scale, 6), note,
+      method: 'Two ends marked on ' + registration.sourceId + ' and mapped to board mm through registration ' + registrationId + '; the uncertainty is √2 times ' + MARKING_UNCERTAINTY_PX + ' px of marking combined with the registration RMS of ' + rmsPx + ' px, at the mm per px of the midpoint',
+      author: stamp
+    };
+    await save(await confined(root, file, false), record);
+    return {file, ...record};
+  });
+}
+
 // The long axis of a built instance in its own frame, 'x' or 'z', whichever its vertices extend further along. It is
 // read from the instance node of model.glb, so it is the component's footprint whatever part.json now says.
 function footprintAxis(geometry, id) {
