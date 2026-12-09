@@ -14,6 +14,7 @@ import {importJobSource,importLibrarySource} from './sources.mjs';
 import {recordPartVerdict} from './job-review.mjs';
 import {photoCrop} from './photo.mjs';
 import {photoObserve} from './observations.mjs';
+import {photoRegister} from './registration.mjs';
 const str=description=>({type:'string',description,minLength:1});
 const strings=description=>({type:'array',description,items:{type:'string'}});
 const job=str('Directory containing workflow.json; one exact SKU/revision per job');
@@ -22,6 +23,7 @@ const license=str('restricted|redistributable; a source without a license counts
 const localPath=str('Local file to import: absolute, or relative to the current directory');
 const integers=(description,minItems,maxItems)=>({type:'array',description,items:{type:'integer'},minItems,maxItems});
 const numbers=(description,minItems,maxItems)=>({type:'array',description,items:{type:'number'},minItems,maxItems});
+const objects=description=>({type:'array',description,items:{type:'object'}});
 const definitions=[
  ['part_init','Initialize a part job; refuses overwriting existing state',{job,kind:str('motherboard|memory|gpu|fan|cooler|psu|case|cable'),manufacturer:str('Manufacturer'),name:str('Exact model including variant'),revision:str('Exact revision if known'),target:str('dimensioned, visual_reference or tiered; default dimensioned'),generator:str('For target tiered: generator directory under generators/, such as motherboard')},['job','kind','manufacturer','name']],
  ['source_fetch','Download an HTTPS source and save a content-hashed receipt',{job,id:str('Stable source ID'),kind:str('manufacturer_manual|manufacturer_drawing|manufacturer_cad|manufacturer_photo|physical_measurement'),url:str('HTTPS URL'),locator:str('Page, figure or drawing revision'),view:str('For photos: front|rear_io|side'),license},['job','id','kind','url','locator']],
@@ -50,6 +52,7 @@ const definitions=[
  ['library_impact','List jobs whose build-manifest.json pins this component version, and jobs pinning other versions of it',{component},['component']],
  ['photo_crop','Write a gridded crop of a PNG photo receipt to review/crops/: enlarged to at least 480 px, with grid lines every 5, 10, 20 or 50 full-image px and their coordinates along the top and left edges; needs only a pixel box',{job,sourceId:str('PNG manufacturer_photo receipt ID'),boxPx:integers('[x0, y0, x1, y1] in full-image pixels',4,4),scale:{type:'integer',description:'Enlargement factor; default the least that gives 480 px',minimum:1,maximum:64}},['job','sourceId','boxPx']],
  ['photo_observe','Record one blind observation of a PNG photo receipt in review/observations.json: the full-image pixel of a subject read off a photo_crop crop, or hidden with a reason; called by an observer agent given crops only, never part.json, renders or overlays',{job,sourceId:str('PNG manufacturer_photo receipt ID'),subject:str('What was marked: "<interface ID> <landmark id>", such as "TPM missing_contact:14", or one point of a set such as mounting-hole'),imagePx:numbers('[x, y] in continuous full-image pixels',2,2),hidden:str('Instead of imagePx: why the subject cannot be seen'),crop:str('The review/crops/ file it was read from'),observer:str('Observer agent ID'),session:str('Observation session ID')},['job','sourceId','subject','crop','observer','session']],
+ ['photo_register','Fit a photo registration and write it to registrations/<id>.json: at least four points read off photo_crop crops, each with the board position a cited non-reconstruction source gives; accepted only if an independent observer\'s photo_observe check points land within max(2 px, 0.25 mm); called by the author, never the observer',{job,id:str('Registration ID, such as front-top'),sourceId:str('PNG manufacturer_photo receipt ID'),target:str('top|rear'),points:objects('At least four {name, imagePx: [x, y], boardMm: [x, z], sourceId, locator}; the first four, in order around the board, carry the photo texture'),checkPoints:objects('At least two {name, boardMm: [x, z], sourceId, locator}: where the cited source puts the points the observer marked'),checkSubject:str('The photo_observe subject of the check points; default mounting-hole'),author:str('Author agent ID'),session:str('Registration session ID')},['job','id','sourceId','target','points','checkPoints','author','session']],
  ['library_source_import','Copy a local file into the store and add it to library/sources/index.json as a new, permanent library source',{id:str('Library source ID without the lib: prefix'),kind:str('Source category'),title:str('Document title'),locator:str('Edition, page or figure'),license:str('restricted|redistributable'),path:localPath,sha256:str('Expected sha256 of the file'),url:str('Original source URL if known')},['id','kind','title','locator','license','path']]
 ];
 export const toolDefinitions=definitions.map(([name,description,properties,required])=>({name,description,inputSchema:{type:'object',properties,required,additionalProperties:false}}));
@@ -128,6 +131,7 @@ export async function executeTool(name,input,context={}){
  if(name==='source_import')return importJobSource(root,args,roots);
  if(name==='photo_crop')return photoCrop(root,args,roots);
  if(name==='photo_observe')return photoObserve(root,args,roots);
+ if(name==='photo_register')return photoRegister(root,args,roots);
  if(name==='model_revision')return runWorkflow('record-revision',root,args);
  if(name==='part_build')return partBuild(root,roots,args);
  if(name==='part_render')return partRender(root,args);

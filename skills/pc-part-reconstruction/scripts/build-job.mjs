@@ -14,6 +14,7 @@ import {updateWorkflow} from './evidence-ledger.mjs';
 import {receiptBytes} from './sources.mjs';
 import {imageInfo} from './image-info.mjs';
 import {reconstructionIssues} from './policies.mjs';
+import {readRegistration, registrationQuad} from './registration.mjs';
 import {wholePartViews} from './review-vocabulary.mjs';
 
 export const PART_FILE = 'part.json';
@@ -88,13 +89,31 @@ export async function resolveBuild(root, state, roots) {
     if (!(info.width > 0) || !(info.height > 0)) throw Error('View source ' + receipt.id + ' has invalid image dimensions');
     images.set(receipt.id, {bytes, mimeType: 'image/' + info.format, width: info.width, height: info.height});
   }
-  return {generator, part, partSha256: hash(partBytes), sources, components, libraryIssues, images};
+  // A view that cites a photo_register registration takes its fitted quad, which reproduces the fitted homography;
+  // the manifest pins each registration file by sha256.
+  const registrations = [];
+  if (Array.isArray(part?.appearance?.views) && part.appearance.views.some(v => v?.registrationId !== undefined)) {
+    const views = [];
+    for (const view of part.appearance.views) {
+      if (view?.registrationId === undefined) {
+        views.push(view);
+        continue;
+      }
+      if (view.registration !== undefined) throw Error('Appearance view ' + view.id + ' gives both registration and registrationId; cite the registration only');
+      const {registration, sha256} = await readRegistration(root, view.registrationId, state);
+      if (registration.sourceId !== view.source || registration.target !== view.target) throw Error('Appearance view ' + view.id + ' cites registration ' + view.registrationId + ', which registers ' + registration.sourceId + ' onto ' + registration.target + ', not ' + view.source + ' onto ' + view.target);
+      registrations.push({id: view.registrationId, sha256});
+      views.push({...view, registration: registrationQuad(registration)});
+    }
+    part = {...part, appearance: {...part.appearance, views}};
+  }
+  return {generator, part, partSha256: hash(partBytes), sources, components, libraryIssues, images, registrations};
 }
 
 // Run the generator. Returns the output bytes by name, and the resolution they came from.
 export async function generateJob(root, state, roots) {
   const resolved = await resolveBuild(root, state, roots);
-  const files = await resolved.generator.generate({part: resolved.part, partSha256: resolved.partSha256, sources: resolved.sources, components: resolved.components, images: resolved.images});
+  const files = await resolved.generator.generate({part: resolved.part, partSha256: resolved.partSha256, sources: resolved.sources, components: resolved.components, images: resolved.images, registrations: resolved.registrations});
   const names = Object.keys(files ?? {}).sort();
   if (JSON.stringify(names) !== JSON.stringify([...BUILD_OUTPUTS].sort())) throw Error('Generator ' + resolved.generator.generator.id + ' must return exactly ' + BUILD_OUTPUTS.join(', '));
   return {files, resolved};
@@ -251,6 +270,10 @@ export async function buildGates(root, state, roots) {
   const rebuilt = Object.fromEntries(BUILD_OUTPUTS.map(name => [name, hash(files[name])]));
   const rebuild = rebuildIssues({rebuilt, current, manifestOutputs: manifest?.outputs ?? null});
   if (manifest && manifest.part?.sha256 !== resolved.partSha256) rebuild.issues.unshift('part.json changed after the last part_build; run part_build');
+  for (const {id, sha256} of resolved.registrations) {
+    const built = (manifest?.registrations ?? []).find(r => r.id === id);
+    if (built && built.sha256 !== sha256) rebuild.issues.unshift('registrations/' + id + '.json changed after the last part_build; run part_build');
+  }
   const measured = bytes['model.glb'] ? measureInstances({resolved, glb: bytes['model.glb'], asset: parseJson(bytes['asset.json'])}) : {issues: ['model.glb is missing; run part_build'], byInterface: {}};
   if (measured.geometry) {
     const kind = await measureKindRules({resolved, geometry: measured.geometry, roots});

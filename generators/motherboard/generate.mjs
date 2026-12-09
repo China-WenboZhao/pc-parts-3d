@@ -35,9 +35,10 @@ export const SIDE_MATERIALS = {
 for (const m of FEATURE_MATERIALS) if (!(m in SIDE_MATERIALS)) throw Error('generate.mjs: no side material for FEATURE_MATERIALS entry "' + m + '"; add it to SIDE_MATERIALS');
 
 // input: {part, partSha256, sources: job receipts, components: Map ref -> resolved component,
-//         images: Map receipt ID -> {bytes, mimeType, width, height} for every appearance view source}
+//         images: Map receipt ID -> {bytes, mimeType, width, height} for every appearance view source,
+//         registrations: [{id, sha256}] of the photo_register files the views cite}
 // Returns the five output files as bytes, keyed by job-relative name.
-export async function generate({part, partSha256, sources, components, images = new Map()}) {
+export async function generate({part, partSha256, sources, components, images = new Map(), registrations = []}) {
   const issues = validatePart(part, {kind: 'motherboard', sources, components});
   if (issues.length) throw Error('part.json is invalid: ' + issues.join('; '));
   const photo = (target, photoMaterial) => {
@@ -68,6 +69,6 @@ export async function generate({part, partSha256, sources, components, images = 
     'inventory.json': jsonBytes(inventoryJson(part)),
     'model.json': jsonBytes(modelJson({generator, appearance: nodes.map(node => node.name)}))
   };
-  files['build-manifest.json'] = jsonBytes(buildManifest({generator, partSha256, part, sources, components, files}));
+  files['build-manifest.json'] = jsonBytes(buildManifest({generator, partSha256, part, sources, components, files, registrations}));
   return files;
 }

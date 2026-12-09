@@ -194,4 +194,15 @@ test('A tiered job\'s review/observations.json is written only by photo_observe;
  assert.equal(bashInRepo('cat jobs/motherboard/synthetic-tiered/review/observations.json'),false);
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(legacyJob,'review','observations.json'),content:'{}'}}).block,false);
 });
+test('A tiered job\'s registrations/*.json are written only by photo_register; other jobs\' and other paths stay editable',()=>{
+ const target=path.join(tieredJob,'registrations','front-top.json');
+ assert.match(decide({tool_name:'Write',tool_input:{file_path:target,content:'{}'}}).reason,/written only by photo_register, and never changes/);
+ assert.equal(decide({tool_name:'Edit',tool_input:{file_path:target,old_string:'a',new_string:'b'}}).block,true);
+ assert.equal(inRepo('Write',{file_path:'jobs/motherboard/synthetic-tiered/registrations/front-top.json',content:'{}'}),true);
+ assert.equal(bashInRepo('rm jobs/motherboard/synthetic-tiered/registrations/front-top.json'),true);
+ assert.match(decide({tool_name:'Bash',tool_input:{command:'echo {} > jobs/motherboard/synthetic-tiered/registrations//front-top.json'},cwd:repo}).reason,/Use photo_register instead/);
+ assert.equal(bashInRepo('cat jobs/motherboard/synthetic-tiered/registrations/front-top.json'),false);
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(tieredJob,'registrations','notes.md'),content:'x'}}).block,false);
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(legacyJob,'registrations','front-top.json'),content:'{}'}}).block,false);
+});
 console.log(passed+' evidence-protection hook tests passed');

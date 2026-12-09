@@ -35,7 +35,7 @@ async function writeGlb(file,g){let j=Buffer.from(JSON.stringify(g));j=Buffer.co
 const defect=job=>({job,interfaceId:'fan',feature:'pinCount',verdict:'defect',note:'Synthetic mismatch between documented and rendered pins',sourceIds:['cad'],artifactFiles:['render.png']});
 const resolve=(job,id)=>({job,findingId:id,note:'Synthetic correction checked in the section artifact',sourceIds:['cad'],artifactFiles:['section.csv']});
 let passed=0;async function test(name,fn){const f=await fixture();await fn(f);passed++;console.log('PASS '+name);}
-await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,28);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
+await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,29);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
 await test('A silent revision-budget increase fails integrity',async({job})=>{
  await executeTool('part_verify',{job});
  const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
@@ -572,5 +572,42 @@ await test('photo_observe records blind observations read off photo_crop crops, 
   await assert.rejects(photoObserve(job, {sourceId: 'photo', subject: 'JHDR1 missing_contact:9', imagePx: [96, 37, 1], crop: crop.file, ...observer}, roots), /imagePx must be \[x, y\] in full-image pixels/);
   await assert.rejects(photoObserve(job, {sourceId: 'photo', subject: 'JHDR1 missing_contact:9', imagePx: [96, Number.NaN], crop: crop.file, ...observer}, roots), /imagePx must be \[x, y\] in full-image pixels/);
   assert.deepEqual(await stored(), ['obs-1', 'obs-2']);
+});
+await test('photo_register fits the board corners, accepts the registration only when an independent observer\'s holes land on it, and refuses reconstructions, crossed points and perspective', async ({job}) => {
+  // A SYNTHETIC 80 x 60 mm board photographed at 0.5 mm per px, with four light holes.
+  const holes = [[40, 35], [160, 35], [40, 115], [160, 115]];
+  await writeFile(path.join(job, 'board.png'), drawnPng(200, 150, [{box: [20, 15, 180, 135], color: [40, 90, 60]}, ...holes.map(([x, y]) => ({box: [x - 2, y - 2, x + 2, y + 2], color: [200, 200, 190]}))]));
+  await executeTool('source_attach', {job, id: 'board', kind: 'manufacturer_photo', file: 'board.png', locator: 'SYNTHETIC board photo', view: 'front'});
+  const crop = await executeTool('photo_crop', {job, sourceId: 'board', boxPx: [0, 0, 200, 150]});
+  const observer = {observer: 'synthetic-observer', session: 'synthetic-observe-1'};
+  for (const imagePx of holes) await executeTool('photo_observe', {job, sourceId: 'board', subject: 'mounting-hole', imagePx, crop: crop.file, ...observer});
+  const corner = (name, boardMm, imagePx) => ({name, imagePx, boardMm, sourceId: 'cad', locator: 'SYNTHETIC drawing sheet 1: board outline'});
+  const points = [corner('A', [0, 0], [20, 15]), corner('B', [80, 0], [180, 15]), corner('C', [80, 60], [180, 135]), corner('D', [0, 60], [20, 135])];
+  const hole = (name, boardMm) => ({name, boardMm, sourceId: 'cad', locator: 'SYNTHETIC drawing sheet 1: hole table'});
+  const checkPoints = [hole('H1', [10, 10]), hole('H2', [70, 10]), hole('H3', [10, 50]), hole('H4', [70, 50])];
+  const author = {author: 'synthetic-author', session: 'synthetic-register-1'};
+  const register = extra => executeTool('photo_register', {job, id: 'top-board', sourceId: 'board', target: 'top', points, checkPoints, ...author, ...extra});
+  await assert.rejects(register({author: 'synthetic-observer'}), /The author shares id synthetic-observer with the observer stamp in review\/observations\.json; an author must be a separate agent with its own session/);
+  await assert.rejects(register({checkPoints: [...checkPoints.slice(0, 3), hole('H4', [70, 45])]}), /Registration top-board misses its check points: RMS 5\.0 px, max 10\.0 px at H4 \(limit 2\.0 px\)/);
+  await writeFile(path.join(job, 'old-model.json'), '{"SYNTHETIC": "an earlier model"}');
+  await executeTool('source_attach', {job, id: 'old-model', kind: 'reconstruction', file: 'old-model.json', locator: 'SYNTHETIC earlier model'});
+  await assert.rejects(register({points: [{...points[0], sourceId: 'old-model'}, ...points.slice(1)]}), /Registration top-board cites old-model, a reconstruction; no earlier model counts as evidence/);
+  await assert.rejects(register({points: [{...points[0], sourceId: 'nowhere'}, ...points.slice(1)]}), /Unknown source receipt nowhere/);
+  await assert.rejects(register({points: [{...points[0], locator: ' '}, ...points.slice(1)]}), /points\[0\]: boardMm needs a sourceId and a locator for where the source gives it/);
+  await assert.rejects(register({points: [points[0], points[1], {...points[2], imagePx: points[3].imagePx}, {...points[3], imagePx: points[2].imagePx}]}), /registration points are crossed or mirrored/);
+  await assert.rejects(register({points: [points[0], points[1], {...points[2], imagePx: [190, 145]}, points[3]]}), /Registration top-board needs perspective: linear interpolation across its points is off by 7\.3 px \(limit 1 px\); register a rectified or orthographic photo/);
+  await assert.rejects(register({points: points.slice(0, 3)}), /Registration top-board needs at least four points/);
+  await assert.rejects(register({checkSubject: 'shield-corner'}), /Registration top-board has no shield-corner observations of board; an observer marks them with photo_observe first/);
+  await assert.rejects(register({checkPoints: [hole('H1', [10, 10]), hole('H1b', [10.5, 10])]}), /Registration top-board matches obs-1 to both H1 and H1b; each check point needs its own observation/);
+  const registration = await register({});
+  assert.deepEqual([registration.status, registration.mmPerPx, registration.interpolationErrorPx, registration.crossCheck.rmsPx, registration.crossCheck.maxPx, registration.crossCheck.limitPx], ['accepted', 0.5, 0, 0, 0, 2]);
+  assert.deepEqual(registration.crossCheck.points.map(p => [p.name, p.observationId]), [['H1', 'obs-1'], ['H2', 'obs-2'], ['H3', 'obs-3'], ['H4', 'obs-4']]);
+  assert.deepEqual(registration.crossCheck.observers, [{type: 'agent', id: 'synthetic-observer', session: 'synthetic-observe-1', role: 'observer'}]);
+  assert.deepEqual(registration.author, {type: 'agent', id: 'synthetic-author', session: 'synthetic-register-1', role: 'author'});
+  assert.equal(registration.sourceSha256, hash(await readFile(path.join(job, 'board.png'))));
+  assert.deepEqual(JSON.parse(await readFile(path.join(job, 'registrations/top-board.json'), 'utf8')), registration);
+  await assert.rejects(register({}), /Registration top-board already exists; registrations never change, so register under a new id/);
+  // Once the job has an author, that agent can no longer observe.
+  await assert.rejects(executeTool('photo_observe', {job, sourceId: 'board', subject: 'mounting-hole', imagePx: [40, 35], crop: crop.file, observer: 'synthetic-author', session: 'synthetic-observe-2'}), /The observer shares id synthetic-author with the author stamp in registrations\/top-board\.json/);
 });
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

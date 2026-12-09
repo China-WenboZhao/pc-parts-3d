@@ -136,14 +136,16 @@ function shellWritesReleased(command,cwd){
 const releasedReason=refs=>refs.join(', ')+(refs.length>1?' are':' is')+' released; released component versions never change. Copy the version to a new version directory, change that, and release it with component_release.';
 
 // A tiered job's tool-written files, by their path inside the job, and the one tool that writes each: part_review
-// writes review.json, part_render review/renders.json and photo_observe review/observations.json. The job is tiered
-// when the workflow.json of the directory holding that path says target "tiered"; that target and files.review,
-// which the audit requires to be review.json, cannot be changed by hand (workflowDecision). The files of other jobs
-// stay hand-editable. A person can still change these files outside Claude Code.
+// writes review.json, part_render review/renders.json, photo_observe review/observations.json and photo_register
+// registrations/<id>.json. The job is tiered when the workflow.json of the directory holding that path says target
+// "tiered"; that target and files.review, which the audit requires to be review.json, cannot be changed by hand
+// (workflowDecision). The files of other jobs stay hand-editable. A person can still change these files outside
+// Claude Code.
 const tieredToolFiles=[
  [/^review\.json$/i,'part_review','review.json in a tiered job is written only by part_review. Record the verdict with part_review, or ask the user to change it by hand.'],
  [/^review\/renders\.json$/i,'part_render','review/renders.json in a tiered job is written only by part_render. Run part_render, or ask the user to change it by hand.'],
  [/^review\/observations\.json$/i,'photo_observe','review/observations.json in a tiered job is written only by photo_observe. Record the observation with photo_observe, or ask the user to change it by hand.'],
+ [/^registrations\/[^/]+\.json$/i,'photo_register','A registration in a tiered job is written only by photo_register, and never changes. Register the photo again under a new id with photo_register, or ask the user to change it by hand.'],
 ];
 function tieredVerdictTool(file,cwd){
  const parts=path.resolve(cwd,String(file).replace(/["']/g,'')).split(/[\/\\]/);
@@ -158,7 +160,7 @@ const verdictReason=tool=>tieredToolFiles.find(([,owner])=>owner===tool)[2];
 // The tools owning the tiered verdict files that a shell command writes: through a redirect, a cp destination, or a
 // write command or a command substitution in a command that names the file. Paths are normalised first (pathWords).
 function shellWritesVerdicts(command,cwd){
- if(!/review/i.test(command))return [];
+ if(!/review|registrations/i.test(command))return [];
  const text=command.replace(harmlessRedirects,' ');
  const named=value=>pathWords(value,cwd).map(file=>tieredVerdictTool(file,cwd)).filter(Boolean);
  const tools=new Set();

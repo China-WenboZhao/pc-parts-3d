@@ -10,7 +10,7 @@ import {JUDGMENTS, componentDigest, renderGolden, releaseComponent, loadComponen
 import {runWorkflow} from './workflow.mjs';
 import {partRender} from './build-job.mjs';
 import {executeTool} from './agent-tools.mjs';
-import {syntheticPng} from './test-fidelity-fixture.mjs';
+import {syntheticPng, drawnPng} from './test-fidelity-fixture.mjs';
 
 export const SYNTHETIC_SOURCE = {id: 'synthetic-header-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC header drawing (test fixture, not real hardware)', locator: 'Synthetic sheet 1', license: 'redistributable'};
 const lib = 'lib:' + SYNTHETIC_SOURCE.id;
@@ -300,6 +300,37 @@ export async function createBuildJob(roots, {part = syntheticPart()} = {}) {
   }
   await writeFile(path.join(job, 'part.json'), JSON.stringify(part, null, 2) + '\n');
   return job;
+}
+
+// A SYNTHETIC top photo of the syntheticPart() board at 0.5 mm per px: the 120 x 100 mm board from (10, 10) to
+// (250, 210) px, board x to the right and z down, with the housings and holes drawn where syntheticPart() places them.
+// Each box is [x0, y0, x1, y1] in px, x1 and y1 exclusive.
+export const SYNTHETIC_TOP = {
+  width: 260, height: 220,
+  boxes: {board: [10, 10, 250, 210], JHDR1: [45, 27, 55, 53], FAN1: [120, 44, 140, 56], MH1: [17, 17, 23, 23], MH2: [237, 197, 243, 203]},
+  colors: {board: [40, 90, 60], JHDR1: [30, 30, 34], FAN1: [235, 235, 225], MH1: [200, 200, 190], MH2: [200, 200, 190]}
+};
+export const syntheticTopPhoto = () => drawnPng(SYNTHETIC_TOP.width, SYNTHETIC_TOP.height, Object.entries(SYNTHETIC_TOP.boxes).map(([name, box]) => ({box, color: SYNTHETIC_TOP.colors[name]})));
+export const FIXTURE_OBSERVER = {observer: 'synthetic-observer', session: 'synthetic-observe-1'};
+export const FIXTURE_AUTHOR = {author: 'synthetic-author', session: 'synthetic-author-1'};
+
+// Register the SYNTHETIC top photo of a build job through the tools, the way the workflow does: attach it as the
+// receipt 'top', crop it, mark the two mounting holes as the observer, then register the four board corners as the
+// author, with the holes as check points. Both cite the synthetic board drawing, the receipt 'manual'.
+export async function registerFixturePhoto(job, {roots, id = 'top-board'} = {}) {
+  const call = (tool, args) => executeTool(tool, {job, ...args}, {roots});
+  await mkdir(path.join(job, 'references'), {recursive: true});
+  await writeFile(path.join(job, 'references', 'synthetic-top.png'), syntheticTopPhoto());
+  await call('source_attach', {id: 'top', kind: 'manufacturer_photo', file: 'references/synthetic-top.png', locator: 'SYNTHETIC top photo, 0.5 mm per px', view: 'front'});
+  const crop = await call('photo_crop', {sourceId: 'top', boxPx: [0, 0, SYNTHETIC_TOP.width, SYNTHETIC_TOP.height]});
+  for (const imagePx of [[20, 20], [240, 200]]) await call('photo_observe', {sourceId: 'top', subject: 'mounting-hole', imagePx, crop: crop.file, ...FIXTURE_OBSERVER});
+  const drawing = (name, boardMm, what) => ({name, boardMm, sourceId: 'manual', locator: 'SYNTHETIC board drawing p.2: ' + what});
+  const corner = (name, boardMm, imagePx) => ({...drawing(name, boardMm, 'board outline'), imagePx});
+  return call('photo_register', {
+    id, sourceId: 'top', target: 'top', ...FIXTURE_AUTHOR,
+    points: [corner('A', [0, 0], [10, 10]), corner('B', [120, 0], [250, 10]), corner('C', [120, 100], [250, 210]), corner('D', [0, 100], [10, 210])],
+    checkPoints: [drawing('MH1', [5, 5], 'mounting holes'), drawing('MH2', [115, 95], 'mounting holes')]
+  });
 }
 
 // Replace the JSON chunk of a GLB and keep its BIN chunk, for tamper tests.

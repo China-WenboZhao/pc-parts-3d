@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {validateAsset} from './asset-contract.mjs';
 import {contactEvidence} from './model-evidence.mjs';
 import {readGeometry, bounds, readGlb, readAccessor} from './glb-reader.mjs';
-import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, syntheticAppearance, syntheticImages, releaseFixtures, createBuildJob, rewriteGlb, writeComponent, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
+import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, syntheticAppearance, syntheticImages, releaseFixtures, createBuildJob, rewriteGlb, writeComponent, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER, registerFixturePhoto} from './test-library-fixture.mjs';
 import {validatePart} from '../../../generators/shared/part.mjs';
 import {placementQuaternion} from '../../../generators/shared/assemble.mjs';
 import {generate, generator, SIDE_MATERIALS} from '../../../generators/motherboard/generate.mjs';
@@ -28,6 +28,7 @@ import {placementMatrix} from './measured-checks.mjs';
 import {fromTRS, quatFromAxisAngle, quatMultiply} from './transform.mjs';
 import {executeTool} from './agent-tools.mjs';
 import {hash} from './job-files.mjs';
+import {registrationQuad} from './registration.mjs';
 import {imageInfo} from './image-info.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
 import {audit, runWorkflow} from './workflow.mjs';
@@ -1292,6 +1293,38 @@ await test('A position citing a reconstruction is a measured issue, and its plac
   assert.equal(issuesOf(gates, 'measured'), 'FAN1 position cites old-model, a reconstruction; no earlier model counts as evidence for a position, an orientation or a dimension');
   assert.deepEqual(gates.measured.FAN1, {contacts: 'pass', frames: 'pass', placement: 'fail'});
   assert.equal(gates.measured.JHDR1.placement, undefined);
+});
+
+await test('An appearance view may cite a photo_register registration: the build takes its fitted quad and pins the file in the manifest', async () => {
+  const job = await createBuildJob(released);
+  const registration = await registerFixturePhoto(job, {roots: released});
+  const writePart = views => writeFile(path.join(job, 'part.json'), JSON.stringify({...syntheticPart(), appearance: {views}}, null, 2) + '\n');
+  const view = {id: 'top-photo', source: 'top', target: 'top', method: 'SYNTHETIC: photo_register top-board', registrationId: 'top-board'};
+  await writePart([view]);
+  assert.equal((await runBuild(job, 'SYNTHETIC registered top photo')).built, true);
+  const manifest = () => readFile(path.join(job, 'build-manifest.json'), 'utf8').then(JSON.parse);
+  const registrationFile = path.join(job, 'registrations', 'top-board.json');
+  assert.deepEqual((await manifest()).registrations, [{id: 'top-board', sha256: hash(await readFile(registrationFile))}]);
+  // The same quad given inline builds the same model.glb, and a manifest with no registrations key.
+  const glb = hash(await readFile(path.join(job, 'model.glb')));
+  const {registrationId, ...inline} = view;
+  await writePart([{...inline, registration: registrationQuad(registration)}]);
+  await runBuild(job, 'SYNTHETIC inline quad');
+  assert.equal(hash(await readFile(path.join(job, 'model.glb'))), glb);
+  assert.equal('registrations' in await manifest(), false);
+  for (const [views, pattern] of [
+    [[{...view, source: 'front'}], /Appearance view top-photo cites registration top-board, which registers top onto top, not front onto top/],
+    [[{...view, registrationId: 'elsewhere'}], /Registration elsewhere is not in registrations\/; register the photo with photo_register/],
+    [[{...view, registration: registrationQuad(registration)}], /Appearance view top-photo gives both registration and registrationId; cite the registration only/]
+  ]) {
+    await writePart(views);
+    await assert.rejects(runBuild(job, 'SYNTHETIC refused view'), pattern);
+  }
+  // A registration file changed after part_build: the rebuild gate names it.
+  await writePart([view]);
+  await runBuild(job, 'SYNTHETIC registered again');
+  await writeFile(registrationFile, JSON.stringify({...JSON.parse(await readFile(registrationFile, 'utf8')), note: 'SYNTHETIC hand edit'}, null, 2) + '\n');
+  assert.match(issuesOf(await gatesOf(job), 'rebuild'), /registrations\/top-board\.json changed after the last part_build; run part_build/);
 });
 
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

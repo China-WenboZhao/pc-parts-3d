@@ -15,6 +15,8 @@ import {imageInfo} from './image-info.mjs';
 import {deflateSync} from 'node:zlib';
 import {decodePng as decodePhoto, gridStep, gridLines, griddedCrop, LABEL_MARGIN} from './photo.mjs';
 import {hash} from './job-files.mjs';
+import {homography, projectPoint} from '../../../generators/shared/appearance.mjs';
+import {fitHomography, mmPerPx, quadInterpolationError, crossCheck} from './registration.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -422,6 +424,33 @@ await test('A gridded crop shows 8 to 30 grid lines every 5, 10, 20 or 50 px, wi
   assert.ok(ink > 20, 'the top ruler labels column 25');
   const again = griddedCrop(photo, [10, 5, 55, 40], 5, 11);
   assert.equal(hash(encodePng(again.width, again.height, again.rgb)), hash(encodePng(crop.width, crop.height, crop.rgb)));
+});
+
+await test('fitHomography fits four or more point pairs, mmPerPx reads the scale, and crossCheck matches unlabelled observations', async () => {
+  // SYNTHETIC: a 2 px per mm board with a slight perspective, and six points it maps exactly.
+  const truth = homography([[0, 0], [100, 0], [100, 80], [0, 80]], [[10, 20], [212, 18], [214, 182], [8, 180]]);
+  const board = [[0, 0], [100, 0], [100, 80], [0, 80], [30, 40], [70, 10]], image = board.map(p => projectPoint(truth, p));
+  assert.deepEqual(fitHomography(board.slice(0, 4), image.slice(0, 4)), homography(board.slice(0, 4), image.slice(0, 4)));
+  const fitted = fitHomography(board, image);
+  for (const p of [[50, 50], [5, 75], [95, 5]]) assert.ok(Math.hypot(...projectPoint(fitted, p).map((v, k) => v - projectPoint(truth, p)[k])) < 1e-6, 'six exact pairs give the same homography');
+  assert.throws(() => fitHomography(board.slice(0, 3), image.slice(0, 3)), /registration needs at least four point pairs/);
+  // A pure scale of 2 px per mm is 0.5 mm per px, and interpolates exactly.
+  const affine = homography([[0, 0], [100, 0], [100, 80], [0, 80]], [[10, 20], [210, 20], [210, 180], [10, 180]]);
+  assert.ok(Math.abs(mmPerPx(affine, [50, 40]) - 0.5) < 1e-9);
+  assert.ok(quadInterpolationError(affine, [[0, 0], [100, 0], [100, 80], [0, 80]]) < 1e-9);
+  assert.ok(quadInterpolationError(truth, [[0, 0], [100, 0], [100, 80], [0, 80]]) > 0.1, 'perspective shows as interpolation error');
+  // Two check points against three unlabelled observations in any order: each takes its nearest.
+  const checkPoints = [{name: 'P', boardMm: [20, 20]}, {name: 'Q', boardMm: [80, 60]}];
+  const observations = [{id: 'obs-9', imagePx: [171, 141]}, {id: 'obs-3', imagePx: [300, 10]}, {id: 'obs-5', imagePx: [50, 60]}];
+  const passed = crossCheck({h: affine, checkPoints, observations, limitPx: 2});
+  assert.deepEqual(passed.points.map(p => [p.name, p.observationId, p.errorPx]), [['P', 'obs-5', 0], ['Q', 'obs-9', 1.4142]]);
+  assert.deepEqual([passed.rmsPx, passed.maxPx, passed.maxAt, passed.passed], [1, 1.4142, 'Q', true]);
+  assert.equal(crossCheck({h: affine, checkPoints, observations, limitPx: 1.2}).passed, false);
+  assert.equal(crossCheck({h: affine, checkPoints: checkPoints.slice(0, 1), observations, limitPx: 2}).passed, false, 'one check point is not enough');
+  assert.equal(crossCheck({h: affine, checkPoints, observations: [], limitPx: 2}).passed, false);
+  // Controller amendment: two check points may not share one observation.
+  assert.equal(crossCheck({h: affine, checkPoints: [{name: 'P', boardMm: [20, 20]}, {name: 'P2', boardMm: [21, 20]}], observations, limitPx: 2}).passed, false, 'two check points may not share one observation');
+  assert.deepEqual(crossCheck({h: affine, checkPoints, observations, limitPx: 2}).shared, []);
 });
 
 console.log(passed + ' geometry, export, reader and renderer tests passed; all geometry is synthetic.');

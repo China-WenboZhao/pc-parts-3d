@@ -61,7 +61,7 @@ export function assembleInstances({part, components}) {
 export const jsonBytes = value => Buffer.from(JSON.stringify(value, null, 2) + '\n');
 
 // build-manifest.json: generator, part hash, pinned components, cited source hashes and every output hash.
-export function buildManifest({generator, partSha256, part, sources, components, files}) {
+export function buildManifest({generator, partSha256, part, sources, components, files, registrations = []}) {
   const cited = citedSourceIds(part);
   return {
     schemaVersion: '1.0',
@@ -72,6 +72,8 @@ export function buildManifest({generator, partSha256, part, sources, components,
       return {ref, componentSha256: c.componentSha256, matingSha256: c.matingSha256, releaseSha256: c.releaseSha256};
     }),
     sources: sources.filter(s => cited.has(s.id)).map(s => ({id: s.id, sha256: s.sha256})),
+    // Only a build whose views cite photo_register files has this key, so earlier manifests keep their bytes.
+    ...(registrations.length ? {registrations} : {}),
     threeRevision: THREE.REVISION,
     outputs: Object.fromEntries(Object.entries(files).map(([name, bytes]) => [name, sha256(bytes)]))
   };
