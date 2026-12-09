@@ -33,6 +33,14 @@ export function atxHoleCentres({rearEdgeMm, slotEdgeMm}) {
   ]]));
 }
 
+// The ATX hole location nearest a board-frame point [x, z] in mm: {letter, centre, offsetMm}. centres is the
+// atxHoleCentres() result; on a tie the earlier letter wins.
+export function nearestAtxHole(centres, point) {
+  const away = centre => Math.hypot(centre[0] - point[0], centre[1] - point[1]);
+  const [letter, centre] = Object.entries(centres).reduce((a, b) => (away(b[1]) < away(a[1]) ? b : a));
+  return {letter, centre, offsetMm: away(centre)};
+}
+
 // The ATX rule. outline: the measured board body bounds {min, max} in mm. claims: [{id, centreMm: [x, z] | null}],
 // the instances whose position evidence cites the ATX specification, measured at their interface nodes.
 // Returns {issues, verified: [instance IDs], holes: {letter: instance ID}}. A claim is verified when the outline
@@ -47,16 +55,14 @@ export function measureAtx({outline, claims}) {
     }
   }
   const outlinePassed = !issues.length;
-  const centres = Object.entries(atxHoleCentres({rearEdgeMm: outline.min[0], slotEdgeMm: outline.max[2]}));
-  const away = (centre, point) => Math.hypot(centre[0] - point[0], centre[1] - point[1]);
+  const centres = atxHoleCentres({rearEdgeMm: outline.min[0], slotEdgeMm: outline.max[2]});
   const holes = {}, verified = [];
   for (const claim of claims) {
     if (!claim.centreMm) {
       issues.push(claim.id + ' has no interface node to measure');
       continue;
     }
-    const [letter, centre] = centres.reduce((a, b) => (away(b[1], claim.centreMm) < away(a[1], claim.centreMm) ? b : a));
-    const offset = away(centre, claim.centreMm);
+    const {letter, offsetMm: offset} = nearestAtxHole(centres, claim.centreMm);
     if (offset > HOLE_TOLERANCE_MM) issues.push(claim.id + ' is ' + offset.toFixed(4) + ' mm from ATX hole ' + letter + ' (tolerance ' + HOLE_TOLERANCE_MM + ' mm)');
     else if (holes[letter]) issues.push(claim.id + ' and ' + holes[letter] + ' both sit on ATX hole ' + letter);
     else {
