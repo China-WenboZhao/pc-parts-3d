@@ -1228,4 +1228,41 @@ await test('A tiered appearance verdict or detail with a malformed stamp fails t
   assert.match(gate.issues.join('; '), /appearance detail markings: each verdict needs reviewer \{type: human\|agent, id, session\}/);
 });
 
+await test('A kind rule that throws, or a body with no vertices, fails the measured gate instead of throwing', async () => {
+  // SYNTHETIC generator: the motherboard generator with three invented kind rules on the fixture library source.
+  const generatorsRoot = await mkdtemp(path.join(tmpdir(), 'pc-synthetic-generators-'));
+  await mkdir(path.join(generatorsRoot, 'motherboard'));
+  const real = new URL('../../../generators/motherboard/generate.mjs', import.meta.url).href;
+  const rule = (id, applies, measure) => '{id: ' + JSON.stringify(id) + ", source: 'lib:synthetic-header-drawing', scope: 'SYNTHETIC boards', applies: " + applies + ', measure: ' + measure + '}';
+  await writeFile(path.join(generatorsRoot, 'motherboard', 'generate.mjs'), [
+    '// SYNTHETIC test generator: the motherboard generator with kind rules that fail in every way.',
+    'export {generator, generate} from ' + JSON.stringify(real) + ';',
+    'export const kindRules = [',
+    '  ' + rule('synthetic-measure-throws', '() => true', "() => { throw Error('SYNTHETIC measure failure'); }") + ',',
+    '  ' + rule('synthetic-applies-throws', "() => { throw Error('SYNTHETIC applies failure'); }", '() => ({issues: [], verified: []})') + ',',
+    '  ' + rule('synthetic-ok', '() => true', '() => ({issues: [], verified: []})'),
+    '];',
+    ''
+  ].join('\n'));
+  const roots = {...released, generatorsRoot};
+  const job = await builtJob();
+  const measured = async () => (await buildGates(job, await stateOf(job), roots)).gates.find(g => g.id === 'measured');
+  assert.deepEqual((await measured()).issues, ['kind rule synthetic-measure-throws: measure() failed: SYNTHETIC measure failure', 'kind rule synthetic-applies-throws: applies() failed: SYNTHETIC applies failure']);
+  // Strip every mesh from the body subtree: the rules that apply have no outline to measure.
+  await editGlb(job, gltf => {
+    const strip = index => {
+      delete gltf.nodes[index].mesh;
+      for (const child of gltf.nodes[index].children ?? []) strip(child);
+    };
+    strip(gltf.nodes.findIndex(n => n.name === 'body'));
+  });
+  const empty = await measured();
+  assert.equal(empty.status, 'fail');
+  assert.deepEqual(empty.issues.filter(i => /^kind rule/.test(i)), [
+    'kind rule synthetic-measure-throws: model.glb body has no vertices to measure',
+    'kind rule synthetic-applies-throws: applies() failed: SYNTHETIC applies failure',
+    'kind rule synthetic-ok: model.glb body has no vertices to measure'
+  ]);
+});
+
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

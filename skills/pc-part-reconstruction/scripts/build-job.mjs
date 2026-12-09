@@ -155,7 +155,8 @@ function measureInstances({resolved, glb, asset}) {
 // Kind rules, exported by the generator as kindRules (generators/<id>/kind-rules.mjs). A rule runs when it applies to
 // the part, or when the board outline or an instance position cites the rule's standard: a job receipt with the
 // bytes of the rule's library source. Each citing instance is measured at its interface node, and its placement
-// passes only when the rule verifies it. A rule that cannot run fails the measured gate.
+// passes only when the rule verifies it. A rule that cannot run fails the measured gate: an exception thrown by its
+// applies() or measure(), or a body with nothing to measure, is a measured issue, so buildGates never throws.
 async function measureKindRules({resolved, geometry, roots}) {
   const issues = [], placement = {};
   const part = resolved.part;
@@ -167,7 +168,14 @@ async function measureKindRules({resolved, geometry, roots}) {
     const cites = sources => (sources ?? []).some(id => standard.has(id));
     const citing = part.instances.filter(i => cites(i.evidence?.position?.sources));
     const outlineCites = cites(part.body?.outlineMm?.sources);
-    const applies = rule.applies(part);
+    let applies;
+    try {
+      applies = rule.applies(part);
+    } catch (e) {
+      issues.push(where + 'applies() failed: ' + e.message);
+      for (const instance of citing) placement[instance.id] = 'fail';
+      continue;
+    }
     if (!applies && !citing.length && !outlineCites) continue;
     for (const instance of citing) placement[instance.id] = 'fail';
     if (!entry) {
@@ -186,14 +194,22 @@ async function measureKindRules({resolved, geometry, roots}) {
       continue;
     }
     const box = bounds(geometry.subtree(body).flatMap(n => geometry.vertices(n)));
+    if (!box) {
+      issues.push(where + 'model.glb body has no vertices to measure');
+      continue;
+    }
     const outline = {min: box.min.map(v => v * 1000), max: box.max.map(v => v * 1000)};
     const claims = citing.map(instance => {
       const node = geometry.byName.get('interface:' + instance.id);
       return {id: instance.id, centreMm: node ? [node.world[12] * 1000, node.world[14] * 1000] : null};
     });
-    const result = rule.measure({outline, claims});
-    issues.push(...result.issues.map(issue => where + issue));
-    for (const id of result.verified) placement[id] = 'pass';
+    try {
+      const result = rule.measure({outline, claims});
+      issues.push(...result.issues.map(issue => where + issue));
+      for (const id of result.verified) placement[id] = 'pass';
+    } catch (e) {
+      issues.push(where + 'measure() failed: ' + e.message);
+    }
   }
   return {issues, placement};
 }
