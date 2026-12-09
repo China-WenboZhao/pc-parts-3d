@@ -431,4 +431,16 @@ await test('acceptance_record keeps a script report by hash as a verification en
   await assert.rejects(executeTool('acceptance_record', {job, id: 'Synthetic Regression', scriptFile: 'check.mjs', reportFile: 'acceptance.json', sourceIds: ['cad']}), /Acceptance id must be lowercase letters, digits and hyphens/);
   await assert.rejects(executeTool('acceptance_record', {job, id: 'synthetic-regression-3', scriptFile: 'check.mjs', reportFile: 'missing.json', sourceIds: ['cad']}), /Acceptance report missing\.json is missing or not JSON/);
 });
+await test('Every agent tool is named in references/agent-loop.md, and no instruction file names the removed poc ASUS job', async () => {
+  const repo = fileURLToPath(new URL('../../../', import.meta.url));
+  const read = file => readFile(path.join(repo, file), 'utf8');
+  const loop = await read('skills/pc-part-reconstruction/references/agent-loop.md');
+  assert.deepEqual(toolDefinitions.map(t => t.name).filter(name => !new RegExp('\\b' + name + '\\b').test(loop)), []);
+  const references = ['agent-loop', 'workflow', 'asset-contract', 'appearance-and-interfaces', 'connector-semantics', 'assembly'].map(name => 'skills/pc-part-reconstruction/references/' + name + '.md');
+  const stale = [];
+  for (const file of ['AGENTS.md', 'CLAUDE.md', 'PC_ASSET_WORKFLOW.md', 'skills/pc-part-reconstruction/SKILL.md', ...references]) {
+    if ((await read(file)).includes('poc/ASUS_B650E_Max_Gaming_Wifi_W')) stale.push(file);
+  }
+  assert.deepEqual(stale, []);
+});
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

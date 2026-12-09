@@ -26,12 +26,18 @@ A generated (tiered) job holds:
 ~~~text
 job/
   workflow.json                 as above, plus build.generator and requiredTiers
-  part.json                     agent-written identity, body, inventory, pinned instances and evidence
+  part.json                     agent-written identity, body, inventory, appearance, pinned instances and evidence
   model.glb                     written by part_build, with asset.json, inventory.json, model.json and build-manifest.json
   format.json                   validator report named by model.json
-  knowledge.json, review.json   agent-written; review.json holds stamped instance verdicts
+  knowledge.json                agent-written sourced facts
+  review.json                   written by part_review: stamped instance, appearance and detail verdicts
   review/closeups/              part_render close-ups, <interface>-<mode>.png
+  review/views/                 part_render whole-part views, <view>-<mode>.png
+  review/renders.json           part_render index of the current GLB's captures
+  scripts/                      optional job scripts, such as a part.json writer or an acceptance check
 ~~~
+
+Store-backed sources keep their bytes in store/sha256/<first two hex characters>/<sha256>, tracked with git LFS, not in the job.
 
 See [appearance and interface representations](appearance-and-interfaces.md) for mandatory model.layers and review.appearance/socketGeometry fields. These apply to both accuracy targets; missing fidelity reviews fail.
 
@@ -45,7 +51,7 @@ See [appearance and interface representations](appearance-and-interfaces.md) for
 | review.json | Current modelSha256, assetSha256, inventorySha256, knowledgeSha256; renderSha256 mapping each render path to its actual SHA-256; sockets; dimensions |
 | knowledge.json | assetId; facts:[{id,subject,predicate,value,status,sourceIds,locator,conditions}] |
 
-Source receipts contain id, kind, file, url, locator, view, sha256, bytes and retrievedAt. Sources supporting verified claims require current local receipts. Exact manual/CAD plus front/side/rear-I/O views are required for a motherboard unless exact-part CAD supplies the reference. Duplicate image bytes cannot establish different views. Generic supplier drawings do not establish the installed connector identity.
+Source receipts contain id, kind, file, url, locator, view, sha256, bytes, retrievedAt and license (restricted or redistributable; a missing license counts as restricted). A store-backed receipt from source_import has file null and store true, and its bytes are checked in the store. Sources supporting verified claims require current local receipts. Exact manual/CAD plus front/side/rear-I/O views are required for a motherboard unless exact-part CAD supplies the reference. Duplicate image bytes cannot establish different views. Generic supplier drawings do not establish the installed connector identity.
 
 Each socket review contains interfaceId, features, renderFiles and referenceSourceIds. Features: type/contactGender/pinCount/pinLayout/keying/opening/position/orientation, each {status,reason}. Type/position/orientation must pass; connector contact/keying checks must pass. N/A needs a reason and is limited to genuinely inapplicable checks, such as contact fields on a contactless mount. Render real mating faces plus oblique/geometry-only views; hash the saved images.
 
@@ -71,14 +77,14 @@ Run scripts/validate-glb.mjs MODEL.glb REPORT.json [gltf-validator-package-path]
 | Knowledge | Facts belong to this asset and preserve evidence/conditions; positive fit facts need pair assessment |
 | Findings | No unresolved/stale defects or unknowns; history intact and matching its workflow.json anchor; budget raised only through logged extensions; recorded revisions never removed |
 | Library | Tiered: every pinned component version is released and intact, and its cited library sources are intact in the store |
-| Measured | Tiered: contacts sit on their component grid and mating frames match part.json placements, measured from the GLB |
+| Measured | Tiered: contacts sit on their component grid and mating frames match part.json placements, measured from the GLB; the generator's kind rules, such as the ATX rule, verify the outline and the positions that cite a form-factor standard |
 | Rebuild | Tiered: regenerating from part.json and the pinned components reproduces the current outputs; a changed output is an integrity error |
 | Tiers | Tiered: every interface reaches T1 and appearance reaches T0, the release floor; release.json lists interfaces below requiredTiers in tierGap |
 
-For tiered jobs the measurements gate does not apply. The review gate checks stamped type, position and orientation verdicts, appearance is the only fidelity review, and open findings on T2 and T3 checks lower tiers instead of blocking.
+For tiered jobs the measurements gate does not apply. The review gate checks the stamped type, position and orientation verdicts that part_review records, appearance is the only fidelity review, and open findings on T2 and T3 checks lower tiers instead of blocking.
 
 Statuses: ready; needs_work; needs_evidence; needs_review (revision limit or damaged history). Invalid job configuration fails before artifact checks. visual_reference must be an explicitly requested target; its receipt cannot establish assembly readiness. No automatic downgrade is allowed.
 
-Release rechecks current inputs and records their hashes and the ledger head. Consumers must recheck freshness with release_verify. It reports changed inputs and lost ledger history only; a defect or unknown recorded after release does not make it report current:false, so also check part_next's findings gate. Reviews are evidence-backed assertions; scripts cannot authenticate judgments or replace physical metrology. Standalone release is separate from pair compatibility and path/collision verification.
+Release rechecks current inputs and records their hashes, the ledger head and the most restrictive license among the inputs. Consumers must recheck freshness with release_verify. It reports changed inputs and lost ledger history only; a defect or unknown recorded after release does not make it report current:false, so also check part_next's findings gate. Reviews are evidence-backed assertions; scripts cannot authenticate judgments or replace physical metrology. Standalone release is separate from pair compatibility and path/collision verification.
 
 For many jobs, run the classic workflow.mjs batch JOB_LIST.json with an array of job paths relative to that list. It audits jobs independently; the agent performs generation using [the execution loop](agent-loop.md).

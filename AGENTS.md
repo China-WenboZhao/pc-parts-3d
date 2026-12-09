@@ -4,11 +4,11 @@ For PC-part reconstruction, connector review, knowledge or assembly work, read s
 Use Node 20+. From Mega_pc_assistant:
 
     node skills/pc-part-reconstruction/scripts/agent-tools.mjs list
-    node skills/pc-part-reconstruction/scripts/agent-tools.mjs call part_next --job poc/ASUS_B650E_Max_Gaming_Wifi_W
+    node skills/pc-part-reconstruction/scripts/agent-tools.mjs call part_next --job jobs/motherboard/asus-b650e-max-gaming-wifi-w
 
-Resume the requested job, preserve evidence/unknowns, and use the declared job-relative paths. After changed GLBs, record model_revision and run part_verify. Release through the tool. The ASUS job was removed on 2026-12-08 and will be regenerated at the same path through the component library and motherboard generator (docs/superpowers/specs/2026-12-07-component-library-registry-design.md); until then part_next on it reports a missing job. The previous model is in git history (e48523c).
+Resume the requested job, preserve evidence/unknowns, and use the declared job-relative paths. After changed GLBs, record model_revision and run part_verify. Release through the tool. The ASUS job is generated through the component library and the motherboard generator (docs/superpowers/specs/2026-12-07-component-library-registry-design.md). Its earlier hand-built model is in git history (e48523c), and the job's scripts/check-regression.mjs compares the two.
 
-Generated jobs (target tiered) are built from part.json and pinned library components. Write part.json, call part_build, then part_render. Never edit the generated asset.json, inventory.json, model.json, model.glb or build-manifest.json by hand; part_build records model revisions itself. Components live in library/components/<id>/<version>/ and ship only after component_release; a released version never changes. To look at a model, run node viewer/serve.mjs 5181 and open http://127.0.0.1:5181/viewer/?job=<job path>.
+Generated jobs (target tiered) are built from part.json and pinned library components. Write part.json, call part_build, then part_render. Never edit the generated asset.json, inventory.json, model.json, model.glb or build-manifest.json by hand; part_build records model revisions itself. Components live in library/components/<id>/<version>/ and ship only after component_release; a released version never changes. A separate reviewer agent, never the author, records the verdicts: component_review for a component version, part_review for a job. Source files go into the store with source_import for a job receipt and library_source_import for a library source. To look at a model, run node viewer/serve.mjs 5181 and open http://127.0.0.1:5181/viewer/?job=<job path>.
 
 After tool, library or generator changes, run:
 
@@ -22,4 +22,4 @@ After tool, library or generator changes, run:
     node skills/pc-part-reconstruction/scripts/check-build.mjs
     node skills/pc-part-reconstruction/scripts/check-viewer.mjs
 
-In Claude Code, the project hook in .claude/settings.json blocks direct writes to release.json, evidence ledgers, registry review files, the workflow.json ledger anchor and files inside released component versions. Use the tools; raise the revision budget only with budget_extend.
+In Claude Code, the project hook in .claude/settings.json blocks direct writes to release.json, evidence ledgers, registry review files, library component review.json files, library/sources/index.json, the workflow.json ledger anchor and files inside released component versions. Use the tools; raise the revision budget only with budget_extend.

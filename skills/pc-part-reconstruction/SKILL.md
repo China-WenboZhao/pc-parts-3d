@@ -9,17 +9,18 @@ The requested default is a realistic, source-like product appearance plus accura
 
 ## Start and route
 - To execute or resume a job, read [the agent loop](references/agent-loop.md). Claude Code/Codex performs research, modeling and review through ordinary tools; the shared JSON CLI coordinates evidence and checks.
-- For generated (tiered) jobs, part.json, part_build and library components, read [generated jobs](references/agent-loop.md#generated-jobs-and-the-component-library).
+- For generated (tiered) jobs, part.json, part_build, library components, reviews and kind rules, read [generated jobs](references/agent-loop.md#generated-jobs-and-the-component-library).
 - Before generation or visual repair, read [appearance and interface layers](references/appearance-and-interfaces.md). Preserve appearance while refining separately owned mating geometry; both fidelity gates must pass.
 - Before authoring artifacts, read [paths, formats and gates](references/workflow.md) and [the asset contract](references/asset-contract.md).
 - Before creating or checking interfaces, read [connector semantics](references/connector-semantics.md).
 - For fit questions or animation, read [assembly rules](references/assembly.md).
 
-Start with part_next. Inspect a specific failing interface, perform one bounded action, then part_verify. After each changed GLB, record model_revision; extend the budget only with budget_extend and check existing releases with release_verify. Missing evidence requires research or a measurement request; stop speculative generation when the revision budget is exhausted. Save a handoff when independent progress is exhausted. In a generated job, change part.json or pin another component version and call part_build; never edit its outputs or call model_revision.
+Start with part_next. Inspect a specific failing interface, perform one bounded action, then part_verify. After each changed GLB, record model_revision; extend the budget only with budget_extend and check existing releases with release_verify. Missing evidence requires research or a measurement request; stop speculative generation when the revision budget is exhausted. Save a handoff when independent progress is exhausted. In a generated job, change part.json or pin another component version and call part_build; never edit its outputs or call model_revision. A separate reviewer agent records the verdicts with component_review or part_review, never the author and never by hand.
 
 ## Essential constraints
 - Identify exact manufacturer/model/variant/revision. Record unknown revisions. A shared chipset, socket or appearance does not establish identical hardware.
 - Use exact-part CAD/drawings or calibrated measurements for verified geometry. Identify the installed connector supplier part before applying its drawing. Generic standards remain nominal candidates; photo reconstruction remains estimated.
+- Enter form-factor numbers, such as the ATX board size and mounting holes, only from a cited standard in library/sources, through a generator kind rule, never from memory. A placement that cites the standard counts only while the measured gate verifies it.
 - Preserve raw units, locators, datums and tolerances. Author in right-handed millimetres; export GLB in metres. Use one job directory and job-relative artifact paths.
 - Inventory every connector, cable end, card edge, mount and retention feature. Separate housing, mating role, contact gender, populated pins, absent positions, keying, pin 1 and pin functions. CHA_FAN male pins versus female fan-cable contacts, and EPS8 versus PCIe8, are regression cases.
 - Model actual cavities, contacts, keys and latches. Preserve interface/contact IDs through export. Review mating faces, oblique and geometry-only views; a projected photograph cannot establish hidden geometry.

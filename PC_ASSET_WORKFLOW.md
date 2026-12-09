@@ -1,5 +1,5 @@
 # PC-part reconstruction workflow
-A repeatable workflow for Claude Code or Codex: collect evidence, describe interfaces, generate an annotated model, check it, then repair or request missing measurements. The ASUS board is the first regression job.
+A repeatable workflow for Claude Code or Codex: collect evidence, describe interfaces, generate an annotated model, check it, then repair or request missing measurements. The ASUS board, jobs/motherboard/asus-b650e-max-gaming-wifi-w, is the first regression job.
 
 ## Appearance and socket accuracy
 The target is a source-like motherboard, including printed PCB details, component density, material finishes and real connector profiles. Use separate appearance and mating-geometry render groups plus assembly/knowledge data. Preserve appearance during socket repair. A count-correct header still fails if its housing/contact/key shape is wrong. See [the representation and review contract](skills/pc-part-reconstruction/references/appearance-and-interfaces.md). Both appearance and socket_geometry are required gates; overview screenshots and GLB validity cannot substitute for isolated socket inspection.
@@ -21,7 +21,7 @@ Open this project in either coding agent. [AGENTS.md](AGENTS.md) and [CLAUDE.md]
 From Mega_pc_assistant:
 ~~~sh
 node skills/pc-part-reconstruction/scripts/agent-tools.mjs list
-node skills/pc-part-reconstruction/scripts/agent-tools.mjs call part_next --job poc/ASUS_B650E_Max_Gaming_Wifi_W
+node skills/pc-part-reconstruction/scripts/agent-tools.mjs call part_next --job jobs/motherboard/asus-b650e-max-gaming-wifi-w
 ~~~
 
 The tool catalog exposes input schemas. For detailed calls and stopping rules, read [agent execution](skills/pc-part-reconstruction/references/agent-loop.md).
@@ -33,7 +33,7 @@ For a synthetic example, first run `node skills/pc-part-reconstruction/scripts/d
 ## Where files go
 Each part has one job directory. workflow.json declares its artifact paths; model.json declares the GLB and validation-report paths. Stored artifact/source/render paths and tool artifact-file arguments are job-relative. Job directories (job/otherJob) and CLI request files (--input) resolve from the host working directory or an absolute path. Downloaded sources default to references/. Verification results and the evidence ledger live in the job root; save the returned handoff there as workflow-handoff.json. release.json is written only after successful verification.
 
-The ASUS job is being regenerated through the component library; the previous provisional model is in git history (e48523c). See the [folder map and artifact contract](skills/pc-part-reconstruction/references/workflow.md).
+The ASUS job is generated through the component library: part.json, 20 library components and the motherboard generator. Its earlier hand-built model is in git history (e48523c), and the job's scripts/check-regression.mjs compares the two contact by contact. See the [folder map and artifact contract](skills/pc-part-reconstruction/references/workflow.md).
 
 ## What a pass means
 Keep four questions separate: is the file valid, is the modeled interface accurate, is its source evidence sufficient, and does it fit a particular counterpart?
@@ -48,4 +48,4 @@ Use a separate job per exact part/revision. Reuse connector models by identified
 Knowledge facts retain sources and conditions such as DDR generation, support limits and lane sharing. Pair assessment treats mechanical, electrical, firmware and clearance independently. Assembly animation additionally requires verified mating transforms, retention actions and swept clearance; see [assembly rules](skills/pc-part-reconstruction/references/assembly.md).
 
 ## Checks
-Run the nine check scripts listed in [AGENTS.md](AGENTS.md) after changing tools, the library or generators. Current coverage includes 61 tool/persistence, 27 coordinator, 23 connector/evidence, 31 hook, 31 store/library, 15 geometry, 14 tier, 33 build and 10 viewer cases. Synthetic fixtures test software decisions; they do not certify real hardware.
+Run the nine check scripts listed in [AGENTS.md](AGENTS.md) after changing tools, the library or generators. Current coverage includes 70 tool/persistence, 27 coordinator, 24 connector/evidence, 36 hook, 41 store/library, 18 geometry, 16 tier, 56 build and 10 viewer cases. Synthetic fixtures test software decisions; they do not certify real hardware.
