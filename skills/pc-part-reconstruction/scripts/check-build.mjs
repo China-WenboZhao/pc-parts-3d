@@ -11,7 +11,8 @@ import {readGeometry, bounds, readGlb, readAccessor} from './glb-reader.mjs';
 import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, syntheticAppearance, syntheticImages, releaseFixtures, createBuildJob, rewriteGlb, writeComponent, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
 import {validatePart} from '../../../generators/shared/part.mjs';
 import {placementQuaternion} from '../../../generators/shared/assemble.mjs';
-import {generate, generator} from '../../../generators/motherboard/generate.mjs';
+import {generate, generator, SIDE_MATERIALS} from '../../../generators/motherboard/generate.mjs';
+import {FEATURE_MATERIALS} from '../../../generators/shared/part.mjs';
 import {homography, projectPoint, viewUv} from '../../../generators/shared/appearance.mjs';
 import {boardBody} from '../../../generators/shared/body.mjs';
 import {roundedRect, circle} from '../../../library/kernel/profile.mjs';
@@ -1047,6 +1048,8 @@ await test('Body features rise from the board with material sides, photo tops an
   assert.match(issues(f => (f[1].fins.capMm = 10)), /body\.features\[1\] SINK1: fins need positive pitchMm, thicknessMm below pitchMm, capMm below heightMm/);
   assert.match(issues(f => delete f[0].method), /body\.features\[0\] BLOCK1: method must say how the feature was measured/);
   assert.match(issues(f => (f[0].sources = ['synthetic-missing'])), /body\.features\[0\] BLOCK1\.sources cites unknown source receipt synthetic-missing/);
+  // Every FEATURE_MATERIALS entry must have a side material in the generator; they must not diverge.
+  for (const m of FEATURE_MATERIALS) assert.ok(m in SIDE_MATERIALS, 'No side material for FEATURE_MATERIALS entry: ' + m);
 });
 
 const syntheticShield = (sources = ['rear']) => ({

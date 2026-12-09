@@ -8,7 +8,7 @@ import {exportGlb} from '../shared/glb-export.mjs';
 import {embedImages} from '../shared/glb-images.mjs';
 import {viewUv} from '../shared/appearance.mjs';
 import {boardBody, featureGroup, rearShield} from '../shared/body.mjs';
-import {validatePart} from '../shared/part.mjs';
+import {validatePart, FEATURE_MATERIALS} from '../shared/part.mjs';
 import {assembleInstances, buildManifest, jsonBytes} from '../shared/assemble.mjs';
 import {assetId, assetJson, inventoryJson, modelJson} from '../shared/contract.mjs';
 
@@ -21,12 +21,16 @@ const topPhoto = material('board-top-photo', [1, 1, 1], 0, 0.69);
 const featurePhoto = material('feature-top-photo', [1, 1, 1], 0.09, 0.69);
 const rearPhoto = material('rear-shield-photo', [1, 1, 1], 0.12, 0.69);
 // Feature side materials by part.json name, in the e48523c build.js colours. The shield sides are nickel.
-const SIDE_MATERIALS = {
+// Every FEATURE_MATERIALS entry must appear here; generate.mjs checks this at module load.
+export const SIDE_MATERIALS = {
   aluminum: hexMaterial('machined-aluminum', '#c7c8ca', 0.43, 0.39),
   can: hexMaterial('capacitor-sleeve', '#999fa4', 0.4, 0.39),
   epoxy: hexMaterial('package-encapsulant', '#414248'),
   nickel: hexMaterial('nickel-plating', '#b7b7ba', 0.48, 0.37)
 };
+
+// Guard: every validated material must have a side material defined here.
+for (const m of FEATURE_MATERIALS) if (!(m in SIDE_MATERIALS)) throw Error('generate.mjs: no side material for FEATURE_MATERIALS entry "' + m + '"; add it to SIDE_MATERIALS');
 
 // input: {part, partSha256, sources: job receipts, components: Map ref -> resolved component,
 //         images: Map receipt ID -> {bytes, mimeType, width, height} for every appearance view source}

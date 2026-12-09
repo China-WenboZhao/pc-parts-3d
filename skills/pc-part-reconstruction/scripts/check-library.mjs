@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {hash} from './job-files.mjs';
 import {openStore} from './store.mjs';
 import {repoRoot, resolveRoots} from './roots.mjs';
-import {parseRef, canonicalJson, componentDigest, componentSources, validateParams, paramCombos, validateComponent, scanMatingSource, validateExpected, loadComponent, resolveComponent, goldenTest, MAX_PARAM_COMBOS, releaseRecordIssues} from './library.mjs';
+import {parseRef, canonicalJson, componentDigest, componentSources, validateParams, paramCombos, validateComponent, scanMatingSource, validateExpected, loadComponent, resolveComponent, goldenTest, statedKeying, MAX_PARAM_COMBOS, releaseRecordIssues} from './library.mjs';
 import {FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, createLibrary, writeComponent} from './test-library-fixture.mjs';
 import {THREE} from '../../../library/kernel/geometry.mjs';
 import {renderGolden, effectiveVerdict, releaseComponent, deprecateComponent, libraryImpact, recordComponentVerdict, JUDGMENTS} from './library.mjs';
@@ -543,8 +543,24 @@ await test('Golden combos and golden renders record the keying each combination 
   assert.deepEqual(await keyings('fan-header@1.0.0'), ['synthetic-ramp']);
   assert.deepEqual(await keyings('pin-header@1.0.0'), ['none', 'none']);
   assert.deepEqual(await keyings('mount-hole@1.0.0'), [null]);
+  // bare-socket: unmodelled, unkeyed → null (not 'none'), to match contract.mjs polarizationUnknown rule.
+  assert.deepEqual(await keyings('bare-socket@1.0.0'), [null]);
   const {renders} = await renderGolden(roots, 'edge-slot@1.0.0');
   assert.deepEqual(renders.map(r => r.keying), Array(6).fill('synthetic-key-gap'));
+});
+
+await test('statedKeying and the contract agree: unmodelled unkeyed non-mount is null, modelled unkeyed is none', async () => {
+  // SYNTHETIC non-mount with no component-level keying.
+  const unkeyed = {id: 'synthetic', version: '1.0.0', matingRole: 'receptacle'};
+  // Unmodelled (populated 0, no stated keying) → null: the contract says unknown, statedKeying must agree.
+  assert.equal(statedKeying(unkeyed, {populated: 0}), null);
+  // Modelled with no keying → 'none': the contract says code 'none', statedKeying must agree.
+  assert.equal(statedKeying(unkeyed, {populated: 2}), 'none');
+  // A stated keying is forwarded unchanged regardless of populated count.
+  assert.equal(statedKeying(unkeyed, {populated: 0, keying: 'synthetic-key-gap'}), 'synthetic-key-gap');
+  // A mount is always null regardless of modelled status.
+  assert.equal(statedKeying({...unkeyed, matingRole: 'mount'}, {populated: 0}), null);
+  assert.equal(statedKeying({...unkeyed, matingRole: 'mount'}, {populated: 4}), null);
 });
 
 await test('component_review appends stamped agent verdicts on current renders, and the release accepts them', async () => {

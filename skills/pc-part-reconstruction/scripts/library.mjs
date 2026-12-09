@@ -318,7 +318,14 @@ export const contactTolerance = component => component.dimensions?.pitch?.tolera
 
 // The keying the contract states for one parameter combination; generators/shared/contract.mjs writes the same.
 // Golden combos and renders record it, so the polarization reviewer sees what each combination will claim.
-export const statedKeying = (component, expected) => (component.matingRole === 'mount' ? null : (expected.keying !== undefined ? expected.keying : component.keying) ?? 'none');
+// Rule (matches contract.mjs polarizationUnknown): mount → null; stated keying → that string;
+// modelled connector with no keying → 'none'; unmodelled connector with no stated key → null (unknown).
+export const statedKeying = (component, expected) => {
+  if (component.matingRole === 'mount') return null;
+  const keying = expected.keying !== undefined ? expected.keying : component.keying;
+  if (expected.populated === 0 && keying == null) return null;
+  return keying ?? 'none';
+};
 
 // Gate 2: for every param combination, build, export, read the GLB back and measure it against expected(),
 // then build again and require identical bytes.
