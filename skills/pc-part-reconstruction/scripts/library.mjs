@@ -802,10 +802,16 @@ function housingFeatureIssues(features, status, combos) {
 }
 
 // Whether a component is keyed for the review rubric: a golden combination states a keying or has landmarks.
+// A combination whose landmarks are malformed or throw counts as keyed (the component cannot be verified as symmetric).
 function componentKeyed(loaded) {
   return paramCombos(loaded.component).some(params => {
-    const keying = statedKeying(loaded.component, loaded.mating.expected(structuredClone(params)));
-    return (keying !== null && keying !== 'none') || componentLandmarks(loaded, params).landmarks.length > 0;
+    try {
+      const keying = statedKeying(loaded.component, loaded.mating.expected(structuredClone(params)));
+      if (keying !== null && keying !== 'none') return true;
+      return componentLandmarks(loaded, params).landmarks.length > 0;
+    } catch {
+      return true;
+    }
   });
 }
 

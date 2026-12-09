@@ -53,24 +53,35 @@ const union = (a, b) => [...new Set([...(a ?? []), ...b])].sort();
 // cannot be resolved, or whose landmarks are malformed, counts too, so it is judged alone.
 async function asymmetricInterfaces(root, roots, asset, ids) {
   let instances = [];
+  let partReadable = false;
   try {
     const part = await json(await confined(root, PART_FILE));
-    if (Array.isArray(part?.instances)) instances = part.instances;
+    if (Array.isArray(part?.instances)) { instances = part.instances; partReadable = true; }
   } catch {}
   const found = [];
   for (const id of ids) {
     const what = [];
     const code = asset.interfaces.find(i => i.id === id)?.polarization?.code ?? null;
     if (code !== null && code !== 'none') what.push('keying "' + code + '"');
-    const instance = instances.find(i => i?.id === id);
-    if (typeof instance?.component === 'string') {
-      try {
-        const resolved = await resolveComponent({libraryRoot: roots.libraryRoot, jobRoot: root}, instance.component);
-        const landmarks = resolved.mating ? componentLandmarks(resolved, instance.params ?? {}) : {landmarks: [], issues: []};
-        if (landmarks.landmarks.length) what.push('landmarks ' + landmarks.landmarks.map(l => l.id).join(', '));
-        if (landmarks.issues.length) what.push('landmarks that cannot be read (' + landmarks.issues.join('; ') + ')');
-      } catch (e) {
-        what.push('a component that cannot be resolved (' + e.message + ')');
+    if (!partReadable) {
+      what.push('a component that cannot be resolved (part.json is missing or invalid)');
+    } else {
+      const instance = instances.find(i => i?.id === id);
+      if (typeof instance?.component !== 'string') {
+        what.push('a component that cannot be resolved (no instance or component in part.json)');
+      } else {
+        try {
+          const resolved = await resolveComponent({libraryRoot: roots.libraryRoot, jobRoot: root}, instance.component);
+          if (!resolved.mating) {
+            what.push('a component that cannot be resolved (job-local component, no landmarks available)');
+          } else {
+            const landmarks = componentLandmarks(resolved, instance.params ?? {});
+            if (landmarks.landmarks.length) what.push('landmarks ' + landmarks.landmarks.map(l => l.id).join(', '));
+            if (landmarks.issues.length) what.push('landmarks that cannot be read (' + landmarks.issues.join('; ') + ')');
+          }
+        } catch (e) {
+          what.push('a component that cannot be resolved (' + e.message + ')');
+        }
       }
     }
     if (what.length) found.push({id, what: what.join(' and ')});

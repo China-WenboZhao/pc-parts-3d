@@ -10,7 +10,7 @@ import {audit,runWorkflow} from './workflow.mjs';
 import {prepareFidelity,syntheticPng,drawnPng} from './test-fidelity-fixture.mjs';
 import {validateAsset} from './asset-contract.mjs';
 import {hash} from './job-files.mjs';
-import {findings,readLedger,recordVerification} from './evidence-ledger.mjs';
+import {findings,readLedger,recordVerification,appendLocked} from './evidence-ledger.mjs';
 import {createLibrary,approveComponent,registerFixturePhoto,SYNTHETIC_TOP,FIXTURE_AUTHOR,FIXTURE_OBSERVER} from './test-library-fixture.mjs';
 import {openStore} from './store.mjs';
 import {resolveRoots} from './roots.mjs';
@@ -737,6 +737,11 @@ await test('escape_record keeps a defect found after the workflow passed it, wit
  const byComponent=await executeTool('escape_record',{...unplaced,componentRef:'synthetic-header@1.0.0',feature:'keying'});
  assert.deepEqual([byComponent.escape.id,byComponent.escape.componentRef,byComponent.escape.interfaceIds,byComponent.findings],['escape-2','synthetic-header@1.0.0',['fan'],['finding-'+(before+2)]]);
  assert.deepEqual((await gates()).escapes.issues.at(-1),'escape-2: synthetic-header@1.0.0/keying found by human synthetic-user — SYNTHETIC the real header has its key on the other side');
+ // A chain-valid escape entry without foundBy makes the gate fail rather than throwing.
+ await appendLocked(job,()=>({type:'escape',data:{action:'record',id:'escape-malformed',interfaceIds:['fan'],feature:'type'}}));
+ gate=await gates();
+ assert.equal(gate.escapes.status,'fail');
+ assert.ok(gate.escapes.issues[0].startsWith('The escapes cannot be read:'));
 });
 await test('escape_close records the gate, test or rubric item that would have caught an escape, confirmed by a reviewer who did not find it, and then release can pass',async({job})=>{
  const record=feature=>executeTool('escape_record',{job,interfaceId:'fan',feature,foundBy:{type:'agent',id:'synthetic-checker'},description:'SYNTHETIC the render shows three pins and the drawing four',rootCause:{step:'review',explanation:'SYNTHETIC the reviewer did not count the pins'}});
@@ -749,6 +754,7 @@ await test('escape_close records the gate, test or rubric item that would have c
  await refused({...close,prevention:{kind:'luck',ref:'SYNTHETIC'}},'prevention must be {kind: gate|test|rubric, ref}: the gate, test or rubric item that would have caught the defect');
  await refused({...close,prevention:{kind:'test',ref:'SYNTHETIC missing test'}},'prevention test "SYNTHETIC missing test" is not a test in any check-*.mjs file; write the test first');
  await refused({...close,prevention:{kind:'gate',ref:'synthetic-gate'}},'prevention gate synthetic-gate is not a gate the audit runs on this job; it runs identity, references, inventory, semantics, format, model, measurements, review, knowledge, appearance, socket_geometry, findings, escapes');
+ await refused({...close,prevention:{kind:'gate',ref:'escapes'}},'prevention gate escapes only reports defects already recorded; name a gate that checks the model, a test or a rubric item');
  await refused({...close,prevention:{kind:'rubric',ref:'R-SYNTHETIC-1'}},'prevention rubric item R-SYNTHETIC-1 is not in references/review-rubric.json');
  await refused({...close,demonstration:{artifactFiles:['section.csv']}},'demonstration needs a note on how the prevention catches the original defect');
  await refused({...close,escapeId:'escape-9'},'Unknown escape escape-9; escape_record names them escape-<n>');
@@ -759,7 +765,7 @@ await test('escape_close records the gate, test or rubric item that would have c
  assert.deepEqual([closed.demonstration.evidence.artifacts.map(a=>a.file),closed.reviewer],[['section.csv'],{type:'agent',id:'synthetic-closer',session:'synthetic-session-close'}]);
  await refused(close,'escape-1 is already closed; an escape closes once');
  // A gate the audit runs and a rubric item close escapes too.
- for(const [n,feature,kind,ref] of [[2,'pinLayout','gate','findings'],[3,'orientation','rubric','R-ORIENT-1']]){
+ for(const [n,feature,kind,ref] of [[2,'pinLayout','gate','model'],[3,'orientation','rubric','R-ORIENT-1']]){
   const escape=await record(feature);
   await executeTool('observation_resolve',resolve(job,escape.findings[0]));
   assert.deepEqual((await executeTool('escape_close',{...close,escapeId:'escape-'+n,prevention:{kind,ref}})).prevention,{kind,ref});

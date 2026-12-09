@@ -1553,6 +1553,12 @@ await test('part_review judges a part with landmarks or a stated keying in a ver
   for (const id of ['GAP1', 'FAN1']) await review([id], orientation);
   const saved = JSON.parse(await readFile(path.join(job, 'review.json'), 'utf8'));
   assert.deepEqual(saved.sockets.find(s => s.interfaceId === 'GAP1').features.orientation[0].rubric, orientation);
+  // An interface with no instance in part.json is treated as unresolvable and counts as keyed.
+  const partFile = path.join(job, 'part.json');
+  const partData = JSON.parse(await readFile(partFile, 'utf8'));
+  await writeFile(partFile, JSON.stringify({...partData, instances: partData.instances.filter(i => i.id !== 'JHDR1')}));
+  await assert.rejects(review(['JHDR1', 'MH1'], answers(['R-ORIENT-3'])), /One part per verdict: JHDR1 has a component that cannot be resolved/);
+  await writeFile(partFile, JSON.stringify(partData));
   // An answer is in words, to an item of this target and feature.
   await assert.rejects(review(['FAN1'], {'R-TYPE-1': ' '}, 'type'), {message: 'rubric item R-TYPE-1 needs an answer in words'});
   await assert.rejects(review(['FAN1'], {...answers(['R-TYPE-1']), 'R-POS-1': 'SYNTHETIC'}, 'type'), {message: 'rubric item R-POS-1 is for instance position, not instance type'});

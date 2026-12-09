@@ -17,11 +17,17 @@ export const PREVENTION_KINDS = ['gate', 'test', 'rubric'];
 export const CHECK_DIRS = ['skills/pc-part-reconstruction/scripts', '.claude/hooks'];
 
 // The escapes of a ledger in order, each with its closure or null. Both are ledger entries of type escape (decision
-// D7): action record, written by escape_record, and action close, written by escape_close.
+// D7): action record, written by escape_record, and action close, written by escape_close. A close entry is only
+// counted when its sequence is after the record it names; an earlier one is ignored.
 export function escapeState(entries) {
-  const of = action => entries.filter(e => e.type === 'escape' && e.payload?.action === action).map(e => e.payload);
-  const closures = new Map(of('close').map(closure => [closure.escapeId, closure]));
-  const escapes = of('record').map(escape => ({...escape, closure: closures.get(escape.id) ?? null}));
+  const records = entries.filter(e => e.type === 'escape' && e.payload?.action === 'record');
+  const closes = entries.filter(e => e.type === 'escape' && e.payload?.action === 'close');
+  const closures = new Map();
+  for (const close of closes) {
+    const record = records.find(r => r.payload.id === close.payload.escapeId);
+    if (record && close.sequence > record.sequence) closures.set(close.payload.escapeId, close.payload);
+  }
+  const escapes = records.map(r => ({...r.payload, closure: closures.get(r.payload.id) ?? null}));
   return {escapes, open: escapes.filter(e => !e.closure), closed: escapes.filter(e => e.closure)};
 }
 
@@ -29,14 +35,13 @@ const ESCAPES_ACTION = 'Close each escape with escape_close: name the gate, test
 
 // The escapes gate: an open escape blocks release. It never throws (spec §10): a ledger that cannot be read is an issue.
 export async function escapesGate(root) {
-  let state;
   try {
-    state = escapeState(await readLedger(root));
+    const state = escapeState(await readLedger(root));
+    const issues = state.open.map(e => e.id + ': ' + (e.interfaceId ?? e.componentRef) + '/' + e.feature + ' found by ' + e.foundBy.type + ' ' + e.foundBy.id + ' — ' + e.description);
+    return {id: 'escapes', status: issues.length ? 'fail' : 'pass', issues, action: ESCAPES_ACTION};
   } catch (e) {
     return {id: 'escapes', status: 'fail', issues: ['The escapes cannot be read: ' + e.message], action: ESCAPES_ACTION};
   }
-  const issues = state.open.map(e => e.id + ': ' + (e.interfaceId ?? e.componentRef) + '/' + e.feature + ' found by ' + e.foundBy.type + ' ' + e.foundBy.id + ' — ' + e.description);
-  return {id: 'escapes', status: issues.length ? 'fail' : 'pass', issues, action: ESCAPES_ACTION};
 }
 
 // For part_next and handoff_export: how many escapes are open and closed. It never throws.
@@ -91,6 +96,7 @@ function testNames(text) {
 async function preventionWhere(prevention, {gateIds, repoRoot}) {
   const {kind, ref} = prevention;
   if (kind === 'gate') {
+    if (['escapes', 'findings'].includes(ref)) throw Error('prevention gate ' + ref + ' only reports defects already recorded; name a gate that checks the model, a test or a rubric item');
     if (!gateIds.includes(ref)) throw Error('prevention gate ' + ref + ' is not a gate the audit runs on this job; it runs ' + gateIds.join(', '));
     return {};
   }
