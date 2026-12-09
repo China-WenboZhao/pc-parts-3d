@@ -154,7 +154,10 @@ export async function recordPartVerdict(root, input) {
         const name = input.implementedBy;
         const where = (gltf.nodes ?? []).some(n => n.name === name) ? {nodeName: name} : (gltf.materials ?? []).some(m => m.name === name) ? {materialName: name} : null;
         if (!where) throw Error('implementedBy must name a node or material in model.glb; ' + (name ?? 'none given') + ' is neither');
-        appearance.verdicts[input.feature] = [...(appearance.verdicts[input.feature] ?? []), {...verdict, ...where, referenceSourceId: cited[0]}];
+        // The detail's source is the photo showing it: the first cited manufacturer_photo, whatever else is cited.
+        const photo = cited.find(id => receipts.get(id).kind === 'manufacturer_photo');
+        if (!photo) throw Error('Cite the manufacturer_photo receipt that shows the ' + input.feature + ' detail');
+        appearance.verdicts[input.feature] = [...(appearance.verdicts[input.feature] ?? []), {...verdict, ...where, referenceSourceId: photo}];
         // Only a passing detail counts as implemented; a failing one removes the claim.
         appearance.details = appearance.details.filter(d => d.kind !== input.feature);
         const effective = effectiveVerdict(appearance.verdicts[input.feature]);

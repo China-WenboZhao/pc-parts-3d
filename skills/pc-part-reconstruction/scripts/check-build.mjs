@@ -1265,4 +1265,16 @@ await test('A kind rule that throws, or a body with no vertices, fails the measu
   ]);
 });
 
+await test('A recorded appearance detail cites the first manufacturer_photo among the cited receipts', async () => {
+  const job = await createBuildJob(released);
+  await runBuild(job);
+  await writeKnowledge(job);
+  await executeTool('part_render', {job, views: ['front', 'side', 'rear_io']}, {roots: released});
+  await partReview(job, {target: 'detail', feature: 'markings', referenceSourceIds: ['manual', 'side', 'front'], implementedBy: 'body'});
+  const saved = JSON.parse(await readFile(path.join(job, 'review.json'), 'utf8'));
+  assert.equal(saved.appearance.verdicts.markings[0].referenceSourceId, 'side');
+  assert.equal(saved.appearance.details.find(d => d.kind === 'markings').referenceSourceId, 'side');
+  await assert.rejects(partReview(job, {target: 'detail', feature: 'surfacePattern', referenceSourceIds: ['manual'], implementedBy: 'body'}), /Cite the manufacturer_photo receipt that shows the surfacePattern detail/);
+});
+
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

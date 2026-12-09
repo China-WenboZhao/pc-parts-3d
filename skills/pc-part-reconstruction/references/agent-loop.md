@@ -51,7 +51,7 @@ part.json appearance.views registers a manufacturer photo receipt on a target su
 part_render writes mating_face, oblique and geometry_only close-ups of each interface to review/closeups/<id>-<mode>.png. With views, it writes whole-part beauty and geometry_only views to review/views/<view>-<mode>.png: front, side and rear_io for a motherboard. review/renders.json indexes the captures of the current GLB. A separate reviewer agent, never the author of part.json, records verdicts on those captures with part_review, citing job source receipts:
 - target instance: type, position and orientation per interface
 - target appearance: silhouette, componentPlacement, surfaceDetail, materials and referenceLikeness, against one manufacturer_photo receipt per view
-- target detail: markings, surfacePattern, smallComponents and materialFinish, each naming the GLB node or material that carries it
+- target detail: markings, surfacePattern, smallComponents and materialFinish, each naming the GLB node or material that carries it; the first cited manufacturer_photo receipt is recorded as the photo showing it
 
 part_review writes review.json, bound to the hashes of the current model.glb, asset.json, inventory.json and knowledge.json. Write knowledge.json and settle inventory.complete first: a later change makes the review stale, and the next verdict starts a new review. Every verdict carries reviewer {type: human or agent, id, session}. Agent verdicts satisfy every gate, and the latest human verdict takes precedence. Contact gender, counts, layout and keying come from the measured gate and the pinned component's release judgments instead.
 
