@@ -16,7 +16,7 @@ import {TIERS, isTier, tierIndex} from './tiers.mjs';
 import {readGeometry, contactCentres} from './glb-reader.mjs';
 import {DEFAULT_TOLERANCE_MM, contactCell, contactSegments, contactTotal, measureContactGrid, measureOutline} from './measured-checks.mjs';
 import {checkRawMeasurement} from './measurements.mjs';
-import {derivedShapeTier, evidenceRulesApply, reconstructionIssues} from './policies.mjs';
+import {DIMENSION_SOURCE_TIERS, derivedShapeTier, evidenceRulesApply, reconstructionIssues} from './policies.mjs';
 
 // glb-export.mjs loads three.js. It is imported on first use, so importing this module (and, through it,
 // workflow.mjs and agent-tools.mjs) never loads three.js for jobs that do not build or release components.
@@ -198,14 +198,18 @@ export function scanMatingSource(text) {
 
 // Under the evidence rules mating.mjs may write only these numbers (spec §7.2); -1 is the unary minus on 1. Every other
 // number is a dimension in component.json with its source. Math constants such as Math.PI are names, not literals.
+// A regular-expression literal is detected and refused: it hides code from the scan (a '/' or '`' inside the
+// regex switches the tokenizer into division, template or comment mode unless the regex body is consumed).
 export const ALLOWED_LITERALS = [0, 1, 2, 0.5];
 const NUMBER = /^(?:0[xX][\da-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?)n?/;
+const KEYWORDS = new Set(['return','typeof','case','do','else','in','of','new','delete','void','throw','instanceof','yield','await']);
 
 // The numeric literals of a mating.mjs source outside its comments, strings and template text; the ${} expressions of a
-// template are code. A regular-expression literal is read as code too. Returns one issue per refused literal.
+// template are code. A regular-expression literal is refused with its own message; a '/' after a value is division.
+// prevValue: true after an identifier (non-keyword), number, ')', ']', string or template; false otherwise.
 export function literalIssues(text) {
   const issues = [], templates = [];
-  let line = 1, depth = 0, i = 0;
+  let line = 1, depth = 0, i = 0, prevValue = false;
   const skipTo = end => {
     for (; i < end && i < text.length; i++) if (text[i] === '\n') line++;
   };
@@ -220,40 +224,84 @@ export function literalIssues(text) {
       } else skipTo(i + 1);
     }
     i++;
+    prevValue = true; // the template literal closes as a value
+  };
+  // Regex body from i (after the opening '/'); consume until the closing '/', accounting for escapes and classes.
+  const regexBody = () => {
+    while (i < text.length && text[i] !== '\n') {
+      if (text[i] === '\\') skipTo(i + 2);
+      else if (text[i] === '[') {
+        i++;
+        while (i < text.length && text[i] !== ']' && text[i] !== '\n') {
+          if (text[i] === '\\') skipTo(i + 2);
+          else skipTo(i + 1);
+        }
+        if (text[i] === ']') i++;
+      } else if (text[i] === '/') {
+        i++;
+        while (i < text.length && /[a-z]/i.test(text[i])) i++;
+        return;
+      } else skipTo(i + 1);
+    }
   };
   while (i < text.length) {
     const c = text[i];
     if (c === '/' && text[i + 1] === '/') {
       const end = text.indexOf('\n', i);
       skipTo(end < 0 ? text.length : end);
+      // comments don't change prevValue
     } else if (c === '/' && text[i + 1] === '*') {
       const end = text.indexOf('*/', i + 2);
       skipTo(end < 0 ? text.length : end + 2);
+      // comments don't change prevValue
+    } else if (c === '/' && !prevValue) {
+      // regex literal: a 2.0.0 mating.mjs may not use one
+      issues.push('mating.mjs line ' + line + ' has a regular-expression literal; a 2.0.0 mating.mjs may not use one, because the literal lint reads it as code');
+      i++;
+      regexBody();
+      prevValue = true; // regex literal is a value
     } else if (c === '"' || c === "'") {
       i++;
       while (i < text.length && text[i] !== c && text[i] !== '\n') skipTo(text[i] === '\\' ? i + 2 : i + 1);
       if (text[i] === c) i++;
+      prevValue = true;
     } else if (c === '`') {
       i++;
       templateText();
+      // prevValue set inside templateText() when the template closes
     } else if (c === '{') {
       depth++;
       i++;
+      prevValue = false;
     } else if (c === '}') {
       const closesTemplate = templates.at(-1) === depth;
       depth--;
       i++;
       if (closesTemplate) {
         templates.pop();
-        templateText();
+        templateText(); // prevValue set inside templateText() when it closes
+      } else {
+        prevValue = false;
       }
     } else if (/[A-Za-z_$]/.test(c)) {
+      const start = i;
       while (i < text.length && /[\w$]/.test(text[i])) i++;
+      prevValue = !KEYWORDS.has(text.slice(start, i));
     } else if (/\d/.test(c) || (c === '.' && /\d/.test(text[i + 1] ?? ''))) {
       const literal = NUMBER.exec(text.slice(i))[0];
       if (!ALLOWED_LITERALS.includes(Number(literal.replace(/_|n$/g, '')))) issues.push('mating.mjs line ' + line + ' uses the literal ' + literal + '; put the dimension in component.json dimensions with its source');
       i += literal.length;
-    } else skipTo(i + 1);
+      prevValue = true;
+    } else if (c === ')' || c === ']') {
+      skipTo(i + 1);
+      prevValue = true;
+    } else if (/\s/.test(c)) {
+      skipTo(i + 1);
+      // whitespace does not change prevValue
+    } else {
+      skipTo(i + 1);
+      prevValue = false;
+    }
   }
   return issues;
 }
@@ -332,10 +380,23 @@ export async function loadComponent(dir) {
   const matingFile = path.join(dir, 'mating.mjs');
   const matingBytes = await readFile(matingFile);
   const matingSha256 = hash(matingBytes);
+  const matingSource = matingBytes.toString('utf8');
+  // Under the evidence rules, skip the actual import if mating.mjs cites a forbidden module: the import would throw
+  // ERR_MODULE_NOT_FOUND, but the schema gate catches the issue from the source text without loading the module.
+  if (evidenceRulesApply(component.version)) {
+    const forbidden = [...matingSource.matchAll(/\b(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]/g)]
+      .map(m => m[1] ?? m[2])
+      .find(spec => spec !== '../../../kernel/geometry.mjs' && spec !== '../../../kernel/profile.mjs');
+    if (forbidden) {
+      const stub = msg => { throw Error(msg); };
+      const stubMating = {build: () => stub('mating.mjs has a forbidden import; fix the schema issues first'), expected: () => stub('mating.mjs has a forbidden import; fix the schema issues first')};
+      return {dir, component, mating: withDims(stubMating, component), matingSource, componentSha256: componentDigest(component), matingSha256};
+    }
+  }
   // The content hash in the URL makes a changed mating.mjs load fresh instead of from the module cache.
   const mating = await import(pathToFileURL(matingFile).href + '?sha256=' + matingSha256);
   if (typeof mating.build !== 'function' || typeof mating.expected !== 'function') throw Error(matingFile + ' must export build(params) and expected(params)');
-  return {dir, component, mating: withDims(mating, component), matingSource: matingBytes.toString('utf8'), componentSha256: componentDigest(component), matingSha256};
+  return {dir, component, mating: withDims(mating, component), matingSource, componentSha256: componentDigest(component), matingSha256};
 }
 
 // Relative paths (with /) of every file under dir, sorted.
@@ -790,14 +851,35 @@ export function dimensionSourceIssues(component, entries) {
 export async function releaseComponent({libraryRoot, storeRoot}, ref) {
   const loaded = await editableComponent(libraryRoot, ref);
   const gate = (id, issues) => ({id, status: issues.length ? 'fail' : 'pass', issues});
-  // Under the evidence rules mating.mjs is also linted for literals (spec §7.2).
+  // Under the evidence rules mating.mjs is linted for literals (spec §7.2) and restricted to two kernel modules.
   const evidence = evidenceRulesApply(loaded.component.version);
   const schema = [...validateComponent(loaded.component, parseRef(ref)), ...scanMatingSource(loaded.matingSource), ...(evidence ? literalIssues(loaded.matingSource) : [])];
+  if (evidence) {
+    for (const match of loaded.matingSource.matchAll(/\b(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]/g)) {
+      const spec = match[1] ?? match[2];
+      if (spec !== '../../../kernel/geometry.mjs' && spec !== '../../../kernel/profile.mjs') schema.push('mating.mjs imports \'' + spec + '\'; a 2.0.0 mating.mjs may import only ../../../kernel/geometry.mjs and ../../../kernel/profile.mjs');
+    }
+  }
   if (loaded.component.status !== 'candidate') schema.push('status is ' + loaded.component.status + '; set it to candidate when the version is ready for release');
   const golden = await goldenTest(loaded);
   const renders = await goldenRenderIssues(loaded);
   const sources = await librarySources({libraryRoot, storeRoot}, [...componentSources(loaded.component)]);
-  const sourceIssues = [...sources.issues, ...(evidence ? dimensionSourceIssues(loaded.component, sources.entries) : [])];
+  const sourceIssues = [...sources.issues];
+  if (evidence) {
+    sourceIssues.push(...dimensionSourceIssues(loaded.component, sources.entries));
+  } else {
+    // §2.1 and §2.2 also apply to M1 (non-evidence-rules) releases: a reconstruction source is refused, and a source
+    // whose kind gives a tier must not be stated above that tier in the dimension.
+    for (const [name, d] of Object.entries(loaded.component.dimensions ?? {})) {
+      if (typeof d?.source !== 'string') continue;
+      const entry = sources.entries.get(d.source);
+      if (!entry) continue;
+      const rec = reconstructionIssues([d.source], [{id: d.source, kind: entry.kind}], 'dimension ' + name);
+      if (rec.length) { sourceIssues.push(...rec); continue; }
+      const kindTier = DIMENSION_SOURCE_TIERS[entry.kind];
+      if (kindTier && d.tier && tierIndex(kindTier) < tierIndex(d.tier)) sourceIssues.push('dimension ' + name + ' states ' + d.tier + ', above the ' + kindTier + ' that ' + d.source + ', a ' + entry.kind + ', gives');
+    }
+  }
   const gates = [gate('schema', schema), gate('golden', golden.issues), gate('renders', renders.issues), gate('judgments', await judgmentIssues(loaded, renders.files)), gate('sources', sourceIssues)];
   if (gates.some(g => g.status === 'fail')) return {released: false, component: ref, gates, issues: gates.flatMap(g => g.issues)};
   await save(path.join(loaded.dir, 'component.json'), {...loaded.component, status: 'released'});

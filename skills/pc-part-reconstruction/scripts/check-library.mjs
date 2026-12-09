@@ -782,6 +782,17 @@ await test('mating.mjs of a 2.0.0 component reads its lengths from dims and may 
   const refused = await releaseComponent({libraryRoot, storeRoot}, ref);
   assert.deepEqual(refused.gates.find(g => g.id === 'schema').issues, ['mating.mjs line ' + lines + ' uses the literal 0.635; put the dimension in component.json dimensions with its source']);
   assert.deepEqual((await releaseComponent({libraryRoot, storeRoot}, 'pin-header@1.0.0')).gates.find(g => g.id === 'schema').issues, []);
+  // Fix 1: divisions are not flagged; a regex literal emits its own issue (spec §7.2: "a regular-expression literal is read as code").
+  assert.deepEqual(literalIssues('const half = pitch / 2, q = (a + b) / 2, r = x[0] / 2;'), []);
+  const regexMsg = n => 'mating.mjs line ' + n + ' has a regular-expression literal; a 2.0.0 mating.mjs may not use one, because the literal lint reads it as code';
+  assert.ok(literalIssues('const r = /`/;\nconst w = 6.096, h = 2.5;\nconst s = /`/;').includes(regexMsg(1)));
+  assert.ok(literalIssues('const r = /`/;\nconst w = 6.096, h = 2.5;\nconst s = /`/;').includes(regexMsg(3)));
+  assert.ok(literalIssues("const r = /'/; const w = 2.54; // '").includes(regexMsg(1)));
+  assert.ok(literalIssues('const r = /a\\//; const w = 2.54;').includes(regexMsg(1)));
+  // Fix 2: a 2.0.0 mating.mjs may import only geometry.mjs and profile.mjs from the kernel.
+  await writeComponent(libraryRoot, ref, {...definition, mating: definition.mating + "import {SYNTHETIC} from '../../../kernel/header-lengths.mjs';\n"});
+  const refused2 = await releaseComponent({libraryRoot, storeRoot}, ref);
+  assert.ok(refused2.gates.find(g => g.id === 'schema').issues.some(i => i.includes("imports '../../../kernel/header-lengths.mjs'; a 2.0.0 mating.mjs may import only")));
 });
 
 await test('The shape tier of a 2.0.0 component is the lowest tier of its dimension sources, and no dimension cites a reconstruction', async () => {
@@ -816,9 +827,26 @@ await test('The shape tier of a 2.0.0 component is the lowest tier of its dimens
   result = await release();
   assert.equal(result.released, true, (result.issues ?? []).join('; '));
   assert.deepEqual(result.release.sources.map(s => s.id).sort(), ['lib:synthetic-header-drawing', 'lib:synthetic-pitch-measurement']);
+  // Fix 3: §2.1 and §2.2 also apply to M1 (non-evidence-rules) releases.
+  const m1 = structuredClone(fixture('pin-header@1.0.0'));
+  m1.component.id = 'synthetic-m1-header';
+  const m1ref = 'synthetic-m1-header@1.0.0';
+  const m1release = async () => {
+    await writeComponent(libraryRoot, m1ref, m1);
+    await renderGolden({libraryRoot}, m1ref);
+    await approveComponent(libraryRoot, m1ref);
+    return releaseComponent({libraryRoot, storeRoot}, m1ref);
+  };
+  m1.component.dimensions.pitch.source = 'lib:synthetic-old-model';
+  let m1result = await m1release();
+  assert.ok(m1result.issues.some(i => i.includes('dimension pitch cites lib:synthetic-old-model, a reconstruction')));
+  m1.component.dimensions.pitch.source = 'lib:synthetic-pitch-measurement';
+  m1.component.dimensions.pitch.tier = 'T2';
+  m1result = await m1release();
+  assert.ok(m1result.issues.some(i => i.includes('dimension pitch states T2')));
 });
 
-await test('The outline of a 2.0.0 component is centred on its frame origin across the insertion axis', async () => {
+await test('The outline of a 2.0.0 component is centred on its frame origin in the board plane, and at mid-height when inserted from the side', async () => {
   const {libraryRoot} = await createLibrary();
   const ref = 'ruled-header@2.0.0', definition = structuredClone(EVIDENCE_COMPONENTS[ref]);
   // Pin 1 at the origin, as the 1.0.0 headers have it, puts the 4-pin housing centre 3.81 mm along +x.
