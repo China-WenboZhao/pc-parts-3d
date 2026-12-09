@@ -2,7 +2,8 @@
 import {readFile,appendFile,open,unlink} from 'node:fs/promises';
 import {confined,hash,json,save} from './job-files.mjs';
 import {openStore} from './store.mjs';
-export const isStoreReceipt = s => s?.store === true;
+import {isStoreReceipt} from '../../../generators/shared/receipts.mjs';
+export {isStoreReceipt};
 const features=new Set(['type','contactGender','pinCount','pinLayout','keying','opening','position','orientation','pinout','dimensions','electrical','clearance','retention']);
 const ledgerName='evidence-ledger.jsonl';
 

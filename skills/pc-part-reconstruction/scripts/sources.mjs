@@ -7,14 +7,15 @@ import path from 'node:path';
 import {confined, hash, json, save} from './job-files.mjs';
 import {openStore} from './store.mjs';
 import {imageInfo} from './image-info.mjs';
-import {updateWorkflow, isStoreReceipt} from './evidence-ledger.mjs';
+import {updateWorkflow} from './evidence-ledger.mjs';
+import {isStoreReceipt, licenseOf} from '../../../generators/shared/receipts.mjs';
 
 export const LICENSES = ['restricted', 'redistributable'];
 // The largest source source_fetch downloads and source_import or library_source_import copies.
 export const MAX_SOURCE_BYTES = 100 * 1024 * 1024;
 
 // A missing or unrecognised license counts as restricted.
-export const licenseOf = source => (source?.license === 'redistributable' ? 'redistributable' : 'restricted');
+export {licenseOf};
 
 // The most restrictive license among the inputs: redistributable only when every input is.
 export const restrictiveLicense = sources => (sources.every(s => licenseOf(s) === 'redistributable') ? 'redistributable' : 'restricted');

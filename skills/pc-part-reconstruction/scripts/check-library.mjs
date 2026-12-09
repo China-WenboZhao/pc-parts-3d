@@ -464,7 +464,7 @@ const staticImports = (file, seen = new Set()) => {
 
 await test('Importing workflow.mjs or agent-tools.mjs does not load three.js', async () => {
   // The generator rules shared with the tools: pure modules that import nothing, so they cannot reach three.js.
-  const pureGeneratorModules = ['generators/shared/keying.mjs', 'generators/shared/layout.mjs'];
+  const pureGeneratorModules = ['generators/shared/keying.mjs', 'generators/shared/layout.mjs', 'generators/shared/receipts.mjs'];
   for (const file of pureGeneratorModules) assert.deepEqual([...staticImports(path.join(repoRoot, file))].map(f => path.relative(repoRoot, f)), [file]);
   for (const entry of ['workflow.mjs', 'agent-tools.mjs']) {
     const reached = [...staticImports(fileURLToPath(new URL('./' + entry, import.meta.url)))].map(f => path.relative(repoRoot, f));
