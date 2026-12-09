@@ -35,7 +35,7 @@ async function writeGlb(file,g){let j=Buffer.from(JSON.stringify(g));j=Buffer.co
 const defect=job=>({job,interfaceId:'fan',feature:'pinCount',verdict:'defect',note:'Synthetic mismatch between documented and rendered pins',sourceIds:['cad'],artifactFiles:['render.png']});
 const resolve=(job,id)=>({job,findingId:id,note:'Synthetic correction checked in the section artifact',sourceIds:['cad'],artifactFiles:['section.csv']});
 let passed=0;async function test(name,fn){const f=await fixture();await fn(f);passed++;console.log('PASS '+name);}
-await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,31);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
+await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,33);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
 await test('A silent revision-budget increase fails integrity',async({job})=>{
  await executeTool('part_verify',{job});
  const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
@@ -696,5 +696,76 @@ await test('library_source_import fetches an HTTPS URL when no path is given, wi
   // A refused import adds nothing.
   const index = JSON.parse(await readFile(path.join(roots.libraryRoot, 'sources', 'index.json'), 'utf8'));
   assert.deepEqual(index.sources.map(s => s.id), ['synthetic-header-drawing', 'synthetic-fetched-drawing', 'synthetic-redirected-drawing']);
+});
+await test('escape_record keeps a defect found after the workflow passed it, with its root cause and a linked defect on each interface it covers, and an open escape blocks release',async({job,put,asset})=>{
+ const escape={job,interfaceId:'fan',feature:'pinLayout',foundBy:{type:'human',id:'synthetic-user'},description:'SYNTHETIC the real header has its key on the other side',rootCause:{step:'landmark',explanation:'SYNTHETIC no landmark compared the key with the photo'},sourceIds:['cad'],artifactFiles:['render.png']};
+ const recorded=await executeTool('escape_record',escape);
+ assert.deepEqual([recorded.escape.action,recorded.escape.id,recorded.escape.interfaceId,recorded.escape.interfaceIds,recorded.findings,recorded.sequence],['record','escape-1','fan',['fan'],['finding-2'],1]);
+ assert.deepEqual(recorded.escape.rootCause,{step:'landmark',explanation:'SYNTHETIC no landmark compared the key with the photo'});
+ const entries=await readLedger(job);
+ assert.deepEqual(entries.map(e=>e.type),['escape','observation']);
+ assert.deepEqual([entries[1].payload.id,entries[1].payload.verdict,entries[1].payload.escapeId,entries[1].payload.note],['finding-2','defect','escape-1','escape-1: SYNTHETIC the real header has its key on the other side']);
+ const gates=async()=>{const report=await audit(job,JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8')));return Object.fromEntries(report.gates.map(g=>[g.id,g]));};
+ let gate=await gates();
+ assert.deepEqual(Object.keys(gate).slice(Object.keys(gate).indexOf('findings')),['findings','escapes']);
+ assert.deepEqual(gate.escapes.issues,['escape-1: fan/pinLayout found by human synthetic-user — SYNTHETIC the real header has its key on the other side']);
+ assert.deepEqual(gate.findings.issues,['finding-2: fan/pinLayout defect — escape-1: SYNTHETIC the real header has its key on the other side']);
+ assert.equal((await executeTool('part_release',{job})).released,false);
+ // Resolving the linked finding records the repair; the escape stays open until its prevention is recorded.
+ await executeTool('observation_resolve',resolve(job,'finding-2'));
+ gate=await gates();
+ assert.deepEqual([gate.findings.status,gate.escapes.status],['pass','fail']);
+ assert.equal((await executeTool('part_release',{job})).released,false);
+ assert.deepEqual((await executeTool('part_next',{job})).escapes,{open:1,closed:0});
+ assert.deepEqual((await executeTool('handoff_export',{job})).escapes,{open:1,closed:0});
+ // Each refusal writes nothing.
+ const before=(await readLedger(job)).length;
+ const {interfaceId,...unplaced}=escape;
+ const refused=(input,message)=>assert.rejects(executeTool('escape_record',input),{message});
+ await refused({...escape,componentRef:'synthetic-header@1.0.0'},'Give interfaceId, the interface with the defect, or componentRef, the component whose interfaces in this job all have it; not both');
+ await refused(unplaced,'Give interfaceId, the interface with the defect, or componentRef, the component whose interfaces in this job all have it; not both');
+ await refused({...escape,interfaceId:'synthetic-missing'},'Unknown interface ID: synthetic-missing');
+ await refused({...unplaced,componentRef:'synthetic-header@1.0.0'},'No interface of this job uses synthetic-header@1.0.0');
+ await refused({...escape,feature:'shape'},'Choose a socket feature: type, contactGender, pinCount, pinLayout, keying, opening, position, orientation, pinout, dimensions, electrical, clearance, retention');
+ await refused({...escape,foundBy:{type:'user',id:'synthetic-user'}},'foundBy must be {type: human|agent|gate, id}');
+ await refused({...escape,foundBy:'synthetic-user'},'foundBy must be a JSON object');
+ await refused({...escape,rootCause:{step:'luck',explanation:'SYNTHETIC'}},'rootCause must be {step, explanation}, with step one of registration, placement, landmark, component-shape, component-dimensions, inventory, knowledge, review, other');
+ await refused({...escape,sourceIds:['invented']},'Unknown source ID: invented');
+ assert.equal((await readLedger(job)).length,before);
+ // componentRef covers every interface whose contract pins that component.
+ await put('asset.json',{...asset,interfaces:asset.interfaces.map(i=>({...i,component:'synthetic-header@1.0.0'}))});
+ const byComponent=await executeTool('escape_record',{...unplaced,componentRef:'synthetic-header@1.0.0',feature:'keying'});
+ assert.deepEqual([byComponent.escape.id,byComponent.escape.componentRef,byComponent.escape.interfaceIds,byComponent.findings],['escape-2','synthetic-header@1.0.0',['fan'],['finding-'+(before+2)]]);
+ assert.deepEqual((await gates()).escapes.issues.at(-1),'escape-2: synthetic-header@1.0.0/keying found by human synthetic-user — SYNTHETIC the real header has its key on the other side');
+});
+await test('escape_close records the gate, test or rubric item that would have caught an escape, confirmed by a reviewer who did not find it, and then release can pass',async({job})=>{
+ const record=feature=>executeTool('escape_record',{job,interfaceId:'fan',feature,foundBy:{type:'agent',id:'synthetic-checker'},description:'SYNTHETIC the render shows three pins and the drawing four',rootCause:{step:'review',explanation:'SYNTHETIC the reviewer did not count the pins'}});
+ const first=await record('pinCount');
+ await executeTool('observation_resolve',resolve(job,first.findings[0]));
+ const close={job,escapeId:'escape-1',prevention:{kind:'test',ref:'Saved defects block both shared tools and the original CLI'},demonstration:{note:'SYNTHETIC the test saves a pinCount defect, and part_release refuses',artifactFiles:['section.csv']},reviewer:'synthetic-closer',session:'synthetic-session-close'};
+ const refused=(input,message)=>assert.rejects(executeTool('escape_close',input),{message});
+ const {prevention,...unprevented}=close;
+ await refused(unprevented,'Missing required argument: prevention');
+ await refused({...close,prevention:{kind:'luck',ref:'SYNTHETIC'}},'prevention must be {kind: gate|test|rubric, ref}: the gate, test or rubric item that would have caught the defect');
+ await refused({...close,prevention:{kind:'test',ref:'SYNTHETIC missing test'}},'prevention test "SYNTHETIC missing test" is not a test in any check-*.mjs file; write the test first');
+ await refused({...close,prevention:{kind:'gate',ref:'synthetic-gate'}},'prevention gate synthetic-gate is not a gate the audit runs on this job; it runs identity, references, inventory, semantics, format, model, measurements, review, knowledge, appearance, socket_geometry, findings, escapes');
+ await refused({...close,prevention:{kind:'rubric',ref:'R-SYNTHETIC-1'}},'prevention rubric item R-SYNTHETIC-1 is not in references/review-rubric.json');
+ await refused({...close,demonstration:{artifactFiles:['section.csv']}},'demonstration needs a note on how the prevention catches the original defect');
+ await refused({...close,escapeId:'escape-9'},'Unknown escape escape-9; escape_record names them escape-<n>');
+ await refused({...close,reviewer:'synthetic-checker'},'The reviewer who closes escape-1 must not be synthetic-checker, who found it');
+ assert.equal((await executeTool('part_release',{job})).released,false);
+ const closed=await executeTool('escape_close',close);
+ assert.deepEqual([closed.action,closed.escapeId,closed.prevention],['close','escape-1',{kind:'test',ref:'Saved defects block both shared tools and the original CLI',file:'skills/pc-part-reconstruction/scripts/check-agent-tools.mjs'}]);
+ assert.deepEqual([closed.demonstration.evidence.artifacts.map(a=>a.file),closed.reviewer],[['section.csv'],{type:'agent',id:'synthetic-closer',session:'synthetic-session-close'}]);
+ await refused(close,'escape-1 is already closed; an escape closes once');
+ // A gate the audit runs and a rubric item close escapes too.
+ for(const [n,feature,kind,ref] of [[2,'pinLayout','gate','findings'],[3,'orientation','rubric','R-ORIENT-1']]){
+  const escape=await record(feature);
+  await executeTool('observation_resolve',resolve(job,escape.findings[0]));
+  assert.deepEqual((await executeTool('escape_close',{...close,escapeId:'escape-'+n,prevention:{kind,ref}})).prevention,{kind,ref});
+ }
+ assert.deepEqual((await executeTool('part_next',{job})).escapes,{open:0,closed:3});
+ const released=await executeTool('part_release',{job});
+ assert.equal(released.released,true,released.next);
 });
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

@@ -4,7 +4,8 @@ import {confined,hash,json,save} from './job-files.mjs';
 import {openStore} from './store.mjs';
 import {isStoreReceipt} from '../../../generators/shared/receipts.mjs';
 export {isStoreReceipt};
-const features=new Set(['type','contactGender','pinCount','pinLayout','keying','opening','position','orientation','pinout','dimensions','electrical','clearance','retention']);
+export const OBSERVATION_FEATURES=['type','contactGender','pinCount','pinLayout','keying','opening','position','orientation','pinout','dimensions','electrical','clearance','retention'];
+const features=new Set(OBSERVATION_FEATURES);
 const ledgerName='evidence-ledger.jsonl';
 
 // workflow.json carries a tool-maintained anchor ({entries, head}) of the ledger.
@@ -45,7 +46,7 @@ export async function readLedger(root){
  for(const line of text.split('\n').filter(Boolean)){
   const entry=JSON.parse(line),{entryHash,...body}=entry;
   if(entry.sequence!==entries.length+1||entry.previousHash!==previousHash||entryHash!==hash(JSON.stringify(body)))throw Error('Evidence ledger chain is invalid; preserve it and investigate before release');
-  if(!['observation','resolution','verification','budget'].includes(entry.type))throw Error('Unknown evidence ledger entry type');
+  if(!['observation','resolution','verification','budget','escape'].includes(entry.type))throw Error('Unknown evidence ledger entry type');
   entries.push(entry);previousHash=entryHash;
  }
  return entries;
@@ -66,7 +67,7 @@ export async function snapshot(root,state){
  const sorted=Object.fromEntries(Object.entries(inputs).sort(([a],[b])=>a.localeCompare(b)));
  return {sha256:hash(JSON.stringify(sorted)),files:sorted};
 }
-async function evidenceFiles(root,state,sourceIds=[],artifactFiles=[],required=false){
+export async function evidenceFiles(root,state,sourceIds=[],artifactFiles=[],required=false){
  if(!Array.isArray(sourceIds)||!Array.isArray(artifactFiles))throw Error('sourceIds and artifactFiles must be arrays');
  if(required&&(!sourceIds.length||!artifactFiles.length))throw Error('Supporting evidence requires cited source IDs and a concrete render/model/measurement artifact');
  const sources=[];for(const id of sourceIds){const source=state.sources.find(s=>s.id===id);if(!source)throw Error('Unknown source ID: '+id);if(isStoreReceipt(source)){sources.push({id,store:true,sha256:source.sha256});continue;}const bytes=await readFile(await confined(root,source.file));if(hash(bytes)!==source.sha256)throw Error('Source bytes changed: '+id);sources.push({id,file:source.file,sha256:source.sha256});}
@@ -93,20 +94,25 @@ export async function updateWorkflow(root,mutate){
  });
 }
 
-// build(entries, state) receives the on-disk ledger and workflow.json and returns {type, data, mutate?}.
-// The optional mutate(state) is saved together with the new anchor, in one write.
-async function appendLocked(root,build){
+// build(entries, state) receives the on-disk ledger and workflow.json and returns {type, data, mutate?}, or a list of
+// them, chained in order and appended in one write. The optional mutate(state) is saved together with the new
+// anchor, in one write. Returns the entry, or the list of entries for a list.
+export async function appendLocked(root,build){
  return withLedgerLock(root,async()=>{
   const entries=await readLedger(root),stateFile=await confined(root,'workflow.json'),state=await json(stateFile);
   const integrity=anchorIssues(entries,state);
   if(integrity.length)throw Error(integrity.join('; ')+'; refusing to append');
-  const payload=await build(entries,state);
-  const body={sequence:entries.length+1,previousHash:entries.at(-1)?.entryHash??null,type:payload.type,createdAt:new Date().toISOString(),payload:payload.data};
-  const entry={...body,entryHash:hash(JSON.stringify(body))};
-  const file=await confined(root,ledgerName,false);await appendFile(file,JSON.stringify(entry)+'\n');
-  payload.mutate?.(state);
-  state.ledger={entries:entry.sequence,head:entry.entryHash};await save(stateFile,state);
-  return entry;
+  const built=await build(entries,state),payloads=Array.isArray(built)?built:[built];
+  if(!payloads.length)throw Error('Nothing to append to the evidence ledger');
+  const written=[];
+  for(const payload of payloads){
+   const body={sequence:entries.length+written.length+1,previousHash:(written.at(-1)??entries.at(-1))?.entryHash??null,type:payload.type,createdAt:new Date().toISOString(),payload:payload.data};
+   written.push({...body,entryHash:hash(JSON.stringify(body))});
+  }
+  const file=await confined(root,ledgerName,false);await appendFile(file,written.map(entry=>JSON.stringify(entry)+'\n').join(''));
+  for(const payload of payloads)payload.mutate?.(state);
+  state.ledger={entries:written.at(-1).sequence,head:written.at(-1).entryHash};await save(stateFile,state);
+  return Array.isArray(built)?written:written[0];
  });
 }
 export async function recordObservation(root,state,input){

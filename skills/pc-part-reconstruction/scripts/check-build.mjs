@@ -36,6 +36,7 @@ import {imageInfo} from './image-info.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
 import {audit, runWorkflow} from './workflow.mjs';
 import {openStore} from './store.mjs';
+import {loadRubric} from './rubric.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -461,7 +462,7 @@ await test('A reviewed tiered job releases on agent verdicts alone, with achieve
   const job = await reviewedJob();
   const report = await verify(job);
   assert.equal(report.ready, true, JSON.stringify(report.gates.filter(g => g.status !== 'pass')));
-  assert.deepEqual(report.gates.map(g => g.id), ['identity', 'references', 'inventory', 'semantics', 'format', 'model', 'review', 'knowledge', 'appearance', 'findings', 'library', 'measured', 'rebuild', 'tiers']);
+  assert.deepEqual(report.gates.map(g => g.id), ['identity', 'references', 'inventory', 'semantics', 'format', 'model', 'review', 'knowledge', 'appearance', 'findings', 'escapes', 'library', 'measured', 'rebuild', 'tiers']);
   // Every position is measured on the SYNTHETIC top photo, so every placement is T0 (D9) and no interface reaches T2.
   assert.deepEqual(report.tiers.tiers, {appearance: 'T0', interfaces: {JHDR1: 'T1', FAN1: 'T1', MH1: 'T1', MH2: 'T1'}});
   assert.match(report.tiers.details.JHDR1.missing.T2.join('; '), /instance tier T0 is below T2 \(shape T2, placement T0\)/);
@@ -890,17 +891,20 @@ const writeKnowledge = async job => {
   await writeFile(path.join(job, 'knowledge.json'), JSON.stringify({assetId: asset.assetId, facts: [{id: 'jhdr1-pins', subject: 'JHDR1', predicate: 'pin_count', value: 10, status: 'verified', sourceIds: ['manual'], conditions: ['SYNTHETIC test only']}]}, null, 2) + '\n');
   return asset;
 };
-const partReview = (job, input) => executeTool('part_review', {job, status: 'pass', reason: 'SYNTHETIC ' + input.feature + ' compared with the photo', reviewer: 'synthetic-reviewer', session: 'synthetic-session-4', ...input}, {roots: released});
+// An answer to every rubric item of the verdict's target and feature, as a reviewer gives them.
+const rubricAnswers = async ({target, feature}) => Object.fromEntries((await loadRubric()).filter(item => item.target === target && item.feature === feature).map(item => [item.id, 'SYNTHETIC answer to ' + item.id]));
+const partReview = async (job, input) => executeTool('part_review', {job, status: 'pass', reason: 'SYNTHETIC ' + input.feature + ' compared with the photo', reviewer: 'synthetic-reviewer', session: 'synthetic-session-4', rubric: await rubricAnswers(input), ...input}, {roots: released});
 
 await test('part_review records stamped verdicts on current renders, and the review and appearance gates pass on them alone', async () => {
   const job = await createBuildJob(released);
   await runBuild(job);
-  const ids = ['JHDR1', 'FAN1', 'MH1', 'MH2'];
+  const ids = ['JHDR1', 'MH1', 'MH2'];
   await assert.rejects(partReview(job, {target: 'instance', feature: 'type', interfaceIds: ids, referenceSourceIds: ['front']}), /knowledge\.json is missing; run part_build and write knowledge\.json before the review/);
   await writeKnowledge(job);
   await assert.rejects(partReview(job, {target: 'instance', feature: 'type', interfaceIds: ids, referenceSourceIds: ['front']}), /Render review\/closeups\/JHDR1-mating_face\.png is not a part_render capture of the current model\.glb; run part_render/);
   await executeTool('part_render', {job}, {roots: released});
-  for (const feature of ['type', 'position', 'orientation']) await partReview(job, {target: 'instance', feature, interfaceIds: ids, referenceSourceIds: ['front']});
+  // FAN1 states a keying, so it is judged in a verdict of its own.
+  for (const feature of ['type', 'position', 'orientation']) for (const interfaceIds of [ids, ['FAN1']]) await partReview(job, {target: 'instance', feature, interfaceIds, referenceSourceIds: ['front']});
   let report = await verify(job);
   assert.equal(gateOf(report, 'review').status, 'pass', gateOf(report, 'review').issues.join('; '));
   assert.match(gateOf(report, 'appearance').issues.join('; '), /Appearance review missing or stale/);
@@ -1519,7 +1523,8 @@ await test('part_render mode overlay draws the outline, contacts and landmarks o
   // An instance verdict may cite an overlay of its interface next to a close-up, never alone or of another interface.
   await executeTool('part_render', {job, interfaces: ['GAP1']}, {roots});
   await writeFile(path.join(job, 'knowledge.json'), JSON.stringify({assetId: 'synthetic', facts: []}) + '\n');
-  const review = renderFiles => executeTool('part_review', {job, target: 'instance', feature: 'orientation', status: 'pass', reason: 'SYNTHETIC gap matches the overlay', reviewer: 'synthetic-reviewer', session: 'synthetic-review-1', referenceSourceIds: ['top'], interfaceIds: ['GAP1'], renderFiles}, {roots});
+  const rubric = {'R-ORIENT-1': 'SYNTHETIC the same rows and columns, and the same missing contact, in both', 'R-ORIENT-2': 'SYNTHETIC the gap is at contact 10 in both', 'R-ORIENT-3': 'SYNTHETIC up in both'};
+  const review = renderFiles => executeTool('part_review', {job, target: 'instance', feature: 'orientation', status: 'pass', reason: 'SYNTHETIC gap matches the overlay', reviewer: 'synthetic-reviewer', session: 'synthetic-review-1', referenceSourceIds: ['top'], interfaceIds: ['GAP1'], renderFiles, rubric}, {roots});
   await review(['review/closeups/GAP1-mating_face.png', gap.renderFile]);
   const reviewed = JSON.parse(await readFile(path.join(job, 'review.json'), 'utf8'));
   assert.equal(reviewed.renderSha256[gap.renderFile], gap.renderSha256);
@@ -1527,4 +1532,32 @@ await test('part_render mode overlay draws the outline, contacts and landmarks o
   await assert.rejects(review(['review/closeups/GAP1-mating_face.png', 'review/overlays/JHDR1-top-board.png']), /review\/overlays\/JHDR1-top-board\.png is an overlay of JHDR1, not GAP1/);
 });
 
+await test('part_review judges a part with landmarks or a stated keying in a verdict of its own, and needs an answer to every rubric item that applies', async () => {
+  const roots = await gapRoots();
+  const job = await createBuildJob(roots, {part: gapPart()});
+  await runBuild(job, 'SYNTHETIC rubric build', roots);
+  await writeKnowledge(job);
+  await executeTool('part_render', {job}, {roots});
+  const answers = ids => Object.fromEntries(ids.map(id => [id, 'SYNTHETIC answer to ' + id]));
+  const review = (interfaceIds, rubric, feature = 'orientation') => executeTool('part_review', {job, target: 'instance', feature, status: 'pass', reason: 'SYNTHETIC ' + feature + ' compared with the photo', reviewer: 'synthetic-reviewer', session: 'synthetic-session-rubric', referenceSourceIds: ['front'], interfaceIds, ...(rubric ? {rubric} : {})}, {roots});
+  const orientation = answers(['R-ORIENT-1', 'R-ORIENT-2', 'R-ORIENT-3']);
+  // FAN1 states a keying and GAP1's component has a landmark, so neither shares a verdict.
+  await assert.rejects(review(['JHDR1', 'FAN1', 'GAP1', 'MH1'], orientation), {message: 'One part per verdict: FAN1 has keying "synthetic-ramp"; GAP1 has landmarks missing_contact:10. Judge each of them in a part_review verdict of its own; only symmetric parts may share one'});
+  // Symmetric parts may share one, answering the items that always apply.
+  await assert.rejects(review(['JHDR1', 'MH1']), {message: 'Answer rubric item R-ORIENT-3: Which way does the mating face point in the photo, up or to a side, and which way in the close-up?'});
+  assert.deepEqual((await review(['JHDR1', 'MH1'], answers(['R-ORIENT-3']))).verdict.rubric, answers(['R-ORIENT-3']));
+  // A part with landmarks or a keying also counts its contacts and places its keys.
+  const keyed = 'Answer rubric item R-ORIENT-1: Count the contacts per row and per column in the photo and in the render, including every missing contact. Give both counts.; Answer rubric item R-ORIENT-2: Where is each key, gap, ramp or latch in the photo, and where in the render? Name the side or the contact positions.';
+  await assert.rejects(review(['GAP1'], answers(['R-ORIENT-3'])), {message: keyed});
+  await assert.rejects(review(['FAN1'], answers(['R-ORIENT-3'])), {message: keyed});
+  for (const id of ['GAP1', 'FAN1']) await review([id], orientation);
+  const saved = JSON.parse(await readFile(path.join(job, 'review.json'), 'utf8'));
+  assert.deepEqual(saved.sockets.find(s => s.interfaceId === 'GAP1').features.orientation[0].rubric, orientation);
+  // An answer is in words, to an item of this target and feature.
+  await assert.rejects(review(['FAN1'], {'R-TYPE-1': ' '}, 'type'), {message: 'rubric item R-TYPE-1 needs an answer in words'});
+  await assert.rejects(review(['FAN1'], {...answers(['R-TYPE-1']), 'R-POS-1': 'SYNTHETIC'}, 'type'), {message: 'rubric item R-POS-1 is for instance position, not instance type'});
+  await assert.rejects(review(['FAN1'], {...answers(['R-TYPE-1']), 'R-SYNTHETIC-1': 'SYNTHETIC'}, 'type'), {message: 'rubric item R-SYNTHETIC-1 is not in the review rubric'});
+  await assert.rejects(review(['FAN1'], ['SYNTHETIC'], 'type'), {message: 'rubric must be a JSON object'});
+  await assert.rejects(executeTool('part_review', {job, target: 'appearance', feature: 'silhouette', status: 'pass', reason: 'SYNTHETIC', reviewer: 'synthetic-reviewer', session: 'synthetic-session-rubric', referenceSourceIds: ['front'], rubric: answers(['R-TYPE-1'])}, {roots}), {message: 'rubric item R-TYPE-1 is for instance type, not appearance silhouette'});
+});
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

@@ -12,6 +12,7 @@ import {resolveRoots} from './roots.mjs';
 import {openStore} from './store.mjs';
 import {licenseIssue,restrictiveLicense,receiptLicense,librarySourceEntries,MAX_SOURCE_BYTES,SOURCE_ID,assertNewSource} from './sources.mjs';
 import {tieredConfigurationIssues,tieredInit,libraryReceiptIds,tieredReviewGate,tieredAppearanceGate,blocksRelease,tieredGates,tieredUnbuilt} from './tiered-gates.mjs';
+import {escapesGate} from './escapes.mjs';
 const kinds=new Set(['motherboard','memory','gpu','fan','cooler','psu','case','cable']);
 function configurationIssues(state) {
  const issues=[];
@@ -106,6 +107,8 @@ export async function audit(root,state,roots=resolveRoots()){
  const fidelity=await fidelityGates(root,a,model?.value,review?.value,gltf,receiptIds,glbHash,state.part.kind);
  gates.push(...(tiered?fidelity.filter(g=>g.id==='appearance').map(g=>tieredAppearanceGate(g,q)):fidelity));
  const memory=await openFindings(root,state,roots);gates.push(findingsGate(memory,tiered?blocksRelease:null));
+ // An escape stays open until escape_close records its prevention, even after its linked findings are resolved.
+ gates.push(await escapesGate(root));
  const tiering=tiered?await tieredGates({root,state,roots,asset:a,review:q,gltf,glbHash,assetSha:asset.sha,inventorySha:inventory?.sha,knowledgeSha:knowledge?.sha,gates,open:memory.open}):null;if(tiering)gates.push(...tiering.gates);
  // A stale tiered review needs a re-review, not another model, so it does not exhaust the revision loop.
  const attempts=(state.revisions??[]).length,ready=gates.every(g=>g.status==='pass'),missingPrecision=!targetVisual&&dimensionIssues.length>0,modelGates=tiered?['model','appearance','socket_geometry','measured']:['model','review','appearance','socket_geometry','measured'],loopExhausted=attempts>=state.maxModelRevisions&&gates.some(g=>modelGates.includes(g.id)&&g.status!=='pass'),integrityGate=gates.find(g=>g.integrityError);

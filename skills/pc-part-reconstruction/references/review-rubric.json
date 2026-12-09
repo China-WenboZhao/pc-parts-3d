@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "1.0",
+  "note": "Questions a reviewer answers in rubric: {<itemId>: <answer>} of every verdict they apply to. part_review asks the instance items; component_review asks the component items from 2.0.0. appliesWhen keyed: only for a part whose component has landmarks or states a keying. See review-rubric.md.",
+  "items": [
+    {"id": "R-TYPE-1", "target": "instance", "feature": "type", "appliesWhen": "always", "question": "Name the connector type the photo shows and the type the close-up shows. Are they the same type and size?"},
+    {"id": "R-POS-1", "target": "instance", "feature": "position", "appliesWhen": "always", "question": "Which photo did you compare the position with, and which neighbouring part or board edge did you check it against? Give any offset you see, in contact pitches or mm."},
+    {"id": "R-ORIENT-1", "target": "instance", "feature": "orientation", "appliesWhen": "keyed", "question": "Count the contacts per row and per column in the photo and in the render, including every missing contact. Give both counts."},
+    {"id": "R-ORIENT-2", "target": "instance", "feature": "orientation", "appliesWhen": "keyed", "question": "Where is each key, gap, ramp or latch in the photo, and where in the render? Name the side or the contact positions."},
+    {"id": "R-ORIENT-3", "target": "instance", "feature": "orientation", "appliesWhen": "always", "question": "Which way does the mating face point in the photo, up or to a side, and which way in the close-up?"},
+    {"id": "R-HOUSING-1", "target": "component", "feature": "housingProfile", "appliesWhen": "always", "question": "List every housing feature you see in the drawing or the photo, such as a key, a latch, a ramp, a shroud or a cut-out, and the golden node that models each. List a feature that no node models as unmodelled."},
+    {"id": "R-VARIANT-1", "target": "component", "feature": "housingProfile", "appliesWhen": "always", "question": "Is the drawing for the variant that variantObserved describes, as the photo shows it? Name any difference."},
+    {"id": "R-LAYOUT-1", "target": "component", "feature": "contactLayout", "appliesWhen": "always", "question": "Count the contacts per row and per column in the drawing and in the golden renders, including every missing contact. Give both counts."},
+    {"id": "R-POLAR-1", "target": "component", "feature": "polarization", "appliesWhen": "keyed", "question": "Where is each key, gap or ramp in the drawing, and where in the golden renders?"}
+  ]
+}

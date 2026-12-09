@@ -17,6 +17,7 @@ import {readGeometry, contactCentres} from './glb-reader.mjs';
 import {DEFAULT_TOLERANCE_MM, contactCell, contactSegments, contactTotal, measureContactGrid, measureOutline} from './measured-checks.mjs';
 import {checkRawMeasurement} from './measurements.mjs';
 import {DIMENSION_SOURCE_TIERS, derivedShapeTier, evidenceRulesApply, reconstructionIssues} from './policies.mjs';
+import {loadRubric, rubricIssues} from './rubric.mjs';
 
 // glb-export.mjs loads three.js. It is imported on first use, so importing this module (and, through it,
 // workflow.mjs and agent-tools.mjs) never loads three.js for jobs that do not build or release components.
@@ -800,9 +801,18 @@ function housingFeatureIssues(features, status, combos) {
   return issues;
 }
 
+// Whether a component is keyed for the review rubric: a golden combination states a keying or has landmarks.
+function componentKeyed(loaded) {
+  return paramCombos(loaded.component).some(params => {
+    const keying = statedKeying(loaded.component, loaded.mating.expected(structuredClone(params)));
+    return (keying !== null && keying !== 'none') || componentLandmarks(loaded, params).landmarks.length > 0;
+  });
+}
+
 // component_review: append one stamped agent verdict for one judgment to an unreleased version's review.json.
 // The verdict cites current golden renders (all of them by default) and, optionally, the lib: sources the
-// reviewer compared them with; from 2.0.0 a housingProfile verdict also lists the housing features. A review made
+// reviewer compared them with; from 2.0.0 a housingProfile verdict also lists the housing features, and every
+// verdict answers the review rubric items of its judgment (references/review-rubric.json). A review made
 // for other content is replaced: none of its verdicts describe the current component.json and mating.mjs. A
 // separate reviewer agent records verdicts, never the component author.
 export async function recordComponentVerdict({libraryRoot, storeRoot}, input) {
@@ -827,12 +837,17 @@ export async function recordComponentVerdict({libraryRoot, storeRoot}, input) {
     if (issues.length) throw Error(issues.join('; '));
   }
   const features = structured ? input.features.map(({name, seenIn, modelledAs}) => ({name, seenIn, modelledAs})) : null;
+  // From 2.0.0 a verdict answers the rubric items of its judgment; given for an earlier version, they are checked too.
+  if (input.rubric !== undefined || evidenceRulesApply(loaded.component.version)) {
+    const issues = rubricIssues(await loadRubric(), {target: 'component', feature: input.judgment, keyed: componentKeyed(loaded)}, input.rubric ?? {});
+    if (issues.length) throw Error(issues.join('; '));
+  }
   const sourceIds = input.sourceIds ?? [];
   const sources = await librarySources({libraryRoot, storeRoot}, [...new Set([...sourceIds, ...(features ?? []).flatMap(f => f.seenIn)])]);
   if (sources.issues.length) throw Error(sources.issues.join('; '));
   const verdict = {
     status: input.status, reason: input.reason, reviewer: {type: 'agent', id: input.reviewer, session: input.session},
-    renderFiles, ...(sourceIds.length ? {sourceIds} : {}), ...(features ? {features} : {}), recordedAt: new Date().toISOString()
+    renderFiles, ...(sourceIds.length ? {sourceIds} : {}), ...(features ? {features} : {}), ...(input.rubric !== undefined ? {rubric: input.rubric} : {}), recordedAt: new Date().toISOString()
   };
   const file = path.join(loaded.dir, 'review.json');
   return withFileLock(path.join(loaded.dir, 'review.lock'), 'Component review for ' + input.component + ' is locked; retry', async () => {

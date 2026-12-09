@@ -6,13 +6,17 @@
 // A review records the model, contract, inventory and knowledge hashes it was made against. A verdict for files
 // that have changed since starts a new review: no verdict carries over to inputs it did not judge.
 // A separate reviewer agent records verdicts, never the agent that wrote part.json.
+// An instance verdict answers the review rubric items of its feature (references/review-rubric.json), and an
+// interface with landmarks or a stated keying is judged in a verdict of its own (spec §8.3 and §8.4).
 import {readFile} from 'node:fs/promises';
 import {confined, hash, json, save, withFileLock} from './job-files.mjs';
 import {readGlb} from './glb-reader.mjs';
-import {effectiveVerdict} from './library.mjs';
+import {componentLandmarks, effectiveVerdict, resolveComponent} from './library.mjs';
 import {INSTANCE_REVIEW_FEATURES} from './tiered-gates.mjs';
-import {currentRenders} from './build-job.mjs';
+import {PART_FILE, currentRenders} from './build-job.mjs';
 import {APPEARANCE_FEATURES, CLOSEUP_MODES, DETAIL_KINDS, VIEW_MODES, wholePartViews} from './review-vocabulary.mjs';
+import {loadRubric, rubricIssues} from './rubric.mjs';
+import {resolveRoots} from './roots.mjs';
 
 export {APPEARANCE_FEATURES, DETAIL_KINDS};
 export const REVIEW_TARGETS = ['instance', 'appearance', 'detail'];
@@ -44,6 +48,42 @@ async function currentCapture(root, renders, file) {
 
 const union = (a, b) => [...new Set([...(a ?? []), ...b])].sort();
 
+// The interfaces among ids that are not symmetric, each {id, what}: the contract states a keying (polarization.code
+// other than null or 'none'), or the instance's component has landmarks for its params. An instance whose component
+// cannot be resolved, or whose landmarks are malformed, counts too, so it is judged alone.
+async function asymmetricInterfaces(root, roots, asset, ids) {
+  let instances = [];
+  try {
+    const part = await json(await confined(root, PART_FILE));
+    if (Array.isArray(part?.instances)) instances = part.instances;
+  } catch {}
+  const found = [];
+  for (const id of ids) {
+    const what = [];
+    const code = asset.interfaces.find(i => i.id === id)?.polarization?.code ?? null;
+    if (code !== null && code !== 'none') what.push('keying "' + code + '"');
+    const instance = instances.find(i => i?.id === id);
+    if (typeof instance?.component === 'string') {
+      try {
+        const resolved = await resolveComponent({libraryRoot: roots.libraryRoot, jobRoot: root}, instance.component);
+        const landmarks = resolved.mating ? componentLandmarks(resolved, instance.params ?? {}) : {landmarks: [], issues: []};
+        if (landmarks.landmarks.length) what.push('landmarks ' + landmarks.landmarks.map(l => l.id).join(', '));
+        if (landmarks.issues.length) what.push('landmarks that cannot be read (' + landmarks.issues.join('; ') + ')');
+      } catch (e) {
+        what.push('a component that cannot be resolved (' + e.message + ')');
+      }
+    }
+    if (what.length) found.push({id, what: what.join(' and ')});
+  }
+  return found;
+}
+
+// The refusals of a verdict's rubric answers; keyed applies the items for a part with landmarks or a keying.
+async function rubricRefusal(input, keyed) {
+  const issues = rubricIssues(await loadRubric(), {target: input.target, feature: input.feature, keyed}, input.rubric ?? {});
+  if (issues.length) throw Error(issues.join('; '));
+}
+
 function pending(review, asset, kind) {
   const instances = [];
   for (const i of asset.interfaces) {
@@ -59,7 +99,7 @@ function pending(review, asset, kind) {
   };
 }
 
-export async function recordPartVerdict(root, input) {
+export async function recordPartVerdict(root, input, roots = resolveRoots()) {
   const state = await json(await confined(root, 'workflow.json'));
   if (state.target !== 'tiered') throw Error('part_review runs only for target tiered');
   if (!REVIEW_TARGETS.includes(input.target)) throw Error('target must be one of ' + REVIEW_TARGETS.join(', '));
@@ -70,7 +110,7 @@ export async function recordPartVerdict(root, input) {
   const unknown = cited.filter(id => !receipts.has(id));
   if (!cited.length || unknown.length) throw Error('Cite the source receipts the renders were compared with; unknown: ' + (unknown.join(', ') || 'none given'));
   const renders = await currentRenders(root, hashes.modelSha256);
-  const verdict = {status: input.status, reason: input.reason, reviewer: {type: 'agent', id: input.reviewer, session: input.session}, recordedAt: new Date().toISOString()};
+  const verdict = {status: input.status, reason: input.reason, reviewer: {type: 'agent', id: input.reviewer, session: input.session}, ...(input.rubric !== undefined ? {rubric: input.rubric} : {}), recordedAt: new Date().toISOString()};
 
   const file = await confined(root, state.files.review, false);
   // An exclusive lock around the read-modify-write, so a verdict recorded in parallel, such as a detail fail, is never overwritten.
@@ -93,6 +133,10 @@ export async function recordPartVerdict(root, input) {
       if (!ids.length) throw Error('interfaceIds must name the interfaces judged');
       for (const id of ids) if (!asset.interfaces.some(i => i.id === id)) throw Error('Unknown interface ID: ' + id);
       if (input.renderFiles && ids.length !== 1) throw Error('renderFiles applies to one interface; leave it out to cite each interface\'s close-ups');
+      // One part per verdict: a part with landmarks or a keying can be turned or mirrored, so it is judged alone.
+      const asymmetric = await asymmetricInterfaces(root, roots, asset, ids);
+      if (ids.length > 1 && asymmetric.length) throw Error('One part per verdict: ' + asymmetric.map(a => a.id + ' has ' + a.what).join('; ') + '. Judge each of them in a part_review verdict of its own; only symmetric parts may share one');
+      await rubricRefusal(input, asymmetric.length > 0);
       for (const id of ids) {
         const files = input.renderFiles ?? CLOSEUP_MODES.map(mode => 'review/closeups/' + id + '-' + mode + '.png');
         // An instance verdict needs at least one close-up, and every cited capture must be a close-up or an overlay
@@ -118,6 +162,8 @@ export async function recordPartVerdict(root, input) {
         socket.referenceSourceIds = union(socket.referenceSourceIds, cited);
       }
     } else {
+      // The rubric has no appearance or detail items, so answers given here can only be for another verdict.
+      if (input.rubric !== undefined) await rubricRefusal(input, false);
       const fresh = next.appearance?.modelSha256 === hashes.modelSha256;
       const appearance = (next.appearance = fresh ? next.appearance : {modelSha256: hashes.modelSha256, features: {}, verdicts: {}, comparisons: [], details: []});
       // A review.json written outside part_review may lack these fields; start them empty.

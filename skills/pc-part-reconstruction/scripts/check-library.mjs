@@ -17,6 +17,7 @@ import {renderGolden, effectiveVerdict, releaseComponent, deprecateComponent, li
 import {approveComponent, releaseFixtures, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
 import {imageInfo} from './image-info.mjs';
 import {statedKeying as sharedStatedKeying} from '../../../generators/shared/keying.mjs';
+import {loadRubric, rubricBrief} from './rubric.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -873,7 +874,8 @@ await test('A housingProfile verdict on a 2.0.0 component lists every housing fe
   await writeComponent(roots.libraryRoot, ref, structuredClone(EVIDENCE_COMPONENTS[ref]));
   await renderGolden(roots, ref);
   const reviewer = {reviewer: 'synthetic-reviewer', session: 'synthetic-session-housing'};
-  const review = (status, features, judgment = 'housingProfile') => recordComponentVerdict(roots, {component: ref, judgment, status, reason: 'SYNTHETIC housing compared with the drawing', ...reviewer, ...(features ? {features} : {})});
+  const rubric = {'R-HOUSING-1': 'SYNTHETIC the housing body and the first pin, each with its node', 'R-VARIANT-1': 'SYNTHETIC the drawing shows the straight single-row header of the photo'};
+  const review = (status, features, judgment = 'housingProfile') => recordComponentVerdict(roots, {component: ref, judgment, status, reason: 'SYNTHETIC housing compared with the drawing', ...reviewer, rubric, ...(features ? {features} : {})});
   const body = {name: 'SYNTHETIC housing body', seenIn: ['lib:synthetic-header-drawing'], modelledAs: 'housing'};
   const latch = {name: 'SYNTHETIC latch at each end', seenIn: ['lib:synthetic-header-drawing'], modelledAs: null};
   await assert.rejects(review('pass'), {message: 'housingProfile needs features [{name, seenIn, modelledAs}], one for every housing feature seen in the drawing or the photo'});
@@ -897,4 +899,46 @@ await test('A housingProfile verdict on a 2.0.0 component lists every housing fe
   assert.equal(earlier.verdict.features, undefined);
 });
 
+await test('The review rubric loads with unique item IDs and gives each brief, and a 2.0.0 component verdict answers every item of its judgment that applies', async () => {
+  const items = await loadRubric();
+  assert.equal(new Set(items.map(item => item.id)).size, items.length);
+  assert.equal(rubricBrief(items, {target: 'component', feature: 'polarization'}), 'Answer each rubric item in rubric: {<itemId>: <answer>}:\n- R-POLAR-1 (only for a part with landmarks or a keying): Where is each key, gap or ramp in the drawing, and where in the golden renders?');
+  assert.equal(rubricBrief(items, {target: 'component', feature: 'cavity'}), 'The review rubric has no items for component cavity.');
+  // A malformed rubric file is refused with what to fix.
+  const dir = await mkdtemp(path.join(tmpdir(), 'pc-rubric-test-'));
+  const rubricFile = async value => {
+    const file = path.join(dir, 'review-rubric.json');
+    await writeFile(file, typeof value === 'string' ? value : JSON.stringify(value));
+    return file;
+  };
+  await assert.rejects(loadRubric(await rubricFile('{SYNTHETIC not json')), /The review rubric .*review-rubric\.json cannot be read: /);
+  await assert.rejects(loadRubric(await rubricFile({items: 5})), {message: 'The review rubric needs an items list'});
+  const item = {id: 'R-SYNTHETIC-1', target: 'instance', feature: 'type', appliesWhen: 'always', question: 'SYNTHETIC question'};
+  await assert.rejects(loadRubric(await rubricFile({items: [{...item, target: 'board'}]})), {message: 'Rubric item 1 needs id R-<NAME>-<n>, target instance|component, feature, appliesWhen always|keyed and a question'});
+  await assert.rejects(loadRubric(await rubricFile({items: [item, item]})), {message: 'Rubric item R-SYNTHETIC-1 is listed twice'});
+  // From 2.0.0 a component verdict answers the items of its judgment; polarization's only when a combination is keyed.
+  const roots = await createLibrary();
+  const ref = 'ruled-header@2.0.0', definition = structuredClone(EVIDENCE_COMPONENTS[ref]);
+  await writeComponent(roots.libraryRoot, ref, definition);
+  await renderGolden(roots, ref);
+  const reviewer = {reviewer: 'synthetic-reviewer', session: 'synthetic-session-rubric'};
+  const review = (judgment, rubric, component = ref) => recordComponentVerdict(roots, {component, judgment, status: 'pass', reason: 'SYNTHETIC ' + judgment + ' compared with the drawing', ...reviewer, ...(rubric ? {rubric} : {})});
+  const layout = {'R-LAYOUT-1': 'SYNTHETIC one row of four in the drawing and in the renders, none missing'};
+  await assert.rejects(review('contactLayout'), {message: 'Answer rubric item R-LAYOUT-1: Count the contacts per row and per column in the drawing and in the golden renders, including every missing contact. Give both counts.'});
+  await assert.rejects(review('contactLayout', {'R-LAYOUT-1': ' '}), {message: 'rubric item R-LAYOUT-1 needs an answer in words'});
+  await assert.rejects(review('contactLayout', {...layout, 'R-ORIENT-1': 'SYNTHETIC'}), {message: 'rubric item R-ORIENT-1 is for instance orientation, not component contactLayout'});
+  await assert.rejects(review('contactLayout', {...layout, 'R-SYNTHETIC-1': 'SYNTHETIC'}), {message: 'rubric item R-SYNTHETIC-1 is not in the review rubric'});
+  assert.deepEqual((await review('contactLayout', layout)).verdict.rubric, layout);
+  // The header states no keying and has no landmarks, so its polarization verdict needs no answer.
+  assert.equal((await review('polarization')).verdict.rubric, undefined);
+  definition.component.keying = 'SYNTHETIC key beside pin 1';
+  await writeComponent(roots.libraryRoot, ref, definition);
+  await renderGolden(roots, ref);
+  await assert.rejects(review('polarization'), {message: 'Answer rubric item R-POLAR-1: Where is each key, gap or ramp in the drawing, and where in the golden renders?'});
+  await review('polarization', {'R-POLAR-1': 'SYNTHETIC beside pin 1 in the drawing and in the renders'});
+  // Before 2.0.0 the rubric may be left out; given, it is checked.
+  await renderGolden(roots, 'pin-header@1.0.0');
+  assert.equal((await review('contactLayout', undefined, 'pin-header@1.0.0')).verdict.rubric, undefined);
+  await assert.rejects(review('contactLayout', {}, 'pin-header@1.0.0'), {message: 'Answer rubric item R-LAYOUT-1: Count the contacts per row and per column in the drawing and in the golden renders, including every missing contact. Give both counts.'});
+});
 console.log(passed + ' store and library tests passed; all components and sources are synthetic.');
