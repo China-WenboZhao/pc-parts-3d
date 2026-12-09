@@ -75,7 +75,7 @@ export async function recordPartVerdict(root, input) {
   const verdict = {status: input.status, reason: input.reason, reviewer: {type: 'agent', id: input.reviewer, session: input.session}, recordedAt: new Date().toISOString()};
 
   const file = await confined(root, state.files.review, false);
-  // Fix 1: exclusive lock around the read-modify-write so a parallel detail 'fail' cannot be overwritten.
+  // An exclusive lock around the read-modify-write, so a verdict recorded in parallel, such as a detail fail, is never overwritten.
   const lockFile = await confined(root, 'review.lock', false);
   let lockHandle;
   try {
@@ -104,7 +104,7 @@ export async function recordPartVerdict(root, input) {
       if (input.renderFiles && ids.length !== 1) throw Error('renderFiles applies to one interface; leave it out to cite each interface\'s close-ups');
       for (const id of ids) {
         const files = input.renderFiles ?? CLOSEUP_MODES.map(mode => 'review/closeups/' + id + '-' + mode + '.png');
-        // Fix 2: at least one close-up must be cited, and every cited capture must be a close-up of this interface.
+        // An instance verdict needs at least one close-up, and every cited capture must be a close-up of this interface.
         if (!files.length) throw Error('renderFiles must cite at least one close-up of ' + id);
         for (const f of files) {
           const capture = await currentCapture(root, renders, f);
@@ -113,7 +113,7 @@ export async function recordPartVerdict(root, input) {
         }
         let socket = next.sockets.find(s => s.interfaceId === id);
         if (!socket) next.sockets.push((socket = {interfaceId: id, features: {}, renderFiles: [], referenceSourceIds: []}));
-        // Fix 3: guard against hand-edited review.json missing these fields.
+        // A review.json written outside part_review may lack these fields; start them empty.
         socket.features ??= {};
         socket.renderFiles ??= [];
         socket.referenceSourceIds ??= [];
@@ -125,7 +125,7 @@ export async function recordPartVerdict(root, input) {
     } else {
       const fresh = next.appearance?.modelSha256 === hashes.modelSha256;
       const appearance = (next.appearance = fresh ? next.appearance : {modelSha256: hashes.modelSha256, features: {}, verdicts: {}, comparisons: [], details: []});
-      // Fix 3: guard against hand-edited review.json missing these fields.
+      // A review.json written outside part_review may lack these fields; start them empty.
       appearance.verdicts ??= {};
       appearance.features ??= {};
       appearance.comparisons ??= [];
@@ -138,7 +138,7 @@ export async function recordPartVerdict(root, input) {
           if (!photo) throw Error('Cite a manufacturer_photo receipt with view ' + view + ' for the ' + view + ' comparison');
           for (const mode of VIEW_MODES) {
             const capture = await currentCapture(root, renders, 'review/views/' + view + '-' + mode + '.png');
-            // Fix 2: appearance must cite whole-part view captures, not closeups.
+            // An appearance verdict compares whole-part views; an interface close-up cannot stand in for one.
             if (capture.framing !== 'whole_part') throw Error('review/views/' + view + '-' + mode + '.png is not a whole-part view capture; run part_render with views');
             comparisons.push({...capture, referenceSourceId: photo});
           }
@@ -148,7 +148,7 @@ export async function recordPartVerdict(root, input) {
         appearance.features[input.feature] = effectiveVerdict(appearance.verdicts[input.feature]);
       } else {
         if (!DETAIL_KINDS.includes(input.feature)) throw Error('A detail kind is one of ' + DETAIL_KINDS.join(', '));
-        // Fix 2: detail must have whole-part view renders in the index before recording.
+        // A detail is judged on the whole-part views, so part_render must have listed them for the current model.
         if (![...renders.values()].some(c => c.framing === 'whole_part')) throw Error('Run part_render with whole-part views before recording detail verdicts');
         const {gltf} = readGlb(glb);
         const name = input.implementedBy;

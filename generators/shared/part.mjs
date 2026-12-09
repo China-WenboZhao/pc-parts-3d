@@ -166,9 +166,9 @@ export function validatePart(part, {kind, sources, components}) {
   if (part.identity?.kind !== kind) issues.push('identity.kind must be ' + kind);
   for (const key of ['manufacturer', 'model']) if (typeof part.identity?.[key] !== 'string' || !part.identity[key].trim()) issues.push('identity.' + key + ' is required');
   if (part.extends != null) issues.push('extends is not supported yet; it must be null');
-  const outline = part.body?.outlineMm;
-  if (!positive(outline?.width) || !positive(outline?.depth)) issues.push('body.outlineMm needs positive width and depth');
-  evidence(outline, 'body.outlineMm');
+  const bodyOutline = part.body?.outlineMm;
+  if (!positive(bodyOutline?.width) || !positive(bodyOutline?.depth)) issues.push('body.outlineMm needs positive width and depth');
+  evidence(bodyOutline, 'body.outlineMm');
   if (!positive(part.body?.thicknessMm?.value)) issues.push('body.thicknessMm.value must be positive');
   evidence(part.body?.thicknessMm, 'body.thicknessMm');
   if (typeof part.inventory?.complete !== 'boolean') issues.push('inventory.complete must be true or false');
