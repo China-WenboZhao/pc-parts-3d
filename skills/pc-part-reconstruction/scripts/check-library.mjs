@@ -867,4 +867,34 @@ await test('The outline of a 2.0.0 component is centred on its frame origin in t
   assert.equal((await golden(libraryRoot, 'pin-header@1.0.0')).status, 'pass');
 });
 
+await test('A housingProfile verdict on a 2.0.0 component lists every housing feature, where it was seen and the golden node that models it, and cannot pass with a feature unmodelled', async () => {
+  const roots = await createLibrary();
+  const ref = 'ruled-header@2.0.0';
+  await writeComponent(roots.libraryRoot, ref, structuredClone(EVIDENCE_COMPONENTS[ref]));
+  await renderGolden(roots, ref);
+  const reviewer = {reviewer: 'synthetic-reviewer', session: 'synthetic-session-housing'};
+  const review = (status, features, judgment = 'housingProfile') => recordComponentVerdict(roots, {component: ref, judgment, status, reason: 'SYNTHETIC housing compared with the drawing', ...reviewer, ...(features ? {features} : {})});
+  const body = {name: 'SYNTHETIC housing body', seenIn: ['lib:synthetic-header-drawing'], modelledAs: 'housing'};
+  const latch = {name: 'SYNTHETIC latch at each end', seenIn: ['lib:synthetic-header-drawing'], modelledAs: null};
+  await assert.rejects(review('pass'), {message: 'housingProfile needs features [{name, seenIn, modelledAs}], one for every housing feature seen in the drawing or the photo'});
+  await assert.rejects(review('pass', [body, latch]), {message: 'housingProfile cannot pass: SYNTHETIC latch at each end is not modelled (modelledAs null); record fail, or model it and run component_render again'});
+  await assert.rejects(review('fail', [body, {...latch, modelledAs: 'latch'}]), {message: 'housingProfile feature SYNTHETIC latch at each end names node latch, which the golden GLB of {"cols":4} does not contain'});
+  await assert.rejects(review('fail', [{...body, seenIn: ['synthetic-header-drawing']}]), {message: 'housingProfile feature 1 needs name, seenIn [lib: source IDs] and modelledAs, a golden GLB node name or null'});
+  await assert.rejects(review('fail', [body, body]), {message: 'housingProfile feature SYNTHETIC housing body is listed twice'});
+  await assert.rejects(review('fail', [{...body, seenIn: ['lib:synthetic-missing']}]), /Library source lib:synthetic-missing is not in library\/sources\/index\.json/);
+  await assert.rejects(review('pass', [body], 'matingFace'), {message: 'features belong to a housingProfile verdict only'});
+  // A refused verdict writes nothing.
+  await assert.rejects(readFile(path.join(componentDir(roots.libraryRoot, ref), 'review.json')), /ENOENT/);
+  // The unmodelled latch is recorded as a failure; a pass names a golden node for every feature.
+  assert.deepEqual((await review('fail', [body, latch])).verdict.features, [body, latch]);
+  const pin = {name: 'SYNTHETIC first pin', seenIn: ['lib:synthetic-header-drawing'], modelledAs: 'pin1'};
+  assert.deepEqual((await review('pass', [body, pin])).verdict.features, [body, pin]);
+  const saved = await readJson(path.join(componentDir(roots.libraryRoot, ref), 'review.json'));
+  assert.deepEqual(saved.judgments.housingProfile.map(v => v.status), ['fail', 'pass']);
+  // The rule starts at 2.0.0: a verdict on the synthetic 1.0.0 header may leave the features out.
+  await renderGolden(roots, 'pin-header@1.0.0');
+  const earlier = await recordComponentVerdict(roots, {component: 'pin-header@1.0.0', judgment: 'housingProfile', status: 'pass', reason: 'SYNTHETIC', ...reviewer});
+  assert.equal(earlier.verdict.features, undefined);
+});
+
 console.log(passed + ' store and library tests passed; all components and sources are synthetic.');

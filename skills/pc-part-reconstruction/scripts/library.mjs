@@ -762,10 +762,49 @@ export async function judgmentIssues(loaded, goldenFiles) {
   return issues;
 }
 
+// The node names in the GLB of every golden combination, built and exported as the golden test builds them.
+async function goldenNodeNames(loaded) {
+  const combos = [];
+  for (const params of paramCombos(loaded.component)) {
+    const geometry = readGeometry(await exportGlb(loaded.mating.build(structuredClone(params)).object3d));
+    combos.push({params, names: new Set(geometry.nodes.map(node => node.name).filter(name => name !== null))});
+  }
+  return combos;
+}
+
+// A structured housingProfile verdict (spec §7.6): features [{name, seenIn, modelledAs}], one for every housing
+// feature the reviewer saw in the drawing or the photo. seenIn lists the lib: sources it was seen in, and modelledAs
+// names the node of the golden GLB that models it, or is null when nothing does. A named node must be in the GLB of
+// every golden combination, and a pass needs every feature modelled. combos: from goldenNodeNames.
+function housingFeatureIssues(features, status, combos) {
+  if (!Array.isArray(features) || !features.length) return ['housingProfile needs features [{name, seenIn, modelledAs}], one for every housing feature seen in the drawing or the photo'];
+  const issues = [], names = new Set();
+  features.forEach((feature, index) => {
+    const named = typeof feature?.name === 'string' && feature.name.trim() !== '';
+    const seen = Array.isArray(feature?.seenIn) && feature.seenIn.length > 0 && feature.seenIn.every(id => typeof id === 'string' && id.startsWith('lib:'));
+    const modelled = feature?.modelledAs === null || (typeof feature?.modelledAs === 'string' && feature.modelledAs.trim() !== '');
+    if (!named || !seen || !modelled) {
+      issues.push('housingProfile feature ' + (index + 1) + ' needs name, seenIn [lib: source IDs] and modelledAs, a golden GLB node name or null');
+      return;
+    }
+    if (names.has(feature.name)) issues.push('housingProfile feature ' + feature.name + ' is listed twice');
+    names.add(feature.name);
+    if (feature.modelledAs === null) {
+      if (status === 'pass') issues.push('housingProfile cannot pass: ' + feature.name + ' is not modelled (modelledAs null); record fail, or model it and run component_render again');
+      return;
+    }
+    for (const combo of combos) {
+      if (!combo.names.has(feature.modelledAs)) issues.push('housingProfile feature ' + feature.name + ' names node ' + feature.modelledAs + ', which the golden GLB of ' + JSON.stringify(combo.params) + ' does not contain');
+    }
+  });
+  return issues;
+}
+
 // component_review: append one stamped agent verdict for one judgment to an unreleased version's review.json.
 // The verdict cites current golden renders (all of them by default) and, optionally, the lib: sources the
-// reviewer compared them with. A review made for other content is replaced: none of its verdicts describe the
-// current component.json and mating.mjs. A separate reviewer agent records verdicts, never the component author.
+// reviewer compared them with; from 2.0.0 a housingProfile verdict also lists the housing features. A review made
+// for other content is replaced: none of its verdicts describe the current component.json and mating.mjs. A
+// separate reviewer agent records verdicts, never the component author.
 export async function recordComponentVerdict({libraryRoot, storeRoot}, input) {
   const loaded = await editableComponent(libraryRoot, input.component);
   if (!JUDGMENTS.includes(input.judgment)) throw Error('judgment must be one of ' + JUDGMENTS.join(', '));
@@ -775,17 +814,25 @@ export async function recordComponentVerdict({libraryRoot, storeRoot}, input) {
   if (input.status === 'not_applicable' && !naAllowed) throw Error(input.judgment + ' cannot be not_applicable for ' + input.component);
   const refusedPass = contactPassRefused(loaded.component, input.judgment, input.status);
   if (refusedPass) throw Error(refusedPass);
+  if (input.features !== undefined && input.judgment !== 'housingProfile') throw Error('features belong to a housingProfile verdict only');
   const renders = await goldenRenderIssues(loaded);
   if (renders.issues.length) throw Error('Golden renders are not current (' + renders.issues.join('; ') + '); run component_render first');
   const renderFiles = input.renderFiles ?? [...renders.files].sort();
   const unknown = renderFiles.filter(f => !renders.files.has(f));
   if (!renderFiles.length || unknown.length) throw Error('Cite current golden renders; not current: ' + (unknown.join(', ') || 'none given'));
+  // From 2.0.0 a housingProfile verdict lists the housing features; given for an earlier version, they are checked too.
+  const structured = input.judgment === 'housingProfile' && (input.features !== undefined || evidenceRulesApply(loaded.component.version));
+  if (structured) {
+    const issues = housingFeatureIssues(input.features, input.status, await goldenNodeNames(loaded));
+    if (issues.length) throw Error(issues.join('; '));
+  }
+  const features = structured ? input.features.map(({name, seenIn, modelledAs}) => ({name, seenIn, modelledAs})) : null;
   const sourceIds = input.sourceIds ?? [];
-  const sources = await librarySources({libraryRoot, storeRoot}, sourceIds);
+  const sources = await librarySources({libraryRoot, storeRoot}, [...new Set([...sourceIds, ...(features ?? []).flatMap(f => f.seenIn)])]);
   if (sources.issues.length) throw Error(sources.issues.join('; '));
   const verdict = {
     status: input.status, reason: input.reason, reviewer: {type: 'agent', id: input.reviewer, session: input.session},
-    renderFiles, ...(sourceIds.length ? {sourceIds} : {}), recordedAt: new Date().toISOString()
+    renderFiles, ...(sourceIds.length ? {sourceIds} : {}), ...(features ? {features} : {}), recordedAt: new Date().toISOString()
   };
   const file = path.join(loaded.dir, 'review.json');
   return withFileLock(path.join(loaded.dir, 'review.lock'), 'Component review for ' + input.component + ' is locked; retry', async () => {
