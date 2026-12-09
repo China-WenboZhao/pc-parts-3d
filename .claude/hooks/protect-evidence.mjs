@@ -33,33 +33,56 @@ const receiptKey=new RegExp('(^|\\W)('+RECEIPT_FIELDS.join('|')+')"');
 const receiptReason='Source receipts in workflow.json (license, sha256, store, file) are written only by source_fetch, source_attach and source_import. Do not change them by hand; ask the user to.';
 const receiptValues=state=>JSON.stringify((Array.isArray(state?.sources)?state.sources:[]).map(s=>RECEIPT_FIELDS.map(f=>s?.[f]??null)));
 
-// Apply an Edit or MultiEdit to workflow.json as it is on disk and report whether any receipt field changes. A file
-// that cannot be read or parsed, before or after, is left to the key check.
-function editChangesReceipts(file,cwd,input){
- let before;
+// A tiered job's verdict files are protected by name, through its target and files. Changing either by hand, even
+// for a moment, would leave review.json or the file the audit reads as verdicts writable.
+const tieredConfigReason='The target and files of a tiered job\'s workflow.json are fixed: they decide which verdict files only part_review and part_render may write. Do not change them by hand; ask the user to.';
+const tieredConfig=state=>JSON.stringify([state?.target??null,state?.files??null]);
+const parsed=text=>{try{return JSON.parse(text);}catch{return null;}};
+// The target of the workflow.json at file, or null when it cannot be read.
+const workflowTarget=file=>{try{return parsed(readFileSync(file,'utf8'))?.target??null;}catch{return null;}};
+
+// Apply an Edit or MultiEdit to workflow.json as it is on disk: {before, after} parsed, each null when it does not
+// parse, and changed. null when the file cannot be read, which leaves the edit to the key checks.
+function editedStates(file,cwd,input){
+ let text;
  try{
-  before=readFileSync(path.resolve(cwd,file),'utf8');
+  text=readFileSync(path.resolve(cwd,file),'utf8');
  }catch{
-  return false;
+  return null;
  }
- let after=before;
+ let after=text;
  for(const e of Array.isArray(input.edits)?input.edits:[input]){
   if(typeof e?.old_string!=='string'||typeof e?.new_string!=='string'||!e.old_string)continue;
   after=e.replace_all?after.split(e.old_string).join(e.new_string):after.replace(e.old_string,()=>e.new_string);
  }
- try{
-  return receiptValues(JSON.parse(before))!==receiptValues(JSON.parse(after));
- }catch{
-  return false;
- }
+ return {before:parsed(text),after:parsed(after),changed:after!==text};
 }
 
 function workflowDecision(tool,input,file,cwd){
  if(tool==='Write')return {block:true,reason:'workflow.json is tool-managed; do not rewrite it whole. Use the PC-part tools, or Edit for targeted fixes to other fields.'};
  const texts=[input.old_string,input.new_string,...(Array.isArray(input.edits)?input.edits:[]).flatMap(e=>[e?.old_string,e?.new_string])];
  if(texts.some(t=>typeof t==='string'&&t.includes('ledger"')))return {block:true,reason:'The ledger anchor in workflow.json is written only by the PC-part tools. Never edit or remove it; a lost ledger must be restored by the user.'};
- if(texts.some(t=>typeof t==='string'&&receiptKey.test(t))||editChangesReceipts(file,cwd,input))return {block:true,reason:receiptReason};
+ if(texts.some(t=>typeof t==='string'&&receiptKey.test(t)))return {block:true,reason:receiptReason};
+ const states=editedStates(file,cwd,input);
+ if(!states?.before)return {block:false};
+ // An edit that breaks the JSON hides what it changes, and a later edit could finish the change unseen.
+ if(states.changed&&!states.after)return {block:true,reason:'This edit leaves workflow.json invalid JSON, so the hook cannot tell which fields it changes. Make an edit that keeps the file valid JSON.'};
+ if(receiptValues(states.before)!==receiptValues(states.after))return {block:true,reason:receiptReason};
+ if(states.before.target==='tiered'&&tieredConfig(states.before)!==tieredConfig(states.after))return {block:true,reason:tieredConfigReason};
  return {block:false};
+}
+
+// The path-like words of shell text, split at whitespace, quotes and shell punctuation, resolved against cwd so that
+// a//b, a/./b and a/x/../b name the same file as a/b. cd and $VAR are not followed.
+const pathWords=(text,cwd)=>(String(text).match(/[^\s'"`<>|;&()=,]+/g)??[]).map(word=>path.resolve(cwd,word));
+
+// A shell command that writes a tiered job's workflow.json and mentions its target or files.
+const tieredConfigWords=/\b(target|tiered|files|asset|inventory|model|review|knowledge)\b/i;
+function shellWritesTieredConfig(command,cwd){
+ if(!/workflow\.json/i.test(command)||!tieredConfigWords.test(command))return false;
+ const text=command.replace(harmlessRedirects,' ');
+ const tiered=value=>pathWords(value,cwd).some(file=>workflowFile.test(file)&&workflowTarget(file)==='tiered');
+ return [...text.matchAll(redirectTarget)].some(m=>tiered(m[1]))||((writeTokens.test(text)||substitutedTarget.test(text))&&tiered(text));
 }
 
 // A shell command that writes workflow.json and mentions a receipt field or a license value.
@@ -110,32 +133,26 @@ function shellWritesReleased(command,cwd){
 const releasedReason=refs=>refs.join(', ')+(refs.length>1?' are':' is')+' released; released component versions never change. Copy the version to a new version directory, change that, and release it with component_release.';
 
 // A tiered job's verdict files: part_review alone writes review.json and part_render alone writes review/renders.json.
-// The job is tiered when the workflow.json beside review.json (or beside review/) says target "tiered". The verdicts
-// of other jobs stay hand-editable. A person can still change these files outside Claude Code.
-const verdictToken=/(?<![\w.-])((?:[^\s'"<>|;&()]*[\/\\])?review(?:[\/\\]renders)?\.json)(?=$|[\s'"<>|;&()])/gi;
+// The job is tiered when the workflow.json beside review.json (or beside review/) says target "tiered"; that target
+// and files.review, which the audit requires to be review.json, cannot be changed by hand (workflowDecision). The
+// verdicts of other jobs stay hand-editable. A person can still change these files outside Claude Code.
 function tieredVerdictTool(file,cwd){
  const resolved=path.resolve(cwd,String(file).replace(/["']/g,''));
  const renders=/[\/\\]review[\/\\]renders\.json$/i.test(resolved);
  if(!renders&&path.basename(resolved).toLowerCase()!=='review.json')return null;
  const job=renders?path.dirname(path.dirname(resolved)):path.dirname(resolved);
- let state;
- try{
-  state=JSON.parse(readFileSync(path.join(job,'workflow.json'),'utf8'));
- }catch{
-  return null;
- }
- return state?.target==='tiered'?(renders?'part_render':'part_review'):null;
+ return workflowTarget(path.join(job,'workflow.json'))==='tiered'?(renders?'part_render':'part_review'):null;
 }
 const verdictReason=tool=>tool==='part_render'
  ?'review/renders.json in a tiered job is written only by part_render. Run part_render, or ask the user to change it by hand.'
  :'review.json in a tiered job is written only by part_review. Record the verdict with part_review, or ask the user to change it by hand.';
 
 // The tools owning the tiered verdict files that a shell command writes: through a redirect, or through a write
-// command or a command substitution in a command that names the file.
+// command or a command substitution in a command that names the file. Paths are normalised first (pathWords).
 function shellWritesVerdicts(command,cwd){
  if(!/review/i.test(command))return [];
  const text=command.replace(harmlessRedirects,' ');
- const named=value=>[...String(value).matchAll(verdictToken)].map(m=>tieredVerdictTool(m[1],cwd)).filter(Boolean);
+ const named=value=>pathWords(value,cwd).map(file=>tieredVerdictTool(file,cwd)).filter(Boolean);
  const tools=new Set();
  for(const m of text.matchAll(redirectTarget))for(const tool of named(m[1]))tools.add(tool);
  if(writeTokens.test(text)||substitutedTarget.test(text))for(const tool of named(text))tools.add(tool);
@@ -153,9 +170,10 @@ export function decide(event){
   if(libraryFile)return {block:true,reason:path.basename(file)+' in the library is written only by '+libraryFile[1]+'. Use the tool, or ask the user to change it by hand.'};
   const verdictTool=tieredVerdictTool(file,cwd);
   if(verdictTool)return {block:true,reason:verdictReason(verdictTool)};
-  if(workflowFile.test(file))return workflowDecision(tool,input,file,cwd);
+  if(workflowFile.test(resolved))return workflowDecision(tool,input,file,cwd);
  }
  if(tool==='Bash'&&shellWritesReceipts(String(input.command??'')))return {block:true,reason:receiptReason};
+ if(tool==='Bash'&&shellWritesTieredConfig(String(input.command??''),cwd))return {block:true,reason:tieredConfigReason};
  if(tool==='Bash'&&shellWritesEvidence(String(input.command??'')))return {block:true,reason:'This command appears to modify a tool-owned evidence file (release.json, evidence-ledger.jsonl, registry calibration or review policy, a library component review.json or library/sources/index.json). Use the PC-part tools instead, or ask the user to run it.'};
  if(tool==='Bash'){const refs=shellWritesReleased(String(input.command??''),cwd);if(refs.length)return {block:true,reason:releasedReason(refs)};}
  if(tool==='Bash'){

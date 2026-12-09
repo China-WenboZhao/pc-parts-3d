@@ -143,7 +143,37 @@ test('Edits and shell writes that change a workflow.json receipt license, sha256
  assert.equal(bashInRepo('sed -i "" s/restricted/redistributable/ jobs/motherboard/synthetic-receipts/workflow.json'),true);
  assert.equal(bashInRepo('node -e "const fs=require(\'fs\'),f=\'jobs/motherboard/synthetic-receipts/workflow.json\',s=JSON.parse(fs.readFileSync(f));s.sources[0].license=\'redistributable\';fs.writeFileSync(f,JSON.stringify(s))"'),true);
  // Other fields stay editable, and reading the receipts is allowed.
- assert.equal(edit('"review": "review.json"','"review": "review-v2.json"').block,false);
+ assert.equal(edit('"schemaVersion": "1.0"','"schemaVersion": "1.0", "notes": "SYNTHETIC"').block,false);
  assert.equal(bashInRepo('jq .sources jobs/motherboard/synthetic-receipts/workflow.json'),false);
+});
+test('A tiered job\'s workflow.json target and files cannot be changed by hand, so its verdict files stay protected',()=>{
+ const job=path.join(repo,'jobs','motherboard','synthetic-tiered-config'),file=path.join(job,'workflow.json');
+ mkdirSync(job,{recursive:true});
+ writeFileSync(file,JSON.stringify({schemaVersion:'1.0',target:'tiered',notes:'SYNTHETIC',files:{asset:'asset.json',review:'review.json'},sources:[]},null,2)+'\n');
+ const edit=(old_string,new_string)=>decide({tool_name:'Edit',tool_input:{file_path:file,old_string,new_string}});
+ // Flipping the target away from tiered, which would unprotect review.json until it is flipped back.
+ assert.equal(edit('"target": "tiered"','"target": "dimensioned"').block,true);
+ assert.match(edit('"target": "tiered"','"target": "dimensioned"').reason,/target and files of a tiered job/);
+ // Renaming files.review, so verdicts would be read from a file the hook does not know.
+ assert.equal(edit('"review": "review.json"','"review": "verdicts.json"').block,true);
+ assert.equal(edit('"asset": "asset.json"','"asset": "other.json"').block,true);
+ assert.equal(decide({tool_name:'MultiEdit',tool_input:{file_path:file,edits:[{old_string:'"SYNTHETIC"',new_string:'"SYNTHETIC 2"'},{old_string:'"tiered"',new_string:'"visual_reference"'}]}}).block,true);
+ // An edit that leaves the file unparseable could hide either change, so it is blocked too.
+ assert.equal(edit('"target": "tiered",','"target": "tiered"').block,true);
+ // The same changes through the shell.
+ assert.equal(bashInRepo('sed -i "" s/tiered/dimensioned/ jobs/motherboard/synthetic-tiered-config/workflow.json'),true);
+ assert.equal(bashInRepo('node -e "const fs=require(\'fs\'),f=\'jobs/motherboard/synthetic-tiered-config/workflow.json\',s=JSON.parse(fs.readFileSync(f));s.files.review=\'verdicts.json\';fs.writeFileSync(f,JSON.stringify(s))"'),true);
+ // Other fields of a tiered job, and the target and files of a non-tiered job, stay editable.
+ assert.equal(edit('"notes": "SYNTHETIC"','"notes": "SYNTHETIC, edited"').block,false);
+ assert.equal(bashInRepo('jq .target jobs/motherboard/synthetic-tiered-config/workflow.json'),false);
+ assert.equal(decide({tool_name:'Edit',tool_input:{file_path:path.join(legacyJob,'workflow.json'),old_string:'"target":"dimensioned"',new_string:'"target":"visual_reference"'}}).block,false);
+});
+test('Shell paths to a tiered job\'s verdict files are normalised before matching',()=>{
+ for(const file of ['review//renders.json','review/./renders.json','./review.json','../synthetic-tiered/review.json']){
+  assert.equal(bashInRepo('echo {} > jobs/motherboard/synthetic-tiered/'+file),true,'redirect '+file);
+  assert.equal(bashInRepo('node -e "require(\'fs\').writeFileSync(\'jobs/motherboard/synthetic-tiered/'+file+'\',\'{}\')"'),true,'node -e '+file);
+ }
+ assert.equal(decide({tool_name:'Edit',tool_input:{file_path:path.join(tieredJob,'review')+'//renders.json',old_string:'a',new_string:'b'}}).block,true);
+ assert.equal(bashInRepo('cat jobs/motherboard/synthetic-tiered/review//renders.json'),false);
 });
 console.log(passed+' evidence-protection hook tests passed');

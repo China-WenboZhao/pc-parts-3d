@@ -10,6 +10,8 @@ import {PART_FILE, buildGates, loadGenerator, GENERATOR_ID} from './build-job.mj
 import {FEATURE_TIERS, RELEASE_FLOOR, effectiveRequiredTiers, interfaceTier, partTiers, requiredTiersIssues, tierIndex} from './tiers.mjs';
 
 const GENERATED_FILES = {asset: 'asset.json', inventory: 'inventory.json', model: 'model.json'};
+// part_review's verdicts. The project hook protects a tiered job's review.json by that name, so it cannot move.
+const REVIEW_FILE = 'review.json';
 export const INSTANCE_REVIEW_FEATURES = ['type', 'position', 'orientation'];
 export const blocksRelease = i => tierIndex(FEATURE_TIERS[i.feature] ?? 'T0') <= tierIndex(RELEASE_FLOOR.interfaces);
 
@@ -18,6 +20,7 @@ export function tieredConfigurationIssues(state) {
   if (typeof state?.build?.generator !== 'string' || !GENERATOR_ID.test(state.build.generator)) issues.push('Target tiered needs build.generator naming a directory under generators/');
   issues.push(...requiredTiersIssues(state?.requiredTiers));
   for (const [key, file] of Object.entries(GENERATED_FILES)) if (state?.files?.[key] !== file) issues.push('Target tiered writes ' + file + '; files.' + key + ' must be ' + file);
+  if (state?.files?.review !== REVIEW_FILE) issues.push('Target tiered keeps its part_review verdicts in ' + REVIEW_FILE + '; files.review must be ' + REVIEW_FILE);
   return issues;
 }
 
@@ -25,6 +28,7 @@ export function tieredConfigurationIssues(state) {
 export async function tieredInit(state, opts, roots) {
   if (!opts.generator) throw Error('Target tiered needs --generator, such as motherboard');
   for (const key of Object.keys(GENERATED_FILES)) if (opts[key]) throw Error('Target tiered writes its own ' + GENERATED_FILES[key] + '; do not pass ' + key);
+  if (opts.review && opts.review !== REVIEW_FILE) throw Error('Target tiered keeps its verdicts in ' + REVIEW_FILE + '; do not pass review');
   if (!GENERATOR_ID.test(opts.generator)) throw Error('Cannot load generator ' + opts.generator + ': --generator must name a directory under generators/');
   await loadGenerator(roots.generatorsRoot, opts.generator);
   state.build = {generator: opts.generator};

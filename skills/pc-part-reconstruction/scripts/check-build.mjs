@@ -438,16 +438,19 @@ await test('part_init creates a tiered job with its generator and the release fl
   await assert.rejects(init(other('b'), {target: 'tiered', generator: 'synthetic-missing'}), /Cannot load generator synthetic-missing/);
   // The old workflow CLI accepts custom artifact paths; tiered jobs refuse them.
   await assert.rejects(runWorkflow('init', other('c'), {kind: 'motherboard', name: 'SYNTHETIC', target: 'tiered', generator: 'motherboard', asset: 'other.json'}, released), /Target tiered writes its own asset\.json/);
+  await assert.rejects(runWorkflow('init', other('e'), {kind: 'motherboard', name: 'SYNTHETIC', target: 'tiered', generator: 'motherboard', review: 'verdicts.json'}, released), /Target tiered keeps its verdicts in review\.json/);
   await assert.rejects(init(other('d'), {generator: 'motherboard'}), /--generator is only for target tiered/);
 });
 
-await test('Tiered configuration needs a generator, generated file names and requiredTiers at or above the floor', async () => {
+await test('Tiered configuration needs a generator, generated file names, review.json and requiredTiers at or above the floor', async () => {
   const job = await createBuildJob(released);
   const state = await stateOf(job);
   const config = async edited => (await audit(job, edited, released)).gates[0];
   assert.match((await config({...state, requiredTiers: {appearance: 'T0', interfaces: 'T0'}})).issues.join('; '), /requiredTiers\.interfaces must be a tier from T1 to T3/);
   assert.match((await config({...state, build: undefined})).issues.join('; '), /Target tiered needs build\.generator/);
   assert.match((await config({...state, files: {...state.files, asset: 'other.json'}})).issues.join('; '), /files\.asset must be asset\.json/);
+  // The hook protects a tiered job's review.json by name, so the verdicts cannot move to another file.
+  assert.match((await config({...state, files: {...state.files, review: 'verdicts.json'}})).issues.join('; '), /files\.review must be review\.json/);
 });
 
 await test('A reviewed tiered job releases on agent verdicts alone, with achieved tiers and its tier gap', async () => {
