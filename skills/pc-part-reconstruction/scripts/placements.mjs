@@ -103,7 +103,7 @@ function footprintAxis(geometry, id) {
   if (!points.length) return null;
   const inverse = invertRigid(node.world);
   const local = points.map(p => transformPoint(inverse, p));
-  const extent = k => Math.max(...local.map(p => p[k])) - Math.min(...local.map(p => p[k]));
+  const extent = k => local.reduce((hi, p) => Math.max(hi, p[k]), -Infinity) - local.reduce((lo, p) => Math.min(lo, p[k]), Infinity);
   return extent(0) >= extent(2) ? 'x' : 'z';
 }
 
