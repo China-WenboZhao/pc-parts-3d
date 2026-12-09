@@ -10,7 +10,7 @@ import {fidelityGates} from './fidelity-gates.mjs';
 import {imageInfo} from './image-info.mjs';
 import {resolveRoots} from './roots.mjs';
 import {openStore} from './store.mjs';
-import {licenseIssue,restrictiveLicense,receiptLicense,librarySourceEntries} from './sources.mjs';
+import {licenseIssue,restrictiveLicense,receiptLicense,librarySourceEntries,MAX_SOURCE_BYTES} from './sources.mjs';
 import {tieredConfigurationIssues,tieredInit,libraryReceiptIds,tieredReviewGate,tieredAppearanceGate,blocksRelease,tieredGates,tieredUnbuilt} from './tiered-gates.mjs';
 const kinds=new Set(['motherboard','memory','gpu','fan','cooler','psu','case','cable']);
 function configurationIssues(state) {
@@ -158,7 +158,7 @@ export async function runWorkflow(command,jobArg,opts={},roots=resolveRoots()){
   const licenseProblem=licenseIssue(opts.license);
   if(licenseProblem)throw Error(licenseProblem);
   let file,bytes,url=opts.url??null;
-  if(command==='fetch'){const u=new URL(url);if(u.protocol!=='https:')throw Error('Fetch requires HTTPS');const response=await fetch(u,{signal:AbortSignal.timeout(45000)});if(!response.ok)throw Error('Download HTTP '+response.status);const chunks=[];let total=0;for await(const chunk of response.body){total+=chunk.length;if(total>100*1024*1024)throw Error('Source exceeds 100 MiB limit');chunks.push(chunk);}bytes=Buffer.concat(chunks);if(!bytes.length)throw Error('Empty source');await mkdir(path.join(root,'references'),{recursive:true});let ext=path.extname(u.pathname);if(!/^\.[a-z0-9]{1,7}$/i.test(ext))ext=bytes.subarray(0,4).toString()==='%PDF'?'.pdf':bytes.subarray(0,4).toString('hex')==='89504e47'?'.png':'.bin';if(ext.toLowerCase()==='.pdf'&&bytes.subarray(0,4).toString()!=='%PDF')throw Error('PDF URL returned non-PDF bytes');if(opts.kind==='manufacturer_photo'&&!(bytes.subarray(0,4).toString('hex')==='89504e47'||bytes.subarray(0,2).toString('hex')==='ffd8'||bytes.subarray(8,12).toString()==='WEBP'))throw Error('Photo source did not return PNG/JPEG/WebP bytes');file='references/'+opts.id+ext;}
+  if(command==='fetch'){const u=new URL(url);if(u.protocol!=='https:')throw Error('Fetch requires HTTPS');const response=await fetch(u,{signal:AbortSignal.timeout(45000)});if(!response.ok)throw Error('Download HTTP '+response.status);const chunks=[];let total=0;for await(const chunk of response.body){total+=chunk.length;if(total>MAX_SOURCE_BYTES)throw Error('Source exceeds 100 MiB limit');chunks.push(chunk);}bytes=Buffer.concat(chunks);if(!bytes.length)throw Error('Empty source');await mkdir(path.join(root,'references'),{recursive:true});let ext=path.extname(u.pathname);if(!/^\.[a-z0-9]{1,7}$/i.test(ext))ext=bytes.subarray(0,4).toString()==='%PDF'?'.pdf':bytes.subarray(0,4).toString('hex')==='89504e47'?'.png':'.bin';if(ext.toLowerCase()==='.pdf'&&bytes.subarray(0,4).toString()!=='%PDF')throw Error('PDF URL returned non-PDF bytes');if(opts.kind==='manufacturer_photo'&&!(bytes.subarray(0,4).toString('hex')==='89504e47'||bytes.subarray(0,2).toString('hex')==='ffd8'||bytes.subarray(8,12).toString()==='WEBP'))throw Error('Photo source did not return PNG/JPEG/WebP bytes');file='references/'+opts.id+ext;}
   else{file=opts.file;bytes=await readFile(await confined(root,file));}
   const receipt={id:opts.id,kind:opts.kind,file,url,locator:opts.locator,view:opts.view??null,sha256:hash(bytes),bytes:bytes.length,retrievedAt:new Date().toISOString(),...(opts.license?{license:opts.license}:{})};
   // The download or read ran unlocked; re-check the ID against the on-disk state before saving the receipt.

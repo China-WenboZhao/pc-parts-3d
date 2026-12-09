@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,readFile,unlink,access,symlink} from 'node:fs/promises';
+import {mkdtemp,writeFile,readFile,unlink,access,symlink,mkdir,open} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -14,7 +14,7 @@ import {createLibrary,approveComponent} from './test-library-fixture.mjs';
 import {openStore} from './store.mjs';
 import {resolveRoots} from './roots.mjs';
 import {librarySources} from './library.mjs';
-import {restrictiveLicense,receiptLicense} from './sources.mjs';
+import {restrictiveLicense,receiptLicense,MAX_SOURCE_BYTES} from './sources.mjs';
 const cli=fileURLToPath(new URL('./agent-tools.mjs',import.meta.url)),oldCli=fileURLToPath(new URL('./workflow.mjs',import.meta.url));
 async function fixture(){
  const job=await mkdtemp(path.join(tmpdir(),'pc-agent-tools-test-')),put=async(n,v)=>writeFile(path.join(job,n),JSON.stringify(v)),field=value=>({value,status:'verified',sourceIds:['cad']});
@@ -462,5 +462,27 @@ await test('A store receipt stated redistributable whose bytes are a restricted 
   assert.equal(receiptLicense(drawing, [{sha256: '0'.repeat(64), license: 'restricted'}]), 'redistributable');
   assert.equal(receiptLicense(drawing, [{sha256: drawing.sha256, license: 'redistributable'}]), 'redistributable');
   assert.equal(receiptLicense({...drawing, license: undefined}, []), 'restricted');
+});
+await test('source_import reads only regular files up to 100 MiB, never from a hidden file or directory', async ({job}) => {
+  const roots = await createLibrary();
+  const dir = await importDir();
+  const importPath = (id, file) => executeTool('source_import', {job, id, kind: 'manufacturer_manual', path: file, locator: 'SYNTHETIC p.1'}, {roots});
+  await assert.rejects(importPath('a-directory', dir), /is not a regular file/);
+  // SYNTHETIC stand-ins for credentials: a file in a dot-directory, a dotfile, and an ordinary name linking to one.
+  await mkdir(path.join(dir, '.aws'));
+  await writeFile(path.join(dir, '.aws', 'credentials'), 'SYNTHETIC not a credential');
+  await writeFile(path.join(dir, '.env'), 'SYNTHETIC not a secret');
+  await symlink(path.join(dir, '.aws', 'credentials'), path.join(dir, 'notes.txt'));
+  await assert.rejects(importPath('in-dot-dir', path.join(dir, '.aws', 'credentials')), /Refusing to import .*\.aws.*hidden file or directory/);
+  await assert.rejects(importPath('dotfile', path.join(dir, '.env')), /Refusing to import .*\.env.*hidden file or directory/);
+  await assert.rejects(importPath('linked', path.join(dir, 'notes.txt')), /Refusing to import .*\.aws.*hidden file or directory/);
+  // A sparse file one byte over the limit is refused before it is read.
+  const big = path.join(dir, 'oversized.pdf'), handle = await open(big, 'w');
+  await handle.truncate(MAX_SOURCE_BYTES + 1);
+  await handle.close();
+  await assert.rejects(importPath('oversized', big), /Source exceeds 100 MiB limit/);
+  assert.equal(MAX_SOURCE_BYTES, 100 * 1024 * 1024);
+  const state = JSON.parse(await readFile(path.join(job, 'workflow.json'), 'utf8'));
+  assert.deepEqual(state.sources.map(s => s.id), ['cad']);
 });
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

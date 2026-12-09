@@ -2,7 +2,7 @@
 // content-addressed store (source_import). Store objects never change, so a store receipt is bound by the hash
 // that workflow.json records, and the references gate checks that the object is still in the store.
 // Library sources live in library/sources/index.json, with their bytes in the store; they are permanent.
-import {readFile, mkdir} from 'node:fs/promises';
+import {readFile, mkdir, realpath, stat} from 'node:fs/promises';
 import path from 'node:path';
 import {confined, hash, json, save} from './job-files.mjs';
 import {openStore} from './store.mjs';
@@ -10,6 +10,8 @@ import {imageInfo} from './image-info.mjs';
 import {updateWorkflow, isStoreReceipt} from './evidence-ledger.mjs';
 
 export const LICENSES = ['restricted', 'redistributable'];
+// The largest source source_fetch downloads and source_import or library_source_import copies.
+export const MAX_SOURCE_BYTES = 100 * 1024 * 1024;
 
 // A missing or unrecognised license counts as restricted.
 export const licenseOf = source => (source?.license === 'redistributable' ? 'redistributable' : 'restricted');
@@ -48,9 +50,27 @@ export async function receiptBytes(root, receipt, {storeRoot}) {
   return bytes;
 }
 
-// Bytes of a local file to import, checked against the expected hash when one is given.
+// The first hidden name (starting with '.') on a resolved path, such as .ssh, .aws or .env, or null.
+const hiddenSegment = file => file.split(path.sep).find(segment => segment.startsWith('.')) ?? null;
+
+// Bytes of a local file to import, checked against the expected hash when one is given. Imports copy bytes into the
+// committed store, so only a regular file of at most MAX_SOURCE_BYTES is read, and never one whose path, or the
+// path a symlink leads to, passes through a hidden file or directory, where credentials and configuration live.
 async function importBytes(input) {
-  const bytes = await readFile(path.resolve(input.path));
+  if (typeof input.path !== 'string' || !input.path) throw Error('path must name a local file to import');
+  const file = path.resolve(input.path);
+  let real;
+  try {
+    real = await realpath(file);
+  } catch (e) {
+    throw Error('Cannot import ' + input.path + ': ' + e.message);
+  }
+  const hidden = hiddenSegment(file) ?? hiddenSegment(real);
+  if (hidden) throw Error('Refusing to import ' + input.path + ': its path passes through ' + hidden + ', a hidden file or directory, which holds credentials or configuration rather than sources');
+  const info = await stat(real);
+  if (!info.isFile()) throw Error(input.path + ' is not a regular file; import one file at a time');
+  if (info.size > MAX_SOURCE_BYTES) throw Error('Source exceeds 100 MiB limit');
+  const bytes = await readFile(real);
   if (!bytes.length) throw Error('Empty source');
   const sha256 = hash(bytes);
   if (input.sha256 !== undefined && input.sha256 !== sha256) throw Error('Imported bytes hash ' + sha256 + ', not the expected ' + input.sha256);
