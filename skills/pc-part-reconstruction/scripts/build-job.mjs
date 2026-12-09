@@ -9,7 +9,7 @@ import {resolveComponent, componentSources, librarySources, validateParams, cont
 import {readGeometry, contactCentres} from './glb-reader.mjs';
 import {fromTRS, scaleMatrix, transformDirection} from './transform.mjs';
 import {DEFAULT_TOLERANCE_MM, measureContactGrid, placementMatrix, interfaceFrameMatrix, compareFrames, rebuildIssues} from './measured-checks.mjs';
-import {interfaceViews} from './render.mjs';
+import {interfaceViews, partViews} from './render.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
 import {receiptBytes} from './sources.mjs';
 import {imageInfo} from './image-info.mjs';
@@ -230,10 +230,28 @@ export async function partBuild(root, roots, {reason}) {
 
 export const CLOSEUP_VIEWPORT = [384, 384];
 export const RENDERER = {name: 'pc-part-reconstruction software renderer', colorSpace: 'srgb', toneMapping: 'none', lighting: 'flat Lambert, 0.3 ambient, one light above and right of the camera', exposure: 1};
+export const VIEW_VIEWPORT = [1024, 1024];
+export const RENDER_INDEX = 'review/renders.json';
+// The whole-part views a part's appearance review compares, the same list the appearance gate requires.
+export const wholePartViews = kind => (kind === 'motherboard' ? ['front', 'side', 'rear_io'] : ['front', 'side']);
+
+// The captures part_render made from the current model.glb, by render file. part_review cites only these.
+export async function currentRenders(root, modelSha256) {
+  let index;
+  try {
+    index = await json(await confined(root, RENDER_INDEX));
+  } catch {
+    return new Map();
+  }
+  return new Map(index.modelSha256 === modelSha256 ? index.captures.map(c => [c.renderFile, c]) : []);
+}
 
 // part_render: mating_face, oblique and geometry_only close-ups of each interface instance in the current
-// model.glb, written to review/closeups/<id>-<mode>.png. Returns capture records for review.json.
-export async function partRender(root, {interfaces = null} = {}) {
+// model.glb, written to review/closeups/<id>-<mode>.png, and, when views are named, whole-part beauty and
+// geometry_only views, written to review/views/<view>-<mode>.png. With views and no interfaces, no close-ups
+// are rendered. Every capture is listed in review/renders.json under the model hash it was rendered from.
+// Returns capture records for review.json.
+export async function partRender(root, {interfaces = null, views = null} = {}) {
   root = path.resolve(root);
   const state = await json(await confined(root, 'workflow.json'));
   if (!state.build?.generator) throw Error('This job has no build.generator; part_render runs only for generated jobs');
@@ -246,7 +264,8 @@ export async function partRender(root, {interfaces = null} = {}) {
   }
   const geometry = readGeometry(glb);
   const available = geometry.nodes.filter(n => n.extras.featureType === 'interface').map(n => n.extras.interfaceId);
-  const ids = interfaces ?? available;
+  const ids = interfaces ?? (views ? [] : available);
+  if (views) for (const view of views) if (!wholePartViews(state.part.kind).includes(view)) throw Error('A ' + state.part.kind + ' has whole-part views ' + wholePartViews(state.part.kind).join(', ') + ', not ' + view);
   for (const id of ids) if (!available.includes(id) || !geometry.byName.has('instance:' + id)) throw Error('model.glb has no interface ' + id);
   await mkdir(await confined(root, 'review/closeups', false), {recursive: true});
   const captures = [];
@@ -259,5 +278,17 @@ export async function partRender(root, {interfaces = null} = {}) {
       captures.push({interfaceId: id, framing: 'interface', mode: view.mode, renderFile, renderSha256: hash(view.png), camera: view.camera, renderer: {...RENDERER, viewport: view.viewport}, interfacePixels: view.interfacePixels});
     }
   }
-  return {modelSha256: hash(glb), captures};
+  if (views?.length) {
+    await mkdir(await confined(root, 'review/views', false), {recursive: true});
+    const triangles = geometry.nodes.flatMap(n => geometry.triangles(n)).map(t => ({...t, vertices: t.vertices.map(v => v.map(x => x * 1000))}));
+    for (const view of partViews({triangles, views, viewport: VIEW_VIEWPORT})) {
+      const renderFile = 'review/views/' + view.view + '-' + view.mode + '.png';
+      await saveBytes(await confined(root, renderFile, false), view.png);
+      captures.push({view: view.view, framing: 'whole_part', mode: view.mode, renderFile, renderSha256: hash(view.png), camera: view.camera, renderer: {...RENDERER, viewport: view.viewport}});
+    }
+  }
+  // Renders of an older model drop out of the index; renders of this model are replaced by file.
+  const modelSha256 = hash(glb), kept = [...(await currentRenders(root, modelSha256)).values()].filter(c => !captures.some(n => n.renderFile === c.renderFile));
+  await saveBytes(await confined(root, RENDER_INDEX, false), Buffer.from(JSON.stringify({modelSha256, captures: [...kept, ...captures]}, null, 2) + '\n'));
+  return {modelSha256, captures};
 }

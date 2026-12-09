@@ -845,4 +845,94 @@ await test('A registration homography maps the four board points onto their phot
   assert.throws(() => homography(board.slice(0, 3), photo.slice(0, 3)), /registration needs exactly four point pairs/);
 });
 
+await test('part_render renders whole-part views and lists every capture under its model hash in review/renders.json', async () => {
+  const job = await createBuildJob(released);
+  await runBuild(job);
+  const rendered = await executeTool('part_render', {job, views: ['front', 'side', 'rear_io']}, {roots: released});
+  assert.deepEqual(rendered.captures.map(c => c.view + '/' + c.mode), ['front/beauty', 'front/geometry_only', 'side/beauty', 'side/geometry_only', 'rear_io/beauty', 'rear_io/geometry_only']);
+  for (const c of rendered.captures) {
+    const bytes = await readFile(path.join(job, c.renderFile));
+    assert.equal(c.framing, 'whole_part');
+    assert.equal(hash(bytes), c.renderSha256);
+    assert.deepEqual([imageInfo(bytes).width, imageInfo(bytes).height, ...c.renderer.viewport], [1024, 1024, 1024, 1024]);
+  }
+  assert.equal(new Set(rendered.captures.map(c => c.renderSha256)).size, 6);
+  const index = async () => JSON.parse(await readFile(path.join(job, 'review', 'renders.json'), 'utf8'));
+  assert.equal((await index()).modelSha256, rendered.modelSha256);
+  await executeTool('part_render', {job, interfaces: ['FAN1']}, {roots: released});
+  assert.equal((await index()).captures.length, 9);
+  const again = await executeTool('part_render', {job, views: ['front']}, {roots: released});
+  assert.deepEqual(again.captures.map(c => c.renderSha256), rendered.captures.slice(0, 2).map(c => c.renderSha256));
+  assert.equal((await index()).captures.length, 9);
+  await assert.rejects(executeTool('part_render', {job, views: ['top']}, {roots: released}), /A motherboard has whole-part views front, side, rear_io, not top/);
+});
+
+// knowledge.json for the SYNTHETIC board, written before the review the way an agent would.
+const writeKnowledge = async job => {
+  const asset = JSON.parse(await readFile(path.join(job, 'asset.json'), 'utf8'));
+  await writeFile(path.join(job, 'knowledge.json'), JSON.stringify({assetId: asset.assetId, facts: [{id: 'jhdr1-pins', subject: 'JHDR1', predicate: 'pin_count', value: 10, status: 'verified', sourceIds: ['manual'], conditions: ['SYNTHETIC test only']}]}, null, 2) + '\n');
+  return asset;
+};
+const partReview = (job, input) => executeTool('part_review', {job, status: 'pass', reason: 'SYNTHETIC ' + input.feature + ' compared with the photo', reviewer: 'synthetic-reviewer', session: 'synthetic-session-4', ...input}, {roots: released});
+
+await test('part_review records stamped verdicts on current renders, and the review and appearance gates pass on them alone', async () => {
+  const job = await createBuildJob(released);
+  await runBuild(job);
+  const ids = ['JHDR1', 'FAN1', 'MH1', 'MH2'];
+  await assert.rejects(partReview(job, {target: 'instance', feature: 'type', interfaceIds: ids, referenceSourceIds: ['front']}), /knowledge\.json is missing; run part_build and write knowledge\.json before the review/);
+  await writeKnowledge(job);
+  await assert.rejects(partReview(job, {target: 'instance', feature: 'type', interfaceIds: ids, referenceSourceIds: ['front']}), /Render review\/closeups\/JHDR1-mating_face\.png is not a part_render capture of the current model\.glb; run part_render/);
+  await executeTool('part_render', {job}, {roots: released});
+  for (const feature of ['type', 'position', 'orientation']) await partReview(job, {target: 'instance', feature, interfaceIds: ids, referenceSourceIds: ['front']});
+  let report = await verify(job);
+  assert.equal(gateOf(report, 'review').status, 'pass', gateOf(report, 'review').issues.join('; '));
+  assert.match(gateOf(report, 'appearance').issues.join('; '), /Appearance review missing or stale/);
+  await assert.rejects(partReview(job, {target: 'appearance', feature: 'silhouette', referenceSourceIds: ['front', 'side', 'rear']}), /Render review\/views\/front-beauty\.png is not a part_render capture/);
+  await executeTool('part_render', {job, views: ['front', 'side', 'rear_io']}, {roots: released});
+  await assert.rejects(partReview(job, {target: 'appearance', feature: 'silhouette', referenceSourceIds: ['front', 'side']}), /Cite a manufacturer_photo receipt with view rear_io for the rear_io comparison/);
+  for (const feature of ['silhouette', 'componentPlacement', 'surfaceDetail', 'materials', 'referenceLikeness']) await partReview(job, {target: 'appearance', feature, referenceSourceIds: ['front', 'side', 'rear']});
+  await assert.rejects(partReview(job, {target: 'detail', feature: 'markings', referenceSourceIds: ['front'], implementedBy: 'synthetic-missing'}), /implementedBy must name a node or material in model\.glb; synthetic-missing is neither/);
+  let last;
+  for (const feature of ['markings', 'surfacePattern', 'smallComponents', 'materialFinish']) last = await partReview(job, {target: 'detail', feature, referenceSourceIds: ['front'], implementedBy: 'body'});
+  assert.deepEqual(last.pending, {instances: [], appearance: [], details: [], views: []});
+  report = await verify(job);
+  for (const id of ['review', 'appearance']) assert.equal(gateOf(report, id).status, 'pass', gateOf(report, id).issues.join('; '));
+  const saved = JSON.parse(await readFile(path.join(job, 'review.json'), 'utf8'));
+  assert.deepEqual(saved.sockets.find(s => s.interfaceId === 'FAN1').features.type[0].reviewer, {type: 'agent', id: 'synthetic-reviewer', session: 'synthetic-session-4'});
+  assert.deepEqual(saved.appearance.comparisons.map(c => c.view + '/' + c.mode + ':' + c.referenceSourceId), ['front/beauty:front', 'front/geometry_only:front', 'side/beauty:side', 'side/geometry_only:side', 'rear_io/beauty:rear', 'rear_io/geometry_only:rear']);
+  // A failing detail verdict withdraws the claim, so the appearance gate fails again.
+  await partReview(job, {target: 'detail', feature: 'markings', status: 'fail', referenceSourceIds: ['front'], implementedBy: 'body'});
+  assert.match(gateOf(await verify(job), 'appearance').issues.join('; '), /Detail missing source or implemented node\/material: markings/);
+});
+
+await test('part_review starts a new review when the model changes, and refuses what it cannot record', async () => {
+  const job = await createBuildJob(released);
+  await runBuild(job);
+  await writeKnowledge(job);
+  await executeTool('part_render', {job, interfaces: ['FAN1']}, {roots: released});
+  const fan = extra => partReview(job, {target: 'instance', feature: 'type', interfaceIds: ['FAN1'], referenceSourceIds: ['front'], ...extra});
+  const first = await fan();
+  assert.equal(first.replacedStaleReview, false);
+  assert.equal(first.pending.instances.length, 11);
+  await assert.rejects(fan({feature: 'pinCount'}), /An instance feature is one of type, position, orientation/);
+  await assert.rejects(fan({interfaceIds: ['FAN9']}), /Unknown interface ID: FAN9/);
+  await assert.rejects(fan({referenceSourceIds: ['synthetic-missing']}), /Cite the source receipts the renders were compared with; unknown: synthetic-missing/);
+  await assert.rejects(fan({interfaceIds: ['FAN1', 'JHDR1'], renderFiles: ['review/closeups/FAN1-oblique.png']}), /renderFiles applies to one interface/);
+  await assert.rejects(fan({status: 'not_applicable'}), /status must be pass or fail/);
+  await assert.rejects(fan({target: 'skins'}), /target must be one of instance, appearance, detail/);
+  await assert.rejects(executeTool('part_review', {job, target: 'instance', feature: 'type', status: 'pass', reason: 'x', reviewer: 'r', referenceSourceIds: ['front']}, {roots: released}), /Missing required argument: session/);
+  await writeFile(path.join(job, 'review', 'closeups', 'FAN1-oblique.png'), syntheticPng(8, 8, 'SYNTHETIC changed render'));
+  await assert.rejects(fan(), /Render review\/closeups\/FAN1-oblique\.png changed after part_render; run part_render/);
+  // A rebuilt model makes the old review stale: the next verdict starts a new one.
+  const part = syntheticPart();
+  part.instances[1].placement.positionMm = [61, 0, 20];
+  await writeFile(path.join(job, 'part.json'), JSON.stringify(part, null, 2) + '\n');
+  await runBuild(job, 'SYNTHETIC moved FAN1');
+  await executeTool('part_render', {job, interfaces: ['FAN1']}, {roots: released});
+  const second = await fan({feature: 'position'});
+  assert.equal(second.replacedStaleReview, true);
+  const saved = JSON.parse(await readFile(path.join(job, 'review.json'), 'utf8'));
+  assert.deepEqual(saved.sockets.map(s => s.interfaceId + ':' + Object.keys(s.features).join(',')), ['FAN1:position']);
+});
+
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

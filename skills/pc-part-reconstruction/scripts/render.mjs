@@ -115,6 +115,38 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
   return {png: encodePng(width, height, rgb), width, height, foreground};
 }
 
+// Whole-part comparison views in the board frame (+Y the top-face normal, the top edge at z = 0, the rear edge at
+// x = 0), set up like the usual product photos. 'front' looks straight down on the top face with the top edge at the
+// top of the image; 'side' is a perspective three-quarter view from above the rear edge; 'rear_io' looks at the rear
+// edge from outside. Each view has a 'beauty' pass in material colours and a colourless 'geometry_only' pass.
+export const PART_VIEWS = ['front', 'side', 'rear_io'];
+export function partViews({triangles, views, viewport = [1024, 1024]}) {
+  if (!triangles.length) throw Error('Nothing to render');
+  for (const view of views) if (!PART_VIEWS.includes(view)) throw Error('Unknown whole-part view ' + view + '; use ' + PART_VIEWS.join(', '));
+  const points = triangles.flatMap(t => t.vertices);
+  const min = [0, 1, 2].map(a => points.reduce((m, p) => Math.min(m, p[a]), Infinity));
+  const max = [0, 1, 2].map(a => points.reduce((m, p) => Math.max(m, p[a]), -Infinity));
+  const center = [0, 1, 2].map(a => (min[a] + max[a]) / 2);
+  const radius = Math.max(1e-9, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2);
+  const fit = (direction, cameraUp) => {
+    const f = normalize(direction.map(v => -v)), r = normalize(cross(f, cameraUp)), u = cross(r, f);
+    const halfWidth = points.reduce((m, p) => Math.max(m, Math.abs(dot(sub(p, center), r))), 0);
+    const halfHeight = points.reduce((m, p) => Math.max(m, Math.abs(dot(sub(p, center), u))), 0);
+    return Math.max(halfHeight, halfWidth / (viewport[0] / viewport[1])) * 1.05;
+  };
+  const at = (direction, distance) => center.map((c, a) => c + normalize(direction)[a] * distance);
+  const side = [-0.6, 1, 0.15];
+  const cameras = {
+    front: {projection: 'orthographic', position: at([0, 1, 0], radius * 4), target: center, up: [0, 0, -1], orthographicScale: fit([0, 1, 0], [0, 0, -1])},
+    side: {projection: 'perspective', position: at(side, (radius * 1.1) / Math.tan((30 * Math.PI) / 360)), target: center, up: [0, 0, -1], fov: 30},
+    rear_io: {projection: 'orthographic', position: at([-1, 0, 0], radius * 4), target: center, up: [0, 1, 0], orthographicScale: fit([-1, 0, 0], [0, 1, 0])}
+  };
+  return views.flatMap(view => ['beauty', 'geometry_only'].map(mode => {
+    const image = renderTriangles({triangles, camera: cameras[view], viewport, uniformColor: mode === 'geometry_only' ? [0.7, 0.7, 0.72] : null});
+    return {view, mode, camera: cameras[view], viewport, png: image.png};
+  }));
+}
+
 // Three inspection cameras around a set of triangles, given the outward mating normal.
 // mating_face looks straight down the normal; oblique is a perspective three-quarter view;
 // geometry_only is an orthographic side view rendered in one neutral colour, so shape is judged without colour cues.

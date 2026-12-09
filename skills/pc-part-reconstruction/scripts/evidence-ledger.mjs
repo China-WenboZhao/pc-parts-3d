@@ -161,6 +161,30 @@ export async function recordVerification(root,state,report){
  return appendLocked(root,(entries,current)=>({type:'verification',data:{binding,status:report.status,ready:report.ready,maxModelRevisions:current.maxModelRevisions,revisionCount:(current.revisions??[]).length,gates:report.gates.map(g=>({id:g.id,status:g.status,issues:g.issues})),note:'Software checks and recorded reviews only; no physical certification or universal fit guarantee'}}));
 }
 
+// acceptance_record: the result of a job-specific acceptance script, such as a regression check against an earlier
+// model. The script writes a JSON report with status pass|fail and a summary; the ledger keeps the report, the
+// script and the cited sources by hash, in a verification entry with an acceptance payload. Anyone can re-run the
+// script against the same inputs and compare. It never changes a gate: release still needs part_verify.
+export async function recordAcceptance(root, state, input) {
+ if (typeof input.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(input.id)) throw Error('Acceptance id must be lowercase letters, digits and hyphens');
+ let report;
+ try {
+  report = await json(await confined(root, input.reportFile));
+ } catch (e) {
+  throw Error('Acceptance report ' + input.reportFile + ' is missing or not JSON: ' + e.message);
+ }
+ if (!['pass', 'fail'].includes(report?.status) || typeof report.summary !== 'string' || !report.summary.trim()) throw Error('The acceptance report needs status pass or fail and a summary');
+ const evidence = await evidenceFiles(root, state, input.sourceIds, [input.scriptFile, input.reportFile], true);
+ const binding = await snapshot(root, state);
+ return appendLocked(root, (entries, current) => ({
+  type: 'verification',
+  data: {
+   acceptance: {id: input.id, status: report.status, summary: report.summary, script: input.scriptFile, report: input.reportFile},
+   evidence, binding, maxModelRevisions: current.maxModelRevisions, revisionCount: (current.revisions ?? []).length,
+   note: 'A job-specific acceptance script; software checks only, no physical certification'
+  }
+ }));
+}
 export async function extendBudget(root,input){
  if(!Number.isInteger(input.additional)||input.additional<1||input.additional>10)throw Error('additional must be an integer from 1 to 10');
  if(typeof input.reason!=='string'||!input.reason.trim())throw Error('Explain why more model revisions are justified');

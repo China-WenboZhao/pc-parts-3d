@@ -4,13 +4,14 @@ import path from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {audit,runWorkflow,releaseStatus} from './workflow.mjs';
 import {confined,json,save,isMain} from './job-files.mjs';
-import {findings,recordObservation,resolveObservation,recordVerification,snapshot,extendBudget} from './evidence-ledger.mjs';
+import {findings,recordObservation,resolveObservation,recordVerification,recordAcceptance,snapshot,extendBudget} from './evidence-ledger.mjs';
 import {assessMating,validateAsset} from './asset-contract.mjs';
 import {parseGlb,contactEvidence} from './model-evidence.mjs';
 import {renderGolden,releaseComponent,deprecateComponent,libraryImpact,recordComponentVerdict,JUDGMENTS} from './library.mjs';
 import {resolveRoots} from './roots.mjs';
 import {partBuild,partRender} from './build-job.mjs';
 import {importJobSource,importLibrarySource} from './sources.mjs';
+import {recordPartVerdict} from './job-review.mjs';
 const str=description=>({type:'string',description,minLength:1});
 const strings=description=>({type:'array',description,items:{type:'string'}});
 const job=str('Directory containing workflow.json; one exact SKU/revision per job');
@@ -31,7 +32,9 @@ const definitions=[
  ['part_verify','Run coded gates and append a hash-bound verification record to the evidence ledger',{job},['job']],
  ['model_revision','Record a distinct GLB revision, enforcing the model repair budget',{job,reason:str('Specific defects changed; no model change means no new revision')},['job','reason']],
  ['part_build','Generate a build job from part.json and pinned library components; writes the outputs and records a model revision when the GLB changes, within the budget',{job,reason:str('What changed in part.json or the library, and why')},['job','reason']],
- ['part_render','Render mating_face, oblique and geometry_only close-ups of interfaces in the current model.glb into review/closeups/',{job,interfaces:strings('Interface IDs; default every interface')},['job']],
+ ['part_render','Render mating_face, oblique and geometry_only close-ups of interfaces in the current model.glb into review/closeups/, and whole-part beauty and geometry_only views into review/views/; lists every capture in review/renders.json',{job,interfaces:strings('Interface IDs; default every interface, or none when views are given'),views:strings('Whole-part views: front|side|rear_io (motherboard) or front|side')},['job']],
+ ['part_review','Record one stamped agent verdict in a tiered job\'s review.json: an instance feature for one or more interfaces, a whole-part appearance feature, or an appearance detail; called by a separate reviewer agent, never the author of part.json',{job,target:str('instance|appearance|detail'),feature:str('instance: type|position|orientation; appearance: silhouette|componentPlacement|surfaceDetail|materials|referenceLikeness; detail: markings|surfacePattern|smallComponents|materialFinish'),status:str('pass|fail'),reason:str('What the reviewer compared and what it saw'),reviewer:str('Reviewer agent ID'),session:str('Review session ID'),referenceSourceIds:strings('Source receipt IDs the renders were compared with; appearance needs one photo receipt per whole-part view'),interfaceIds:strings('instance: the interfaces judged'),renderFiles:strings('instance, one interface: the close-ups cited; default its three part_render close-ups'),implementedBy:str('detail: the model.glb node or material that carries the detail')},['job','target','feature','status','reason','reviewer','session','referenceSourceIds']],
+ ['acceptance_record','Record a job-specific acceptance script\'s JSON report (status pass|fail, summary) with the script and cited sources by hash, as a verification entry in the evidence ledger',{job,id:str('Acceptance ID, such as regression-e48523c'),scriptFile:str('Job-relative script that produced the report'),reportFile:str('Job-relative JSON report'),sourceIds:strings('Source receipt IDs the script compared against')},['job','id','scriptFile','reportFile','sourceIds']],
  ['budget_extend','Record a reasoned revision-budget extension in the evidence ledger; editing maxModelRevisions directly fails integrity',{job,additional:{type:'integer',minimum:1,maximum:10},reason:str('Why more model revisions are justified, such as a reviewer decision or new evidence')},['job','additional','reason']],
  ['part_release','Fresh verification and saved-finding gates; no caller-supplied pass flag',{job},['job']],
  ['release_verify','Re-hash current inputs against release.json and report whether the release still describes these files',{job},['job']],
@@ -108,6 +111,8 @@ export async function executeTool(name,input,context={}){
  if(name==='model_revision')return runWorkflow('record-revision',root,args);
  if(name==='part_build')return partBuild(root,roots,args);
  if(name==='part_render')return partRender(root,args);
+ if(name==='part_review')return recordPartVerdict(root,args);
+ if(name==='acceptance_record')return recordAcceptance(root,state,args);
  if(name==='budget_extend')return extendBudget(root,args);
  if(name==='observation_record')return recordObservation(root,state,args);
  if(name==='observation_resolve')return resolveObservation(root,state,args);
