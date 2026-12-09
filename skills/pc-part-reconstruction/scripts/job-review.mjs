@@ -6,8 +6,8 @@
 // A review records the model, contract, inventory and knowledge hashes it was made against. A verdict for files
 // that have changed since starts a new review: no verdict carries over to inputs it did not judge.
 // A separate reviewer agent records verdicts, never the agent that wrote part.json.
-import {readFile, open, unlink} from 'node:fs/promises';
-import {confined, hash, json, save} from './job-files.mjs';
+import {readFile} from 'node:fs/promises';
+import {confined, hash, json, save, withFileLock} from './job-files.mjs';
 import {readGlb} from './glb-reader.mjs';
 import {effectiveVerdict} from './library.mjs';
 import {INSTANCE_REVIEW_FEATURES} from './tiered-gates.mjs';
@@ -75,14 +75,7 @@ export async function recordPartVerdict(root, input) {
   const file = await confined(root, state.files.review, false);
   // An exclusive lock around the read-modify-write, so a verdict recorded in parallel, such as a detail fail, is never overwritten.
   const lockFile = await confined(root, 'review.lock', false);
-  let lockHandle;
-  try {
-    lockHandle = await open(lockFile, 'wx');
-  } catch (e) {
-    if (e.code === 'EEXIST') throw Error('Job review for ' + root + ' is locked; retry');
-    throw e;
-  }
-  try {
+  return withFileLock(lockFile, 'Job review for ' + root + ' is locked; retry', async () => {
     let review = null;
     try {
       review = await json(file);
@@ -164,8 +157,5 @@ export async function recordPartVerdict(root, input) {
     }
     await save(file, next);
     return {target: input.target, feature: input.feature, verdict, replacedStaleReview: review !== null && !current, pending: pending(next, asset, state.part.kind)};
-  } finally {
-    await lockHandle.close();
-    await unlink(lockFile).catch(() => {});
-  }
+  });
 }

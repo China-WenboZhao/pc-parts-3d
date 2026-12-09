@@ -1,10 +1,10 @@
 // Component library: load, validate, golden-test, resolve and release component versions.
 // library/components/<id>/<version>/ holds component.json, mating.mjs, golden/ renders, review.json and,
 // once released, release.json. Released versions never change.
-import {readFile, readdir, access, mkdir, writeFile, open, unlink} from 'node:fs/promises';
+import {readFile, readdir, access, mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {hash, json, save} from './job-files.mjs';
+import {hash, json, save, withFileLock} from './job-files.mjs';
 import {openStore} from './store.mjs';
 import {imageInfo} from './image-info.mjs';
 import {rotateVector} from './transform.mjs';
@@ -541,15 +541,7 @@ export async function recordComponentVerdict({libraryRoot, storeRoot}, input) {
     renderFiles, ...(sourceIds.length ? {sourceIds} : {}), recordedAt: new Date().toISOString()
   };
   const file = path.join(loaded.dir, 'review.json');
-  const lockFile = path.join(loaded.dir, 'review.lock');
-  let lockHandle;
-  try {
-    lockHandle = await open(lockFile, 'wx');
-  } catch (e) {
-    if (e.code === 'EEXIST') throw Error('Component review for ' + input.component + ' is locked; retry');
-    throw e;
-  }
-  try {
+  return withFileLock(path.join(loaded.dir, 'review.lock'), 'Component review for ' + input.component + ' is locked; retry', async () => {
     let review = null;
     try {
       review = await json(file);
@@ -562,10 +554,7 @@ export async function recordComponentVerdict({libraryRoot, storeRoot}, input) {
     next.judgments[input.judgment] = [...(Array.isArray(previous) ? previous : previous ? [previous] : []), verdict];
     await save(file, next);
     return {component: input.component, judgment: input.judgment, verdict, replacedStaleReview: review !== null && !current, pending: JUDGMENTS.filter(name => !next.judgments[name])};
-  } finally {
-    await lockHandle.close();
-    await unlink(lockFile).catch(() => {});
-  }
+  });
 }
 
 // Gate 5 and the references gate: lib:<id> resolves through library/sources/index.json to store bytes with that hash.

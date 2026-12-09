@@ -1,4 +1,4 @@
-import {readFile,writeFile,rename,rm,stat} from 'node:fs/promises';
+import {readFile,writeFile,rename,rm,stat,open,unlink} from 'node:fs/promises';
 import {realpathSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -15,6 +15,25 @@ export async function saveBytes(file,bytes){
  }catch(e){await rm(temp,{force:true});throw e;}
 }
 export const save=(file,value)=>saveBytes(file,JSON.stringify(value,null,2)+'\n');
+
+// Run fn while holding the lock file lockPath, so read-modify-writes of one file never interleave. The lock is
+// created exclusively ('wx'): when it already exists another writer holds it, and the call fails with message.
+// The lock is removed afterwards, whether fn succeeds or throws.
+export async function withFileLock(lockPath, message, fn) {
+  let handle;
+  try {
+    handle = await open(lockPath, 'wx');
+  } catch (e) {
+    if (e.code === 'EEXIST') throw Error(message);
+    throw e;
+  }
+  try {
+    return await fn();
+  } finally {
+    await handle.close();
+    await unlink(lockPath).catch(() => {});
+  }
+}
 
 // True when the module at moduleUrl is the script node was started with.
 // Compares real paths: node reports import.meta.url with symlinks resolved, but argv[1] as typed.
