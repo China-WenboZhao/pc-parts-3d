@@ -1,6 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {confined,hash} from './job-files.mjs';
 import {imageInfo} from './image-info.mjs';
+import {APPEARANCE_FEATURES,CLOSEUP_MODES,DETAIL_KINDS,VIEW_MODES,wholePartViews} from './review-vocabulary.mjs';
 // Coverage/freshness checks cannot authenticate a visual judgment.
 export async function fidelityGates(root,asset,model,review,gltf,sourceIds,modelHash,partKind){
  const appearance=[],sockets=[],nodes=gltf?.nodes??[],byName=new Map(nodes.map((n,i)=>[n.name,i]));
@@ -18,14 +19,14 @@ export async function fidelityGates(root,asset,model,review,gltf,sourceIds,model
   else if(info.width!==width||info.height!==height)issues.push('Fidelity render is '+info.width+'x'+info.height+' but declares viewport '+width+'x'+height+': '+c.renderFile);
  }
  const q=review?.appearance;if(q?.modelSha256!==modelHash)appearance.push('Appearance review missing or stale');
- for(const name of ['silhouette','componentPlacement','surfaceDetail','materials','referenceLikeness']){const f=q?.features?.[name];if(f?.status!=='pass'||!f.reason?.trim())appearance.push('Appearance feature not passed: '+name);}
- const views=partKind==='motherboard'?['front','side','rear_io']:['front','side'];
- const hashes=[];for(const view of views)for(const mode of ['beauty','geometry_only']){const c=q?.comparisons?.find(c=>c.view===view&&c.mode===mode);if(!c){appearance.push('Missing comparison: '+view+'/'+mode);continue;}await capture(c,appearance);hashes.push(c.renderSha256);if(c.framing!=='whole_part')appearance.push('Whole-part comparison framing required');}
+ for(const name of APPEARANCE_FEATURES){const f=q?.features?.[name];if(f?.status!=='pass'||!f.reason?.trim())appearance.push('Appearance feature not passed: '+name);}
+ const views=wholePartViews(partKind);
+ const hashes=[];for(const view of views)for(const mode of VIEW_MODES){const c=q?.comparisons?.find(c=>c.view===view&&c.mode===mode);if(!c){appearance.push('Missing comparison: '+view+'/'+mode);continue;}await capture(c,appearance);hashes.push(c.renderSha256);if(c.framing!=='whole_part')appearance.push('Whole-part comparison framing required');}
  if(hashes.length&&new Set(hashes).size!==views.length*2)appearance.push('Comparison views/passes must have distinct render bytes');
- for(const kind of ['markings','surfacePattern','smallComponents','materialFinish'])if(!(q?.details??[]).some(d=>d.kind===kind&&sourceIds.has(d.referenceSourceId)&&(byName.has(d.nodeName)||(gltf?.materials??[]).some(m=>m.name===d.materialName))))appearance.push('Detail missing source or implemented node/material: '+kind);
+ for(const kind of DETAIL_KINDS)if(!(q?.details??[]).some(d=>d.kind===kind&&sourceIds.has(d.referenceSourceId)&&(byName.has(d.nodeName)||(gltf?.materials??[]).some(m=>m.name===d.materialName))))appearance.push('Detail missing source or implemented node/material: '+kind);
  for(const i of asset.interfaces){const r=review?.socketGeometry?.find(s=>s.interfaceId===i.id);if(!r){sockets.push('No socket geometry review: '+i.id);continue;}
   for(const feature of ['housingProfile','cavity','contactShape','contactLayout','polarization','retention','matingFace','orientation']){const f=r.features?.[feature],na=['cavity','retention'].includes(feature)||(i.matingRole==='mount'&&['contactShape','contactLayout','polarization'].includes(feature));if(!(f?.status==='pass'&&f.reason?.trim())&&!(na&&f?.status==='not_applicable'&&f.reason?.trim()))sockets.push(i.id+': '+feature+' not passed');}
-  for(const mode of ['mating_face','oblique','geometry_only']){const c=r.captures?.find(c=>c.mode===mode);if(!c){sockets.push(i.id+': missing '+mode+' close-up');continue;}await capture(c,sockets);if(c.interfaceId!==i.id||c.framing!=='interface'||!Number.isFinite(c.interfacePixels)||c.interfacePixels<128)sockets.push(i.id+': isolated close-up at >=128 pixels required');}
+  for(const mode of CLOSEUP_MODES){const c=r.captures?.find(c=>c.mode===mode);if(!c){sockets.push(i.id+': missing '+mode+' close-up');continue;}await capture(c,sockets);if(c.interfaceId!==i.id||c.framing!=='interface'||!Number.isFinite(c.interfacePixels)||c.interfacePixels<128)sockets.push(i.id+': isolated close-up at >=128 pixels required');}
   if(new Set((r.captures??[]).map(c=>c.renderSha256)).size<3)sockets.push(i.id+': distinct close-up passes required');
  }
  return [{id:'appearance',status:appearance.length?'fail':'pass',issues:appearance,action:'Restore source-like appearance with mapped details/materials and controlled beauty/geometry comparisons'}, {id:'socket_geometry',status:sockets.length?'fail':'pass',issues:sockets,action:'Repair housing, cavity, contact shape/layout, key/latch and orientation against isolated source-backed close-ups; counts alone do not approve geometry'}];

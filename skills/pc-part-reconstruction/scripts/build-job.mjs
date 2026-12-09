@@ -13,6 +13,7 @@ import {interfaceViews, partViews} from './render.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
 import {receiptBytes} from './sources.mjs';
 import {imageInfo} from './image-info.mjs';
+import {wholePartViews} from './review-vocabulary.mjs';
 
 export const PART_FILE = 'part.json';
 export const BUILD_OUTPUTS = ['model.glb', 'asset.json', 'inventory.json', 'model.json', 'build-manifest.json'];
@@ -300,7 +301,7 @@ export const RENDERER = {name: 'pc-part-reconstruction software renderer', color
 export const VIEW_VIEWPORT = [1024, 1024];
 export const RENDER_INDEX = 'review/renders.json';
 // The whole-part views a part's appearance review compares, the same list the appearance gate requires.
-export const wholePartViews = kind => (kind === 'motherboard' ? ['front', 'side', 'rear_io'] : ['front', 'side']);
+export {wholePartViews};
 
 // The captures part_render made from the current model.glb, by render file. part_review cites only these.
 export async function currentRenders(root, modelSha256) {

@@ -9,6 +9,7 @@ import {openStore} from './store.mjs';
 import {imageInfo} from './image-info.mjs';
 import {rotateVector} from './transform.mjs';
 import {interfaceViews} from './render.mjs';
+import {CLOSEUP_MODES} from './review-vocabulary.mjs';
 import {genders, roles} from './asset-contract.mjs';
 import {TIERS, isTier, tierIndex} from './tiers.mjs';
 import {readGeometry, contactCentres} from './glb-reader.mjs';
@@ -387,7 +388,8 @@ export async function goldenTest(loaded) {
   return {status: issues.length ? 'fail' : 'pass', issues, combos};
 }
 
-export const RENDER_MODES = ['mating_face', 'oblique', 'geometry_only'];
+// Golden renders use the interface close-up modes.
+export const RENDER_MODES = CLOSEUP_MODES;
 export const GOLDEN_VIEWPORT = [256, 256];
 export const JUDGMENTS = ['housingProfile', 'cavity', 'contactShape', 'contactLayout', 'polarization', 'retention', 'matingFace'];
 const MAY_BE_NOT_APPLICABLE = ['cavity', 'retention'];

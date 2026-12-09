@@ -2,6 +2,7 @@
 // z-buffered triangles, flat Lambert shading from the material base colour, PNG output.
 // Bytes are identical for identical input on the same Node build (PNG compression uses node:zlib).
 import {deflateSync} from 'node:zlib';
+import {CLOSEUP_MODES, PART_VIEWS, VIEW_MODES} from './review-vocabulary.mjs';
 
 const crcTable = Array.from({length: 256}, (_, n) => {
   let c = n;
@@ -119,7 +120,7 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
 // x = 0), set up like the usual product photos. 'front' looks straight down on the top face with the top edge at the
 // top of the image; 'side' is a perspective three-quarter view from above the rear edge; 'rear_io' looks at the rear
 // edge from outside. Each view has a 'beauty' pass in material colours and a colourless 'geometry_only' pass.
-export const PART_VIEWS = ['front', 'side', 'rear_io'];
+export {PART_VIEWS};
 export function partViews({triangles, views, viewport = [1024, 1024]}) {
   if (!triangles.length) throw Error('Nothing to render');
   for (const view of views) if (!PART_VIEWS.includes(view)) throw Error('Unknown whole-part view ' + view + '; use ' + PART_VIEWS.join(', '));
@@ -141,7 +142,7 @@ export function partViews({triangles, views, viewport = [1024, 1024]}) {
     side: {projection: 'perspective', position: at(side, (radius * 1.1) / Math.tan((30 * Math.PI) / 360)), target: center, up: [0, 0, -1], fov: 30},
     rear_io: {projection: 'orthographic', position: at([-1, 0, 0], radius * 4), target: center, up: [0, 1, 0], orthographicScale: fit([-1, 0, 0], [0, 1, 0])}
   };
-  return views.flatMap(view => ['beauty', 'geometry_only'].map(mode => {
+  return views.flatMap(view => VIEW_MODES.map(mode => {
     const image = renderTriangles({triangles, camera: cameras[view], viewport, uniformColor: mode === 'geometry_only' ? [0.7, 0.7, 0.72] : null});
     return {view, mode, camera: cameras[view], viewport, png: image.png};
   }));
@@ -174,7 +175,8 @@ export function interfaceViews({triangles, normal, viewport = [256, 256]}) {
     oblique: {projection: 'perspective', position: at(oblique, (radius * 1.25) / Math.tan((30 * Math.PI) / 360)), target: center, up: n, fov: 30},
     geometry_only: {projection: 'orthographic', position: at(side, radius * 4), target: center, up: n, orthographicScale: fit(side, n)}
   };
-  return Object.entries(cameras).map(([mode, camera]) => {
+  return CLOSEUP_MODES.map(mode => {
+    const camera = cameras[mode];
     const image = renderTriangles({triangles, camera, viewport, uniformColor: mode === 'geometry_only' ? [0.7, 0.7, 0.72] : null});
     const f = image.foreground;
     return {mode, camera, viewport, png: image.png, interfacePixels: f ? Math.min(f.maxX - f.minX + 1, f.maxY - f.minY + 1) : 0};

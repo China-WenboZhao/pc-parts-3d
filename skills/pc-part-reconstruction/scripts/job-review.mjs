@@ -11,13 +11,11 @@ import {confined, hash, json, save} from './job-files.mjs';
 import {readGlb} from './glb-reader.mjs';
 import {effectiveVerdict} from './library.mjs';
 import {INSTANCE_REVIEW_FEATURES} from './tiered-gates.mjs';
-import {currentRenders, wholePartViews} from './build-job.mjs';
+import {currentRenders} from './build-job.mjs';
+import {APPEARANCE_FEATURES, CLOSEUP_MODES, DETAIL_KINDS, VIEW_MODES, wholePartViews} from './review-vocabulary.mjs';
 
-export const APPEARANCE_FEATURES = ['silhouette', 'componentPlacement', 'surfaceDetail', 'materials', 'referenceLikeness'];
-export const DETAIL_KINDS = ['markings', 'surfacePattern', 'smallComponents', 'materialFinish'];
+export {APPEARANCE_FEATURES, DETAIL_KINDS};
 export const REVIEW_TARGETS = ['instance', 'appearance', 'detail'];
-const CLOSEUP_MODES = ['mating_face', 'oblique', 'geometry_only'];
-const VIEW_MODES = ['beauty', 'geometry_only'];
 
 async function bytesOf(root, file, missing) {
   try {
