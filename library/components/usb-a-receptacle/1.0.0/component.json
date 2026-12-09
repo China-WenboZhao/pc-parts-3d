@@ -1,0 +1,19 @@
+{
+  "id": "usb-a-receptacle",
+  "version": "1.0.0",
+  "status": "draft",
+  "family": "USB Type-A receptacle",
+  "matingRole": "receptacle",
+  "gender": "female_contact",
+  "pinoutRequired": false,
+  "params": {
+    "generation": {"enum": ["usb2", "usb5g", "usb10g"]}
+  },
+  "keying": null,
+  "frame": {"origin": "face centre on the rear panel", "insertionAxis": [-1, 0, 0]},
+  "supplierParts": [],
+  "mates": [],
+  "shapeTier": "T1",
+  "sources": ["lib:e48523c-asus-build-js", "lib:e48523c-asus-registration", "lib:asus-e25799-manual", "lib:asus-b650e-max-gaming-wifi-w-rear", "lib:asus-b650e-max-gaming-wifi-w-side"],
+  "provenance": "Ported from the usba branch of e48523c model/build.js rearPort() in registration pixels, scaled by 305/803 mm per px. generation usb2 is USB2_1 and USB2_5, usb5g USB5_3 and USB5_4, usb10g USB10_6, USB10_10 and USB10_11; the generations follow the manual rear I/O page."
+}
