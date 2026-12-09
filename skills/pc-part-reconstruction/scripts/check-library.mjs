@@ -15,6 +15,7 @@ import {THREE} from '../../../library/kernel/geometry.mjs';
 import {renderGolden, effectiveVerdict, releaseComponent, deprecateComponent, libraryImpact, recordComponentVerdict, JUDGMENTS} from './library.mjs';
 import {approveComponent, releaseFixtures, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
 import {imageInfo} from './image-info.mjs';
+import {statedKeying as sharedStatedKeying} from '../../../generators/shared/keying.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -462,10 +463,13 @@ const staticImports = (file, seen = new Set()) => {
 };
 
 await test('Importing workflow.mjs or agent-tools.mjs does not load three.js', async () => {
+  // The generator rules shared with the tools: pure modules that import nothing, so they cannot reach three.js.
+  const pureGeneratorModules = ['generators/shared/keying.mjs', 'generators/shared/layout.mjs'];
+  for (const file of pureGeneratorModules) assert.deepEqual([...staticImports(path.join(repoRoot, file))].map(f => path.relative(repoRoot, f)), [file]);
   for (const entry of ['workflow.mjs', 'agent-tools.mjs']) {
     const reached = [...staticImports(fileURLToPath(new URL('./' + entry, import.meta.url)))].map(f => path.relative(repoRoot, f));
     assert.ok(reached.includes('skills/pc-part-reconstruction/scripts/library.mjs'), entry + ' should reach library.mjs');
-    assert.deepEqual(reached.filter(f => f.startsWith('vendor/three/') || f.startsWith('library/kernel/') || f.startsWith('generators/')), [], entry);
+    assert.deepEqual(reached.filter(f => f.startsWith('vendor/three/') || f.startsWith('library/kernel/') || (f.startsWith('generators/') && !pureGeneratorModules.includes(f))), [], entry);
   }
 });
 
@@ -543,18 +547,20 @@ await test('Golden combos and golden renders record the keying each combination 
   assert.deepEqual(await keyings('fan-header@1.0.0'), ['synthetic-ramp']);
   assert.deepEqual(await keyings('pin-header@1.0.0'), ['none', 'none']);
   assert.deepEqual(await keyings('mount-hole@1.0.0'), [null]);
-  // bare-socket: unmodelled, unkeyed → null (not 'none'), to match contract.mjs polarizationUnknown rule.
+  // bare-socket: unmodelled, unkeyed → null (not 'none'): the contract states its polarization as unknown.
   assert.deepEqual(await keyings('bare-socket@1.0.0'), [null]);
   const {renders} = await renderGolden(roots, 'edge-slot@1.0.0');
   assert.deepEqual(renders.map(r => r.keying), Array(6).fill('synthetic-key-gap'));
 });
 
-await test('statedKeying and the contract agree: unmodelled unkeyed non-mount is null, modelled unkeyed is none', async () => {
+await test('statedKeying is the one keying rule: unmodelled unkeyed non-mount is null, modelled unkeyed is none', async () => {
+  // library.mjs records the rule that generators/shared/contract.mjs writes as the polarization code.
+  assert.equal(statedKeying, sharedStatedKeying);
   // SYNTHETIC non-mount with no component-level keying.
   const unkeyed = {id: 'synthetic', version: '1.0.0', matingRole: 'receptacle'};
-  // Unmodelled (populated 0, no stated keying) → null: the contract says unknown, statedKeying must agree.
+  // Unmodelled (populated 0, no stated keying) → null: the polarization is unknown.
   assert.equal(statedKeying(unkeyed, {populated: 0}), null);
-  // Modelled with no keying → 'none': the contract says code 'none', statedKeying must agree.
+  // Modelled with no keying → 'none'.
   assert.equal(statedKeying(unkeyed, {populated: 2}), 'none');
   // A stated keying is forwarded unchanged regardless of populated count.
   assert.equal(statedKeying(unkeyed, {populated: 0, keying: 'synthetic-key-gap'}), 'synthetic-key-gap');

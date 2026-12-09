@@ -4,6 +4,8 @@
 //   component geometry and frames from a standard or supplier drawing (instance tier T2+) -> nominal, never
 //   verified: a generic component definition is not exact-part geometry. Below T2 -> estimated.
 import {citedSourceIds} from './part.mjs';
+import {statedKeying} from './keying.mjs';
+import {contactCell, contactTotal} from './layout.mjs';
 const TIERS = ['T0', 'T1', 'T2', 'T3'];
 const tierIndex = tier => TIERS.indexOf(tier);
 const identityState = tier => (tierIndex(tier) >= 1 ? 'verified' : 'estimated');
@@ -29,8 +31,6 @@ function pinoutOf({instance, resolved, expected}, status, sourceIds) {
 }
 
 // The contact layout as the contract states it. A segmented layout has no single row and column count.
-const layoutTotal = expected => (Array.isArray(expected.segments) ? expected.segments.reduce((total, s) => total + s.rows * s.cols, 0) : expected.rows * expected.cols);
-const firstCell = expected => (Array.isArray(expected.segments) ? expected.segments[0].pin1Mm : expected.pin1Mm);
 function layoutOf(expected, status, sourceIds) {
   if (!Array.isArray(expected.segments)) return {rows: expected.rows, columns: expected.cols, missingPositions: expected.missing, numbering: expected.numbering, status, sourceIds};
   const segments = expected.segments.map(s => ({firstPosition: s.firstPosition, rows: s.rows, columns: s.cols, numbering: s.numbering}));
@@ -53,9 +53,9 @@ function interfaceContract(placed) {
   // A connector with no populated contacts is unmodelled: its counts, layout, pin 1 and pinout are unknown,
   // because zero would be a false claim. Only contactless mounts declare zero contacts.
   const unmodeled = !mount && expected.populated === 0;
-  const keying = expected.keying !== undefined ? expected.keying : component.keying;
-  // Without modelled contacts or a stated key, nothing shows how the connector is polarized: unknown, not 'none'.
-  const polarizationUnknown = mount || (unmodeled && keying == null);
+  // The stated keying is null for a mount, and for a connector without modelled contacts or a stated key: nothing
+  // shows how it is polarized, so the polarization is unknown, not 'none'.
+  const keying = statedKeying(component, expected);
   return {
     id: instance.id,
     nodeName: 'interface:' + instance.id,
@@ -67,14 +67,14 @@ function interfaceContract(placed) {
     sourceIds: identitySources,
     contacts: {
       gender: mount || component.gender === 'unknown' ? {value: 'unknown', ...unknown()} : counted(component.gender),
-      positions: unmodeled ? {value: null, ...unknown()} : counted(layoutTotal(expected)),
+      positions: unmodeled ? {value: null, ...unknown()} : counted(contactTotal(expected)),
       populated: unmodeled ? {value: null, ...unknown()} : counted(expected.populated),
       layout: unmodeled ? {rows: null, columns: null, missingPositions: [], numbering: null, ...unknown()} : layoutOf(expected, identity, withLib),
       modeledCount: expected.populated,
-      pin1: mount || unmodeled ? unknown() : {localMm: firstCell(expected), status: identity, sourceIds: withLib},
+      pin1: mount || unmodeled ? unknown() : {localMm: contactCell(expected, 1), status: identity, sourceIds: withLib},
       pinout: mount || unmodeled ? {...unknown(), pins: []} : pinoutOf(placed, identity, withLib)
     },
-    polarization: polarizationUnknown ? {code: null, ...unknown()} : {code: keying ?? 'none', status: identity, sourceIds: withLib},
+    polarization: keying === null ? {code: null, ...unknown()} : {code: keying, status: identity, sourceIds: withLib},
     electrical: {},
     geometry: {
       status: geometry, complete: false, sourceIds: geometrySources, omittedFeatures: [],

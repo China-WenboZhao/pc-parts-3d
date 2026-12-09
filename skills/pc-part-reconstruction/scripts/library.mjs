@@ -10,6 +10,7 @@ import {imageInfo} from './image-info.mjs';
 import {rotateVector} from './transform.mjs';
 import {interfaceViews} from './render.mjs';
 import {CLOSEUP_MODES} from './review-vocabulary.mjs';
+import {statedKeying} from '../../../generators/shared/keying.mjs';
 import {genders, roles} from './asset-contract.mjs';
 import {TIERS, isTier, tierIndex} from './tiers.mjs';
 import {readGeometry, contactCentres} from './glb-reader.mjs';
@@ -317,16 +318,8 @@ function builtIssues(built, label) {
 
 export const contactTolerance = component => component.dimensions?.pitch?.toleranceMm ?? DEFAULT_TOLERANCE_MM;
 
-// The keying the contract states for one parameter combination; generators/shared/contract.mjs writes the same.
-// Golden combos and renders record it, so the polarization reviewer sees what each combination will claim.
-// Rule (matches contract.mjs polarizationUnknown): mount → null; stated keying → that string;
-// modelled connector with no keying → 'none'; unmodelled connector with no stated key → null (unknown).
-export const statedKeying = (component, expected) => {
-  if (component.matingRole === 'mount') return null;
-  const keying = expected.keying !== undefined ? expected.keying : component.keying;
-  if (expected.populated === 0 && keying == null) return null;
-  return keying ?? 'none';
-};
+// The keying the contract states for one parameter combination: one rule, shared with generators/shared/contract.mjs.
+export {statedKeying};
 
 // Gate 2: for every param combination, build, export, read the GLB back and measure it against expected(),
 // then build again and require identical bytes.
