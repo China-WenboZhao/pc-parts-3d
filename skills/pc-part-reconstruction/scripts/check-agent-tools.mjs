@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {executeTool,toolDefinitions} from './agent-tools.mjs';
 import {audit,runWorkflow} from './workflow.mjs';
-import {prepareFidelity,syntheticPng} from './test-fidelity-fixture.mjs';
+import {prepareFidelity,syntheticPng,drawnPng} from './test-fidelity-fixture.mjs';
 import {validateAsset} from './asset-contract.mjs';
 import {hash} from './job-files.mjs';
 import {findings,readLedger,recordVerification} from './evidence-ledger.mjs';
@@ -34,7 +34,7 @@ async function writeGlb(file,g){let j=Buffer.from(JSON.stringify(g));j=Buffer.co
 const defect=job=>({job,interfaceId:'fan',feature:'pinCount',verdict:'defect',note:'Synthetic mismatch between documented and rendered pins',sourceIds:['cad'],artifactFiles:['render.png']});
 const resolve=(job,id)=>({job,findingId:id,note:'Synthetic correction checked in the section artifact',sourceIds:['cad'],artifactFiles:['section.csv']});
 let passed=0;async function test(name,fn){const f=await fixture();await fn(f);passed++;console.log('PASS '+name);}
-await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,26);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
+await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,27);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
 await test('A silent revision-budget increase fails integrity',async({job})=>{
  await executeTool('part_verify',{job});
  const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
@@ -174,7 +174,7 @@ await test('CLIs still run through a symlinked directory',async()=>{
  const linked=path.join(await mkdtemp(path.join(tmpdir(),'pc-cli-link-')),'scripts');
  await symlink(path.dirname(cli),linked,'dir');
  const run=(file,...args)=>{try{return {status:0,out:execFileSync(process.execPath,[path.join(linked,file),...args],{encoding:'utf8',stdio:'pipe'})};}catch(e){return {status:e.status,out:e.stdout+e.stderr};}};
- assert.equal(JSON.parse(run('agent-tools.mjs','list').out).tools.length,26);
+ assert.equal(JSON.parse(run('agent-tools.mjs','list').out).tools.length,toolDefinitions.length);
  assert.match(run('workflow.mjs').out,/Commands:/);
  const contract=run('asset-contract.mjs');
  assert.equal(contract.status,2);
@@ -506,5 +506,28 @@ await test('Imports ignore the hidden directories in the repository root\'s own 
   const entry = await executeTool('library_source_import', {id: 'synthetic-worktree-manual', kind: 'manufacturer_manual', title: 'SYNTHETIC worktree manual', locator: 'SYNTHETIC p.1', license: 'restricted', path: path.join(repoRoot, 'inputs', 'x.pdf')}, {roots});
   assert.equal(entry.id, 'lib:synthetic-worktree-manual');
   await assert.rejects(executeTool('library_source_import', {id: 'synthetic-worktree-env', kind: 'manufacturer_manual', title: 'SYNTHETIC', locator: 'SYNTHETIC', license: 'restricted', path: path.join(repoRoot, '.env')}, {roots}), /Refusing to import .*\.env/);
+});
+await test('photo_crop writes the same gridded crop of a PNG photo every time, and refuses JPEGs, boxes off the photo and too little enlargement', async ({job}) => {
+  // A SYNTHETIC photo: a dark 2 x 5 header housing with light pins, and no pin at the top right.
+  const rects = [{box: [40, 30, 100, 54], color: [30, 30, 34]}];
+  for (let col = 0; col < 5; col++) for (let row = 0; row < 2; row++) if (!(col === 4 && row === 0)) rects.push({box: [46 + col * 12, 35 + row * 12, 50 + col * 12, 39 + row * 12], color: [220, 210, 160]});
+  await writeFile(path.join(job, 'photo.png'), drawnPng(160, 90, rects));
+  await executeTool('source_attach', {job, id: 'photo', kind: 'manufacturer_photo', file: 'photo.png', locator: 'SYNTHETIC top photo', view: 'front'});
+  const crop = await executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110, 64]});
+  assert.deepEqual([crop.file, crop.gridStepPx, crop.scale, crop.widthPx, crop.heightPx], ['review/crops/photo-30-20-110-64.png', 5, 6, 528, 280]);
+  const bytes = await readFile(path.join(job, crop.file));
+  assert.equal(hash(bytes), crop.sha256);
+  const photoSha256 = hash(await readFile(path.join(job, 'photo.png')));
+  assert.deepEqual(JSON.parse(await readFile(path.join(job, 'review/crops/index.json'), 'utf8')).crops.map(c => [c.file, c.sourceSha256 === photoSha256]), [['review/crops/photo-30-20-110-64.png', true]]);
+  const again = await executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110, 64]});
+  assert.equal(again.sha256, crop.sha256);
+  await writeFile(path.join(job, 'photo.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 16, 0, 16, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+  await executeTool('source_attach', {job, id: 'photo-jpeg', kind: 'manufacturer_photo', file: 'photo.jpg', locator: 'SYNTHETIC JPEG photo', view: 'side'});
+  await assert.rejects(executeTool('photo_crop', {job, sourceId: 'photo-jpeg', boxPx: [0, 0, 16, 16]}), /photo_crop reads PNG photos only/);
+  await assert.rejects(executeTool('photo_crop', {job, sourceId: 'cad', boxPx: [0, 0, 16, 16]}), /cad is a manufacturer_cad receipt, not a manufacturer_photo/);
+  await assert.rejects(executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [100, 20, 170, 64]}), /boxPx must be four integers \[x0, y0, x1, y1\] with 0 <= x0 < x1 <= 160 and 0 <= y0 < y1 <= 90/);
+  await assert.rejects(executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110, 64], scale: 2}), /scale 2 enlarges the box to 160 px; use at least 6 for 480 px on the longer side/);
+  await assert.rejects(executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110.5, 64]}), /boxPx\[2\] must be an integer/);
+  await assert.rejects(executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110]}), /boxPx must have 4 items/);
 });
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

@@ -12,6 +12,9 @@ import {IDENTITY, quatFromAxisAngle, quatMultiply, rotateVector, fromTRS, multip
 import {readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb-reader.mjs';
 import {encodePng, renderTriangles, interfaceViews} from './render.mjs';
 import {imageInfo} from './image-info.mjs';
+import {deflateSync} from 'node:zlib';
+import {decodePng as decodePhoto, gridStep, gridLines, griddedCrop, LABEL_MARGIN} from './photo.mjs';
+import {hash} from './job-files.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -355,6 +358,70 @@ await test('hexMaterial converts sRGB hex, bake merges one mesh per material, ba
   near(boundsOf(turned.children[0].geometry).max, [0.5, 0.5, 0.5]);
   near(boundsOf(shared).max, [1, 1, 1]);
   near(contactCentres(readGeometry(await exportGlb(model)), 'J9')[0].center, [0.005, 0, 0.002]);
+});
+
+// A SYNTHETIC PNG written byte by byte: one filter byte per row, then the row's samples.
+function pngOf(width, height, color, rows, {depth = 8, interlace = 0, palette = null} = {}) {
+  const chunk = (type, data) => {
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length, 0);
+    out.write(type, 4, 'latin1');
+    data.copy(out, 8);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = depth;
+  header[9] = color;
+  header[12] = interlace;
+  const raw = Buffer.concat(rows.map(([filter, ...samples]) => Buffer.from([filter, ...samples])));
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), ...(palette ? [chunk('PLTE', Buffer.from(palette))] : []), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+await test('decodePng reads 8-bit grey, RGB, RGBA and palette PNGs with every row filter, and refuses JPEG, 16-bit and interlaced files', async () => {
+  const rgb = Buffer.from([10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120]);
+  assert.deepEqual(decodePhoto(encodePng(2, 2, rgb)), {width: 2, height: 2, rgb});
+  // Grey rows with the Sub and Up filters: 5, 9 then 5 + 2, 9 + 3.
+  assert.deepEqual([...decodePhoto(pngOf(2, 2, 0, [[1, 5, 4], [2, 2, 3]])).rgb], [5, 5, 5, 9, 9, 9, 7, 7, 7, 12, 12, 12]);
+  // RGBA composites over white: alpha 0 is white, and black at alpha 128 is a mid grey.
+  const rgba = decodePhoto(pngOf(2, 2, 6, [[0, 200, 0, 0, 255, 0, 0, 0, 0], [0, 0, 0, 0, 128, 255, 255, 255, 255]]));
+  assert.deepEqual([...rgba.rgb], [200, 0, 0, 255, 255, 255, 127, 127, 127, 255, 255, 255]);
+  // The Average and Paeth filters on a grey second row under 10, 20.
+  const average = decodePhoto(pngOf(2, 2, 0, [[0, 10, 20], [3, 4, 6]]));
+  assert.deepEqual([average.rgb[6], average.rgb[9]], [9, 20]);
+  const paeth = decodePhoto(pngOf(2, 2, 0, [[0, 10, 20], [4, 1, 1]]));
+  assert.deepEqual([paeth.rgb[6], paeth.rgb[9]], [11, 21]);
+  assert.deepEqual([...decodePhoto(pngOf(2, 1, 3, [[0, 1, 0]], {palette: [0, 0, 0, 9, 8, 7]})).rgb], [9, 8, 7, 0, 0, 0]);
+  assert.throws(() => decodePhoto(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0])), /photo_crop reads PNG photos only/);
+  assert.throws(() => decodePhoto(pngOf(1, 1, 0, [[0, 0, 0]], {depth: 16})), /8-bit, non-interlaced PNG photos only/);
+  assert.throws(() => decodePhoto(pngOf(1, 1, 0, [[0, 0]], {interlace: 1})), /8-bit, non-interlaced PNG photos only/);
+});
+
+await test('A gridded crop shows 8 to 30 grid lines every 5, 10, 20 or 50 px, with its rulers in full-image pixels', async () => {
+  assert.deepEqual(gridLines(1003, 1030, 10), [1010, 1020]);
+  assert.deepEqual([[0, 0, 140, 60], [654, 881, 794, 1021], [0, 0, 400, 100], [0, 0, 1500, 10]].map(gridStep), [5, 5, 20, 50]);
+  assert.throws(() => gridStep([0, 0, 30, 30]), /too small for a gridded crop: 30 px shows fewer than 8 lines every 5 px/);
+  assert.throws(() => gridStep([0, 0, 1600, 10]), /too large for a gridded crop/);
+  // SYNTHETIC photo: a 60 x 40 grey field with one black pixel at (25, 15).
+  const width = 60, height = 40, pixels = Buffer.alloc(width * height * 3, 200);
+  pixels.fill(0, (15 * width + 25) * 3, (15 * width + 25) * 3 + 3);
+  const photo = {width, height, rgb: pixels};
+  const crop = griddedCrop(photo, [10, 5, 55, 40], 5, 11);
+  assert.deepEqual([crop.width, crop.height], [LABEL_MARGIN.left + 45 * 11, LABEL_MARGIN.top + 35 * 11]);
+  const at = ([x, y]) => [...crop.rgb.subarray((y * crop.width + x) * 3, (y * crop.width + x) * 3 + 3)];
+  // The black pixel's enlarged block starts at its full-image corner, and a grid line marks the edge of pixel 25.
+  const [cx, cy] = crop.toCrop([25, 15]);
+  assert.deepEqual([cx, cy], [LABEL_MARGIN.left + 165, LABEL_MARGIN.top + 110]);
+  assert.deepEqual(at([cx, cy + 3]), [255, 0, 255]);
+  assert.deepEqual(at([cx + 5, cy + 5]), [0, 0, 0]);
+  assert.deepEqual(at([cx - 5, cy + 5]), [200, 200, 200]);
+  // The label of column 25 is drawn in black in the top margin, to the right of its line.
+  let ink = 0;
+  for (let y = 0; y < LABEL_MARGIN.top; y++) for (let x = cx; x < cx + 24; x++) if (at([x, y])[0] === 0) ink++;
+  assert.ok(ink > 20, 'the top ruler labels column 25');
+  const again = griddedCrop(photo, [10, 5, 55, 40], 5, 11);
+  assert.equal(hash(encodePng(again.width, again.height, again.rgb)), hash(encodePng(crop.width, crop.height, crop.rgb)));
 });
 
 console.log(passed + ' geometry, export, reader and renderer tests passed; all geometry is synthetic.');

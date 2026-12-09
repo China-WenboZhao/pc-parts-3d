@@ -12,12 +12,14 @@ import {resolveRoots} from './roots.mjs';
 import {partBuild,partRender} from './build-job.mjs';
 import {importJobSource,importLibrarySource} from './sources.mjs';
 import {recordPartVerdict} from './job-review.mjs';
+import {photoCrop} from './photo.mjs';
 const str=description=>({type:'string',description,minLength:1});
 const strings=description=>({type:'array',description,items:{type:'string'}});
 const job=str('Directory containing workflow.json; one exact SKU/revision per job');
 const component=str('Library component reference id@major.minor.patch');
 const license=str('restricted|redistributable; a source without a license counts as restricted');
 const localPath=str('Local file to import: absolute, or relative to the current directory');
+const integers=(description,minItems,maxItems)=>({type:'array',description,items:{type:'integer'},minItems,maxItems});
 const definitions=[
  ['part_init','Initialize a part job; refuses overwriting existing state',{job,kind:str('motherboard|memory|gpu|fan|cooler|psu|case|cable'),manufacturer:str('Manufacturer'),name:str('Exact model including variant'),revision:str('Exact revision if known'),target:str('dimensioned, visual_reference or tiered; default dimensioned'),generator:str('For target tiered: generator directory under generators/, such as motherboard')},['job','kind','manufacturer','name']],
  ['source_fetch','Download an HTTPS source and save a content-hashed receipt',{job,id:str('Stable source ID'),kind:str('manufacturer_manual|manufacturer_drawing|manufacturer_cad|manufacturer_photo|physical_measurement'),url:str('HTTPS URL'),locator:str('Page, figure or drawing revision'),view:str('For photos: front|rear_io|side'),license},['job','id','kind','url','locator']],
@@ -44,18 +46,31 @@ const definitions=[
  ['component_release','Run the component gates (schema, golden, renders, judgments, sources); only when all pass, write the version release record and mark it released',{component},['component']],
  ['component_deprecate','Mark a released component version deprecated; every job pinning it then fails its library gate',{component,reason:str('Why this version must no longer be used')},['component','reason']],
  ['library_impact','List jobs whose build-manifest.json pins this component version, and jobs pinning other versions of it',{component},['component']],
+ ['photo_crop','Write a gridded crop of a PNG photo receipt to review/crops/: enlarged to at least 480 px, with grid lines every 5, 10, 20 or 50 full-image px and their coordinates along the top and left edges; needs only a pixel box',{job,sourceId:str('PNG manufacturer_photo receipt ID'),boxPx:integers('[x0, y0, x1, y1] in full-image pixels',4,4),scale:{type:'integer',description:'Enlargement factor; default the least that gives 480 px',minimum:1,maximum:64}},['job','sourceId','boxPx']],
  ['library_source_import','Copy a local file into the store and add it to library/sources/index.json as a new, permanent library source',{id:str('Library source ID without the lib: prefix'),kind:str('Source category'),title:str('Document title'),locator:str('Edition, page or figure'),license:str('restricted|redistributable'),path:localPath,sha256:str('Expected sha256 of the file'),url:str('Original source URL if known')},['id','kind','title','locator','license','path']]
 ];
 export const toolDefinitions=definitions.map(([name,description,properties,required])=>({name,description,inputSchema:{type:'object',properties,required,additionalProperties:false}}));
+// One argument against its schema: string, integer, number, boolean, object, or an array of any of these.
+function checkValue(key,value,p){
+ if(p.type==='string'&&(typeof value!=='string'||!value.trim()))throw Error(key+' must be a nonempty string');
+ if(p.type==='integer'&&(!Number.isInteger(value)||(p.minimum!==undefined&&value<p.minimum)||(p.maximum!==undefined&&value>p.maximum)))throw Error(key+' must be an integer'+(p.minimum!==undefined?' from '+p.minimum+' to '+p.maximum:''));
+ if(p.type==='number'&&!Number.isFinite(value))throw Error(key+' must be a finite number');
+ if(p.type==='boolean'&&typeof value!=='boolean')throw Error(key+' must be true or false');
+ if(p.type==='object'&&(!value||typeof value!=='object'||Array.isArray(value)))throw Error(key+' must be a JSON object');
+ if(p.type==='array'){
+  if(p.items.type==='string'&&(!Array.isArray(value)||value.some(v=>typeof v!=='string'||!v.trim())))throw Error(key+' must be an array of nonempty strings');
+  if(!Array.isArray(value))throw Error(key+' must be an array');
+  if((p.minItems!==undefined&&value.length<p.minItems)||(p.maxItems!==undefined&&value.length>p.maxItems))throw Error(key+' must have '+(p.minItems===p.maxItems?p.minItems:p.minItems+' to '+(p.maxItems??'any number of'))+' items');
+  value.forEach((v,i)=>checkValue(key+'['+i+']',v,p.items));
+ }
+}
 function validateInput(tool,input){
  if(!input||typeof input!=='object'||Array.isArray(input))throw Error('Tool input must be a JSON object');
  const schema=tool.inputSchema;
  for(const key of schema.required)if(input[key]===undefined)throw Error('Missing required argument: '+key);
  for(const [key,value] of Object.entries(input)){
   const p=schema.properties[key];if(!p)throw Error('Unknown argument: '+key);
-  if(p.type==='string'&&(typeof value!=='string'||!value.trim()))throw Error(key+' must be a nonempty string');
-  if(p.type==='integer'&&(!Number.isInteger(value)||value<p.minimum||value>p.maximum))throw Error(key+' must be an integer from '+p.minimum+' to '+p.maximum);
-  if(p.type==='array'&&(!Array.isArray(value)||value.some(v=>typeof v!=='string'||!v.trim())))throw Error(key+' must be an array of nonempty strings');
+  checkValue(key,value,p);
  }
 }
 const compact=report=>({...report,gates:report.gates.map(g=>({...g,issueCount:g.issues.length,issues:g.issues.slice(0,5)}))});
@@ -108,6 +123,7 @@ export async function executeTool(name,input,context={}){
  if(name==='source_fetch')return runWorkflow('fetch',root,args);
  if(name==='source_attach')return runWorkflow('attach-source',root,args);
  if(name==='source_import')return importJobSource(root,args,roots);
+ if(name==='photo_crop')return photoCrop(root,args,roots);
  if(name==='model_revision')return runWorkflow('record-revision',root,args);
  if(name==='part_build')return partBuild(root,roots,args);
  if(name==='part_render')return partRender(root,args);
