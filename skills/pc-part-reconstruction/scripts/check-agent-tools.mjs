@@ -34,7 +34,7 @@ async function writeGlb(file,g){let j=Buffer.from(JSON.stringify(g));j=Buffer.co
 const defect=job=>({job,interfaceId:'fan',feature:'pinCount',verdict:'defect',note:'Synthetic mismatch between documented and rendered pins',sourceIds:['cad'],artifactFiles:['render.png']});
 const resolve=(job,id)=>({job,findingId:id,note:'Synthetic correction checked in the section artifact',sourceIds:['cad'],artifactFiles:['section.csv']});
 let passed=0;async function test(name,fn){const f=await fixture();await fn(f);passed++;console.log('PASS '+name);}
-await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,27);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
+await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,28);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
 await test('A silent revision-budget increase fails integrity',async({job})=>{
  await executeTool('part_verify',{job});
  const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
@@ -529,5 +529,43 @@ await test('photo_crop writes the same gridded crop of a PNG photo every time, a
   await assert.rejects(executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110, 64], scale: 2}), /scale 2 enlarges the box to 160 px; use at least 6 for 480 px on the longer side/);
   await assert.rejects(executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110.5, 64]}), /boxPx\[2\] must be an integer/);
   await assert.rejects(executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110]}), /boxPx must have 4 items/);
+});
+await test('photo_observe records blind observations read off photo_crop crops, bound to the photo, and refuses foreign crops, points outside the crop and an observer who is an author', async ({job}) => {
+  // A SYNTHETIC photo: a dark 2 x 5 header housing with light pins, and no pin at the top right.
+  const rects = [{box: [40, 30, 100, 54], color: [30, 30, 34]}];
+  for (let col = 0; col < 5; col++) for (let row = 0; row < 2; row++) if (!(col === 4 && row === 0)) rects.push({box: [46 + col * 12, 35 + row * 12, 50 + col * 12, 39 + row * 12], color: [220, 210, 160]});
+  await writeFile(path.join(job, 'photo.png'), drawnPng(160, 90, rects));
+  await executeTool('source_attach', {job, id: 'photo', kind: 'manufacturer_photo', file: 'photo.png', locator: 'SYNTHETIC top photo', view: 'front'});
+  const photoSha256 = hash(await readFile(path.join(job, 'photo.png')));
+  const crop = await executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110, 64]});
+  const observer = {observer: 'synthetic-observer', session: 'synthetic-observe-1'};
+  const gap = await executeTool('photo_observe', {job, sourceId: 'photo', subject: 'JHDR1 missing_contact:9', imagePx: [96, 37], crop: crop.file, ...observer});
+  assert.deepEqual(gap, {id: 'obs-1', sourceId: 'photo', sourceSha256: photoSha256, subject: 'JHDR1 missing_contact:9', imagePx: [96, 37], crop: 'review/crops/photo-30-20-110-64.png', cropSha256: crop.sha256, observer: {type: 'agent', id: 'synthetic-observer', session: 'synthetic-observe-1', role: 'observer'}});
+  const hidden = await executeTool('photo_observe', {job, sourceId: 'photo', subject: 'JHDR1 key', hidden: 'the key wall faces away from the camera', crop: crop.file, ...observer});
+  assert.deepEqual([hidden.id, hidden.hidden, 'imagePx' in hidden], ['obs-2', 'the key wall faces away from the camera', false]);
+  const stored = () => readFile(path.join(job, 'review/observations.json'), 'utf8').then(text => JSON.parse(text).observations.map(o => o.id));
+  assert.deepEqual(await stored(), ['obs-1', 'obs-2']);
+  const observe = extra => executeTool('photo_observe', {job, sourceId: 'photo', subject: 'JHDR1 missing_contact:9', crop: crop.file, ...observer, ...extra});
+  await assert.rejects(observe({imagePx: [96, 37], hidden: 'both'}), /Give imagePx or hidden with a reason, not both/);
+  await assert.rejects(observe({}), /Give imagePx, or hidden with a reason/);
+  await assert.rejects(observe({imagePx: [120, 37]}), /imagePx \[120, 37\] lies outside crop review\/crops\/photo-30-20-110-64\.png box \[30, 20, 110, 64\]/);
+  await assert.rejects(observe({imagePx: [96, 37], subject: 'JHDR1 missing contact 9'}), /subject must be "<interface ID> <landmark id>" or one set name such as mounting-hole/);
+  await assert.rejects(observe({imagePx: [96, 37], crop: 'review/crops/made-by-hand.png'}), /review\/crops\/made-by-hand\.png is not a photo_crop crop of photo; crop the photo with photo_crop first/);
+  // A crop of another photo does not count for this one.
+  await writeFile(path.join(job, 'photo-2.png'), drawnPng(160, 90, []));
+  await executeTool('source_attach', {job, id: 'photo-2', kind: 'manufacturer_photo', file: 'photo-2.png', locator: 'SYNTHETIC blank photo', view: 'side'});
+  await assert.rejects(observe({imagePx: [96, 37], sourceId: 'photo-2'}), /review\/crops\/photo-30-20-110-64\.png is not a photo_crop crop of photo-2/);
+  // A crop changed after photo_crop wrote it is refused until it is cut again.
+  const cropBytes = await readFile(path.join(job, crop.file));
+  await writeFile(path.join(job, crop.file), drawnPng(4, 4, []));
+  await assert.rejects(observe({imagePx: [96, 37]}), /no longer matches its photo_crop record; crop it again/);
+  await writeFile(path.join(job, crop.file), cropBytes);
+  // Independence: an author of this job's registrations may not observe, by agent ID or by session.
+  await mkdir(path.join(job, 'registrations'));
+  await writeFile(path.join(job, 'registrations/front-top.json'), JSON.stringify({id: 'front-top', author: {type: 'agent', id: 'synthetic-author', session: 'synthetic-author-1', role: 'author'}}));
+  await assert.rejects(observe({imagePx: [96, 37], observer: 'synthetic-author'}), /The observer shares id synthetic-author with the author stamp in registrations\/front-top\.json; an observer must be a separate agent with its own session/);
+  await assert.rejects(observe({imagePx: [96, 37], session: 'synthetic-author-1'}), /The observer shares session synthetic-author-1 with the author stamp/);
+  await assert.rejects(observe({imagePx: [96, 37, 1]}), /imagePx must have 2 items/);
+  assert.deepEqual(await stored(), ['obs-1', 'obs-2']);
 });
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

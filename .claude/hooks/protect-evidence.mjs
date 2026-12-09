@@ -135,20 +135,25 @@ function shellWritesReleased(command,cwd){
 
 const releasedReason=refs=>refs.join(', ')+(refs.length>1?' are':' is')+' released; released component versions never change. Copy the version to a new version directory, change that, and release it with component_release.';
 
-// A tiered job's verdict files: part_review alone writes review.json and part_render alone writes review/renders.json.
-// The job is tiered when the workflow.json beside review.json (or beside review/) says target "tiered"; that target
-// and files.review, which the audit requires to be review.json, cannot be changed by hand (workflowDecision). The
-// verdicts of other jobs stay hand-editable. A person can still change these files outside Claude Code.
+// A tiered job's tool-written files, by their path inside the job, and the one tool that writes each: part_review
+// writes review.json, part_render review/renders.json and photo_observe review/observations.json. The job is tiered
+// when the workflow.json of the directory holding that path says target "tiered"; that target and files.review,
+// which the audit requires to be review.json, cannot be changed by hand (workflowDecision). The files of other jobs
+// stay hand-editable. A person can still change these files outside Claude Code.
+const tieredToolFiles=[
+ [/^review\.json$/i,'part_review','review.json in a tiered job is written only by part_review. Record the verdict with part_review, or ask the user to change it by hand.'],
+ [/^review\/renders\.json$/i,'part_render','review/renders.json in a tiered job is written only by part_render. Run part_render, or ask the user to change it by hand.'],
+ [/^review\/observations\.json$/i,'photo_observe','review/observations.json in a tiered job is written only by photo_observe. Record the observation with photo_observe, or ask the user to change it by hand.'],
+];
 function tieredVerdictTool(file,cwd){
- const resolved=path.resolve(cwd,String(file).replace(/["']/g,''));
- const renders=/[\/\\]review[\/\\]renders\.json$/i.test(resolved);
- if(!renders&&path.basename(resolved).toLowerCase()!=='review.json')return null;
- const job=renders?path.dirname(path.dirname(resolved)):path.dirname(resolved);
- return workflowTarget(path.join(job,'workflow.json'))==='tiered'?(renders?'part_render':'part_review'):null;
+ const parts=path.resolve(cwd,String(file).replace(/["']/g,'')).split(/[\/\\]/);
+ for(let depth=1;depth<=3&&depth<parts.length;depth++){
+  const match=tieredToolFiles.find(([pattern])=>pattern.test(parts.slice(-depth).join('/')));
+  if(match&&workflowTarget(path.join(path.sep,...parts.slice(0,-depth),'workflow.json'))==='tiered')return match[1];
+ }
+ return null;
 }
-const verdictReason=tool=>tool==='part_render'
- ?'review/renders.json in a tiered job is written only by part_render. Run part_render, or ask the user to change it by hand.'
- :'review.json in a tiered job is written only by part_review. Record the verdict with part_review, or ask the user to change it by hand.';
+const verdictReason=tool=>tieredToolFiles.find(([,owner])=>owner===tool)[2];
 
 // The tools owning the tiered verdict files that a shell command writes: through a redirect, a cp destination, or a
 // write command or a command substitution in a command that names the file. Paths are normalised first (pathWords).
@@ -182,7 +187,7 @@ export function decide(event){
  if(tool==='Bash'){const refs=shellWritesReleased(String(input.command??''),cwd);if(refs.length)return {block:true,reason:releasedReason(refs)};}
  if(tool==='Bash'){
   const tools=shellWritesVerdicts(String(input.command??''),cwd);
-  if(tools.length)return {block:true,reason:'This command appears to modify a tiered job\'s verdict file (review.json or review/renders.json). Use '+tools.join(' or ')+' instead, or ask the user to run it.'};
+  if(tools.length)return {block:true,reason:'This command appears to modify a tiered job\'s file that only a PC-part tool writes. Use '+tools.join(' or ')+' instead, or ask the user to run it.'};
  }
  return {block:false};
 }

@@ -183,4 +183,15 @@ test('Shell paths to a tiered job\'s verdict files are normalised before matchin
  assert.equal(bashInRepo('cp jobs/motherboard/synthetic-tiered/review.json /tmp/review-backup.json'),false);
  assert.equal(bashInRepo('cp /tmp/review-backup.json jobs/motherboard/synthetic-tiered/review//renders.json'),true);
 });
+test('A tiered job\'s review/observations.json is written only by photo_observe; a non-tiered job\'s stays editable',()=>{
+ const target=path.join(tieredJob,'review','observations.json');
+ assert.match(decide({tool_name:'Write',tool_input:{file_path:target,content:'{}'}}).reason,/written only by photo_observe/);
+ assert.equal(decide({tool_name:'Edit',tool_input:{file_path:target,old_string:'a',new_string:'b'}}).block,true);
+ assert.equal(inRepo('Write',{file_path:'jobs/motherboard/synthetic-tiered/review/observations.json',content:'{}'}),true);
+ assert.equal(bashInRepo('echo {} > jobs/motherboard/synthetic-tiered/review/observations.json'),true);
+ assert.match(decide({tool_name:'Bash',tool_input:{command:'echo {} > jobs/motherboard/synthetic-tiered/review/observations.json'},cwd:repo}).reason,/Use photo_observe instead/);
+ assert.equal(bashInRepo('node -e "require(\'fs\').writeFileSync(\'jobs/motherboard/synthetic-tiered/review//observations.json\',\'{}\')"'),true);
+ assert.equal(bashInRepo('cat jobs/motherboard/synthetic-tiered/review/observations.json'),false);
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(legacyJob,'review','observations.json'),content:'{}'}}).block,false);
+});
 console.log(passed+' evidence-protection hook tests passed');
