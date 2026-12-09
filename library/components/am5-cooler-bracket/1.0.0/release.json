@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "1.0",
+  "component": "am5-cooler-bracket@1.0.0",
+  "releasedAt": "2026-12-09T05:46:47.478Z",
+  "componentSha256": "2df1c8dcfd539e20907015acd3d278f3a77c5f55eea47cceb18b1ac0b106211c",
+  "matingSha256": "18054e5aa157ba3728a7b3e26c2d498a4ef85abc0b0a4f77735e4c10f227f507",
+  "files": {
+    "golden/combo-0-geometry_only.png": "c58b9567f3e9fada384f02af6091a615d28cd513b279b923dfbdf9e83349d516",
+    "golden/combo-0-mating_face.png": "6ab24838f1fcda3dd91d5c98153911938dd45152a1977215dbc5c593597c7c2d",
+    "golden/combo-0-oblique.png": "72472defe4be836f17b10e4cfc9593c5dceee32dbe498e0afcd446fd3c65fdd6",
+    "golden/renders.json": "9384430fef54d41a241960a6138f5f0b514136ccef95b644c684ca2f37c86f5b",
+    "mating.mjs": "18054e5aa157ba3728a7b3e26c2d498a4ef85abc0b0a4f77735e4c10f227f507",
+    "review.json": "98d0a30776970d479906225dce915fade531284b2f2db04fe3fd6b5700de60ce"
+  },
+  "kernel": {
+    "geometry.mjs": "2516b0c80b1c3df2456e981391ff0530c45a7e3864a9124bcbc5fe4d2addb76a",
+    "profile.mjs": "90753a578904294750fc853e1c0105544215ee58f55d2018b33a322d99fede3d"
+  },
+  "threeRevision": "180",
+  "golden": [
+    {
+      "params": {},
+      "keying": null,
+      "glbSha256": "9f693e522a39e5d11ec0cad96c684ecdc55d817bf5497063c210db31353d605a"
+    }
+  ],
+  "sources": [
+    {
+      "id": "lib:e48523c-asus-build-js",
+      "sha256": "a203348e861dc72b04cf7c8d3a088ba79c45968d83ba781f1cfc095dfcc6d8fb",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:e48523c-asus-registration",
+      "sha256": "215d678e54f15e8868566433de76adc3438e7961d2f6a81c803b5f390855c011",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:asus-e25799-manual",
+      "sha256": "2bfc03aebbb9e259aa79748e19777f80830dc54574078bcef9ac08a94527446c",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:asus-b650e-max-gaming-wifi-w-front",
+      "sha256": "bd23a97a19d5f0e01634ed86b41045ee7a1d51f1a1112ac6170fa2406ad8620f",
+      "license": "restricted"
+    }
+  ]
+}

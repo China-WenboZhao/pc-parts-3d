@@ -1,0 +1,160 @@
+{
+  "componentSha256": "5bf2e674056acfe785274a2099ef7da4954c049ea3d5dbfb77639b13ef07e2e9",
+  "matingSha256": "bd2edeaa46bef7be8f8aa84a5611b0bdd79706ca3adb1ff10f05dc041f610555",
+  "judgments": {
+    "housingProfile": [
+      {
+        "status": "pass",
+        "reason": "combo-0-oblique.png and combo-0-mating_face.png show a short hollow cylinder (outer radius ~2.47 mm, height ~1.52 mm) with a nickel-grey surface. The front photo (front.png) and side photo (side.png) show small round metallic standoff posts at the 2242/2260/2280/22110 positions; the layout crops M2_MOUNT_2 through M2_MOUNT_6 confirm a circular profile. The model's annular-cylinder silhouette matches the visible standoff outline at T1.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-m2-standoff",
+          "session": "plan3-task20-m2-standoff"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:asus-e25799-layout",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:44:51.473Z"
+      }
+    ],
+    "cavity": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png shows a clear circular inner bore (inner radius ~0.95 mm). combo-0-oblique.png confirms the bore runs through the full height of the cylinder. M2_MOUNT_1 (photo crop) shows a screw occupying the bore, confirming the opening is present and sized for a screw. Layout crops M2_MOUNT_2 through M2_MOUNT_6 all show a bright central hole consistent with the modelled inner cavity.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-m2-standoff",
+          "session": "plan3-task20-m2-standoff"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:asus-e25799-layout",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:44:57.339Z"
+      }
+    ],
+    "contactShape": [
+      {
+        "status": "not_applicable",
+        "reason": "This is a mechanical mounting standoff with no electrical contacts. mating.mjs confirms contacts: [] and component.json has pinoutRequired: false. No contact posts, springs, pads or fingers appear in any of the three renders or in the board photos/crops. The real part is a pure mechanical mount.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-m2-standoff",
+          "session": "plan3-task20-m2-standoff"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:e48523c-asus-build-js",
+          "lib:asus-e25799-layout"
+        ],
+        "recordedAt": "2026-12-09T05:45:03.477Z"
+      }
+    ],
+    "contactLayout": [
+      {
+        "status": "not_applicable",
+        "reason": "Mechanical mounting standoff only. mating.mjs expected() returns positions: [], populated: 0, rows: 0, cols: 0. The manual page 30 and layout diagram show standoffs as single mechanical posts at each M.2 length position (2242/2260/2280/22110) with no pinout. No contact array to review.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-m2-standoff",
+          "session": "plan3-task20-m2-standoff"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:e48523c-asus-build-js",
+          "lib:asus-e25799-manual",
+          "lib:asus-e25799-layout"
+        ],
+        "recordedAt": "2026-12-09T05:45:09.532Z"
+      }
+    ],
+    "polarization": [
+      {
+        "status": "not_applicable",
+        "reason": "The standoff is a rotationally symmetric hollow cylinder. component.json has keying: null. mating_face render (combo-0-mating_face.png) shows a perfect annular circle with no notch, flat, or asymmetry. The real standoffs in layout crops M2_MOUNT_2 through M2_MOUNT_6 and the front photo show no orientation feature. A screw can be driven in from any angle.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-m2-standoff",
+          "session": "plan3-task20-m2-standoff"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:e48523c-asus-build-js",
+          "lib:asus-e25799-layout",
+          "lib:asus-b650e-max-gaming-wifi-w-front"
+        ],
+        "recordedAt": "2026-12-09T05:45:16.002Z"
+      }
+    ],
+    "retention": [
+      {
+        "status": "not_applicable",
+        "reason": "This is a bare standoff post soldered or press-fit to the board. No latches, tabs, or friction ramps appear on the cylinder body in combo-0-oblique.png or combo-0-geometry_only.png. The M2_MOUNT_1 photo crop shows a plain screw head meeting the standoff with no clip or latch feature. Retention is entirely provided externally by the screw that the user drives in; the standoff body itself has no retention mechanism.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-m2-standoff",
+          "session": "plan3-task20-m2-standoff"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:e48523c-asus-build-js",
+          "lib:asus-e25799-manual",
+          "lib:asus-b650e-max-gaming-wifi-w-front"
+        ],
+        "recordedAt": "2026-12-09T05:45:22.210Z"
+      }
+    ],
+    "matingFace": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png shows a circular annular face (outer radius ~2.47 mm, inner bore ~0.95 mm) — the flat top surface where a screw head or M.2 card mounting contact lands. This matches the layout crops M2_MOUNT_2 through M2_MOUNT_6, all of which show a round standoff face with a central bright hole. The manual page 30 illustration shows the standoff as a small circular feature in the M.2 slot area, consistent with the rendered face outline at T1.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-m2-standoff",
+          "session": "plan3-task20-m2-standoff"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:e48523c-asus-build-js",
+          "lib:asus-e25799-manual",
+          "lib:asus-e25799-layout",
+          "lib:asus-b650e-max-gaming-wifi-w-front"
+        ],
+        "recordedAt": "2026-12-09T05:45:29.280Z"
+      }
+    ]
+  }
+}

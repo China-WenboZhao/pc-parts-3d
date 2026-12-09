@@ -1,7 +1,7 @@
 {
   "id": "usb-a-receptacle",
   "version": "1.0.0",
-  "status": "draft",
+  "status": "candidate",
   "family": "USB Type-A receptacle",
   "matingRole": "receptacle",
   "gender": "female_contact",

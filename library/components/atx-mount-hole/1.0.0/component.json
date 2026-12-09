@@ -1,16 +1,28 @@
 {
   "id": "atx-mount-hole",
   "version": "1.0.0",
-  "status": "draft",
+  "status": "released",
   "family": "ATX board mounting hole",
   "matingRole": "mount",
   "gender": "unknown",
   "pinoutRequired": false,
   "keying": null,
-  "frame": {"origin": "hole centre on the board top", "insertionAxis": [0, 1, 0]},
+  "frame": {
+    "origin": "hole centre on the board top",
+    "insertionAxis": [
+      0,
+      1,
+      0
+    ]
+  },
   "supplierParts": [],
   "mates": [],
   "shapeTier": "T1",
-  "sources": ["lib:e48523c-asus-build-js", "lib:e48523c-asus-registration", "lib:asus-e25799-layout", "lib:asus-b650e-max-gaming-wifi-w-front"],
+  "sources": [
+    "lib:e48523c-asus-build-js",
+    "lib:e48523c-asus-registration",
+    "lib:asus-e25799-layout",
+    "lib:asus-b650e-max-gaming-wifi-w-front"
+  ],
   "provenance": "Ported from the hole branch of e48523c model/build.js misc() in registration pixels, scaled by 305/803 mm per px. The drilled hole itself is cut by the motherboard generator's board body."
 }

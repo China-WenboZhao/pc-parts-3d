@@ -1,0 +1,99 @@
+{
+  "componentSha256": "099c555641da637c3c1f2e16de6db4214e0305a25479bed5fc486552e6794a87",
+  "matingSha256": "fac81395d7e6d4acc43d29f563b9cc148e857f0d3d7cfa0cf223524d9cdf9a07",
+  "renders": [
+    {
+      "params": {},
+      "keying": "one CPU orientation only; the keys are not modelled",
+      "mode": "mating_face",
+      "file": "golden/combo-0-mating_face.png",
+      "sha256": "7417b8afe0ee0ed08fd4e176fb387edaea44f4a0dd0060f92d123f43b774b4c5",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          4.4457074254751205,
+          207.16586888353217,
+          0
+        ],
+        "target": [
+          4.4457074254751205,
+          4.649242851883172,
+          0
+        ],
+        "up": [
+          0,
+          0,
+          -1
+        ],
+        "orthographicScale": 43.89834739267826
+      },
+      "interfacePixels": 192
+    },
+    {
+      "params": {},
+      "keying": "one CPU orientation only; the keys are not modelled",
+      "mode": "oblique",
+      "file": "golden/combo-0-oblique.png",
+      "sha256": "e9b4bf39e80126aa83e9a18a149bf0e8fa29da94ddc667b69ef1062963bd5a87",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "perspective",
+        "position": [
+          133.27565135630581,
+          154.95084410451898,
+          128.8299439308307
+        ],
+        "target": [
+          4.4457074254751205,
+          4.649242851883172,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "fov": 30
+      },
+      "interfacePixels": 127
+    },
+    {
+      "params": {},
+      "keying": "one CPU orientation only; the keys are not modelled",
+      "mode": "geometry_only",
+      "file": "golden/combo-0-geometry_only.png",
+      "sha256": "de036163fcc369ecf4dc4447d42bae1783d512483f2bae51e5f65bb2aab23069",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          206.96233345712412,
+          4.649242851883172,
+          0
+        ],
+        "target": [
+          4.4457074254751205,
+          4.649242851883172,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "orthographicScale": 43.89834739267826
+      },
+      "interfacePixels": 27
+    }
+  ]
+}

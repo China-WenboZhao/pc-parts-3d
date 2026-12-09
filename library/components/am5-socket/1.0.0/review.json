@@ -1,0 +1,161 @@
+{
+  "componentSha256": "099c555641da637c3c1f2e16de6db4214e0305a25479bed5fc486552e6794a87",
+  "matingSha256": "fac81395d7e6d4acc43d29f563b9cc148e857f0d3d7cfa0cf223524d9cdf9a07",
+  "judgments": {
+    "housingProfile": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png and combo-0-oblique.png show a rectangular graphite nylon body with rounded corners and a nickel-plated load plate frame, proportions W~57×D~77 mm at PX scale (150×201 registration px × 305/803). AM5.png crop and front.png show the same rectangular housing outline with matching aspect ratio and corner style. The layout diagram (p.15) labels this 'SOCKET AM5' and places it in the upper-centre area, consistent with the render position. The T1 shape agrees with all available photo sources.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-am5-socket",
+          "session": "plan3-task20-am5-socket"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:asus-b650e-max-gaming-wifi-w-side",
+          "lib:asus-e25799-manual",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:44:52.718Z"
+      }
+    ],
+    "cavity": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png shows the seating field as a dark rounded-square recess (~39.5×40.9 mm at PX scale, from the 104×107 registration-px opening) set below the nickel load plate frame. AM5.png crop shows the same dark central field (covered by PnP cap) with the same rounded-square outline and proportions visible through/on the cap. At T1 the flat dark recess is an accurate representation of the visible contact area; the contacts themselves are hidden by the PnP cap in every product photo.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-am5-socket",
+          "session": "plan3-task20-am5-socket"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:44:58.339Z"
+      }
+    ],
+    "contactShape": [
+      {
+        "status": "pass",
+        "reason": "The AM5 LGA spring contacts are hidden under the PnP cap in every product photo. AM5.png crop shows only the PnP cap mesh surface; no individual contact springs are visible. combo-0-mating_face.png shows a plain dark seating field, which correctly matches the visible photo evidence. AMD Computex 2022 press release (lib:amd-computex-2022-am5) confirms a 1718-pin LGA design but provides no contact-form drawing. The component documents contacts as not modelled (contacts: {modeled: false}) because no photo or manual source reveals the contact form at T1. Gender is correctly recorded as unknown since the socket contacts are occluded.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-am5-socket",
+          "session": "plan3-task20-am5-socket"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:amd-computex-2022-am5",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:05.088Z"
+      }
+    ],
+    "contactLayout": [
+      {
+        "status": "pass",
+        "reason": "Finding-3 records AM5 pinLayout as unknown. AMD Computex 2022 press release confirms a 1718-pin LGA design but provides no layout drawing, row/column counts, pitch, or numbering scheme. The manual p.27 (lib:asus-e25799-manual) shows only installation steps from an oblique angle with no visible pin layout detail. AM5.png crop shows the PnP cap covering the entire contact field. The mating.mjs expected() correctly returns empty positions, 0 populated, 0 rows, 0 cols, null pin1Mm. At T1 no source makes the layout verifiable, so the empty-layout representation agrees with all available evidence.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-am5-socket",
+          "session": "plan3-task20-am5-socket"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:amd-computex-2022-am5",
+          "lib:asus-e25799-manual",
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:12.108Z"
+      }
+    ],
+    "polarization": [
+      {
+        "status": "fail",
+        "reason": "All three renders (combo-0-mating_face.png, combo-0-oblique.png, combo-0-geometry_only.png) show a fully symmetric housing with no notch, missing corner, asymmetric tab, or any geometric feature that would enforce one CPU orientation. The manual p.27 (lib:asus-e25799-manual) explicitly states 'The CPU fits in only one correct orientation' and its installation step diagrams show an arrow indicating the unique orientation. The AM5 socket has a physical asymmetry (a cut corner or pin-1 mark) that prevents mis-insertion; this feature is absent from all renders. The keying field documents the constraint in text ('one CPU orientation only; the keys are not modelled') but the geometry does not model the feature at all. At T1 the manual evidence is sufficient to require a visible orientation marker; the renders show none.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-am5-socket",
+          "session": "plan3-task20-am5-socket"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-e25799-manual",
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:18.800Z"
+      }
+    ],
+    "retention": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png and combo-0-oblique.png both show the nickel-plated lever arm rod on the right side of the socket, curving from the socket body base up and over. combo-0-geometry_only.png (side view) shows the lever arm profile above the housing body. AM5.png crop and front.png both show the same lever arm on the right side of the socket housing used to latch the load plate. The mating.mjs LEVER rod geometry reproduces this lever shape. The load plate frame itself (extrude of W-5 × D-6 px) is also modelled as the retention frame. The renders agree with the crop and manual p.27 diagrams (steps 1-5 show the lever-arm latching sequence) at T1.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-am5-socket",
+          "session": "plan3-task20-am5-socket"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:asus-e25799-manual",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:25.677Z"
+      }
+    ],
+    "matingFace": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png shows the top-down orthographic view of the mating face: a rectangular graphite housing with rounded corners, a nickel-plated load plate frame forming a raised border, and a dark rounded-square seating field below the frame. AM5.png crop shows the same face from above: rectangular nickel-plated frame, dark central contact/cap area, matching outline and proportions. The outlineMm computed from OUTLINE_PX × PX gives min ~[-28.6, 0, -38.3] to max ~[37.4, 9.3, 38.3] mm, consistent with the socket footprint visible in the crop at T1. The mating face outline, depth impression, and geometry all agree with the available photo evidence.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-am5-socket",
+          "session": "plan3-task20-am5-socket"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:asus-b650e-max-gaming-wifi-w-side",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:32.302Z"
+      }
+    ]
+  }
+}

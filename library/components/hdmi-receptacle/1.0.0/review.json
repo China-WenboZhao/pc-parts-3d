@@ -1,0 +1,157 @@
+{
+  "componentSha256": "b2341b7c479a2520545d05d4802297cb3f1796dbabdfe23e275a9a983ddd3817",
+  "matingSha256": "503acfcb4390a44ae275d22213f410cfa24cc4d379b36895e722492c7c2aa22b",
+  "judgments": {
+    "housingProfile": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png and combo-0-oblique.png show a wider-than-tall rectangular shell (~2.5:1 aspect ratio, 41.3 x 16.4 px registration) with two chamfered top corners. HDMI.png crop confirms the same silhouette: rectangular housing with chamfers only at the top two corners, proportions and corner style consistent. Manual page 25 diagram item 6 confirms one HDMI port at the rear with the same profile.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-hdmi-receptacle",
+          "session": "plan3-task20-hdmi-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:asus-e25799-manual",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:44:55.830Z"
+      }
+    ],
+    "cavity": [
+      {
+        "status": "pass",
+        "reason": "combo-0-oblique.png and combo-0-mating_face.png show a deep dark recess (nickel shell extruded 20 px back) with a graphite-nylon tongue carrying the contacts visible inside. The black interior in HDMI.png crop confirms the same recessed cavity with an inner tongue visible. mating.mjs models the recess with a dark '#16171a' material and the tongue with '#27282c' graphite nylon, consistent with what is visible in both renders and the crop.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-hdmi-receptacle",
+          "session": "plan3-task20-hdmi-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:00.794Z"
+      }
+    ],
+    "contactShape": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png and combo-0-oblique.png show rectangular gold flat pads (spring fingers) laid along the tongue surface, consistent with female HDMI receptacle contacts. HDMI.png crop shows rows of small rectangular contacts visible through the opening on the tongue. mating.mjs models contacts as thin block() shapes with gold '#b39868' material, female_contact gender declared in component.json. Shape, material and gender all agree with the real part.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-hdmi-receptacle",
+          "session": "plan3-task20-hdmi-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:05.889Z"
+      }
+    ],
+    "contactLayout": [
+      {
+        "status": "pass",
+        "reason": "mating.mjs COUNTS=[10,9] gives 19 contacts in 2 rows, matching the HDMI Type A standard (19-pin, rows of 10 and 9). combo-0-mating_face.png shows two rows of contacts on the tongue visible through the opening; combo-0-oblique.png confirms the same two-row arrangement. HDMI.png crop shows two rows of contacts consistent with 10+9 layout. expected() correctly places contacts 1-10 on row 0 and 11-19 on row 1, numbered row-major. Manual page 25 item 6 confirms one HDMI port with no anomalies noted.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-hdmi-receptacle",
+          "session": "plan3-task20-hdmi-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:asus-e25799-manual",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:11.821Z"
+      }
+    ],
+    "polarization": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png shows two chamfered corners at the top of the opening only (not the bottom), making the housing asymmetric and fixing plug orientation. HDMI.png crop confirms the same two chamfered top corners distinguishing top from bottom. mating.mjs outlineOf() generates the 6-point polygon with chamfers only on the upper two corners; expected() returns keying='two chamfered corners'. Note: component.json declares keying=null which contradicts the geometry's own expected() output and renders.json (both say 'two chamfered corners'); the geometry is correctly keyed but the metadata field is inconsistent.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-hdmi-receptacle",
+          "session": "plan3-task20-hdmi-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:asus-e25799-manual",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:17.646Z"
+      }
+    ],
+    "retention": [
+      {
+        "status": "pass",
+        "reason": "Standard HDMI Type A uses friction retention only (no latch tabs or screws). combo-0-oblique.png and combo-0-mating_face.png show a plain shell with no visible tabs or latches; the housing walls provide friction. HDMI.png crop confirms no retention tabs on the outer housing. mating.mjs models only the shell extrusion with no latch geometry, consistent with the real part.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-hdmi-receptacle",
+          "session": "plan3-task20-hdmi-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:22.438Z"
+      }
+    ],
+    "matingFace": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png (orthographic view from the insertion axis) shows the characteristic HDMI Type A opening: wider-than-tall rectangle with two chamfered top corners, dark interior recess, and contacts visible on the tongue. The outline matches outlineOf(W=41.3, D=16.4 px) scaled by PX=305/803. HDMI.png crop viewed from the rear confirms the same face shape, proportions, and interior depth. Manual page 25 rear I/O diagram confirms HDMI port position and shape at item 6.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-hdmi-receptacle",
+          "session": "plan3-task20-hdmi-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:asus-e25799-manual",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:27.755Z"
+      }
+    ]
+  }
+}

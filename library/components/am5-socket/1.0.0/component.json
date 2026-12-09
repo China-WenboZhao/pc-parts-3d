@@ -1,7 +1,7 @@
 {
   "id": "am5-socket",
   "version": "1.0.0",
-  "status": "draft",
+  "status": "candidate",
   "family": "AMD Socket AM5 LGA",
   "matingRole": "cpu_socket",
   "gender": "unknown",

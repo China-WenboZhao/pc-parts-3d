@@ -1,0 +1,153 @@
+{
+  "componentSha256": "2df1c8dcfd539e20907015acd3d278f3a77c5f55eea47cceb18b1ac0b106211c",
+  "matingSha256": "18054e5aa157ba3728a7b3e26c2d498a4ef85abc0b0a4f77735e4c10f227f507",
+  "judgments": {
+    "housingProfile": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png and combo-0-oblique.png show a horizontal rounded bar (graphite nylon) with a small centre tab and two nickel discs at both ends. COOLER_BRACKET_1.png and COOLER_BRACKET_2.png show the actual bracket as an identical dark horizontal bar with circular metal screw-disc areas at both ends and a centre protrusion between socket and bar. Front photo confirms the same shape flanking the AM5 socket. The model (mating.mjs: main roundedRect bar + small centre roundedRect tab + two nickel circles) matches the T1 housing shape from all crops.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-am5-cooler-bracket",
+          "session": "plan3-task20-am5-cooler-bracket"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:44:45.690Z"
+      }
+    ],
+    "cavity": [
+      {
+        "status": "not_applicable",
+        "reason": "The bracket is a solid mount bar with no cavity, opening, recess, or shroud interior. All renders (combo-0-mating_face.png, combo-0-oblique.png) and crops (COOLER_BRACKET_1.png, COOLER_BRACKET_2.png) confirm a fully solid piece.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-am5-cooler-bracket",
+          "session": "plan3-task20-am5-cooler-bracket"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:44:50.203Z"
+      }
+    ],
+    "contactShape": [
+      {
+        "status": "not_applicable",
+        "reason": "This is a contactless mechanical mount (mating.mjs: 'A contactless mount: the two metal discs are the cooler screw points'). component.json has pinoutRequired: false, contacts array is empty. No contact posts, springs, fingers or pads on the real bracket confirmed by COOLER_BRACKET_1.png and COOLER_BRACKET_2.png.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-am5-cooler-bracket",
+          "session": "plan3-task20-am5-cooler-bracket"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:e48523c-asus-build-js",
+          "lib:asus-b650e-max-gaming-wifi-w-front"
+        ],
+        "recordedAt": "2026-12-09T05:44:55.301Z"
+      }
+    ],
+    "contactLayout": [
+      {
+        "status": "not_applicable",
+        "reason": "Contactless mount with zero positions (expected() returns populated: 0, rows: 0, cols: 0, positions: []). No pin numbering, pitch, or populated/missing positions apply. Confirmed by crops and mating.mjs.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-am5-cooler-bracket",
+          "session": "plan3-task20-am5-cooler-bracket"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:00.065Z"
+      }
+    ],
+    "polarization": [
+      {
+        "status": "not_applicable",
+        "reason": "The bracket is symmetric about its long axis (component.json keying: null). No key, notch, missing pin or guide visible in COOLER_BRACKET_1.png, COOLER_BRACKET_2.png, or combo-0-mating_face.png. The two end discs are identical; the centre tab is centred. No polarization feature exists on this mount.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-am5-cooler-bracket",
+          "session": "plan3-task20-am5-cooler-bracket"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:05.162Z"
+      }
+    ],
+    "retention": [
+      {
+        "status": "pass",
+        "reason": "The two nickel-plated circular discs at ±71.5px from centre (mating.mjs: extrude circle r=7.5) represent the screw retention points. COOLER_BRACKET_1.png and COOLER_BRACKET_2.png both show Phillips-head machine screws seated in those circular metal areas at both bracket ends. The model correctly represents the screw-point geometry at T1 shape tier.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-am5-cooler-bracket",
+          "session": "plan3-task20-am5-cooler-bracket"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:10.651Z"
+      }
+    ],
+    "matingFace": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png (orthographic top-down from y=136mm) shows the bracket outline: a narrow horizontal bar with two nickel grey circles at both ends and the centre tab visible. This matches the face a cooler's mounting hardware would bear against. The outline footprint and the two screw-disc positions agree with the bracket shape seen in COOLER_BRACKET_1.png and COOLER_BRACKET_2.png crops and with the manual p.27 CPU installation diagram showing heatsink mounting over the AM5 bracket area.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-am5-cooler-bracket",
+          "session": "plan3-task20-am5-cooler-bracket"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-front",
+          "lib:asus-e25799-manual",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:16.612Z"
+      }
+    ]
+  }
+}

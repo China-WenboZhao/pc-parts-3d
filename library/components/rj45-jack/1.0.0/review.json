@@ -1,0 +1,159 @@
+{
+  "componentSha256": "0b604b03c5eb3d8fdbfe4740537f35eeb3fab5680e5457344e671b234c5d21fe",
+  "matingSha256": "c0209ee7c84a981dda0affb054e5878cf5f003f19de7ef710860f987c748f7ed",
+  "judgments": {
+    "housingProfile": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png and combo-0-oblique.png show a rectangular nickel-plated housing whose width/depth proportions match the LAN crop (lib:asus-b650e-max-gaming-wifi-w-rear) and the page-25 rear-I/O diagram (lib:asus-e25799-manual). The shell runs back from the face with appropriate depth visible in the oblique render, consistent with the side photo (lib:asus-b650e-max-gaming-wifi-w-side). No supplier dimensions are claimed; T1 shape matches the photo evidence.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-rj45-jack",
+          "session": "plan3-task20-rj45-jack"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:asus-b650e-max-gaming-wifi-w-side",
+          "lib:asus-e25799-manual",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:13.992Z"
+      }
+    ],
+    "cavity": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png shows the dark recessed opening with the characteristic RJ45 stepped shape: full-width lower section and a narrower tab notch at the top centre. This matches the OPENING polygon in mating.mjs (fractions of W and D producing the latch-slot notch) and the LAN crop (lib:asus-b650e-max-gaming-wifi-w-rear) where the same stepped interior outline is visible. The recess depth is modelled as 21 px * PX in the extrude call, consistent with standard 8P8C depth.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-rj45-jack",
+          "session": "plan3-task20-rj45-jack"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:asus-e25799-manual",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:16.052Z"
+      }
+    ],
+    "contactShape": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png shows 8 gold-coloured rectangular blocks inside the cavity, tilted forward (the -0.53 rad rotation around X in the block() call in mating.mjs). The LAN crop (lib:asus-b650e-max-gaming-wifi-w-rear) shows 8 narrow vertical spring fingers at the bottom of the opening with visible forward tilt, consistent with 8P8C spring contacts. Gender is spring_contact (receptacle) as declared in component.json, matching the actual RJ45 jack.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-rj45-jack",
+          "session": "plan3-task20-rj45-jack"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:18.095Z"
+      }
+    ],
+    "contactLayout": [
+      {
+        "status": "pass",
+        "reason": "mating.mjs expected() declares 8 positions in a single row (segments: rows=1, cols=8) with pitch 2.67*PX mm, numbered 1-8 left-to-right (row_major). The LAN crop (lib:asus-b650e-max-gaming-wifi-w-rear) shows 8 contact springs in a single row filling the cavity width. The manual page 25 (lib:asus-e25799-manual) labels the port as 'Realtek 2.5Gb Ethernet port', a standard 8P8C connector. All positions are populated; none missing. Count, row count, and layout match.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-rj45-jack",
+          "session": "plan3-task20-rj45-jack"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:asus-e25799-manual",
+          "lib:e48523c-asus-build-js",
+          "lib:e48523c-asus-registration"
+        ],
+        "recordedAt": "2026-12-09T05:45:20.561Z"
+      }
+    ],
+    "polarization": [
+      {
+        "status": "pass",
+        "reason": "The keying declared in renders.json is 'latch slot'. combo-0-mating_face.png shows the stepped notch at the top-centre of the opening — the latch slot that accepts the latch tab on RJ45 plugs and prevents upside-down insertion. The LAN crop (lib:asus-b650e-max-gaming-wifi-w-rear) shows the same notch profile. The OPENING polygon in mating.mjs encodes this notch (the two inner corners at x=±0.19*W, z=-0.28*D to -0.16*D). Polarization is correctly modelled.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-rj45-jack",
+          "session": "plan3-task20-rj45-jack"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:20.651Z"
+      }
+    ],
+    "retention": [
+      {
+        "status": "pass",
+        "reason": "RJ45 receptacle retention is provided by the latch slot that the plug's spring latch tab snaps into. The mating.mjs OPENING polygon models this slot as an integral part of the cavity shape (the notch visible in combo-0-mating_face.png). The LAN crop (lib:asus-b650e-max-gaming-wifi-w-rear) confirms the slot is present. No separate exterior retention tabs are present on the real part at T1 resolution, and none are claimed by the model. The latch-slot geometry correctly represents the retention feature.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-rj45-jack",
+          "session": "plan3-task20-rj45-jack"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:20.725Z"
+      }
+    ],
+    "matingFace": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png (orthographic from the mating side) shows the full face outline: rectangular nickel housing with two LED indicator windows (green top-left, amber/brown top-right) sitting proud of the face plane, the dark stepped opening, and 8 gold contact pins. The LAN crop (lib:asus-b650e-max-gaming-wifi-w-rear) confirms the same face layout: two LEDs at upper corners, stepped cavity below. The LED windows protruding 1.75*PX forward of the face (mating.mjs OUTLINE_PX.min[0] = -1.75) agrees with what the LAN crop shows. Face outline and depth match the rear photo.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-rj45-jack",
+          "session": "plan3-task20-rj45-jack"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:asus-b650e-max-gaming-wifi-w-side",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:20.792Z"
+      }
+    ]
+  }
+}

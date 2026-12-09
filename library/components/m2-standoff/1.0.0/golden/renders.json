@@ -1,0 +1,99 @@
+{
+  "componentSha256": "5bf2e674056acfe785274a2099ef7da4954c049ea3d5dbfb77639b13ef07e2e9",
+  "matingSha256": "bd2edeaa46bef7be8f8aa84a5611b0bdd79706ca3adb1ff10f05dc041f610555",
+  "renders": [
+    {
+      "params": {},
+      "keying": null,
+      "mode": "mating_face",
+      "file": "golden/combo-0-mating_face.png",
+      "sha256": "055c0959d913588f76854bf64fdc99b30cabc0308cadfa6be943f3f39cccc487",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          0,
+          15.05240542517923,
+          0
+        ],
+        "target": [
+          0,
+          0.7596513023599981,
+          0
+        ],
+        "up": [
+          0,
+          0,
+          -1
+        ],
+        "orthographicScale": 2.8391967760398984
+      },
+      "interfacePixels": 222
+    },
+    {
+      "params": {},
+      "keying": null,
+      "mode": "oblique",
+      "file": "golden/combo-0-oblique.png",
+      "sha256": "7cbb0a457a2d9c065e2a1326e2a57e1cd98789fde5942b7b7f3dae571f700019",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "perspective",
+        "position": [
+          9.092264414735952,
+          11.367293119551942,
+          9.092264414735952
+        ],
+        "target": [
+          0,
+          0.7596513023599981,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "fov": 30
+      },
+      "interfacePixels": 125
+    },
+    {
+      "params": {},
+      "keying": null,
+      "mode": "geometry_only",
+      "file": "golden/combo-0-geometry_only.png",
+      "sha256": "704d94c75fdf54381ca3d9757d1dbb4f0236063f04da1876e6ae22fa4e3ac854",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          14.292754122819233,
+          0.7596513023599981,
+          0
+        ],
+        "target": [
+          0,
+          0.7596513023599981,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "orthographicScale": 2.8391967760398984
+      },
+      "interfacePixels": 68
+    }
+  ]
+}

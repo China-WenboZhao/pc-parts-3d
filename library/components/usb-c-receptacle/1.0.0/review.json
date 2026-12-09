@@ -1,0 +1,156 @@
+{
+  "componentSha256": "9fad8f569d990b3f88b8c0f3f7692f231710a68b802c2eedec15898dc3bd8ce6",
+  "matingSha256": "a790961dbfd770d474bcc6a610e2f8a19f2ff28882d76d3767fa631518ea39ff",
+  "judgments": {
+    "housingProfile": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png and combo-0-oblique.png show a rounded-rectangular housing in nickel/silver-gray, landscape orientation (W≈9.85 mm, D≈4.22 mm per mating.mjs, ratio ~2.33:1). The USB10_C2.png crop and rear.png both show the same landscape rounded-rect metal frame. Manual p.25 item 9 confirms 'USB 10Gbps (Type-C) port C2'. Shape, proportions and colour at T1 all match.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-usb-c-receptacle",
+          "session": "plan3-task20-usb-c-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:asus-e25799-manual",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:31.763Z"
+      }
+    ],
+    "cavity": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png shows a dark interior recess inside the outer ring, with the graphite-nylon tongue block visible at the centre. USB10_C2.png crop shows the same: dark cavity with a central protruding tongue carrying contacts. mating.mjs models a rounded-rect recess (hole = roundedRect W-2.5 × D-2.5) filled with dark 'Recess interior' material, plus a graphite-nylon tongue block at the centre. Both shape and depth of the cavity match the crop at T1.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-usb-c-receptacle",
+          "session": "plan3-task20-usb-c-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:37.002Z"
+      }
+    ],
+    "contactShape": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png shows two rows of small horizontal gold rectangular patches on the tongue. USB10_C2.png crop shows two rows of thin flat horizontal pad-contacts on the central tongue, consistent with female USB-C receptacle contacts. mating.mjs models contacts as rectangular blocks with 'Contact alloy' gold material and featureType='contact'; component.json declares gender='female_contact'. Shape (flat pad) and colour match the crop at T1.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-usb-c-receptacle",
+          "session": "plan3-task20-usb-c-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:41.945Z"
+      }
+    ],
+    "contactLayout": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png shows two horizontal rows of contacts spanning the tongue width. USB10_C2.png crop also shows two rows on the tongue. mating.mjs COUNTS=[12,12]: 24 contacts total, row 0 positions 1-12 on +Y side, row 1 positions 13-24 on -Y side, spread over SPAN=W*0.69. Standard USB-C receptacle specifies exactly 24 contacts in two rows of 12. Manual p.25 identifies port as 'USB 10Gbps (Type-C) port C2', confirming USB-C specification. Count, rows, and row placement all agree.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-usb-c-receptacle",
+          "session": "plan3-task20-usb-c-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-e25799-manual",
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:47.875Z"
+      }
+    ],
+    "polarization": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png shows a fully symmetric rounded-rectangle housing with no key, notch, or missing pin. USB10_C2.png crop shows the same symmetric shape with no keying feature. component.json declares keying=null and expected() returns keying=null. USB-C is specified as rotationally symmetric (180° plug reversibility), so no keying is correct and matches the real part.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-usb-c-receptacle",
+          "session": "plan3-task20-usb-c-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:52.951Z"
+      }
+    ],
+    "retention": [
+      {
+        "status": "not_applicable",
+        "reason": "combo-0-mating_face.png and combo-0-oblique.png show no latches, tabs, screws or friction ramps. USB10_C2.png crop shows no retention feature visible from the mating face. mating.mjs models no retention geometry. This rear-I/O USB-C receptacle is retained to the PCB by soldering; no mating-face retention feature exists on the real part.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-usb-c-receptacle",
+          "session": "plan3-task20-usb-c-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:45:58.459Z"
+      }
+    ],
+    "matingFace": [
+      {
+        "status": "pass",
+        "reason": "combo-0-mating_face.png shows the mating face as a landscape rounded rectangle (W≈9.85 mm, D≈4.22 mm) with a dark cavity and two rows of 12 gold contacts on the central tongue — this is exactly the face a USB-C plug engages. USB10_C2.png crop matches: same landscape rounded rect outline, dark interior, contacts visible. expected() returns outlineMm derived from OUTLINE_PX which bounds the full shell. Manual p.25 item 9 confirms USB Type-C identity. Outline, depth and contact presentation all match at T1.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-usb-c-receptacle",
+          "session": "plan3-task20-usb-c-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:asus-e25799-manual",
+          "lib:e48523c-asus-build-js"
+        ],
+        "recordedAt": "2026-12-09T05:46:04.615Z"
+      }
+    ]
+  }
+}

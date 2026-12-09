@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "1.0",
+  "component": "atx-mount-hole@1.0.0",
+  "releasedAt": "2026-12-09T05:46:47.590Z",
+  "componentSha256": "5f7a6a9fdc200c61a38dcf375bf02f7aaf56d45e01bbf5ab6631fe10b3bebb12",
+  "matingSha256": "f068104af017643f3e131a277a94518ce9fbf87ceea5548a954347efb29bf339",
+  "files": {
+    "golden/combo-0-geometry_only.png": "2db7b23eefa1480ddacf78f646068ce99a98afafde7f25a1e06d538e462097b3",
+    "golden/combo-0-mating_face.png": "7b9187518ea7a699a3fec1de85d64648dd175ac16d958308bb8b34af9fa6228d",
+    "golden/combo-0-oblique.png": "b97295fc03ab1d7c211c71b29f26c06b02b38ef2a70d692474cf277f701d5e5b",
+    "golden/renders.json": "3c123bf02ac839d435e270706bf5e6f11c8dd0528c7c0da1f94c23e6686306a1",
+    "mating.mjs": "f068104af017643f3e131a277a94518ce9fbf87ceea5548a954347efb29bf339",
+    "review.json": "95520fa40e41bb2d1d570bca1e274617b2cbd21149790bf695bdf5caba42684b"
+  },
+  "kernel": {
+    "geometry.mjs": "2516b0c80b1c3df2456e981391ff0530c45a7e3864a9124bcbc5fe4d2addb76a",
+    "profile.mjs": "90753a578904294750fc853e1c0105544215ee58f55d2018b33a322d99fede3d"
+  },
+  "threeRevision": "180",
+  "golden": [
+    {
+      "params": {},
+      "keying": null,
+      "glbSha256": "7a1d97c5098070c7dc2107117ad341dc83b9e0fdb2f3d2d59234a4100c008064"
+    }
+  ],
+  "sources": [
+    {
+      "id": "lib:e48523c-asus-build-js",
+      "sha256": "a203348e861dc72b04cf7c8d3a088ba79c45968d83ba781f1cfc095dfcc6d8fb",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:e48523c-asus-registration",
+      "sha256": "215d678e54f15e8868566433de76adc3438e7961d2f6a81c803b5f390855c011",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:asus-e25799-layout",
+      "sha256": "0a94b86aa91831b8ff3b7b138e62867981a14e3a19a5ff02de10ded67ea66e2d",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:asus-b650e-max-gaming-wifi-w-front",
+      "sha256": "bd23a97a19d5f0e01634ed86b41045ee7a1d51f1a1112ac6170fa2406ad8620f",
+      "license": "restricted"
+    }
+  ]
+}

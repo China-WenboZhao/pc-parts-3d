@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "1.0",
+  "component": "hdmi-receptacle@1.0.0",
+  "releasedAt": "2026-12-09T05:46:48.209Z",
+  "componentSha256": "b2341b7c479a2520545d05d4802297cb3f1796dbabdfe23e275a9a983ddd3817",
+  "matingSha256": "503acfcb4390a44ae275d22213f410cfa24cc4d379b36895e722492c7c2aa22b",
+  "files": {
+    "golden/combo-0-geometry_only.png": "e9fee73180faa6df7f69a7bacf27e4b3601a8b44ae0a02ba94f39e47041c4666",
+    "golden/combo-0-mating_face.png": "caae5fa6b220cb6e4a13841c904518972540a6084ed84eb0d72ba9f60ecd175c",
+    "golden/combo-0-oblique.png": "8cc25dacc7a535e551a223cde6cfb7071a162232c6e0cdfa8fecdf92e68b0432",
+    "golden/renders.json": "2678af72364223afe8b8f981e3b23f8873bd1fc6b6d6fab1c8fa3a678f28794c",
+    "mating.mjs": "503acfcb4390a44ae275d22213f410cfa24cc4d379b36895e722492c7c2aa22b",
+    "review.json": "42303ed8df896e31d0373d3292064ee2235e30794f9bf0bbe59a6a3f3f704415"
+  },
+  "kernel": {
+    "geometry.mjs": "2516b0c80b1c3df2456e981391ff0530c45a7e3864a9124bcbc5fe4d2addb76a",
+    "profile.mjs": "90753a578904294750fc853e1c0105544215ee58f55d2018b33a322d99fede3d"
+  },
+  "threeRevision": "180",
+  "golden": [
+    {
+      "params": {},
+      "keying": "two chamfered corners",
+      "glbSha256": "9eccb6fa23c8081c6257e932d9605a131852e8a3e7642a40fcb5b619781ea687"
+    }
+  ],
+  "sources": [
+    {
+      "id": "lib:e48523c-asus-build-js",
+      "sha256": "a203348e861dc72b04cf7c8d3a088ba79c45968d83ba781f1cfc095dfcc6d8fb",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:e48523c-asus-registration",
+      "sha256": "215d678e54f15e8868566433de76adc3438e7961d2f6a81c803b5f390855c011",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:asus-e25799-manual",
+      "sha256": "2bfc03aebbb9e259aa79748e19777f80830dc54574078bcef9ac08a94527446c",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:asus-b650e-max-gaming-wifi-w-rear",
+      "sha256": "cdf81fb7530ba2687143590a1577c26ad2a730c091a34df95a47b09071cf09de",
+      "license": "restricted"
+    },
+    {
+      "id": "lib:asus-b650e-max-gaming-wifi-w-side",
+      "sha256": "7bf278448cc7157aebc78043413ca313bc5434b005b26412df62cb9c03b50911",
+      "license": "restricted"
+    }
+  ]
+}

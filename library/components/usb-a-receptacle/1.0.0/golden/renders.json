@@ -1,0 +1,303 @@
+{
+  "componentSha256": "ac579f9b676f67cc3b957892da6399cf89b04add785690c60b4913ee013a0107",
+  "matingSha256": "b252b086e1b9b125e358b4d9020d6c8ba2703a4e3ecb002230ce882e280263e7",
+  "renders": [
+    {
+      "params": {
+        "generation": "usb2"
+      },
+      "keying": "off-centre tongue",
+      "mode": "mating_face",
+      "file": "golden/combo-0-mating_face.png",
+      "sha256": "82a6669dfe83d27e41074cfe79ddfd99bc5e9211815b625b40b1eb9cb53f911c",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          -29.695608407695794,
+          0,
+          0
+        ],
+        "target": [
+          3.988169599324465,
+          0,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "orthographicScale": 7.740742410533129
+      },
+      "interfacePixels": 102
+    },
+    {
+      "params": {
+        "generation": "usb2"
+      },
+      "keying": "off-centre tongue",
+      "mode": "oblique",
+      "file": "golden/combo-0-oblique.png",
+      "sha256": "62e722696cc2976273157a7065b46cc1b68d2b5c4f6c3696bf7be4288cfdb2fa",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "perspective",
+        "position": [
+          -21.010892798161194,
+          -21.427767769273427,
+          21.427767769273427
+        ],
+        "target": [
+          3.988169599324465,
+          0,
+          0
+        ],
+        "up": [
+          -1,
+          0,
+          0
+        ],
+        "fov": 30
+      },
+      "interfacePixels": 177
+    },
+    {
+      "params": {
+        "generation": "usb2"
+      },
+      "keying": "off-centre tongue",
+      "mode": "geometry_only",
+      "file": "golden/combo-0-geometry_only.png",
+      "sha256": "7e598549b74251caa9386bcc545d7ff5ea18df285917933e6f2566256b31f8b1",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          3.988169599324465,
+          0,
+          33.68377800702026
+        ],
+        "target": [
+          3.988169599324465,
+          0,
+          0
+        ],
+        "up": [
+          -1,
+          0,
+          0
+        ],
+        "orthographicScale": 4.5863950392231345
+      },
+      "interfacePixels": 174
+    },
+    {
+      "params": {
+        "generation": "usb5g"
+      },
+      "keying": "off-centre tongue",
+      "mode": "mating_face",
+      "file": "golden/combo-1-mating_face.png",
+      "sha256": "57adeee27da40f1978f3ef7b1531f7c275b897dac130dcf5e179ff3341bfc546",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          -29.695608407695794,
+          0,
+          0
+        ],
+        "target": [
+          3.988169599324465,
+          0,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "orthographicScale": 7.740742410533129
+      },
+      "interfacePixels": 102
+    },
+    {
+      "params": {
+        "generation": "usb5g"
+      },
+      "keying": "off-centre tongue",
+      "mode": "oblique",
+      "file": "golden/combo-1-oblique.png",
+      "sha256": "e1d2e12284eb4410d1ca7fdbc73f4181dff206a934678712174fb8affa210a8f",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "perspective",
+        "position": [
+          -21.010892798161194,
+          -21.427767769273427,
+          21.427767769273427
+        ],
+        "target": [
+          3.988169599324465,
+          0,
+          0
+        ],
+        "up": [
+          -1,
+          0,
+          0
+        ],
+        "fov": 30
+      },
+      "interfacePixels": 177
+    },
+    {
+      "params": {
+        "generation": "usb5g"
+      },
+      "keying": "off-centre tongue",
+      "mode": "geometry_only",
+      "file": "golden/combo-1-geometry_only.png",
+      "sha256": "7e598549b74251caa9386bcc545d7ff5ea18df285917933e6f2566256b31f8b1",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          3.988169599324465,
+          0,
+          33.68377800702026
+        ],
+        "target": [
+          3.988169599324465,
+          0,
+          0
+        ],
+        "up": [
+          -1,
+          0,
+          0
+        ],
+        "orthographicScale": 4.5863950392231345
+      },
+      "interfacePixels": 174
+    },
+    {
+      "params": {
+        "generation": "usb10g"
+      },
+      "keying": "off-centre tongue",
+      "mode": "mating_face",
+      "file": "golden/combo-2-mating_face.png",
+      "sha256": "2eb6a58410406b3dd2c453ffc4ed5c378396831d988eb6c63437e623eb5485ab",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          -29.695608407695794,
+          0,
+          0
+        ],
+        "target": [
+          3.988169599324465,
+          0,
+          0
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ],
+        "orthographicScale": 7.740742410533129
+      },
+      "interfacePixels": 102
+    },
+    {
+      "params": {
+        "generation": "usb10g"
+      },
+      "keying": "off-centre tongue",
+      "mode": "oblique",
+      "file": "golden/combo-2-oblique.png",
+      "sha256": "47b5356c7ea5f09300d7e812ff2744b8866e29e72a25bc231a8112d5e0f1d86c",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "perspective",
+        "position": [
+          -21.010892798161194,
+          -21.427767769273427,
+          21.427767769273427
+        ],
+        "target": [
+          3.988169599324465,
+          0,
+          0
+        ],
+        "up": [
+          -1,
+          0,
+          0
+        ],
+        "fov": 30
+      },
+      "interfacePixels": 177
+    },
+    {
+      "params": {
+        "generation": "usb10g"
+      },
+      "keying": "off-centre tongue",
+      "mode": "geometry_only",
+      "file": "golden/combo-2-geometry_only.png",
+      "sha256": "7e598549b74251caa9386bcc545d7ff5ea18df285917933e6f2566256b31f8b1",
+      "viewport": [
+        256,
+        256
+      ],
+      "camera": {
+        "projection": "orthographic",
+        "position": [
+          3.988169599324465,
+          0,
+          33.68377800702026
+        ],
+        "target": [
+          3.988169599324465,
+          0,
+          0
+        ],
+        "up": [
+          -1,
+          0,
+          0
+        ],
+        "orthographicScale": 4.5863950392231345
+      },
+      "interfacePixels": 174
+    }
+  ]
+}

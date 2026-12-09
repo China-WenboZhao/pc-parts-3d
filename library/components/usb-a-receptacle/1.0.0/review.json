@@ -1,0 +1,200 @@
+{
+  "componentSha256": "ac579f9b676f67cc3b957892da6399cf89b04add785690c60b4913ee013a0107",
+  "matingSha256": "b252b086e1b9b125e358b4d9020d6c8ba2703a4e3ecb002230ce882e280263e7",
+  "judgments": {
+    "housingProfile": [
+      {
+        "status": "pass",
+        "reason": "All three parameter combinations (usb2, usb5g, usb10g) show identical geometry_only outlines (same sha256 7e598549) in combo-0/1/2-geometry_only.png: a rectangular block with rounded corners, proportions W=35.443px x D=16.399px scaled by PX=305/803. The oblique renders (combo-0/1/2-oblique.png) show the housing as a compact rectangular box with consistent aspect ratio matching the rear-panel USB-A ports in crops USB2_1, USB2_5, USB5_3, USB5_4, USB10_6, USB10_10, USB10_11 and the rear photo (lib:asus-b650e-max-gaming-wifi-w-rear). The manual rear I/O diagram (lib:asus-e25799-manual p.25) also confirms the standard rectangular USB-A housing shape.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-usb-a-receptacle",
+          "session": "plan3-task20-usb-a-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png",
+          "golden/combo-1-geometry_only.png",
+          "golden/combo-1-mating_face.png",
+          "golden/combo-1-oblique.png",
+          "golden/combo-2-geometry_only.png",
+          "golden/combo-2-mating_face.png",
+          "golden/combo-2-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:e48523c-asus-build-js",
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:asus-e25799-manual"
+        ],
+        "recordedAt": "2026-12-09T05:45:29.537Z"
+      }
+    ],
+    "cavity": [
+      {
+        "status": "pass",
+        "reason": "The cavity is correctly modeled as a hollow rectangular recess with a central tongue insert whose color varies by generation. combo-0-mating_face.png (usb2) shows a black interior with a plain dark tongue; combo-1-mating_face.png (usb5g) shows a blue tongue matching the blue insert seen in USB5_3 and USB5_4 crops; combo-2-mating_face.png (usb10g) shows a teal tongue matching the teal/cyan insert seen in USB10_6, USB10_10, USB10_11 crops. The mating.mjs INSERT map (Graphite nylon #27282c / Blue #285999 / Teal #18797d) explains the color coding, which agrees with the standard USB color convention visible in lib:asus-b650e-max-gaming-wifi-w-rear and lib:asus-e25799-manual p.25.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-usb-a-receptacle",
+          "session": "plan3-task20-usb-a-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png",
+          "golden/combo-1-geometry_only.png",
+          "golden/combo-1-mating_face.png",
+          "golden/combo-1-oblique.png",
+          "golden/combo-2-geometry_only.png",
+          "golden/combo-2-mating_face.png",
+          "golden/combo-2-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:e48523c-asus-build-js",
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:asus-e25799-manual"
+        ],
+        "recordedAt": "2026-12-09T05:45:36.943Z"
+      }
+    ],
+    "contactShape": [
+      {
+        "status": "pass",
+        "reason": "The contacts are modeled as flat spring pads (female receptacle contacts) placed on the tongue surface, which is correct for a USB Type-A receptacle. usb2 uses 4 tin-colored pads (size 1.5x8x0.32 px scaled); usb5g and usb10g add 5 gold pads (1.05x3.5x0.52 px) deeper behind the USB2 contacts. The oblique renders (combo-0/1/2-oblique.png) show the pads on the tongue in the correct orientation and material colors. The crops USB2_1, USB2_5 show 4 contact marks on the black tongue; USB5_3, USB5_4, USB10_6, USB10_10, USB10_11 show contacts on the color-coded tongue. component.json gender: female_contact is consistent with a receptacle that receives the plug contacts. lib:e48523c-asus-build-js contactsPx() models the shape accurately.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-usb-a-receptacle",
+          "session": "plan3-task20-usb-a-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png",
+          "golden/combo-1-geometry_only.png",
+          "golden/combo-1-mating_face.png",
+          "golden/combo-1-oblique.png",
+          "golden/combo-2-geometry_only.png",
+          "golden/combo-2-mating_face.png",
+          "golden/combo-2-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:e48523c-asus-build-js",
+          "lib:asus-b650e-max-gaming-wifi-w-rear"
+        ],
+        "recordedAt": "2026-12-09T05:45:44.174Z"
+      }
+    ],
+    "contactLayout": [
+      {
+        "status": "pass",
+        "reason": "usb2 models 4 positions in one row at 4.5px pitch (~1.71 mm scaled), numbered 1-4; usb5g and usb10g add 5 positions in a second row at 4.1px pitch (~1.56 mm), numbered 5-9. combo-0-mating_face.png shows 4 evenly spaced contact marks on the dark tongue; combo-1-mating_face.png (usb5g) and combo-2-mating_face.png (usb10g) show 5 contact marks on the colored tongue (the SuperSpeed contacts, deeper). Manual p.25 (lib:asus-e25799-manual) identifies USB2_1 and USB2_5 as USB 2.0 port 1 and port 5 (4-contact), USB5_3/USB5_4 as USB 5Gbps Type-A ports 3 and 4 (9-contact), and USB10_6/USB10_10/USB10_11 as USB 10Gbps Type-A ports (9-contact). The count and two-segment numbering match the standard USB Type-A wiring and the crops.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-usb-a-receptacle",
+          "session": "plan3-task20-usb-a-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png",
+          "golden/combo-1-geometry_only.png",
+          "golden/combo-1-mating_face.png",
+          "golden/combo-1-oblique.png",
+          "golden/combo-2-geometry_only.png",
+          "golden/combo-2-mating_face.png",
+          "golden/combo-2-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:e48523c-asus-build-js",
+          "lib:asus-e25799-manual",
+          "lib:asus-b650e-max-gaming-wifi-w-rear"
+        ],
+        "recordedAt": "2026-12-09T05:45:51.468Z"
+      }
+    ],
+    "polarization": [
+      {
+        "status": "pass",
+        "reason": "All three parameter combinations are keyed 'off-centre tongue' per renders.json. The mating.mjs places the tongue at TONGUE_Z = -D*0.22 = approximately -3.6 px from center, giving a smaller gap above the tongue and larger gap below, which fixes the USB plug orientation. The mating_face renders (combo-0/1/2-mating_face.png) show the tongue positioned off-center vertically within the rectangular opening. The crops USB2_1, USB2_5, USB5_3, USB5_4, USB10_6, USB10_10, USB10_11 all show the same off-center tongue placement consistent with standard USB Type-A orientation enforcement. No additional keying notch or guide rib is present, and none is expected for rear-panel USB-A.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-usb-a-receptacle",
+          "session": "plan3-task20-usb-a-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png",
+          "golden/combo-1-geometry_only.png",
+          "golden/combo-1-mating_face.png",
+          "golden/combo-1-oblique.png",
+          "golden/combo-2-geometry_only.png",
+          "golden/combo-2-mating_face.png",
+          "golden/combo-2-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:e48523c-asus-build-js",
+          "lib:asus-b650e-max-gaming-wifi-w-rear"
+        ],
+        "recordedAt": "2026-12-09T05:45:58.855Z"
+      }
+    ],
+    "retention": [
+      {
+        "status": "fail",
+        "reason": "The crops show small retention tab features on the outer shell of every USB-A instance but the model omits them entirely. In USB10_6.png the housing clearly shows protruding tab features at the left and right edges of the opening; the same tab-like features are visible in USB2_1, USB2_5, USB5_3, USB5_4, USB10_10 and USB10_11. The oblique renders (combo-0/1/2-oblique.png) show a plain rectangular box with no retention protrusions, and mating.mjs build() constructs only the outer nickel shell, the recess and the tongue insert with no retention tab geometry. Finding-4 (open) names this as a known defect for USB10_6 specifically. The omission applies to all three generation parameters.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-usb-a-receptacle",
+          "session": "plan3-task20-usb-a-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png",
+          "golden/combo-1-geometry_only.png",
+          "golden/combo-1-mating_face.png",
+          "golden/combo-1-oblique.png",
+          "golden/combo-2-geometry_only.png",
+          "golden/combo-2-mating_face.png",
+          "golden/combo-2-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:e48523c-asus-build-js",
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:e48523c-asus-registration"
+        ],
+        "recordedAt": "2026-12-09T05:46:06.141Z"
+      }
+    ],
+    "matingFace": [
+      {
+        "status": "pass",
+        "reason": "The mating face renders (combo-0/1/2-mating_face.png) show a rectangular opening with a rounded-corner outline, a color-coded tongue at the correct off-center vertical position, and contact pads visible on the tongue. The outline proportions (W x D scaled) match the USB-A opening seen in all seven crops (USB2_1, USB2_5, USB5_3, USB5_4, USB10_6, USB10_10, USB10_11). The face frame origin is 'face centre on the rear panel' with insertionAxis [-1,0,0] per component.json, consistent with the rear-panel mount orientation. For usb2 the face shows 4 contacts on a dark tongue; for usb5g a blue tongue with 5 SS contacts; for usb10g a teal tongue with 5 SS contacts. All agree with lib:asus-b650e-max-gaming-wifi-w-rear crops and lib:asus-e25799-manual p.25 diagram.",
+        "reviewer": {
+          "type": "agent",
+          "id": "component-reviewer-usb-a-receptacle",
+          "session": "plan3-task20-usb-a-receptacle"
+        },
+        "renderFiles": [
+          "golden/combo-0-geometry_only.png",
+          "golden/combo-0-mating_face.png",
+          "golden/combo-0-oblique.png",
+          "golden/combo-1-geometry_only.png",
+          "golden/combo-1-mating_face.png",
+          "golden/combo-1-oblique.png",
+          "golden/combo-2-geometry_only.png",
+          "golden/combo-2-mating_face.png",
+          "golden/combo-2-oblique.png"
+        ],
+        "sourceIds": [
+          "lib:e48523c-asus-build-js",
+          "lib:asus-b650e-max-gaming-wifi-w-rear",
+          "lib:asus-e25799-manual"
+        ],
+        "recordedAt": "2026-12-09T05:46:13.950Z"
+      }
+    ]
+  }
+}
