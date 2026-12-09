@@ -1,7 +1,7 @@
 // Component library: load, validate, golden-test, resolve and release component versions.
 // library/components/<id>/<version>/ holds component.json, mating.mjs, golden/ renders, review.json and,
 // once released, release.json. Released versions never change.
-import {readFile, readdir, access, mkdir, writeFile} from 'node:fs/promises';
+import {readFile, readdir, access, mkdir, writeFile, open, unlink} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {hash, json, save} from './job-files.mjs';
@@ -512,6 +512,9 @@ export async function recordComponentVerdict({libraryRoot, storeRoot}, input) {
   const loaded = await editableComponent(libraryRoot, input.component);
   if (!JUDGMENTS.includes(input.judgment)) throw Error('judgment must be one of ' + JUDGMENTS.join(', '));
   if (!['pass', 'fail', 'not_applicable'].includes(input.status)) throw Error('status must be pass, fail or not_applicable');
+  const mount = loaded.component.matingRole === 'mount';
+  const naAllowed = MAY_BE_NOT_APPLICABLE.includes(input.judgment) || (mount && MOUNT_NOT_APPLICABLE.includes(input.judgment));
+  if (input.status === 'not_applicable' && !naAllowed) throw Error(input.judgment + ' cannot be not_applicable for ' + input.component);
   const renders = await goldenRenderIssues(loaded);
   if (renders.issues.length) throw Error('Golden renders are not current (' + renders.issues.join('; ') + '); run component_render first');
   const renderFiles = input.renderFiles ?? [...renders.files].sort();
@@ -525,18 +528,31 @@ export async function recordComponentVerdict({libraryRoot, storeRoot}, input) {
     renderFiles, ...(sourceIds.length ? {sourceIds} : {}), recordedAt: new Date().toISOString()
   };
   const file = path.join(loaded.dir, 'review.json');
-  let review = null;
+  const lockFile = path.join(loaded.dir, 'review.lock');
+  let lockHandle;
   try {
-    review = await json(file);
+    lockHandle = await open(lockFile, 'wx');
   } catch (e) {
-    if (e.code !== 'ENOENT') throw Error('review.json is unreadable: ' + e.message);
+    if (e.code === 'EEXIST') throw Error('Component review for ' + input.component + ' is locked; retry');
+    throw e;
   }
-  const current = review?.componentSha256 === loaded.componentSha256 && review?.matingSha256 === loaded.matingSha256 && review?.judgments && typeof review.judgments === 'object';
-  const next = current ? review : {componentSha256: loaded.componentSha256, matingSha256: loaded.matingSha256, judgments: {}};
-  const previous = next.judgments[input.judgment];
-  next.judgments[input.judgment] = [...(Array.isArray(previous) ? previous : previous ? [previous] : []), verdict];
-  await save(file, next);
-  return {component: input.component, judgment: input.judgment, verdict, replacedStaleReview: review !== null && !current, pending: JUDGMENTS.filter(name => !next.judgments[name])};
+  try {
+    let review = null;
+    try {
+      review = await json(file);
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw Error('review.json is unreadable: ' + e.message);
+    }
+    const current = review?.componentSha256 === loaded.componentSha256 && review?.matingSha256 === loaded.matingSha256 && review?.judgments && typeof review.judgments === 'object';
+    const next = current ? review : {componentSha256: loaded.componentSha256, matingSha256: loaded.matingSha256, judgments: {}};
+    const previous = next.judgments[input.judgment];
+    next.judgments[input.judgment] = [...(Array.isArray(previous) ? previous : previous ? [previous] : []), verdict];
+    await save(file, next);
+    return {component: input.component, judgment: input.judgment, verdict, replacedStaleReview: review !== null && !current, pending: JUDGMENTS.filter(name => !next.judgments[name])};
+  } finally {
+    await lockHandle.close();
+    await unlink(lockFile).catch(() => {});
+  }
 }
 
 // Gate 5 and the references gate: lib:<id> resolves through library/sources/index.json to store bytes with that hash.
@@ -582,7 +598,7 @@ export async function releaseComponent({libraryRoot, storeRoot}, ref) {
   if (gates.some(g => g.status === 'fail')) return {released: false, component: ref, gates, issues: gates.flatMap(g => g.issues)};
   await save(path.join(loaded.dir, 'component.json'), {...loaded.component, status: 'released'});
   const files = {};
-  for (const file of (await listFiles(loaded.dir)).filter(f => f !== 'component.json' && f !== 'release.json')) files[file] = hash(await readFile(path.join(loaded.dir, file)));
+  for (const file of (await listFiles(loaded.dir)).filter(f => f !== 'component.json' && f !== 'release.json' && f !== 'review.lock')) files[file] = hash(await readFile(path.join(loaded.dir, file)));
   const record = {
     schemaVersion: '1.0', component: ref, releasedAt: new Date().toISOString(),
     componentSha256: loaded.componentSha256, matingSha256: loaded.matingSha256,

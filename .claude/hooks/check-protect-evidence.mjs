@@ -80,6 +80,17 @@ test('A released version is recognised from the hook process with the event cwd'
  const event=JSON.stringify({tool_name:'Edit',cwd:repo,tool_input:{file_path:'library/components/synthetic-header/1.0.0/mating.mjs'}});
  assert.equal(exitCode(event),2);
 });
+test('cwd-relative paths to library review.json and sources/index.json are blocked',()=>{
+ assert.equal(decide({tool_name:'Edit',cwd:draft,tool_input:{file_path:'review.json',old_string:'a',new_string:'b'}}).block,true);
+ assert.equal(decide({tool_name:'Write',cwd:path.join(repo,'library'),tool_input:{file_path:'sources/index.json',content:'{}'}}).block,true);
+});
+test('Absolute paths with /. or .. that resolve to protected library files are blocked; index.json.bak is not blocked',()=>{
+ const dot=path.join(repo,'library')+'/./sources/index.json';
+ const dotdot=path.join(repo,'library','components','synthetic-new','1.0.0')+'/../1.0.0/review.json';
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:dot,content:'{}'}}).block,true);
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:dotdot,content:'{}'}}).block,true);
+ assert.equal(bash('echo {} > library/sources/index.json.bak'),false);
+});
 test('Writing a library component review.json is blocked; a job review.json stays editable',()=>{
  const result=inRepo('Write',{file_path:path.join(draft,'review.json'),content:'{}'});
  assert.equal(result,true);

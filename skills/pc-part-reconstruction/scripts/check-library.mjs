@@ -1,6 +1,6 @@
 // Store and component library tests. Every component and source here is synthetic test data in temp directories.
 import assert from 'node:assert/strict';
-import {mkdtemp, readFile, writeFile, readdir, mkdir, symlink} from 'node:fs/promises';
+import {mkdtemp, readFile, writeFile, readdir, mkdir, symlink, unlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -578,5 +578,29 @@ await test('component_review appends stamped agent verdicts on current renders, 
   assert.equal(replaced.replacedStaleReview, true);
   assert.deepEqual(Object.keys((await readJson(path.join(componentDir(roots.libraryRoot, other), 'review.json'))).judgments), ['retention']);
   assert.deepEqual(replaced.pending, ['housingProfile', 'cavity', 'contactShape', 'contactLayout', 'polarization', 'matingFace']);
+});
+await test('component_review rejects not_applicable for judgments that cannot be not applicable', async () => {
+  const roots = await createLibrary();
+  const ref = 'fan-header@1.0.0';
+  await renderGolden(roots, ref);
+  const reviewer = {reviewer: 'synthetic-reviewer', session: 'synthetic-session-na'};
+  await assert.rejects(recordComponentVerdict(roots, {component: ref, judgment: 'housingProfile', status: 'not_applicable', reason: 'SYNTHETIC', ...reviewer}), /housingProfile cannot be not_applicable for fan-header@1\.0\.0/);
+  await assert.rejects(recordComponentVerdict(roots, {component: ref, judgment: 'contactShape', status: 'not_applicable', reason: 'SYNTHETIC', ...reviewer}), /contactShape cannot be not_applicable/);
+  const mountRef = 'mount-hole@1.0.0';
+  await renderGolden(roots, mountRef);
+  await recordComponentVerdict(roots, {component: mountRef, judgment: 'contactShape', status: 'not_applicable', reason: 'SYNTHETIC mount no contacts', ...reviewer});
+});
+
+await test('A held review lock stops recording without changing review.json', async () => {
+  const roots = await createLibrary();
+  const ref = 'pin-header@1.0.0';
+  await renderGolden(roots, ref);
+  const reviewer = {reviewer: 'synthetic-reviewer', session: 'synthetic-session-lock'};
+  const lockFile = path.join(componentDir(roots.libraryRoot, ref), 'review.lock');
+  await writeFile(lockFile, 'test lock');
+  await assert.rejects(recordComponentVerdict(roots, {component: ref, judgment: 'housingProfile', status: 'pass', reason: 'SYNTHETIC', ...reviewer}), /pin-header@1\.0\.0 is locked; retry/);
+  await assert.rejects(readFile(path.join(componentDir(roots.libraryRoot, ref), 'review.json')), /ENOENT/);
+  await unlink(lockFile);
+  await recordComponentVerdict(roots, {component: ref, judgment: 'housingProfile', status: 'pass', reason: 'SYNTHETIC', ...reviewer});
 });
 console.log(passed + ' store and library tests passed; all components and sources are synthetic.');
