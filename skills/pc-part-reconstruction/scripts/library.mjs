@@ -392,6 +392,13 @@ export const GOLDEN_VIEWPORT = [256, 256];
 export const JUDGMENTS = ['housingProfile', 'cavity', 'contactShape', 'contactLayout', 'polarization', 'retention', 'matingFace'];
 const MAY_BE_NOT_APPLICABLE = ['cavity', 'retention'];
 const MOUNT_NOT_APPLICABLE = ['contactShape', 'contactLayout', 'polarization'];
+// A connector whose contacts are not modelled (contacts.modeled false) has no contact shape or layout to pass: the
+// reviewer records fail until a version models the contacts. Existing releases are not re-validated.
+const CONTACT_JUDGMENTS = ['contactShape', 'contactLayout'];
+const contactPassRefused = (component, judgment, status) =>
+  status === 'pass' && CONTACT_JUDGMENTS.includes(judgment) && component.matingRole !== 'mount' && component.contacts?.modeled === false
+    ? judgment + ' cannot pass while the contacts are not modelled; record fail or model the contacts'
+    : null;
 
 const versionDir = (libraryRoot, ref) => {
   const {id, version} = parseRef(ref);
@@ -504,8 +511,10 @@ export async function judgmentIssues(loaded, goldenFiles) {
     }
     const verdict = effectiveVerdict(value);
     const naAllowed = MAY_BE_NOT_APPLICABLE.includes(name) || (mount && MOUNT_NOT_APPLICABLE.includes(name));
+    const refusedPass = contactPassRefused(loaded.component, name, verdict.status);
     if (verdict.status === 'fail') issues.push(name + ' failed (' + verdict.reviewer.type + ' ' + verdict.reviewer.id + '): ' + verdict.reason);
     else if (verdict.status === 'not_applicable' && !naAllowed) issues.push(name + ' cannot be not_applicable for this component');
+    else if (refusedPass) issues.push(refusedPass);
     if (!Array.isArray(verdict.renderFiles) || !verdict.renderFiles.length || verdict.renderFiles.some(f => !goldenFiles.has(f))) issues.push(name + ': cite the golden renders the verdict was made from');
   }
   return issues;
@@ -522,6 +531,8 @@ export async function recordComponentVerdict({libraryRoot, storeRoot}, input) {
   const mount = loaded.component.matingRole === 'mount';
   const naAllowed = MAY_BE_NOT_APPLICABLE.includes(input.judgment) || (mount && MOUNT_NOT_APPLICABLE.includes(input.judgment));
   if (input.status === 'not_applicable' && !naAllowed) throw Error(input.judgment + ' cannot be not_applicable for ' + input.component);
+  const refusedPass = contactPassRefused(loaded.component, input.judgment, input.status);
+  if (refusedPass) throw Error(refusedPass);
   const renders = await goldenRenderIssues(loaded);
   if (renders.issues.length) throw Error('Golden renders are not current (' + renders.issues.join('; ') + '); run component_render first');
   const renderFiles = input.renderFiles ?? [...renders.files].sort();

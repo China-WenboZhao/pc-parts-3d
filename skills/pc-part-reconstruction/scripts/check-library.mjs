@@ -644,4 +644,26 @@ export function build() {
   assert.equal(result.combos.length, 1);
 });
 
+await test('contactShape and contactLayout cannot pass while the contacts are not modelled, in component_review and component_release', async () => {
+  const roots = await createLibrary();
+  for (const [ref, definition] of Object.entries(SEGMENTED_COMPONENTS)) await writeComponent(roots.libraryRoot, ref, structuredClone(definition));
+  const review = (component, judgment, status) => recordComponentVerdict(roots, {component, judgment, status, reason: 'SYNTHETIC ' + judgment + ' verdict', reviewer: 'synthetic-reviewer', session: 'synthetic-session-unmodelled'});
+  const refused = judgment => judgment + ' cannot pass while the contacts are not modelled; record fail or model the contacts';
+  // bare-socket declares contacts.modeled false.
+  await renderGolden(roots, 'bare-socket@1.0.0');
+  for (const judgment of ['contactShape', 'contactLayout']) {
+    await assert.rejects(review('bare-socket@1.0.0', judgment, 'pass'), {message: refused(judgment)});
+    await assert.rejects(review('bare-socket@1.0.0', judgment, 'not_applicable'), /cannot be not_applicable for bare-socket@1\.0\.0/);
+    assert.equal((await review('bare-socket@1.0.0', judgment, 'fail')).verdict.status, 'fail');
+  }
+  // A modelled component may still pass.
+  await renderGolden(roots, 'fan-header@1.0.0');
+  assert.equal((await review('fan-header@1.0.0', 'contactShape', 'pass')).verdict.status, 'pass');
+  // component_release applies the same rule to the recorded judgments: here a pass written without the tool.
+  await approveComponent(roots.libraryRoot, 'bare-socket@1.0.0');
+  const release = await releaseComponent(roots, 'bare-socket@1.0.0');
+  assert.equal(release.released, false);
+  assert.deepEqual(release.gates.find(g => g.id === 'judgments').issues, [refused('contactShape'), refused('contactLayout')]);
+});
+
 console.log(passed + ' store and library tests passed; all components and sources are synthetic.');
