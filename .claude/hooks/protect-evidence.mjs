@@ -25,6 +25,11 @@ const redirectTarget=/>[>|&]?\s*((?:"[^"]*"|'[^']*'|[^\s;&|<>()"'])+)/g;
 // A target built by command substitution, $(...) or `...`, cannot be read from its text.
 const substitutedTarget=/>[>|&]?\s*(\$\(|`)/;
 const writeTokens=/\brm\b|\bmv\b|\bcp\b|\btee\b|\btruncate\b|\bdd\b|\bsed\s+(-\w+\s+)*-\w*i|\bperl\s+-\w*i|writeFile|appendFile|unlink|rmSync|renameSync|copyFile|createWriteStream|\bgit\s+(checkout|restore|rm|mv)\b/;
+// Like writeTokens, without cp, for checks that look at a cp command's destination instead: copying a file away
+// only reads it, and copying a released version is how a new version starts.
+const versionWriteTokens=/\brm\b|\bmv\b|\btee\b|\btruncate\b|\bdd\b|\bsed\s+(-\w+\s+)*-\w*i|\bperl\s+-\w*i|writeFile|appendFile|unlink|rmSync|renameSync|copyFile|createWriteStream|\bgit\s+(checkout|restore|rm|mv)\b/;
+// The destination, the last word, of each cp command in shell text.
+const cpDestinations=text=>text.split(/&&|\|\||[;|]/).map(segment=>segment.trim().split(/\s+/)).filter(words=>words[0]==='cp').map(words=>words.at(-1));
 
 // The source receipt fields that carry provenance and license. release.json takes its license from the receipts, so
 // a receipt changed by hand could release restricted bytes as redistributable.
@@ -82,7 +87,7 @@ function shellWritesTieredConfig(command,cwd){
  if(!/workflow\.json/i.test(command)||!tieredConfigWords.test(command))return false;
  const text=command.replace(harmlessRedirects,' ');
  const tiered=value=>pathWords(value,cwd).some(file=>workflowFile.test(file)&&workflowTarget(file)==='tiered');
- return [...text.matchAll(redirectTarget)].some(m=>tiered(m[1]))||((writeTokens.test(text)||substitutedTarget.test(text))&&tiered(text));
+ return [...text.matchAll(redirectTarget)].some(m=>tiered(m[1]))||cpDestinations(text).some(tiered)||((versionWriteTokens.test(text)||substitutedTarget.test(text))&&tiered(text));
 }
 
 // A shell command that writes workflow.json and mentions a receipt field or a license value.
@@ -90,7 +95,8 @@ const receiptWords=/\b(license|sha256|store|file)\b|redistributable|restricted/i
 function shellWritesReceipts(command){
  if(!/workflow\.json/i.test(command)||!receiptWords.test(command))return false;
  const text=command.replace(harmlessRedirects,' ');
- return substitutedTarget.test(text)||[...text.matchAll(redirectTarget)].some(m=>workflowFile.test(m[1].replace(/["']/g,'')))||writeTokens.test(text);
+ const names=value=>workflowFile.test(String(value).replace(/["']/g,''));
+ return substitutedTarget.test(text)||[...text.matchAll(redirectTarget)].some(m=>names(m[1]))||cpDestinations(text).some(names)||versionWriteTokens.test(text);
 }
 
 // A redirect writes a protected file only when its target token names one; other write commands block whenever a protected name appears.
@@ -103,9 +109,6 @@ function shellWritesEvidence(command){
 // A released component version, library/components/<id>/<version>/ holding release.json, never changes:
 // fixes go into a new version directory. release.json in the library already matches protectedPaths.
 const versionDirectory=/((?:[^\s'"<>|;&()]*[\/\\])?library[\/\\]components[\/\\][^\/\\\s'"<>|;&()]+[\/\\][^\/\\\s'"<>|;&()]+)/g;
-// Like writeTokens, without cp: copying a released version is how a new version starts, so cp blocks only
-// when its destination is inside a released version.
-const versionWriteTokens=/\brm\b|\bmv\b|\btee\b|\btruncate\b|\bdd\b|\bsed\s+(-\w+\s+)*-\w*i|\bperl\s+-\w*i|writeFile|appendFile|unlink|rmSync|renameSync|copyFile|createWriteStream|\bgit\s+(checkout|restore|rm|mv)\b/;
 
 // Released versions (id@version) named in text, with relative paths resolved against cwd.
 function releasedVersions(text,cwd){
@@ -147,15 +150,16 @@ const verdictReason=tool=>tool==='part_render'
  ?'review/renders.json in a tiered job is written only by part_render. Run part_render, or ask the user to change it by hand.'
  :'review.json in a tiered job is written only by part_review. Record the verdict with part_review, or ask the user to change it by hand.';
 
-// The tools owning the tiered verdict files that a shell command writes: through a redirect, or through a write
-// command or a command substitution in a command that names the file. Paths are normalised first (pathWords).
+// The tools owning the tiered verdict files that a shell command writes: through a redirect, a cp destination, or a
+// write command or a command substitution in a command that names the file. Paths are normalised first (pathWords).
 function shellWritesVerdicts(command,cwd){
  if(!/review/i.test(command))return [];
  const text=command.replace(harmlessRedirects,' ');
  const named=value=>pathWords(value,cwd).map(file=>tieredVerdictTool(file,cwd)).filter(Boolean);
  const tools=new Set();
  for(const m of text.matchAll(redirectTarget))for(const tool of named(m[1]))tools.add(tool);
- if(writeTokens.test(text)||substitutedTarget.test(text))for(const tool of named(text))tools.add(tool);
+ for(const destination of cpDestinations(text))for(const tool of named(destination))tools.add(tool);
+ if(versionWriteTokens.test(text)||substitutedTarget.test(text))for(const tool of named(text))tools.add(tool);
  return [...tools].sort();
 }
 

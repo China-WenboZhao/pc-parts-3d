@@ -145,6 +145,8 @@ test('Edits and shell writes that change a workflow.json receipt license, sha256
  // Other fields stay editable, and reading the receipts is allowed.
  assert.equal(edit('"schemaVersion": "1.0"','"schemaVersion": "1.0", "notes": "SYNTHETIC"').block,false);
  assert.equal(bashInRepo('jq .sources jobs/motherboard/synthetic-receipts/workflow.json'),false);
+ assert.equal(bashInRepo('cp jobs/motherboard/synthetic-receipts/workflow.json /tmp/file-backup.json'),false);
+ assert.equal(bashInRepo('cp /tmp/file-backup.json jobs/motherboard/synthetic-receipts/workflow.json'),true);
 });
 test('A tiered job\'s workflow.json target and files cannot be changed by hand, so its verdict files stay protected',()=>{
  const job=path.join(repo,'jobs','motherboard','synthetic-tiered-config'),file=path.join(job,'workflow.json');
@@ -166,6 +168,9 @@ test('A tiered job\'s workflow.json target and files cannot be changed by hand, 
  // Other fields of a tiered job, and the target and files of a non-tiered job, stay editable.
  assert.equal(edit('"notes": "SYNTHETIC"','"notes": "SYNTHETIC, edited"').block,false);
  assert.equal(bashInRepo('jq .target jobs/motherboard/synthetic-tiered-config/workflow.json'),false);
+ // cp writes only its destination: copying the file away reads it, copying onto it is a write.
+ assert.equal(bashInRepo('cp jobs/motherboard/synthetic-tiered-config/workflow.json /tmp/model-backup.json'),false);
+ assert.equal(bashInRepo('cp /tmp/model-backup.json jobs/motherboard/synthetic-tiered-config/workflow.json'),true);
  assert.equal(decide({tool_name:'Edit',tool_input:{file_path:path.join(legacyJob,'workflow.json'),old_string:'"target":"dimensioned"',new_string:'"target":"visual_reference"'}}).block,false);
 });
 test('Shell paths to a tiered job\'s verdict files are normalised before matching',()=>{
@@ -175,5 +180,7 @@ test('Shell paths to a tiered job\'s verdict files are normalised before matchin
  }
  assert.equal(decide({tool_name:'Edit',tool_input:{file_path:path.join(tieredJob,'review')+'//renders.json',old_string:'a',new_string:'b'}}).block,true);
  assert.equal(bashInRepo('cat jobs/motherboard/synthetic-tiered/review//renders.json'),false);
+ assert.equal(bashInRepo('cp jobs/motherboard/synthetic-tiered/review.json /tmp/review-backup.json'),false);
+ assert.equal(bashInRepo('cp /tmp/review-backup.json jobs/motherboard/synthetic-tiered/review//renders.json'),true);
 });
 console.log(passed+' evidence-protection hook tests passed');
