@@ -391,6 +391,17 @@ export const syntheticTopPhoto = () => drawnPng(SYNTHETIC_TOP.width, SYNTHETIC_T
 export const FIXTURE_OBSERVER = {observer: 'synthetic-observer', session: 'synthetic-observe-1'};
 export const FIXTURE_AUTHOR = {author: 'synthetic-author', session: 'synthetic-author-1'};
 
+// A SYNTHETIC photo_measure record with the fields photoMeasure in placements.mjs writes: a distance of distanceMm
+// ± uncertaintyMm between two invented points on an invented registration.
+export function syntheticMeasurementRecord(name, distanceMm, uncertaintyMm = 0.05) {
+  return {
+    name, registrationId: 'top-board', registrationSha256: '0'.repeat(64), sourceId: 'top', sourceSha256: '1'.repeat(64), target: 'top',
+    aPx: [10, 10], bPx: [10 + distanceMm * 2, 10], aMm: [0, 0], bMm: [distanceMm, 0], distanceMm, uncertaintyMm, mmPerPx: 0.5,
+    note: 'SYNTHETIC ' + name + ' for software tests; not real hardware', method: 'SYNTHETIC two ends marked on top',
+    author: {type: 'agent', id: 'synthetic-author', session: 'synthetic-author-1', role: 'author'}
+  };
+}
+
 // Register the SYNTHETIC top photo of a build job through the tools, the way the workflow does: attach it as the
 // receipt 'top', crop it, mark the two mounting holes as the observer, then register the four board corners as the
 // author, with the holes as check points. Both cite the synthetic board drawing, the receipt 'manual'.

@@ -103,6 +103,29 @@ export function derivedShapeTier(kinds) {
   return {tier: TIER_ORDER[lowest], issues: []};
 }
 
+// A photo_measure record, measurements/dimensions/<name>.json as photoMeasure in placements.mjs writes it, is the only
+// physical_measurement a library source may be, and such a record may be no other kind (spec §2.2: it gives T1).
+// Returns {record, issues}. record is null for bytes that are not JSON with a record's distanceMm or registrationId;
+// any other JSON object is a record, and issues lists each field that is not as photo_measure writes it.
+export function photoMeasureRecord(bytes) {
+  let value;
+  try {
+    value = JSON.parse(Buffer.from(bytes).toString('utf8'));
+  } catch {
+    return {record: null, issues: []};
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !('distanceMm' in value || 'registrationId' in value)) return {record: null, issues: []};
+  const issues = [];
+  const words = v => typeof v === 'string' && v.trim() !== '';
+  const point = v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
+  if (typeof value.name !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(value.name)) issues.push('name must be lowercase letters, digits and dashes');
+  for (const key of ['registrationId', 'registrationSha256', 'sourceId', 'sourceSha256', 'target', 'note', 'method']) if (!words(value[key])) issues.push(key + ' must be text');
+  for (const key of ['aPx', 'bPx', 'aMm', 'bMm']) if (!point(value[key])) issues.push(key + ' must be [x, y]');
+  for (const key of ['distanceMm', 'uncertaintyMm', 'mmPerPx']) if (!(Number.isFinite(value[key]) && value[key] > 0)) issues.push(key + ' must be a positive number' + (key === 'mmPerPx' ? '' : ' of millimetres'));
+  if (value.author?.role !== 'author' || !words(value.author?.id) || !words(value.author?.session)) issues.push('author must be the author stamp {type, id, session, role: author}');
+  return {record: value, issues};
+}
+
 // Fresh versions (spec §2.5): the evidence rules apply from major version 2.
 export const EVIDENCE_RULES_MAJOR = 2;
 export const evidenceRulesApply = version => Number.parseInt(String(version).split('.')[0], 10) >= EVIDENCE_RULES_MAJOR;

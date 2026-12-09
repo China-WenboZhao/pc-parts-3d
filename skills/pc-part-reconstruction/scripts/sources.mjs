@@ -10,6 +10,7 @@ import {imageInfo} from './image-info.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
 import {isStoreReceipt, licenseOf} from '../../../generators/shared/receipts.mjs';
 import {repoRoot as defaultRepoRoot} from './roots.mjs';
+import {photoMeasureRecord} from './policies.mjs';
 
 export const LICENSES = ['restricted', 'redistributable'];
 // The largest source source_fetch downloads and source_import or library_source_import copies.
@@ -88,10 +89,27 @@ async function importBytes(input, repoRoot = defaultRepoRoot) {
   return {bytes, sha256};
 }
 
-// Bytes of an HTTPS URL to import (spec §7.4): HTTPS only, at most MAX_SOURCE_BYTES, read as a stream so a larger
-// body is never held, and checked against the expected hash when one is given. Redirects are followed by hand, at
-// most five, so that every hop is checked for HTTPS before it is requested. The bytes are data: they go into the store
-// and are never run. fetchImpl replaces the global fetch for tests.
+// The response of an HTTPS URL, given as given, the caller having checked that the URL itself is HTTPS. Redirects are
+// followed by hand, at most five, so that every hop is checked for HTTPS before it is requested; the sixth is refused.
+// source_fetch and library_source_import share it. fetchImpl replaces the global fetch for tests.
+export async function fetchFollowingHttps(url, given, fetchImpl = fetch) {
+  let response;
+  for (let hop = 0; ; hop++) {
+    response = await fetchImpl(url, {signal: AbortSignal.timeout(45000), redirect: 'manual'});
+    if (![301, 302, 303, 307, 308].includes(response.status)) break;
+    const next = response.headers.get('location');
+    if (!next || hop >= 5) throw Error('url ' + given + ' redirects too often or without a Location; give the final HTTPS URL');
+    const target = new URL(next, url);
+    if (target.protocol !== 'https:') throw Error('url ' + given + ' redirected to ' + target.href + ', which is not HTTPS');
+    url = target;
+  }
+  if (response.type === 'opaqueredirect') throw Error('url ' + given + ' redirected without a readable Location; give the final HTTPS URL');
+  return response;
+}
+
+// Bytes of an HTTPS URL to import (spec §7.4): HTTPS on every hop (fetchFollowingHttps), at most MAX_SOURCE_BYTES,
+// read as a stream so a larger body is never held, and checked against the expected hash when one is given. The
+// bytes are data: they go into the store and are never run. fetchImpl replaces the global fetch for tests.
 async function fetchBytes(input, fetchImpl = fetch) {
   let url;
   try {
@@ -100,17 +118,7 @@ async function fetchBytes(input, fetchImpl = fetch) {
     throw Error('url must be an absolute HTTPS URL: ' + input.url);
   }
   if (url.protocol !== 'https:') throw Error('url ' + input.url + ' is not HTTPS; library_source_import fetches only HTTPS URLs');
-  let response;
-  for (let hop = 0; ; hop++) {
-    response = await fetchImpl(url, {signal: AbortSignal.timeout(45000), redirect: 'manual'});
-    if (![301, 302, 303, 307, 308].includes(response.status)) break;
-    const next = response.headers.get('location');
-    if (!next || hop >= 5) throw Error('url ' + input.url + ' redirects too often or without a Location; give the final HTTPS URL');
-    const target = new URL(next, url);
-    if (target.protocol !== 'https:') throw Error('url ' + input.url + ' redirected to ' + target.href + ', which is not HTTPS');
-    url = target;
-  }
-  if (response.type === 'opaqueredirect') throw Error('url ' + input.url + ' redirected without a readable Location; give the final HTTPS URL');
+  const response = await fetchFollowingHttps(url, input.url, fetchImpl);
   if (!response.ok) throw Error('Download HTTP ' + response.status + ' for ' + input.url);
   const chunks = [];
   let total = 0;
@@ -185,6 +193,10 @@ export async function importLibrarySource({libraryRoot, storeRoot, repoRoot, fet
   }
   if (index.sources.some(s => s.id === input.id)) throw Error('Library source lib:' + input.id + ' already exists; library sources are permanent; use a new ID for new content');
   const {bytes, sha256} = input.path !== undefined ? await importBytes(input, repoRoot) : await fetchBytes(input, fetchImpl);
+  // A physical_measurement gives a dimension T1, so it must be a photo_measure record, and a record no other kind.
+  const measurement = photoMeasureRecord(bytes);
+  if (input.kind === 'physical_measurement' && (!measurement.record || measurement.issues.length)) throw Error('A physical_measurement library source must be a photo_measure record, measurements/dimensions/<name>.json as photo_measure writes it' + (measurement.issues.length ? ': ' + measurement.issues.join('; ') : ''));
+  if (input.kind !== 'physical_measurement' && measurement.record) throw Error('These bytes are a photo_measure record; import them as kind physical_measurement, which gives T1, not as ' + input.kind);
   const existingBySha = (index.sources ?? []).find(s => s.sha256 === sha256);
   if (existingBySha) licenseLoosen('lib:' + existingBySha.id, existingBySha.license, license);
   await openStore(storeRoot).put(bytes);

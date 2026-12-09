@@ -78,10 +78,15 @@ export async function placementMeasure(root, {interfaceId, registrationId, corne
   const {width, height} = registration.image;
   for (const [x, y] of cornersPx) if (!(x >= 0 && y >= 0 && x <= width && y <= height)) throw Error('cornersPx [' + x + ', ' + y + '] lies outside the ' + width + ' x ' + height + ' px photo');
   const measured = measureCorners(registration, cornersPx);
-  await mkdir(await confined(root, 'measurements', false), {recursive: true});
-  return withFileLock(await confined(root, 'measurements/placements.lock', false), 'The placement measurements of ' + root + ' are locked; retry', async () => {
+  const independent = async () => {
     const independence = independenceIssues(stamp, await jobStamps(root));
     if (independence.length) throw Error(independence.join('; '));
+  };
+  // A failed measurement writes nothing (spec §10): every check runs before the directory is made, and again under the lock.
+  await independent();
+  await mkdir(await confined(root, 'measurements', false), {recursive: true});
+  return withFileLock(await confined(root, 'measurements/placements.lock', false), 'The placement measurements of ' + root + ' are locked; retry', async () => {
+    await independent();
     const placements = await readPlacements(root);
     const entry = {
       id: 'pm-' + (placements.length + 1), interfaceId, registrationId, registrationSha256: sha256,
@@ -118,12 +123,17 @@ export async function photoMeasure(root, {registrationId, aPx, bPx, name, note, 
   const scale = mmPerPx(registration.homography, [(aMm[0] + bMm[0]) / 2, (aMm[1] + bMm[1]) / 2]);
   const rmsPx = registration.crossCheck?.rmsPx ?? 0;
   const file = DIMENSIONS_DIR + '/' + name + '.json';
-  await mkdir(await confined(root, DIMENSIONS_DIR, false), {recursive: true});
-  return withFileLock(await confined(root, 'measurements/dimensions.lock', false), 'The dimension measurements of ' + root + ' are locked; retry', async () => {
+  const writable = async () => {
     const independence = independenceIssues(stamp, await jobStamps(root));
     if (independence.length) throw Error(independence.join('; '));
     const present = await confined(root, file).then(() => true, e => (e.code === 'ENOENT' ? false : Promise.reject(e)));
     if (present) throw Error(file + ' already exists; a measurement never changes, so measure again under a new name');
+  };
+  // A failed measurement writes nothing (spec §10): every check runs before the directory is made, and again under the lock.
+  await writable();
+  await mkdir(await confined(root, DIMENSIONS_DIR, false), {recursive: true});
+  return withFileLock(await confined(root, 'measurements/dimensions.lock', false), 'The dimension measurements of ' + root + ' are locked; retry', async () => {
+    await writable();
     const record = {
       name, registrationId, registrationSha256: sha256, sourceId: registration.sourceId, sourceSha256: registration.sourceSha256, target: registration.target,
       aPx, bPx, aMm: aMm.map(v => round(v)), bMm: bMm.map(v => round(v)), distanceMm: round(Math.hypot(bMm[0] - aMm[0], bMm[1] - aMm[1])),

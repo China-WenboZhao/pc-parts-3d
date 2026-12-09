@@ -11,7 +11,7 @@ import {prepareFidelity,syntheticPng,drawnPng} from './test-fidelity-fixture.mjs
 import {validateAsset} from './asset-contract.mjs';
 import {hash} from './job-files.mjs';
 import {findings,readLedger,recordVerification,appendLocked} from './evidence-ledger.mjs';
-import {createLibrary,approveComponent,registerFixturePhoto,SYNTHETIC_TOP,FIXTURE_AUTHOR,FIXTURE_OBSERVER} from './test-library-fixture.mjs';
+import {createLibrary,approveComponent,registerFixturePhoto,syntheticMeasurementRecord,SYNTHETIC_TOP,FIXTURE_AUTHOR,FIXTURE_OBSERVER} from './test-library-fixture.mjs';
 import {openStore} from './store.mjs';
 import {resolveRoots} from './roots.mjs';
 import {librarySources} from './library.mjs';
@@ -773,5 +773,74 @@ await test('escape_close records the gate, test or rubric item that would have c
  assert.deepEqual((await executeTool('part_next',{job})).escapes,{open:0,closed:3});
  const released=await executeTool('part_release',{job});
  assert.equal(released.released,true,released.next);
+});
+await test('A release is not current once an open escape or an open blocking defect is recorded after it',async({job})=>{
+ assert.equal((await executeTool('part_release',{job})).released,true);
+ const verify=()=>executeTool('release_verify',{job});
+ await executeTool('observation_record',defect(job));
+ let r=await verify();
+ assert.deepEqual([r.current,r.changedFiles,r.problems],[false,[],['Finding finding-2 was recorded after the release and is an open blocking defect']]);
+ // A resolved finding no longer blocks, so the release is current again.
+ await executeTool('observation_resolve',resolve(job,'finding-2'));
+ assert.equal((await verify()).current,true);
+ const escape=await executeTool('escape_record',{job,interfaceId:'fan',feature:'keying',foundBy:{type:'human',id:'synthetic-user'},description:'SYNTHETIC the released header has its key on the other side',rootCause:{step:'review',explanation:'SYNTHETIC the reviewer did not compare the key with the drawing'}});
+ const escapeOpen='Escape escape-1 was recorded after the release and is open; an open escape blocks release';
+ r=await verify();
+ assert.deepEqual([r.current,r.problems],[false,[escapeOpen,'Finding '+escape.findings[0]+' was recorded after the release and is an open blocking defect']]);
+ assert.equal((await executeTool('part_next',{job})).release.current,false);
+ let status;try{execFileSync(process.execPath,[cli,'call','release_verify','--job',job],{windowsHide:true,stdio:'pipe'});}catch(e){status=e.status;}
+ assert.equal(status,2);
+ // The repair resolves the linked finding; the escape stays open until its prevention is recorded.
+ await executeTool('observation_resolve',resolve(job,escape.findings[0]));
+ assert.deepEqual((await verify()).problems,[escapeOpen]);
+ await executeTool('escape_close',{job,escapeId:'escape-1',prevention:{kind:'gate',ref:'model'},demonstration:{note:'SYNTHETIC the model gate compares the key with the contract'},reviewer:'synthetic-closer',session:'synthetic-session-close'});
+ assert.equal((await verify()).current,true);
+});
+await test('library_source_import gives kind physical_measurement only to a photo_measure record, and a photo_measure record no other kind',async()=>{
+ const roots=await createLibrary(),dir=await mkdtemp(path.join(tmpdir(),'pc-measurement-import-'));
+ const write=async(name,value)=>{const file=path.join(dir,name);await writeFile(file,typeof value==='string'?value:JSON.stringify(value)+'\n');return file;};
+ const importAs=(id,kind,file)=>executeTool('library_source_import',{id,kind,title:'SYNTHETIC '+id,locator:'distanceMm',license:'redistributable',path:file},{roots});
+ const record=await write('pitch.json',syntheticMeasurementRecord('synthetic-pitch',2.54));
+ for(const kind of ['manufacturer_cad','manufacturer_drawing','standard'])await assert.rejects(importAs('synthetic-pitch-as-'+kind.replace('_','-'),kind,record),{message:'These bytes are a photo_measure record; import them as kind physical_measurement, which gives T1, not as '+kind});
+ const notMeasured='A physical_measurement library source must be a photo_measure record, measurements/dimensions/<name>.json as photo_measure writes it';
+ await assert.rejects(importAs('synthetic-notes','physical_measurement',await write('notes.txt','SYNTHETIC pitch 2.54 mm read off a ruler; not real hardware')),{message:notMeasured});
+ const {uncertaintyMm,...partial}=syntheticMeasurementRecord('synthetic-partial',2.54),partialFile=await write('partial.json',partial);
+ await assert.rejects(importAs('synthetic-partial','physical_measurement',partialFile),{message:notMeasured+': uncertaintyMm must be a positive number of millimetres'});
+ await assert.rejects(importAs('synthetic-partial-cad','manufacturer_cad',partialFile),/^Error: These bytes are a photo_measure record/);
+ assert.equal((await importAs('synthetic-pitch','physical_measurement',record)).kind,'physical_measurement');
+ // A refused import adds nothing.
+ const index=JSON.parse(await readFile(path.join(roots.libraryRoot,'sources','index.json'),'utf8'));
+ assert.deepEqual(index.sources.map(s=>s.id),['synthetic-header-drawing','synthetic-pitch']);
+});
+await test('source_fetch follows at most five redirects, checking HTTPS on every hop, and refuses the sixth',async({job})=>{
+ // No test opens a connection: the global fetch is replaced while this test runs, and the tool gets a stand-in.
+ const realFetch=globalThis.fetch;
+ globalThis.fetch=async()=>{throw Error('SYNTHETIC: no test opens a connection');};
+ try{
+  const requested=[];
+  const redirects=count=>async url=>{requested.push(String(url));if(requested.length<=count)return new Response(null,{status:302,headers:{location:'https://example.invalid/hop-'+requested.length+'.pdf'}});return new Response('%PDF SYNTHETIC drawing fetched for software tests; not real hardware',{status:200});};
+  const input={job,kind:'manufacturer_drawing',url:'https://example.invalid/drawing.pdf',locator:'SYNTHETIC sheet 1'};
+  const receipt=await executeTool('source_fetch',{...input,id:'fetched'},{fetch:redirects(5)});
+  assert.deepEqual([receipt.file,receipt.url,requested],['references/fetched.pdf','https://example.invalid/drawing.pdf',['https://example.invalid/drawing.pdf',...[1,2,3,4,5].map(n=>'https://example.invalid/hop-'+n+'.pdf')]]);
+  requested.length=0;
+  await assert.rejects(executeTool('source_fetch',{...input,id:'too-far'},{fetch:redirects(6)}),{message:'url https://example.invalid/drawing.pdf redirects too often or without a Location; give the final HTTPS URL'});
+  assert.equal(requested.length,6);
+  await assert.rejects(executeTool('source_fetch',{...input,id:'downgraded'},{fetch:async()=>new Response(null,{status:301,headers:{location:'http://example.invalid/drawing.pdf'}})}),{message:'url https://example.invalid/drawing.pdf redirected to http://example.invalid/drawing.pdf, which is not HTTPS'});
+  // The existing refusals keep their messages.
+  await assert.rejects(executeTool('source_fetch',{...input,id:'plain',url:'http://example.invalid/drawing.pdf'},{fetch:redirects(0)}),{message:'Fetch requires HTTPS'});
+  await assert.rejects(executeTool('source_fetch',{...input,id:'missing'},{fetch:async()=>new Response('SYNTHETIC not found',{status:404})}),{message:'Download HTTP 404'});
+  assert.deepEqual(JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8')).sources.map(s=>s.id),['cad','fetched']);
+ }finally{
+  globalThis.fetch=realFetch;
+ }
+});
+await test('A refused placement_measure or photo_measure leaves no measurements directory',async({job})=>{
+ await writeFile(path.join(job,'manual.txt'),'SYNTHETIC board drawing for software tests');
+ await executeTool('source_attach',{job,id:'manual',kind:'manufacturer_manual',file:'manual.txt',locator:'SYNTHETIC board drawing'});
+ await registerFixturePhoto(job);
+ const observerAsAuthor={author:FIXTURE_OBSERVER.observer,session:'synthetic-measure-1'};
+ await assert.rejects(executeTool('placement_measure',{job,interfaceId:'JHDR1',registrationId:'top-board',cornersPx:[[45,27],[55,27],[55,53],[45,53]],...observerAsAuthor}),/The author shares id synthetic-observer with the observer stamp/);
+ await assert.rejects(executeTool('photo_measure',{job,registrationId:'top-board',aPx:[45,27],bPx:[45,53],name:'jhdr1-housing-length',note:'SYNTHETIC JHDR1 housing length',...observerAsAuthor}),/The author shares id synthetic-observer with the observer stamp/);
+ await assert.rejects(access(path.join(job,'measurements')),{code:'ENOENT'});
 });
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

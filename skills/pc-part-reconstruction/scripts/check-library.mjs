@@ -14,7 +14,7 @@ import {parseRef, canonicalJson, componentDigest, componentSources, validatePara
 import {FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, LANDMARK_COMPONENTS, EVIDENCE_COMPONENTS, createLibrary, writeComponent} from './test-library-fixture.mjs';
 import {THREE} from '../../../library/kernel/geometry.mjs';
 import {renderGolden, effectiveVerdict, releaseComponent, deprecateComponent, libraryImpact, recordComponentVerdict, JUDGMENTS} from './library.mjs';
-import {approveComponent, releaseFixtures, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
+import {approveComponent, releaseFixtures, syntheticMeasurementRecord, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
 import {imageInfo} from './image-info.mjs';
 import {statedKeying as sharedStatedKeying} from '../../../generators/shared/keying.mjs';
 import {loadRubric, rubricBrief} from './rubric.mjs';
@@ -805,7 +805,9 @@ await test('The shape tier of a 2.0.0 component is the lowest tier of its dimens
   const {libraryRoot, storeRoot} = roots;
   const addSource = async (id, kind, title) => {
     const file = path.join(path.dirname(libraryRoot), id + '.json');
-    await writeFile(file, JSON.stringify({SYNTHETIC: title + ', for software tests; not real hardware'}) + '\n');
+    // A physical_measurement source is a photo_measure record; this one measures the 2.54 mm pitch.
+    const bytes = kind === 'physical_measurement' ? syntheticMeasurementRecord('synthetic-pitch', 2.54) : {SYNTHETIC: title + ', for software tests; not real hardware'};
+    await writeFile(file, JSON.stringify(bytes) + '\n');
     await importLibrarySource(roots, {id, kind, title, locator: 'distanceMm', license: 'redistributable', path: file});
   };
   await addSource('synthetic-pitch-measurement', 'physical_measurement', 'SYNTHETIC pitch measured on a registered photo');
@@ -940,5 +942,51 @@ await test('The review rubric loads with unique item IDs and gives each brief, a
   await renderGolden(roots, 'pin-header@1.0.0');
   assert.equal((await review('contactLayout', undefined, 'pin-header@1.0.0')).verdict.rubric, undefined);
   await assert.rejects(review('contactLayout', {}, 'pin-header@1.0.0'), {message: 'Answer rubric item R-LAYOUT-1: Count the contacts per row and per column in the drawing and in the golden renders, including every missing contact. Give both counts.'});
+});
+
+await test('From 2.0.0 a dimension citing a physical_measurement source releases only within the photo_measure record\'s distance and uncertainty', async () => {
+  const roots = resolveRoots(await createLibrary());
+  const {libraryRoot, storeRoot} = roots;
+  const addRecord = async (id, record) => {
+    const file = path.join(path.dirname(libraryRoot), id + '.json');
+    await writeFile(file, JSON.stringify(record) + '\n');
+    await importLibrarySource(roots, {id, kind: 'physical_measurement', title: 'SYNTHETIC pitch measured on a registered photo', locator: 'distanceMm', license: 'redistributable', path: file});
+  };
+  await addRecord('synthetic-pitch-far', syntheticMeasurementRecord('synthetic-pitch-far', 2.6, 0.05));
+  await addRecord('synthetic-pitch-near', syntheticMeasurementRecord('synthetic-pitch-near', 2.56, 0.05));
+  // An entry of kind physical_measurement whose bytes are not a photo_measure record, as an import before this rule allowed.
+  const notes = Buffer.from('SYNTHETIC pitch notes, for software tests; not real hardware');
+  await openStore(storeRoot).put(notes);
+  const indexFile = path.join(libraryRoot, 'sources', 'index.json'), index = JSON.parse(await readFile(indexFile, 'utf8'));
+  index.sources.push({id: 'synthetic-pitch-notes', kind: 'physical_measurement', title: 'SYNTHETIC pitch notes', locator: 'SYNTHETIC', license: 'redistributable', sha256: hash(notes), bytes: notes.length});
+  await writeFile(indexFile, JSON.stringify(index, null, 2) + '\n');
+  const ref = 'ruled-header@2.0.0', definition = structuredClone(EVIDENCE_COMPONENTS[ref]);
+  definition.component.shapeTier = 'T1';
+  const release = async source => {
+    definition.component.dimensions.pitch.sourceId = source;
+    await writeComponent(libraryRoot, ref, definition);
+    await renderGolden({libraryRoot}, ref);
+    await approveComponent(libraryRoot, ref);
+    return releaseComponent({libraryRoot, storeRoot}, ref);
+  };
+  let result = await release('lib:synthetic-pitch-far');
+  assert.deepEqual(result.issues, ['dimension pitch is 2.54 mm, outside lib:synthetic-pitch-far, which measures 2.6 ± 0.05 mm']);
+  result = await release('lib:synthetic-pitch-notes');
+  assert.deepEqual(result.issues, ['dimension pitch cites lib:synthetic-pitch-notes, a physical_measurement that is not a photo_measure record']);
+  result = await release('lib:synthetic-pitch-near');
+  assert.equal(result.released, true, (result.issues ?? []).join('; '));
+});
+
+await test('A golden combination whose landmarks are malformed or throw counts as keyed for the review rubric', async () => {
+  const roots = await createLibrary();
+  const ref = 'ruled-header@2.0.0', definition = structuredClone(EVIDENCE_COMPONENTS[ref]);
+  const reviewer = {reviewer: 'synthetic-reviewer', session: 'synthetic-session-keyed'};
+  const polarization = () => recordComponentVerdict(roots, {component: ref, judgment: 'polarization', status: 'pass', reason: 'SYNTHETIC polarization compared with the drawing', ...reviewer});
+  const keyed = {message: 'Answer rubric item R-POLAR-1: Where is each key, gap or ramp in the drawing, and where in the golden renders?'};
+  for (const body of ["  return [{id: 'notch', kind: 'notch', localMm: [0, 0], view: 'top'}];", "  throw Error('SYNTHETIC landmark failure');"]) {
+    await writeComponent(roots.libraryRoot, ref, {...definition, mating: definition.mating + '\nexport function landmarks() {\n' + body + '\n}\n'});
+    await renderGolden(roots, ref);
+    await assert.rejects(polarization(), keyed);
+  }
 });
 console.log(passed + ' store and library tests passed; all components and sources are synthetic.');

@@ -16,7 +16,7 @@ import {TIERS, isTier, tierIndex} from './tiers.mjs';
 import {readGeometry, contactCentres} from './glb-reader.mjs';
 import {DEFAULT_TOLERANCE_MM, contactCell, contactSegments, contactTotal, measureContactGrid, measureOutline} from './measured-checks.mjs';
 import {checkRawMeasurement} from './measurements.mjs';
-import {DIMENSION_SOURCE_TIERS, derivedShapeTier, evidenceRulesApply, reconstructionIssues} from './policies.mjs';
+import {DIMENSION_SOURCE_TIERS, derivedShapeTier, evidenceRulesApply, photoMeasureRecord, reconstructionIssues} from './policies.mjs';
 import {loadRubric, rubricIssues} from './rubric.mjs';
 
 // glb-export.mjs loads three.js. It is imported on first use, so importing this module (and, through it,
@@ -802,13 +802,15 @@ function housingFeatureIssues(features, status, combos) {
 }
 
 // Whether a component is keyed for the review rubric: a golden combination states a keying or has landmarks.
-// A combination whose landmarks are malformed or throw counts as keyed (the component cannot be verified as symmetric).
+// A combination whose landmarks are malformed or throw counts as keyed (the component cannot be verified as symmetric),
+// whether componentLandmarks reports them as issues or expected() throws.
 function componentKeyed(loaded) {
   return paramCombos(loaded.component).some(params => {
     try {
       const keying = statedKeying(loaded.component, loaded.mating.expected(structuredClone(params)));
       if (keying !== null && keying !== 'none') return true;
-      return componentLandmarks(loaded, params).landmarks.length > 0;
+      const found = componentLandmarks(loaded, params);
+      return found.landmarks.length > 0 || found.issues.length > 0;
     } catch {
       return true;
     }
@@ -915,6 +917,23 @@ export function dimensionSourceIssues(component, entries) {
   return tier === component.shapeTier ? [] : ['shapeTier ' + component.shapeTier + ' differs from ' + tier + ', the lowest tier its dimension sources give; state shapeTier ' + tier];
 }
 
+// Under the evidence rules a dimension citing a physical_measurement source is the distance of that photo_measure
+// record: its valueMm lies within the record's distanceMm ± uncertaintyMm. entries: the resolved library sources.
+export async function measuredDimensionIssues(component, entries, storeRoot) {
+  const issues = [], store = openStore(storeRoot);
+  for (const [name, d] of Object.entries(component.dimensions ?? {})) {
+    const entry = entries.get(d?.sourceId);
+    if (entry?.kind !== 'physical_measurement') continue;
+    const {record, issues: malformed} = photoMeasureRecord(await store.get(entry.sha256));
+    if (!record || malformed.length) {
+      issues.push('dimension ' + name + ' cites ' + d.sourceId + ', a physical_measurement that is not a photo_measure record');
+      continue;
+    }
+    if (Math.abs(d.valueMm - record.distanceMm) > record.uncertaintyMm + 1e-9) issues.push('dimension ' + name + ' is ' + d.valueMm + ' mm, outside ' + d.sourceId + ', which measures ' + record.distanceMm + ' ± ' + record.uncertaintyMm + ' mm');
+  }
+  return issues;
+}
+
 // Run the five component gates and, when all pass, write release.json and mark the version released.
 export async function releaseComponent({libraryRoot, storeRoot}, ref) {
   const loaded = await editableComponent(libraryRoot, ref);
@@ -935,6 +954,7 @@ export async function releaseComponent({libraryRoot, storeRoot}, ref) {
   const sourceIssues = [...sources.issues];
   if (evidence) {
     sourceIssues.push(...dimensionSourceIssues(loaded.component, sources.entries));
+    sourceIssues.push(...await measuredDimensionIssues(loaded.component, sources.entries, storeRoot));
   } else {
     // §2.1 and §2.2 also apply to M1 (non-evidence-rules) releases: a reconstruction source is refused, and a source
     // whose kind gives a tier must not be stated above that tier in the dimension.

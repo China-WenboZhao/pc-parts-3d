@@ -2,7 +2,7 @@
 // Agent-driven workflow coordinator. It verifies artifacts/evidence; it does not call an AI service.
 import {readFile,writeFile,mkdir,stat} from 'node:fs/promises';
 import {confined,hash,json,save,isMain} from './job-files.mjs';
-import {openFindings,findingsGate,snapshot,readLedger,updateWorkflow,isStoreReceipt} from './evidence-ledger.mjs';
+import {findings,openFindings,findingsGate,snapshot,readLedger,updateWorkflow,isStoreReceipt} from './evidence-ledger.mjs';
 import path from 'node:path';
 import {validateAsset} from './asset-contract.mjs';
 import {parseGlb,contactEvidence} from './model-evidence.mjs';
@@ -10,9 +10,9 @@ import {fidelityGates} from './fidelity-gates.mjs';
 import {imageInfo} from './image-info.mjs';
 import {resolveRoots} from './roots.mjs';
 import {openStore} from './store.mjs';
-import {licenseIssue,restrictiveLicense,receiptLicense,librarySourceEntries,MAX_SOURCE_BYTES,SOURCE_ID,assertNewSource} from './sources.mjs';
+import {licenseIssue,restrictiveLicense,receiptLicense,librarySourceEntries,MAX_SOURCE_BYTES,SOURCE_ID,assertNewSource,fetchFollowingHttps} from './sources.mjs';
 import {tieredConfigurationIssues,tieredInit,libraryReceiptIds,tieredReviewGate,tieredAppearanceGate,blocksRelease,tieredGates,tieredUnbuilt} from './tiered-gates.mjs';
-import {escapesGate} from './escapes.mjs';
+import {escapesGate,escapeState} from './escapes.mjs';
 const kinds=new Set(['motherboard','memory','gpu','fan','cooler','psu','case','cable']);
 function configurationIssues(state) {
  const issues=[];
@@ -115,7 +115,23 @@ export async function audit(root,state,roots=resolveRoots()){
  const nextGate=gates.find(g=>g.status!=='pass');
  return {ready,status:ready?'ready':integrityGate?'needs_review':loopExhausted?'needs_review':missingPrecision?'needs_evidence':'needs_work',target:state.target,gates,modelSha256:glbHash,assetSha256:asset.sha,modelRevisions:attempts,maxModelRevisions:state.maxModelRevisions,...(tiering?{tiers:tiering.tiers}:{}),next:integrityGate?integrityGate.action:loopExhausted?'Revision budget reached: request review or new evidence; do not keep regenerating':nextGate?.action??'Package verified artifacts',independentWork:missingPrecision?['Build or improve provisional visual geometry with estimated labels','Extract supported knowledge facts','Resolve connector genders, counts and pinout tables without inventing dimensions']:[]};
 }
-// Re-hash the current inputs against release.json. A release describes only the bytes it recorded.
+// The ledger entries after a release that block it (spec §8: an open escape blocks release): each escape recorded
+// after the release head that is still open, and each observation defect recorded after it that still blocks, as
+// the findings gate counts it. When the head is not in the ledger, every entry counts as later.
+async function laterBlockers(root,state,roots,entries,head){
+ const released=entries.find(e=>e.entryHash===head)?.sequence??0,later=entries.filter(e=>e.sequence>released),problems=[];
+ const open=new Set(escapeState(entries).open.map(e=>e.id));
+ for(const e of later)if(e.type==='escape'&&e.payload?.action==='record'&&open.has(e.payload.id))problems.push('Escape '+e.payload.id+' was recorded after the release and is open; an open escape blocks release');
+ const observed=new Set(later.filter(e=>e.type==='observation').map(e=>e.payload?.id));
+ if(!observed.size)return problems;
+ let memory;
+ try{memory=await findings(root,state,roots);}catch(e){return [...problems,'The findings recorded after the release cannot be read: '+e.message];}
+ const blocks=state.target==='tiered'?blocksRelease:()=>true;
+ for(const i of memory.items)if(observed.has(i.id)&&i.verdict==='defect'&&i.blocking&&blocks(i))problems.push('Finding '+i.id+' was recorded after the release and is an open blocking defect');
+ return problems;
+}
+// Re-hash the current inputs against release.json. A release describes only the bytes it recorded, and stops being
+// current once an open escape or an open blocking defect is recorded after it.
 export async function releaseStatus(root,state,roots=resolveRoots()){
  let receipt;
  try{receipt=await json(await confined(root,'release.json'));}
@@ -127,6 +143,7 @@ export async function releaseStatus(root,state,roots=resolveRoots()){
  let entries=[];
  try{entries=await readLedger(root);}catch(e){problems.push(e.message);}
  if(receipt.evidenceLedgerHead&&!entries.some(e=>e.entryHash===receipt.evidenceLedgerHead))problems.push('Evidence ledger no longer contains the release head');
+ problems.push(...await laterBlockers(root,state,roots,entries,receipt.evidenceLedgerHead));
  for(const r of state.sources??[]){if(isStoreReceipt(r)){try{await openStore(roots.storeRoot).get(r.sha256);}catch(e){problems.push('Source '+r.id+' store object '+r.sha256+' is missing or corrupt: '+e.message);}}}
  return {present:true,current:problems.length===0,releasedAt:receipt.releasedAt,qualityTarget:receipt.qualityTarget,changedFiles,problems};
 }
@@ -136,7 +153,8 @@ function assertNewRevision(state,modelSha256){
  if(!modelSha256)throw Error('No model to record');
  if(state.revisions.some(r=>r.modelSha256===modelSha256))throw Error('Same model hash is not a new revision');
 }
-export async function runWorkflow(command,jobArg,opts={},roots=resolveRoots()){
+// fetchImpl replaces the global fetch of the fetch command for tests; the CLI always uses the network.
+export async function runWorkflow(command,jobArg,opts={},roots=resolveRoots(),{fetchImpl=fetch}={}){
  if(!command||!jobArg)throw Error('Command and job path required');
  const root=path.resolve(jobArg),statePath=path.join(root,'workflow.json');
  if(command==='init'){
@@ -157,7 +175,7 @@ export async function runWorkflow(command,jobArg,opts={},roots=resolveRoots()){
   const licenseProblem=licenseIssue(opts.license);
   if(licenseProblem)throw Error(licenseProblem);
   let file,bytes,url=opts.url??null;
-  if(command==='fetch'){const u=new URL(url);if(u.protocol!=='https:')throw Error('Fetch requires HTTPS');const response=await fetch(u,{signal:AbortSignal.timeout(45000)});if(!response.ok)throw Error('Download HTTP '+response.status);const chunks=[];let total=0;for await(const chunk of response.body){total+=chunk.length;if(total>MAX_SOURCE_BYTES)throw Error('Source exceeds 100 MiB limit');chunks.push(chunk);}bytes=Buffer.concat(chunks);if(!bytes.length)throw Error('Empty source');await mkdir(path.join(root,'references'),{recursive:true});let ext=path.extname(u.pathname);if(!/^\.[a-z0-9]{1,7}$/i.test(ext))ext=bytes.subarray(0,4).toString()==='%PDF'?'.pdf':bytes.subarray(0,4).toString('hex')==='89504e47'?'.png':'.bin';if(ext.toLowerCase()==='.pdf'&&bytes.subarray(0,4).toString()!=='%PDF')throw Error('PDF URL returned non-PDF bytes');if(opts.kind==='manufacturer_photo'&&!(bytes.subarray(0,4).toString('hex')==='89504e47'||bytes.subarray(0,2).toString('hex')==='ffd8'||bytes.subarray(8,12).toString()==='WEBP'))throw Error('Photo source did not return PNG/JPEG/WebP bytes');file='references/'+opts.id+ext;}
+  if(command==='fetch'){const u=new URL(url);if(u.protocol!=='https:')throw Error('Fetch requires HTTPS');const response=await fetchFollowingHttps(u,url,fetchImpl);if(!response.ok)throw Error('Download HTTP '+response.status);const chunks=[];let total=0;for await(const chunk of response.body){total+=chunk.length;if(total>MAX_SOURCE_BYTES)throw Error('Source exceeds 100 MiB limit');chunks.push(chunk);}bytes=Buffer.concat(chunks);if(!bytes.length)throw Error('Empty source');await mkdir(path.join(root,'references'),{recursive:true});let ext=path.extname(u.pathname);if(!/^\.[a-z0-9]{1,7}$/i.test(ext))ext=bytes.subarray(0,4).toString()==='%PDF'?'.pdf':bytes.subarray(0,4).toString('hex')==='89504e47'?'.png':'.bin';if(ext.toLowerCase()==='.pdf'&&bytes.subarray(0,4).toString()!=='%PDF')throw Error('PDF URL returned non-PDF bytes');if(opts.kind==='manufacturer_photo'&&!(bytes.subarray(0,4).toString('hex')==='89504e47'||bytes.subarray(0,2).toString('hex')==='ffd8'||bytes.subarray(8,12).toString()==='WEBP'))throw Error('Photo source did not return PNG/JPEG/WebP bytes');file='references/'+opts.id+ext;}
   else{file=opts.file;bytes=await readFile(await confined(root,file));}
   const receipt={id:opts.id,kind:opts.kind,file,url,locator:opts.locator,view:opts.view??null,sha256:hash(bytes),bytes:bytes.length,retrievedAt:new Date().toISOString(),...(opts.license?{license:opts.license}:{})};
   // The download or read ran unlocked; re-check the ID against the on-disk state before saving the receipt.

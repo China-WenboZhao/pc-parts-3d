@@ -125,7 +125,7 @@ const libraryTools = {
   library_source_import: (input, roots, context) => importLibrarySource({...roots, fetchImpl: context.fetch}, input)
 };
 // context.roots replaces the repository's library, store, jobs and generators directories, and context.fetch the
-// global fetch for library_source_import's URL imports. Only in-process callers (tests and the demo script) pass
+// global fetch for source_fetch and library_source_import's URL imports. Only in-process callers (tests and the demo script) pass
 // them; the CLI always uses the repository directories and the network.
 export async function executeTool(name,input,context={}){
  const tool=toolDefinitions.find(t=>t.name===name);if(!tool)throw Error('Unknown tool: '+name);validateInput(tool,input);
@@ -134,7 +134,7 @@ export async function executeTool(name,input,context={}){
  const {job:jobArg,...args}=input,root=path.resolve(jobArg);
  if(name==='part_init')return runWorkflow('init',root,args,roots);
  const state=await json(await confined(root,'workflow.json'));
- if(name==='source_fetch')return runWorkflow('fetch',root,args);
+ if(name==='source_fetch')return runWorkflow('fetch',root,args,roots,{fetchImpl:context.fetch});
  if(name==='source_attach')return runWorkflow('attach-source',root,args);
  if(name==='source_import')return importJobSource(root,args,roots);
  if(name==='photo_crop')return photoCrop(root,args,roots);
