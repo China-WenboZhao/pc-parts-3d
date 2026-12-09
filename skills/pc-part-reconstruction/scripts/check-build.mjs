@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {validateAsset} from './asset-contract.mjs';
 import {contactEvidence} from './model-evidence.mjs';
 import {readGeometry, bounds} from './glb-reader.mjs';
-import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, releaseFixtures, createBuildJob, rewriteGlb, writeComponent, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
+import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, releaseFixtures, createBuildJob, rewriteGlb, writeComponent, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
 import {validatePart} from '../../../generators/shared/part.mjs';
 import {placementQuaternion} from '../../../generators/shared/assemble.mjs';
 import {generate, generator} from '../../../generators/motherboard/generate.mjs';
@@ -643,6 +643,43 @@ await test('A sources index entry changed after part_build fails the references 
   assert.match(gateOf(report, 'references').issues.join('; '), /Library source lib:synthetic-header-drawing changed after part_build; run part_build/);
   assert.match(gateOf(report, 'library').issues.join('; '), /Library source lib:synthetic-header-drawing changed since release; release a new component version/);
   assert.equal(report.ready, false);
+});
+
+await test('Segmented, keyed and unmodelled connectors get matching contracts, and segmented contacts are measured', async () => {
+  const roots = resolveRoots(await createLibrary());
+  for (const [ref, definition] of Object.entries(SEGMENTED_COMPONENTS)) await writeComponent(roots.libraryRoot, ref, structuredClone(definition));
+  const part = syntheticPart();
+  const evidence = structuredClone(part.instances[0].evidence);
+  part.instances.push(
+    {id: 'SLOT1', component: 'edge-slot@1.0.0', params: {population: 'full'}, placement: {positionMm: [30, 0, 60], rotationDeg: 90, side: 'top'}, evidence},
+    {id: 'SLOT2', component: 'edge-slot@1.0.0', params: {population: 'unknown'}, placement: {positionMm: [50, 0, 60], rotationDeg: 0, side: 'top'}, evidence},
+    {id: 'SOCK1', component: 'bare-socket@1.0.0', params: {}, placement: {positionMm: [80, 0, 60], rotationDeg: 0, side: 'top'}, evidence}
+  );
+  const job = await builtJob(roots, {part});
+  const asset = JSON.parse(await readFile(path.join(job, 'asset.json'), 'utf8'));
+  assert.deepEqual(validateAsset(asset).errors, []);
+  const contract = id => asset.interfaces.find(i => i.id === id);
+  const slot = contract('SLOT1');
+  assert.equal(slot.contacts.positions.value, 14);
+  assert.deepEqual(slot.contacts.layout, {
+    rows: null, columns: null, numbering: 'segmented', missingPositions: [], status: 'verified', sourceIds: ['manual'],
+    segments: [[1, 3], [4, 4], [8, 3], [11, 4]].map(([firstPosition, columns]) => ({firstPosition, rows: 1, columns, numbering: 'row_major'}))
+  });
+  assert.deepEqual(slot.contacts.pin1.localMm, [0, 2, -1]);
+  assert.equal(slot.polarization.code, 'synthetic-key-gap');
+  // Unmodelled contacts are unknown, never zero; the gender stays as the component states it.
+  const unknown = {status: 'unknown', sourceIds: []};
+  for (const id of ['SLOT2', 'SOCK1']) {
+    const {contacts} = contract(id);
+    assert.deepEqual([contacts.positions, contacts.populated, contacts.pin1, contacts.modeledCount], [{value: null, ...unknown}, {value: null, ...unknown}, unknown, 0], id);
+    assert.deepEqual(contacts.layout, {rows: null, columns: null, missingPositions: [], numbering: null, ...unknown}, id);
+    assert.deepEqual(contacts.pinout, {...unknown, pins: []}, id);
+  }
+  assert.deepEqual(contract('SLOT2').contacts.gender, {value: 'spring_contact', status: 'verified', sourceIds: ['manual']});
+  assert.deepEqual(contract('SOCK1').contacts.gender, {value: 'unknown', ...unknown});
+  assert.deepEqual([contract('SLOT2').polarization.code, contract('SOCK1').polarization.code], ['synthetic-key-gap', 'none']);
+  const result = await gatesOf(job, roots);
+  assert.equal(result.gates.find(g => g.id === 'measured').status, 'pass', issuesOf(result, 'measured'));
 });
 
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

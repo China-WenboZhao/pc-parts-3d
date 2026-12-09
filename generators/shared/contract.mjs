@@ -27,6 +27,16 @@ function pinoutOf({instance, resolved, expected}, status, sourceIds) {
   return {status, sourceIds: pinSources, pins: pins.map(p => ({position: p.pos, function: p.function, direction: p.direction, sourceIds: pinSources}))};
 }
 
+// The contact layout as the contract states it. A segmented layout has no single row and column count.
+const layoutTotal = expected => (Array.isArray(expected.segments) ? expected.segments.reduce((total, s) => total + s.rows * s.cols, 0) : expected.rows * expected.cols);
+const firstCell = expected => (Array.isArray(expected.segments) ? expected.segments[0].pin1Mm : expected.pin1Mm);
+function layoutOf(expected, status, sourceIds) {
+  if (!Array.isArray(expected.segments)) return {rows: expected.rows, columns: expected.cols, missingPositions: expected.missing, numbering: expected.numbering, status, sourceIds};
+  const segments = expected.segments.map(s => ({firstPosition: s.firstPosition, rows: s.rows, columns: s.cols, numbering: s.numbering}));
+  return {rows: null, columns: null, segments, missingPositions: expected.missing, numbering: 'segmented', status, sourceIds};
+}
+const unknown = () => ({status: 'unknown', sourceIds: []});
+
 function interfaceContract(placed) {
   const {instance, resolved, expected, worldFrame} = placed;
   const component = resolved.component;
@@ -38,8 +48,11 @@ function interfaceContract(placed) {
   const geometry = geometryState(component.shapeTier, instance.evidence.position.tier);
   const withLib = [...identitySources, ...libIds];
   const geometrySources = geometry === 'nominal' ? [...positionSources, ...libIds] : positionSources;
-  const total = expected.rows * expected.cols;
   const counted = value => ({value, status: identity, sourceIds: withLib});
+  // A connector with no populated contacts is unmodelled: its counts, layout, pin 1 and pinout are unknown,
+  // because zero would be a false claim. Only contactless mounts declare zero contacts.
+  const unmodeled = !mount && expected.populated === 0;
+  const keying = expected.keying !== undefined ? expected.keying : component.keying;
   return {
     id: instance.id,
     nodeName: 'interface:' + instance.id,
@@ -50,15 +63,15 @@ function interfaceContract(placed) {
     identityStatus: identity,
     sourceIds: identitySources,
     contacts: {
-      gender: mount ? {value: 'unknown', status: 'unknown', sourceIds: []} : counted(component.gender),
-      positions: counted(total),
-      populated: counted(expected.populated),
-      layout: {rows: expected.rows, columns: expected.cols, missingPositions: expected.missing, numbering: expected.numbering, status: identity, sourceIds: withLib},
+      gender: mount || component.gender === 'unknown' ? {value: 'unknown', ...unknown()} : counted(component.gender),
+      positions: unmodeled ? {value: null, ...unknown()} : counted(layoutTotal(expected)),
+      populated: unmodeled ? {value: null, ...unknown()} : counted(expected.populated),
+      layout: unmodeled ? {rows: null, columns: null, missingPositions: [], numbering: null, ...unknown()} : layoutOf(expected, identity, withLib),
       modeledCount: expected.populated,
-      pin1: mount ? {status: 'unknown', sourceIds: []} : {localMm: expected.pin1Mm, status: identity, sourceIds: withLib},
-      pinout: mount ? {status: 'unknown', sourceIds: [], pins: []} : pinoutOf(placed, identity, withLib)
+      pin1: mount || unmodeled ? unknown() : {localMm: firstCell(expected), status: identity, sourceIds: withLib},
+      pinout: mount || unmodeled ? {...unknown(), pins: []} : pinoutOf(placed, identity, withLib)
     },
-    polarization: mount ? {code: null, status: 'unknown', sourceIds: []} : {code: component.keying ?? 'none', status: identity, sourceIds: withLib},
+    polarization: mount ? {code: null, ...unknown()} : {code: keying ?? 'none', status: identity, sourceIds: withLib},
     electrical: {},
     geometry: {
       status: geometry, complete: false, sourceIds: geometrySources, omittedFeatures: [],

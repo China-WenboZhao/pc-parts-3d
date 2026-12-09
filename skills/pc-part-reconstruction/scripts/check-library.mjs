@@ -10,7 +10,7 @@ import {hash} from './job-files.mjs';
 import {openStore} from './store.mjs';
 import {repoRoot, resolveRoots} from './roots.mjs';
 import {parseRef, canonicalJson, componentDigest, componentSources, validateParams, paramCombos, validateComponent, scanMatingSource, validateExpected, loadComponent, resolveComponent, goldenTest, MAX_PARAM_COMBOS, releaseRecordIssues} from './library.mjs';
-import {FIXTURE_COMPONENTS, createLibrary, writeComponent} from './test-library-fixture.mjs';
+import {FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, createLibrary, writeComponent} from './test-library-fixture.mjs';
 import {THREE} from '../../../library/kernel/geometry.mjs';
 import {renderGolden, effectiveVerdict, releaseComponent, deprecateComponent, libraryImpact} from './library.mjs';
 import {approveComponent, releaseFixtures, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
@@ -490,6 +490,49 @@ await test('A released version is trusted through its release record, even when 
   await mkdir(copy, {recursive: true});
   for (const file of ['component.json', 'mating.mjs', 'release.json']) await writeFile(path.join(copy, file), await readFile(path.join(dir, file)));
   assert.match((await resolveComponent({libraryRoot}, 'fan-header@1.0.1')).issues.join('; '), /component\.json id\/version must match its directory fan-header@1\.0\.1/);
+});
+
+await test('expected() may give segments, and broken segment chains, mixed forms and bad keying are refused', async () => {
+  const {expected} = await import('data:text/javascript,' + encodeURIComponent(SEGMENTED_COMPONENTS['edge-slot@1.0.0'].mating.replace(/^import .*$/m, 'const box=()=>{},material=()=>{},mesh=()=>{},group=()=>{};')));
+  const good = expected({population: 'full'});
+  assert.deepEqual(validateExpected(good, 'x'), []);
+  assert.deepEqual(validateExpected(expected({population: 'unknown'}), 'x'), []);
+  const issues = edit => {
+    const copy = structuredClone(good);
+    edit(copy);
+    return validateExpected(copy, 'x').join('; ');
+  };
+  assert.match(issues(e => (e.segments[1].firstPosition = 5)), /segment 2 must start at position 4/);
+  assert.match(issues(e => (e.rows = 1)), /segments replace rows, cols, numbering, pitchMm and pin1Mm; use one form/);
+  assert.match(issues(e => (e.segments = [])), /segments must be a non-empty array/);
+  assert.match(issues(e => (e.segments[2].colStepMm = [1, 0])), /segment 3 needs pin1Mm, colStepMm and rowStepMm as \[x, y, z\]/);
+  assert.match(issues(e => (e.positions[4].mm[0] += 0.5)), /position 5 is not at its segment grid cell/);
+  assert.match(issues(e => (e.keying = '')), /keying must be a non-empty string or null/);
+  assert.match(issues(e => {
+    e.positions.pop();
+    e.populated = 13;
+  }), /populated plus missing must equal the 14 layout positions/);
+});
+
+await test('A segmented slot passes the golden test; only contacts.modeled false lets a connector leave gender unknown', async () => {
+  const {libraryRoot} = await createLibrary();
+  for (const [ref, definition] of Object.entries(SEGMENTED_COMPONENTS)) await writeComponent(libraryRoot, ref, structuredClone(definition));
+  const slot = await golden(libraryRoot, 'edge-slot@1.0.0');
+  assert.equal(slot.status, 'pass', slot.issues.join('; '));
+  assert.equal(slot.combos.length, 2);
+  const bare = await golden(libraryRoot, 'bare-socket@1.0.0');
+  assert.equal(bare.status, 'pass', bare.issues.join('; '));
+  const where = {id: 'edge-slot', version: '1.0.0'};
+  const component = () => structuredClone(SEGMENTED_COMPONENTS['edge-slot@1.0.0'].component);
+  assert.match(validateComponent({...component(), gender: 'unknown'}, where).join('; '), /Contact gender must be known unless contacts\.modeled is false/);
+  assert.deepEqual(validateComponent({...component(), gender: 'unknown', contacts: {modeled: false}}, where), []);
+  assert.match(validateComponent({...component(), contacts: {modeled: 'no'}}, where).join('; '), /contacts\.modeled must be true or false/);
+  // contacts.modeled false must hold for every combination, and an unmodelled combination declares no layout.
+  await writeComponent(libraryRoot, 'edge-slot@1.0.0', {...structuredClone(SEGMENTED_COMPONENTS['edge-slot@1.0.0']), component: {...component(), contacts: {modeled: false}}});
+  assert.match((await golden(libraryRoot, 'edge-slot@1.0.0')).issues.join('; '), /"population":"full"\}: contacts\.modeled is false, so expected\(\) must have no contacts/);
+  const mating = SEGMENTED_COMPONENTS['edge-slot@1.0.0'].mating.replace("positions: [], populated: 0, rows: 0, cols: 0, missing: []", "positions: [], populated: 0, rows: 1, cols: 2, missing: [1, 2]");
+  await writeComponent(libraryRoot, 'edge-slot@1.0.0', {component: component(), mating});
+  assert.match((await golden(libraryRoot, 'edge-slot@1.0.0')).issues.join('; '), /"population":"unknown"\}: a connector without modelled contacts must declare no layout/);
 });
 
 console.log(passed + ' store and library tests passed; all components and sources are synthetic.');

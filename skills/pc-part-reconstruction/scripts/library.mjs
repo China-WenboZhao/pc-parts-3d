@@ -12,7 +12,7 @@ import {interfaceViews} from './render.mjs';
 import {genders, roles} from './asset-contract.mjs';
 import {TIERS, isTier, tierIndex} from './tiers.mjs';
 import {readGeometry, contactCentres} from './glb-reader.mjs';
-import {DEFAULT_TOLERANCE_MM, gridCell, measureContactGrid, measureOutline} from './measured-checks.mjs';
+import {DEFAULT_TOLERANCE_MM, contactCell, contactTotal, measureContactGrid, measureOutline} from './measured-checks.mjs';
 
 // glb-export.mjs loads three.js. It is imported on first use, so importing this module (and, through it,
 // workflow.mjs and agent-tools.mjs) never loads three.js for jobs that do not build or release components.
@@ -107,8 +107,12 @@ export function validateComponent(component, where) {
   if (typeof component.family !== 'string' || !component.family) issues.push('family is required');
   if (!roles.has(component.matingRole) || component.matingRole === 'unknown') issues.push('matingRole must be a known role other than unknown');
   const mount = component.matingRole === 'mount';
+  // contacts.modeled false: a connector whose contacts are not modelled yet. Its gender may stay unknown.
+  const modeled = component.contacts?.modeled;
+  if (modeled !== undefined && typeof modeled !== 'boolean') issues.push('contacts.modeled must be true or false');
   if (!genders.has(component.gender)) issues.push('gender must be one of ' + [...genders].join(', '));
-  else if (mount !== (component.gender === 'unknown')) issues.push(mount ? 'Contactless mounts use gender unknown' : 'Contact gender must be known');
+  else if (mount && component.gender !== 'unknown') issues.push('Contactless mounts use gender unknown');
+  else if (!mount && component.gender === 'unknown' && modeled !== false) issues.push('Contact gender must be known unless contacts.modeled is false');
   if (typeof component.pinoutRequired !== 'boolean') issues.push('pinoutRequired must be true or false');
   for (const [name, spec] of Object.entries(component.params ?? {})) {
     const enumOk = Array.isArray(spec?.enum) && spec.enum.length > 0 && new Set(spec.enum).size === spec.enum.length;
@@ -153,30 +157,56 @@ export function scanMatingSource(text) {
   return issues;
 }
 
-// expected(params) must describe a consistent grid: every populated position at its cell, counts that add up.
+const SINGLE_GRID = ['rows', 'cols', 'numbering', 'pitchMm', 'pin1Mm'];
+
+// Segments of a segmented layout: each needs a size, a numbering and its steps, and each starts right after the
+// previous one, so positions are numbered continuously from 1.
+function segmentIssues(segments) {
+  if (!Array.isArray(segments) || !segments.length) return ['segments must be a non-empty array'];
+  const issues = [];
+  let next = 1;
+  segments.forEach((segment, index) => {
+    const where = 'segment ' + (index + 1);
+    if (!Number.isInteger(segment?.rows) || !Number.isInteger(segment?.cols) || segment.rows < 1 || segment.cols < 1) issues.push(where + ' needs integer rows and cols of at least 1');
+    if (!NUMBERINGS.includes(segment?.numbering)) issues.push(where + ' numbering must be one of ' + NUMBERINGS.join(', '));
+    if (!finite3(segment?.pin1Mm) || !finite3(segment?.colStepMm) || !finite3(segment?.rowStepMm)) issues.push(where + ' needs pin1Mm, colStepMm and rowStepMm as [x, y, z]');
+    if (segment?.firstPosition !== next) issues.push(where + ' must start at position ' + next);
+    next += (segment?.rows * segment?.cols) || 0;
+  });
+  return issues;
+}
+
+// expected(params) must describe a consistent layout: every populated position at its cell, counts that add up.
+// The layout is either one grid (rows, cols, numbering, pitchMm, pin1Mm) or a list of segments.
 export function validateExpected(expected, label) {
   const issues = [], fail = message => issues.push(label + ': ' + message);
   if (!expected || typeof expected !== 'object') return [label + ': expected() must return an object'];
-  const {positions, populated, rows, cols, missing, numbering, pitchMm, pin1Mm, outlineMm} = expected;
-  if (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 0 || cols < 0) fail('rows and cols must be non-negative integers');
-  if (!NUMBERINGS.includes(numbering)) fail('numbering must be one of ' + NUMBERINGS.join(', '));
-  if (!Number.isFinite(pitchMm?.row) || !Number.isFinite(pitchMm?.col) || pitchMm.row < 0 || pitchMm.col < 0) fail('pitchMm needs finite row and col');
+  const {positions, populated, rows, cols, missing, numbering, pitchMm, pin1Mm, outlineMm, segments, keying} = expected;
+  if (segments !== undefined) {
+    if (SINGLE_GRID.some(key => expected[key] !== undefined)) fail('segments replace rows, cols, numbering, pitchMm and pin1Mm; use one form');
+    segmentIssues(segments).forEach(fail);
+  } else {
+    if (!Number.isInteger(rows) || !Number.isInteger(cols) || rows < 0 || cols < 0) fail('rows and cols must be non-negative integers');
+    if (!NUMBERINGS.includes(numbering)) fail('numbering must be one of ' + NUMBERINGS.join(', '));
+    if (!Number.isFinite(pitchMm?.row) || !Number.isFinite(pitchMm?.col) || pitchMm.row < 0 || pitchMm.col < 0) fail('pitchMm needs finite row and col');
+  }
+  if (keying !== undefined && keying !== null && (typeof keying !== 'string' || !keying)) fail('keying must be a non-empty string or null');
   if (!Array.isArray(positions) || positions.some(p => !Number.isInteger(p?.position) || !finite3(p?.mm))) fail('positions must be [{position, mm: [x, y, z]}]');
   if (!Array.isArray(missing) || missing.some(p => !Number.isInteger(p)) || new Set(missing).size !== missing.length) fail('missing must be unique integers');
   if (!finite3(outlineMm?.min) || !finite3(outlineMm?.max) || outlineMm.min.some((v, a) => v > outlineMm.max[a])) fail('outlineMm needs min <= max');
   if (issues.length) return issues;
-  const total = rows * cols, numbers = positions.map(p => p.position);
+  const total = contactTotal(expected), numbers = positions.map(p => p.position);
   if (populated !== positions.length) fail('populated ' + populated + ' differs from ' + positions.length + ' positions');
   if (new Set(numbers).size !== numbers.length) fail('duplicate positions');
-  if (numbers.some(p => p < 1 || p > total || missing.includes(p))) fail('positions must be 1..rows*cols and not missing');
-  if (missing.some(p => p < 1 || p > total)) fail('missing positions must be 1..rows*cols');
-  if (positions.length + missing.length !== total) fail('populated plus missing must equal rows*cols');
+  if (numbers.some(p => p < 1 || p > total || missing.includes(p))) fail('positions must be 1..' + total + ' (every layout position) and not missing');
+  if (missing.some(p => p < 1 || p > total)) fail('missing positions must be 1..' + total);
+  if (positions.length + missing.length !== total) fail('populated plus missing must equal the ' + total + ' layout positions');
   if (positions.length) {
-    if (!finite3(pin1Mm)) fail('pin1Mm is required when contacts are populated');
+    if (segments === undefined && !finite3(pin1Mm)) fail('pin1Mm is required when contacts are populated');
     else {
       for (const p of positions) {
-        const cell = gridCell(expected, p.position);
-        if (Math.hypot(cell[0] - p.mm[0], cell[1] - p.mm[1], cell[2] - p.mm[2]) > 1e-6) fail('position ' + p.position + ' is not at its ' + numbering + ' grid cell');
+        const cell = contactCell(expected, p.position);
+        if (Math.hypot(cell[0] - p.mm[0], cell[1] - p.mm[1], cell[2] - p.mm[2]) > 1e-6) fail('position ' + p.position + ' is not at its ' + (segments === undefined ? numbering : 'segment') + ' grid cell');
       }
     }
   }
@@ -311,6 +341,9 @@ export async function goldenTest(loaded) {
       issues.push(...shape);
       continue;
     }
+    // A connector with no populated contacts is unmodelled: its contract says unknown, so it declares no layout.
+    if (component.matingRole !== 'mount' && expected.populated === 0 && contactTotal(expected) !== 0) issues.push(label + ': a connector without modelled contacts must declare no layout (rows and cols 0, no segments)');
+    if (component.contacts?.modeled === false && expected.populated !== 0) issues.push(label + ': contacts.modeled is false, so expected() must have no contacts');
     const positions = expected.positions.map(p => p.position).sort((a, b) => a - b);
     if (canonicalJson([...built.contacts].sort((a, b) => a - b)) !== canonicalJson(positions)) issues.push(label + ': build() contacts differ from expected() positions');
     const tagged = [];

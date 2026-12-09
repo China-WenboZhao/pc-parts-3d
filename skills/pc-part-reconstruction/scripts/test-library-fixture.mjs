@@ -99,6 +99,72 @@ export function build() {
   }
 };
 
+// SYNTHETIC layouts beyond one grid. edge-slot is a two-sided edge-card slot with a key gap: four segments,
+// positions 1-7 on the -Z side and 8-14 on the +Z side, numbered continuously. Its 'unknown' population leaves
+// the contacts unmodelled. bare-socket is a receptacle whose contacts are not modelled at all.
+const slotPrefix = `import {box, material, mesh, group} from '../../../kernel/geometry.mjs';
+// SYNTHETIC test component: an invented 1 mm edge-card slot, not a real connector.
+const contactMaterial = material('synthetic-contact', [0.85, 0.65, 0.2], 1, 0.35);
+const housingMaterial = material('synthetic-housing', [0.05, 0.05, 0.06], 0, 0.8);
+const OUTLINE = {min: [-1, 0, -2], max: [8.5, 4, 2]};
+const housing = () => mesh('housing', box([9.5, 1, 4], [3.75, 0.5, 0]), housingMaterial);
+const FRAME = {positionMm: [0, 0, 0], quaternion: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2]};
+`;
+
+export const SEGMENTED_COMPONENTS = {
+  'edge-slot@1.0.0': {
+    component: {
+      id: 'edge-slot', version: '1.0.0', status: 'candidate', family: 'synthetic-edge-slot', matingRole: 'edge_card_receptacle', gender: 'spring_contact', pinoutRequired: false,
+      params: {population: {enum: ['full', 'unknown']}},
+      keying: null,
+      frame: {origin: 'slot centre line at the first contact', insertionAxis: [0, 1, 0]},
+      supplierParts: [], mates: [], shapeTier: 'T1'
+    },
+    mating: slotPrefix + `
+const SEGMENTS = [
+  {firstPosition: 1, rows: 1, cols: 3, numbering: 'row_major', pin1Mm: [0, 2, -1], colStepMm: [1, 0, 0], rowStepMm: [0, 0, 0]},
+  {firstPosition: 4, rows: 1, cols: 4, numbering: 'row_major', pin1Mm: [4.5, 2, -1], colStepMm: [1, 0, 0], rowStepMm: [0, 0, 0]},
+  {firstPosition: 8, rows: 1, cols: 3, numbering: 'row_major', pin1Mm: [0, 2, 1], colStepMm: [1, 0, 0], rowStepMm: [0, 0, 0]},
+  {firstPosition: 11, rows: 1, cols: 4, numbering: 'row_major', pin1Mm: [4.5, 2, 1], colStepMm: [1, 0, 0], rowStepMm: [0, 0, 0]}
+];
+
+export function expected({population}) {
+  if (population === 'unknown') {
+    return {positions: [], populated: 0, rows: 0, cols: 0, missing: [], numbering: 'row_major', pitchMm: {row: 0, col: 0}, pin1Mm: null, keying: 'synthetic-key-gap', outlineMm: OUTLINE};
+  }
+  const positions = [];
+  for (const s of SEGMENTS) for (let c = 0; c < s.cols; c++) positions.push({position: s.firstPosition + c, mm: [s.pin1Mm[0] + c, s.pin1Mm[1], s.pin1Mm[2]]});
+  return {positions, populated: positions.length, missing: [], segments: SEGMENTS, keying: 'synthetic-key-gap', outlineMm: OUTLINE};
+}
+
+export function build(params) {
+  const e = expected(params);
+  const contacts = e.positions.map(p => mesh('contact' + p.position, box([0.4, 2, 0.3], p.mm), contactMaterial, {featureType: 'contact', contactPosition: p.position}));
+  const walls = [-1, 1].map(side => mesh('wall' + side, box([9.5, 3, 1], [3.75, 2.5, side * 1.5]), housingMaterial));
+  return {object3d: group('edge-slot', [housing(), ...walls, ...contacts]), contacts: e.positions.map(p => p.position), frame: FRAME, keepOut: []};
+}
+`
+  },
+  'bare-socket@1.0.0': {
+    component: {
+      id: 'bare-socket', version: '1.0.0', status: 'candidate', family: 'synthetic-bare-socket', matingRole: 'receptacle', gender: 'unknown', pinoutRequired: false,
+      contacts: {modeled: false},
+      keying: null,
+      frame: {origin: 'socket centre', insertionAxis: [0, 1, 0]},
+      supplierParts: [], mates: [], shapeTier: 'T1'
+    },
+    mating: slotPrefix + `
+export function expected() {
+  return {positions: [], populated: 0, rows: 0, cols: 0, missing: [], numbering: 'row_major', pitchMm: {row: 0, col: 0}, pin1Mm: null, outlineMm: {min: [-1, 0, -2], max: [8.5, 1, 2]}};
+}
+
+export function build() {
+  return {object3d: group('bare-socket', [housing()]), contacts: [], frame: FRAME, keepOut: []};
+}
+`
+  }
+};
+
 export async function writeComponent(libraryRoot, ref, {component, mating}) {
   const [id, version] = ref.split('@');
   const dir = path.join(libraryRoot, 'components', id, version);

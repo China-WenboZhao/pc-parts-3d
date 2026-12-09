@@ -21,16 +21,53 @@ export function gridCell(expected, position) {
   return [expected.pin1Mm[0] + col * expected.pitchMm.col, expected.pin1Mm[1], expected.pin1Mm[2] + row * expected.pitchMm.row];
 }
 
+// The contact layout as segments numbered continuously: segment k holds positions firstPosition ..
+// firstPosition + rows * cols - 1. Inside a segment, columns advance by colStepMm and rows by rowStepMm from the
+// segment's pin1Mm, in the segment's numbering. A key gap or a notch starts a new segment; a second side or a
+// half-pitch stagger is a step with more than one non-zero axis. The single-grid form {rows, cols, numbering,
+// pitchMm, pin1Mm} is one segment with columns along +X and rows along +Z; an empty grid has no segments.
+export function contactSegments(expected) {
+  if (Array.isArray(expected.segments)) return expected.segments;
+  if (!expected.rows || !expected.cols) return [];
+  return [{
+    firstPosition: 1, rows: expected.rows, cols: expected.cols, numbering: expected.numbering, pin1Mm: expected.pin1Mm,
+    colStepMm: [expected.pitchMm.col, 0, 0], rowStepMm: [0, 0, expected.pitchMm.row]
+  }];
+}
+
+// Positions in the layout, populated or missing.
+export const contactTotal = expected => contactSegments(expected).reduce((total, s) => total + s.rows * s.cols, 0);
+
+// The segment that holds a position, and the position's number inside that segment (from 1).
+function locate(expected, position) {
+  for (const segment of contactSegments(expected)) {
+    const local = position - segment.firstPosition + 1;
+    if (local >= 1 && local <= segment.rows * segment.cols) return {segment, local};
+  }
+  return null;
+}
+
+// Cell centre of a position in the component frame, or null when no segment holds the position.
+export function contactCell(expected, position) {
+  const found = locate(expected, position);
+  if (!found) return null;
+  const {segment, local} = found;
+  const {row, col} = gridIndex(segment, local);
+  return [0, 1, 2].map(axis => segment.pin1Mm[axis] + col * segment.colStepMm[axis] + row * segment.rowStepMm[axis]);
+}
+
 const median = values => {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted.length ? sorted[Math.floor(sorted.length / 2)] : null;
 };
 
-// Pitch measured from centres of grid-adjacent contacts.
-function measuredPitch(byPosition, expected) {
+// Pitch measured from centres of grid-adjacent contacts within one segment.
+function measuredPitch(byPosition, segment) {
   const cells = new Map();
   for (const [position, centre] of byPosition) {
-    const {row, col} = gridIndex(expected, position);
+    const local = position - segment.firstPosition + 1;
+    if (local < 1 || local > segment.rows * segment.cols) continue;
+    const {row, col} = gridIndex(segment, local);
     cells.set(row + ',' + col, centre);
   }
   const along = (dr, dc) => {
@@ -46,7 +83,7 @@ function measuredPitch(byPosition, expected) {
 }
 
 // centres: [{position, center: [x,y,z] mm}] in the frame named by expectedToFrame (identity: component frame).
-// Checks count, numbering, each contact against its grid cell, pin 1, uniqueness and pitch.
+// Checks count, numbering, each contact against its cell, pin 1, uniqueness and the pitch of every segment.
 export function measureContactGrid({centres, expected, toleranceMm, expectedToFrame = IDENTITY}) {
   const issues = [];
   const populated = new Set(expected.positions.map(p => p.position));
@@ -65,8 +102,13 @@ export function measureContactGrid({centres, expected, toleranceMm, expectedToFr
       issues.push('Contact ' + c.position + ' has no vertices');
       continue;
     }
+    const cell = contactCell(expected, c.position);
+    if (!cell) {
+      issues.push('Contact position ' + c.position + ' is outside every layout segment');
+      continue;
+    }
     byPosition.set(c.position, c.center);
-    const error = distance(c.center, transformPoint(expectedToFrame, gridCell(expected, c.position)));
+    const error = distance(c.center, transformPoint(expectedToFrame, cell));
     if (error > toleranceMm) issues.push('Contact ' + c.position + ' is ' + error.toFixed(4) + ' mm from its grid cell (tolerance ' + toleranceMm + ' mm)');
   }
   for (const position of populated) if (!byPosition.has(position)) issues.push('No contact for populated position ' + position);
@@ -74,16 +116,22 @@ export function measureContactGrid({centres, expected, toleranceMm, expectedToFr
   for (let i = 0; i < placed.length; i++) for (let j = i + 1; j < placed.length; j++) {
     if (distance(placed[i][1], placed[j][1]) <= toleranceMm) issues.push('Contacts ' + placed[i][0] + ' and ' + placed[j][0] + ' occupy the same place');
   }
-  if (populated.has(1) && byPosition.has(1) && distance(byPosition.get(1), transformPoint(expectedToFrame, expected.pin1Mm)) > toleranceMm) {
+  if (populated.has(1) && byPosition.has(1) && distance(byPosition.get(1), transformPoint(expectedToFrame, contactCell(expected, 1))) > toleranceMm) {
     issues.push('Pin 1 is not at its expected location');
   }
-  const pitchMm = measuredPitch(byPosition, expected);
-  for (const axis of ['row', 'col']) {
-    if (pitchMm[axis] !== null && Math.abs(pitchMm[axis] - expected.pitchMm[axis]) > toleranceMm) {
-      issues.push('Measured ' + axis + ' pitch ' + pitchMm[axis].toFixed(4) + ' mm, expected ' + expected.pitchMm[axis] + ' mm');
+  const segmented = Array.isArray(expected.segments);
+  const segments = contactSegments(expected).map((segment, index) => {
+    const pitchMm = measuredPitch(byPosition, segment);
+    const declared = {row: Math.hypot(...segment.rowStepMm), col: Math.hypot(...segment.colStepMm)};
+    for (const axis of ['row', 'col']) {
+      if (pitchMm[axis] !== null && Math.abs(pitchMm[axis] - declared[axis]) > toleranceMm) {
+        const what = segmented ? 'Segment ' + (index + 1) + ' measured ' : 'Measured ';
+        issues.push(what + axis + ' pitch ' + pitchMm[axis].toFixed(4) + ' mm, expected ' + Number(declared[axis].toFixed(4)) + ' mm');
+      }
     }
-  }
-  return {status: issues.length ? 'fail' : 'pass', issues, count: centres.length, pitchMm};
+    return {firstPosition: segment.firstPosition, pitchMm};
+  });
+  return {status: issues.length ? 'fail' : 'pass', issues, count: centres.length, pitchMm: segments[0]?.pitchMm ?? {row: null, col: null}, segments};
 }
 
 // Bounds of the exported vertices against the declared outline.

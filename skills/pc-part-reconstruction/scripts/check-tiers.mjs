@@ -1,7 +1,7 @@
 // Tier rule and measured-check tests. Every contract, grid and finding here is synthetic.
 import assert from 'node:assert/strict';
 import {TIERS, RELEASE_FLOOR, REQUIRED_CHECKS, instanceTier, interfaceTier, partTiers, requiredTiersIssues, effectiveRequiredTiers} from './tiers.mjs';
-import {gridIndex, gridCell, measureContactGrid, measureOutline} from './measured-checks.mjs';
+import {gridIndex, gridCell, contactSegments, contactCell, contactTotal, measureContactGrid, measureOutline} from './measured-checks.mjs';
 import {fromTRS, quatFromAxisAngle, transformPoint} from './transform.mjs';
 
 let passed = 0;
@@ -159,6 +159,52 @@ await test('Outline bounds are compared with the declared outline', async () => 
   // SYNTHETIC: 200,000 points, more than a spread call can pass as arguments.
   const dense = Array.from({length: 200000}, (_, i) => [-1.27 + (i % 2) * 12.7, (i % 3) * 3, -1.27 + (i % 2) * 5.08]);
   assert.equal(measureOutline({points: dense, expected: grid, toleranceMm: 0.01}).status, 'pass');
+});
+
+// A SYNTHETIC two-sided edge slot with a key gap: four segments numbered 1..14 on an invented 1 mm pitch.
+const slot = {
+  missing: [], outlineMm: {min: [-1, 0, -2], max: [8.5, 4, 2]},
+  segments: [
+    {firstPosition: 1, rows: 1, cols: 3, numbering: 'row_major', pin1Mm: [0, 2, -1], colStepMm: [1, 0, 0], rowStepMm: [0, 0, 0]},
+    {firstPosition: 4, rows: 1, cols: 4, numbering: 'row_major', pin1Mm: [4.5, 2, -1], colStepMm: [1, 0, 0], rowStepMm: [0, 0, 0]},
+    {firstPosition: 8, rows: 1, cols: 3, numbering: 'row_major', pin1Mm: [0, 2, 1], colStepMm: [1, 0, 0], rowStepMm: [0, 0, 0]},
+    {firstPosition: 11, rows: 1, cols: 4, numbering: 'row_major', pin1Mm: [4.5, 2, 1], colStepMm: [1, 0, 0], rowStepMm: [0, 0, 0]}
+  ]
+};
+slot.positions = Array.from({length: 14}, (_, i) => ({position: i + 1}));
+slot.populated = 14;
+const slotCentres = () => slot.positions.map(p => ({position: p.position, center: contactCell(slot, p.position)}));
+
+await test('Segmented layouts number positions continuously, each segment on its own steps', async () => {
+  assert.equal(contactTotal(slot), 14);
+  assert.deepEqual(contactCell(slot, 3), [2, 2, -1]);
+  assert.deepEqual(contactCell(slot, 4), [4.5, 2, -1]);
+  assert.deepEqual(contactCell(slot, 11), [4.5, 2, 1]);
+  assert.equal(contactCell(slot, 15), null);
+  // The single-grid form is one segment: columns along +X, rows along +Z.
+  assert.deepEqual(contactSegments(grid), [{firstPosition: 1, rows: 2, cols: 5, numbering: 'column_major', pin1Mm: [0, 3, 0], colStepMm: [2.54, 0, 0], rowStepMm: [0, 0, 2.54]}]);
+  for (let p = 1; p <= 10; p++) assert.deepEqual(contactCell(grid, p), gridCell(grid, p));
+  assert.deepEqual(contactSegments({rows: 0, cols: 0, numbering: 'row_major', pitchMm: {row: 0, col: 0}, pin1Mm: null}), []);
+  // A half-pitch stagger onto a second side is a row step with two non-zero axes.
+  const staggered = {segments: [{firstPosition: 1, rows: 2, cols: 3, numbering: 'column_major', pin1Mm: [0, 0, 0], colStepMm: [1, 0, 0], rowStepMm: [0.5, -0.8, 0]}]};
+  assert.equal(contactTotal(staggered), 6);
+  assert.deepEqual(contactCell(staggered, 2), [0.5, -0.8, 0]);
+  assert.deepEqual(contactCell(staggered, 3), [1, 0, 0]);
+});
+
+await test('A segmented layout is measured per segment, and a wrong segment pitch names its segment', async () => {
+  const check = centres => measureContactGrid({centres, expected: slot, toleranceMm: 0.01});
+  const result = check(slotCentres());
+  assert.equal(result.status, 'pass', result.issues.join('; '));
+  assert.equal(result.segments.length, 4);
+  assert.ok(Math.abs(result.segments[1].pitchMm.col - 1) < 1e-9);
+  assert.equal(result.segments[0].pitchMm.row, null);
+  // Stretch segment 2 (positions 4-7) by 2% along X from its first contact.
+  const stretched = slotCentres().map(c => (c.position >= 4 && c.position <= 7 ? {...c, center: [4.5 + (c.center[0] - 4.5) * 1.02, c.center[1], c.center[2]]} : c));
+  assert.match(check(stretched).issues.join('; '), /Segment 2 measured col pitch 1\.0200 mm, expected 1 mm/);
+  // A contact placed as if the key gap were not there.
+  const closed = slotCentres().map(c => (c.position === 4 ? {...c, center: [3, 2, -1]} : c));
+  assert.match(check(closed).issues.join('; '), /Contact 4 is 1\.5000 mm from its grid cell/);
 });
 
 console.log(passed + ' tier and measured-check tests passed; all fixtures are synthetic.');
