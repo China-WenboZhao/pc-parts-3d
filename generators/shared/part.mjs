@@ -1,6 +1,6 @@
 // part.json structure shared by every generator. Parameter values are checked against each component's
 // declared params by part_build (library.mjs validateParams) before the generator runs.
-import {APPEARANCE_TARGETS, homography} from './appearance.mjs';
+import {APPEARANCE_TARGETS, homography, checkPointOrientation} from './appearance.mjs';
 
 export const SIDES = ['top', 'bottom'];
 const TIERS = ['T0', 'T1', 'T2', 'T3'];
@@ -33,10 +33,26 @@ function appearanceIssues(appearance, sources) {
       issues.push(where + ': registration needs four imagePx and four boardMm points');
       continue;
     }
+    let H;
     try {
-      homography(boardMm, imagePx);
+      H = homography(boardMm, imagePx);
     } catch (e) {
       issues.push(where + ': ' + e.message);
+      continue;
+    }
+    // Check for crossed or mirrored point orders: orientation must match in board and image spaces.
+    try {
+      checkPointOrientation(boardMm, imagePx);
+    } catch (e) {
+      issues.push(where + ': ' + e.message);
+      continue;
+    }
+    // Guard against projections that fold the board: w must be positive at every registration point.
+    for (const [x, z] of boardMm) {
+      if (H[6] * x + H[7] * z + H[8] <= 0) {
+        issues.push(where + ': registration flips the board');
+        break;
+      }
     }
   }
   return issues;

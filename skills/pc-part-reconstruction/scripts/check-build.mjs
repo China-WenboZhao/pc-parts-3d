@@ -735,6 +735,21 @@ await test('part_build embeds the photo from its receipt, a job file or a store 
   await writeFile(path.join(job, 'part.json'), JSON.stringify(part, null, 2) + '\n');
   await writeFile(path.join(job, 'references', 'synthetic-front.png'), syntheticPng(32, 32, 'SYNTHETIC changed front'));
   await assert.rejects(runBuild(job, 'SYNTHETIC changed photo'), /Appearance source front is unreadable: Source front bytes changed since its receipt/);
+  // Fix 3: a view image with zero dimensions is refused before generation
+  await writeFile(path.join(job, 'references', 'synthetic-front.png'), syntheticPng(32, 32, 'front'));
+  const zeroPng = syntheticPng(0, 32, 'SYNTHETIC zero-width photo');
+  const zeroFile = path.join(await mkdtemp(path.join(tmpdir(), 'pc-zero-ph-')), 'zero.png');
+  await writeFile(zeroFile, zeroPng);
+  await executeTool('source_import', {job, id: 'zero-src', kind: 'manufacturer_photo', path: zeroFile, locator: 'SYNTHETIC zero-width photo'}, {roots: released});
+  const zeroPart = structuredClone(part);
+  zeroPart.appearance.views[0].source = 'zero-src';
+  await writeFile(path.join(job, 'part.json'), JSON.stringify(zeroPart, null, 2) + '\n');
+  await assert.rejects(runBuild(job, 'SYNTHETIC zero-width'), /View source zero-src has invalid image dimensions/);
+  // Fix 4: a view pointing at a non-photo receipt gets the kind error, not the bytes error
+  const manualPart = structuredClone(part);
+  manualPart.appearance.views[0].source = 'manual';
+  await writeFile(path.join(job, 'part.json'), JSON.stringify(manualPart, null, 2) + '\n');
+  await assert.rejects(runBuild(job, 'SYNTHETIC manual as photo'), /must be a manufacturer_photo receipt/);
 });
 
 await test('Generator 0.2.0 textures the board top from the registered photo and pins the photo in the manifest', async () => {
@@ -761,6 +776,14 @@ await test('Generator 0.2.0 textures the board top from the registered photo and
   assert.deepEqual(manifest.generator, {id: 'motherboard', version: '0.2.0'});
   assert.deepEqual(manifest.sources.map(s => s.id), ['manual', 'front', 'rear', 'side']);
   assert.equal(readGlb((await build())['model.glb']).gltf.images, undefined);
+  // A perspective (keystone) registration is refused: the top image edge is much narrower than the bottom
+  const keystoneApp = structuredClone(syntheticAppearance());
+  keystoneApp.views[0].registration.imagePx = [[14, 4], [18, 4], [30, 28], [2, 28]];
+  const keystonePart = {...syntheticPart(), appearance: keystoneApp};
+  await assert.rejects(
+    generate({part: keystonePart, partSha256: 'f'.repeat(64), sources: SYNTHETIC_RECEIPTS, components, images: syntheticImages('front')}),
+    /Appearance view top-photo needs perspective/
+  );
 });
 
 await test('Appearance views need a photo receipt, one view per target, four spread point pairs and a method', async () => {
@@ -778,6 +801,8 @@ await test('Appearance views need a photo receipt, one view per target, four spr
   assert.match(issues(v => (v[0].registration.boardMm[1] = [60, 50])), /registration target points must not have three on one line/);
   assert.match(issues(v => delete v[0].method), /method must say how the registration points were measured/);
   assert.match(validatePart({...syntheticPart(), appearance: {}}, {kind: 'motherboard', sources: SYNTHETIC_RECEIPTS, components}).join('; '), /appearance\.views must be a list/);
+  assert.match(issues(v => { v[0].registration.imagePx = [[2, 4], [30, 4], [2, 28], [30, 28]]; }), /registration points are crossed or mirrored/);
+  assert.match(issues(v => { v[0].registration.imagePx = [[30, 4], [2, 4], [2, 28], [30, 28]]; }), /registration points are crossed or mirrored/);
 });
 
 await test('embedImages adds one image, texture and sampler per distinct image, and refuses materials it cannot texture', async () => {

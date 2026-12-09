@@ -27,7 +27,7 @@ export async function generate({part, partSha256, sources, components, images = 
   const view = (part.appearance?.views ?? []).find(v => v.target === 'top');
   const image = view ? images.get(view.source) : null;
   if (view && !image) throw Error('Appearance view ' + view.id + ' needs the image bytes of source ' + view.source);
-  const body = boardBody({width, depth, thickness, sideMaterial: solderMask, top: view ? {material: topPhoto, uv: viewUv(view.registration, image)} : null});
+  const body = boardBody({width, depth, thickness, sideMaterial: solderMask, top: view ? {material: topPhoto, uv: viewUv(view.registration, image), viewId: view.id, image} : null});
   const {layer, instances} = assembleInstances({part, components});
   const glb = await exportGlb(group(assetId(part), [body, layer]));
   const files = {

@@ -72,6 +72,8 @@ export async function resolveBuild(root, state, roots) {
   for (const view of Array.isArray(part?.appearance?.views) ? part.appearance.views : []) {
     const receipt = sources.find(s => s.id === view?.source);
     if (!receipt || images.has(receipt.id)) continue;
+    // Fix 4: skip non-photo receipts here; validatePart will report the kind mismatch.
+    if (receipt.kind !== 'manufacturer_photo') continue;
     let bytes;
     try {
       bytes = await receiptBytes(root, receipt, roots);
@@ -80,6 +82,8 @@ export async function resolveBuild(root, state, roots) {
     }
     const info = imageInfo(bytes);
     if (!info) throw Error('Appearance source ' + receipt.id + ' is not a PNG or JPEG image');
+    // Fix 3: refuse zero or non-positive image dimensions before they reach viewUv and cause NaN UVs.
+    if (!(info.width > 0) || !(info.height > 0)) throw Error('View source ' + receipt.id + ' has invalid image dimensions');
     images.set(receipt.id, {bytes, mimeType: 'image/' + info.format, width: info.width, height: info.height});
   }
   return {generator, part, partSha256: hash(partBytes), sources, components, libraryIssues, images};

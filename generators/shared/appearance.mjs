@@ -60,3 +60,40 @@ export function viewUv(registration, image) {
     return [px / image.width, py / image.height];
   };
 }
+
+// Check that board and image point lists are in the same orientation (not crossed or mirrored).
+// For each of the four triangles formed by leaving one point out, the signed area must have the same sign
+// in boardMm as in imagePx. A correct, non-mirrored registration always satisfies this.
+export function checkPointOrientation(boardMm, imagePx) {
+  for (const [i, j, k] of [[1, 2, 3], [0, 2, 3], [0, 1, 3], [0, 1, 2]]) {
+    if (Math.sign(area2(boardMm[i], boardMm[j], boardMm[k])) !== Math.sign(area2(imagePx[i], imagePx[j], imagePx[k]))) {
+      throw Error('registration points are crossed or mirrored; list them in the same order on the board and in the image');
+    }
+  }
+}
+
+// Maximum UV interpolation error in image pixels over all triangles in the top cap. GPU interpolates UVs
+// linearly inside each triangle; a perspective homography (h6 or h7 ≠ 0) would render incorrectly.
+// positions and uvs are flat typed arrays from Three.js geometry attributes (after extrude and rotateX);
+// board (x, z) is at positions[i*3] and positions[i*3+2]. start and count are vertex positions for
+// non-indexed geometry (indices null) or positions in the index buffer otherwise.
+export function interpolationError(positions, uvs, indices, start, count, uvFn, image) {
+  let maxError = 0;
+  for (let t = start; t < start + count; t += 3) {
+    const i0 = indices ? indices[t] : t, i1 = indices ? indices[t + 1] : t + 1, i2 = indices ? indices[t + 2] : t + 2;
+    const x0 = positions[i0 * 3], z0 = positions[i0 * 3 + 2];
+    const x1 = positions[i1 * 3], z1 = positions[i1 * 3 + 2];
+    const x2 = positions[i2 * 3], z2 = positions[i2 * 3 + 2];
+    const u0 = uvs[i0 * 2], v0 = uvs[i0 * 2 + 1];
+    const u1 = uvs[i1 * 2], v1 = uvs[i1 * 2 + 1];
+    const u2 = uvs[i2 * 2], v2 = uvs[i2 * 2 + 1];
+    for (const [b0, b1, b2] of [[1 / 3, 1 / 3, 1 / 3], [1 / 2, 1 / 2, 0], [0, 1 / 2, 1 / 2], [1 / 2, 0, 1 / 2]]) {
+      const px = b0 * x0 + b1 * x1 + b2 * x2, pz = b0 * z0 + b1 * z1 + b2 * z2;
+      const pu = b0 * u0 + b1 * u1 + b2 * u2, pv = b0 * v0 + b1 * v1 + b2 * v2;
+      const [tu, tv] = uvFn(px, pz);
+      const du = (pu - tu) * image.width, dv = (pv - tv) * image.height;
+      maxError = Math.max(maxError, Math.sqrt(du * du + dv * dv));
+    }
+  }
+  return maxError;
+}
