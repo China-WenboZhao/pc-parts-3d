@@ -2,6 +2,7 @@
 // Board frame: millimetres, +Y is the board normal on the top side, the top surface is y = 0.
 import {THREE, group} from '../../library/kernel/geometry.mjs';
 import {createHash} from 'node:crypto';
+import {citedSourceIds} from './part.mjs';
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -61,16 +62,7 @@ export const jsonBytes = value => Buffer.from(JSON.stringify(value, null, 2) + '
 
 // build-manifest.json: generator, part hash, pinned components, cited source hashes and every output hash.
 export function buildManifest({generator, partSha256, part, sources, components, files}) {
-  const cited = new Set();
-  const collect = value => {
-    if (Array.isArray(value)) value.forEach(collect);
-    else if (value && typeof value === 'object') for (const [key, child] of Object.entries(value)) {
-      if (key === 'sources' && Array.isArray(child)) child.forEach(id => cited.add(id));
-      else collect(child);
-    }
-  };
-  collect(part);
-  for (const view of part.appearance?.views ?? []) cited.add(view.source);
+  const cited = citedSourceIds(part);
   return {
     schemaVersion: '1.0',
     generator,

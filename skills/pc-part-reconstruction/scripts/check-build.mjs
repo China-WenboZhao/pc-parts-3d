@@ -13,6 +13,8 @@ import {validatePart} from '../../../generators/shared/part.mjs';
 import {placementQuaternion} from '../../../generators/shared/assemble.mjs';
 import {generate, generator} from '../../../generators/motherboard/generate.mjs';
 import {homography, projectPoint, viewUv} from '../../../generators/shared/appearance.mjs';
+import {boardBody} from '../../../generators/shared/body.mjs';
+import {roundedRect, circle} from '../../../library/kernel/profile.mjs';
 import {embedImages} from '../../../generators/shared/glb-images.mjs';
 import {exportGlb} from '../../../generators/shared/glb-export.mjs';
 import {material, box, mesh, group} from '../../../library/kernel/geometry.mjs';
@@ -74,7 +76,7 @@ await test('The motherboard generator writes five files, with identical bytes on
   assert.deepEqual(Object.keys(first), ['model.glb', 'asset.json', 'inventory.json', 'model.json', 'build-manifest.json']);
   const again = await build();
   for (const name of Object.keys(first)) assert.deepEqual(again[name], first[name], name + ' differs between runs');
-  assert.deepEqual(generator, {id: 'motherboard', version: '0.2.0'});
+  assert.deepEqual(generator, {id: 'motherboard', version: '0.3.0'});
 });
 
 await test('The generated contract validates and every interface has its tagged contacts', async () => {
@@ -136,7 +138,7 @@ await test('Instances sit at their placement, and bottom-side parts face down', 
 await test('The build manifest pins the generator, part, components, cited sources and every output', async () => {
   const files = await build();
   const {['build-manifest.json']: manifest, ['model.json']: model, ['inventory.json']: inventory} = parsed(files);
-  assert.deepEqual(manifest.generator, {id: 'motherboard', version: '0.2.0'});
+  assert.deepEqual(manifest.generator, {id: 'motherboard', version: '0.3.0'});
   assert.deepEqual(manifest.part, {file: 'part.json', sha256: 'f'.repeat(64)});
   assert.deepEqual(manifest.components.map(c => c.ref), ['fan-header@1.0.0', 'mount-hole@1.0.0', 'pin-header@1.0.0']);
   assert.equal(manifest.components[0].componentSha256, components.get('fan-header@1.0.0').componentSha256);
@@ -683,7 +685,9 @@ await test('Segmented, keyed and unmodelled connectors get matching contracts, a
   }
   assert.deepEqual(contract('SLOT2').contacts.gender, {value: 'spring_contact', status: 'verified', sourceIds: ['manual']});
   assert.deepEqual(contract('SOCK1').contacts.gender, {value: 'unknown', ...unknown});
-  assert.deepEqual([contract('SLOT2').polarization.code, contract('SOCK1').polarization.code], ['synthetic-key-gap', 'none']);
+  // SLOT2 states its key gap. SOCK1 models no contacts and states no keying, so its polarization is unknown, not 'none'.
+  assert.equal(contract('SLOT2').polarization.code, 'synthetic-key-gap');
+  assert.deepEqual(contract('SOCK1').polarization, {code: null, ...unknown});
   const result = await gatesOf(job, roots);
   assert.equal(result.gates.find(g => g.id === 'measured').status, 'pass', issuesOf(result, 'measured'));
 });
@@ -752,7 +756,7 @@ await test('part_build embeds the photo from its receipt, a job file or a store 
   await assert.rejects(runBuild(job, 'SYNTHETIC manual as photo'), /must be a manufacturer_photo receipt/);
 });
 
-await test('Generator 0.2.0 textures the board top from the registered photo and pins the photo in the manifest', async () => {
+await test('The generator textures the board top from the registered photo and pins the photo in the manifest', async () => {
   const part = {...syntheticPart(), appearance: syntheticAppearance()};
   part.appearance.views[0].source = 'rear';
   await assert.rejects(build(part), /Appearance view top-photo needs the image bytes of source rear/);
@@ -773,7 +777,7 @@ await test('Generator 0.2.0 textures the board top from the registered photo and
     near(uvs[index], [(2 + (28 * x) / 120) / 32, (4 + (24 * z) / 100) / 32], 1e-6);
   }
   const {['build-manifest.json']: manifest} = parsed(files);
-  assert.deepEqual(manifest.generator, {id: 'motherboard', version: '0.2.0'});
+  assert.deepEqual(manifest.generator, {id: 'motherboard', version: '0.3.0'});
   assert.deepEqual(manifest.sources.map(s => s.id), ['manual', 'front', 'rear', 'side']);
   assert.equal(readGlb((await build())['model.glb']).gltf.images, undefined);
   // A perspective (keystone) registration is refused: the top image edge is much narrower than the bottom
@@ -947,6 +951,172 @@ await test('part_review starts a new review when the model changes, and refuses 
   await fan({feature: 'orientation'});
   const saved = JSON.parse(await readFile(path.join(job, 'review.json'), 'utf8'));
   assert.deepEqual(saved.sockets.map(s => s.interfaceId + ':' + Object.keys(s.features).join(',')), ['FAN1:position,orientation']);
+});
+
+// SYNTHETIC body parts for the 120 x 100 mm test board, and helpers for reading them back.
+const syntheticHoles = (sources = ['manual']) => ({instances: ['MH1', 'MH2'], diameterMm: 3.2, method: 'SYNTHETIC drill table', sources});
+const buildWith = (part, images = new Map()) => generate({part, partSha256: 'f'.repeat(64), sources: SYNTHETIC_RECEIPTS, components, images});
+const partIssues = part => validatePart(part, {kind: 'motherboard', sources: SYNTHETIC_RECEIPTS, components}).join('; ');
+const boundsMm = (geometry, name) => {
+  const box = bounds(geometry.vertices(geometry.byName.get(name)));
+  return [...box.min, ...box.max].map(v => v * 1000);
+};
+const shoelace = points => Math.abs(points.reduce((sum, [x, z], i) => sum + x * points[(i + 1) % points.length][1] - points[(i + 1) % points.length][0] * z, 0)) / 2;
+const triangleArea = ([a, b, c]) => {
+  const [ux, uz, vx, vz] = [b[0] - a[0], b[2] - a[2], c[0] - a[0], c[2] - a[2]].map(v => v * 1000);
+  return Math.abs(ux * vz - uz * vx) / 2;
+};
+
+await test('The board outline takes rounded corners and holes drilled at named instances, and refuses holes off the board', async () => {
+  const part = syntheticPart();
+  part.body.outlineMm.cornerRadiusMm = 3;
+  part.body.holes = syntheticHoles();
+  assert.equal(partIssues(part), '');
+  const geometry = readGeometry((await buildWith(part))['model.glb']);
+  near(boundsMm(geometry, 'body'), [0, -1.6, 0, 120, 0, 100], 1e-4);
+  // The top face is the rounded outline less two 32-sided holes of radius 1.6 mm, one at each instance's (x, z).
+  const body = geometry.byName.get('body');
+  const topFace = geometry.triangles(body).filter(t => t.vertices.every(v => Math.abs(v[1]) < 1e-9));
+  near([topFace.reduce((sum, t) => sum + triangleArea(t.vertices), 0)], [shoelace(roundedRect(60, 50, 120, 100, 3)) - 2 * shoelace(circle(0, 0, 1.6))], 0.01);
+  for (const [x, z] of [[5, 5], [115, 95]]) {
+    const distances = geometry.vertices(body).map(v => Math.hypot(v[0] * 1000 - x, v[2] * 1000 - z));
+    assert.ok(distances.every(d => d > 1.6 - 1e-4), 'a body vertex lies inside the hole at ' + x + ', ' + z);
+    assert.ok(distances.some(d => Math.abs(d - 1.6) < 1e-4), 'no hole wall at ' + x + ', ' + z);
+  }
+  const issues = edit => {
+    const edited = structuredClone(part);
+    edit(edited.body);
+    return partIssues(edited);
+  };
+  assert.match(issues(b => (b.outlineMm.cornerRadiusMm = 50)), /body\.outlineMm\.cornerRadiusMm must be at least 0 and less than half the width and the depth/);
+  assert.match(issues(b => (b.holes.instances = ['MH9'])), /body\.holes names unknown instance MH9/);
+  assert.match(issues(b => (b.holes.instances = ['MH1', 'MH1'])), /body\.holes\.instances must not repeat an instance/);
+  assert.match(issues(b => (b.holes.diameterMm = 12)), /body\.holes: the hole at MH1 runs off the board outline/);
+  assert.match(issues(b => (b.holes.diameterMm = 0)), /body\.holes\.diameterMm must be positive/);
+  assert.match(issues(b => delete b.holes.method), /body\.holes\.method must say how the holes were measured/);
+  assert.match(issues(b => (b.holes.sources = [])), /body\.holes\.sources needs at least one source receipt ID/);
+});
+
+const syntheticFeatures = () => [
+  {id: 'BLOCK1', outlineMm: [[70, 40], [90, 40], [90, 60], [70, 60]], baseMm: 0, heightMm: 4, material: 'epoxy', method: 'SYNTHETIC outline', sources: ['front']},
+  {id: 'SINK1', outlineMm: [[20, 60], [50, 60], [50, 90], [20, 90]], baseMm: 0, heightMm: 10, material: 'aluminum', method: 'SYNTHETIC outline', sources: ['front'],
+    fins: {pitchMm: 2, thicknessMm: 0.5, capMm: 3, coreScale: [0.9, 0.8], coreHeightMm: 9}}
+];
+const materialsOf = (gltf, name) => gltf.meshes[gltf.nodes.find(n => n.name === name).mesh].primitives.map(p => gltf.materials[p.material].name);
+const primitive = (gltf, name, index) => gltf.meshes[gltf.nodes.find(n => n.name === name).mesh].primitives[index];
+
+await test('Body features rise from the board with material sides, photo tops and optional fins', async () => {
+  const part = {...syntheticPart(), appearance: syntheticAppearance()};
+  part.body.features = syntheticFeatures();
+  assert.equal(partIssues(part), '');
+  const files = await buildWith(part, syntheticImages('front'));
+  const {gltf, bin} = readGlb(files['model.glb']);
+  const geometry = readGeometry(files['model.glb']);
+  near(boundsMm(geometry, 'feature:BLOCK1'), [70, 0, 40, 90, 4, 60], 1e-4);
+  near(boundsMm(geometry, 'feature:SINK1'), [20, 7, 60, 50, 10, 90], 1e-4);
+  // SINK1's core is its outline scaled by 0.9 and 0.8 about the vertex average (35, 75), 9 mm tall; fins sit at 2, 4 and 6 mm.
+  const fins = geometry.vertices(geometry.byName.get('feature:SINK1:fins')).map(v => v.map(c => c * 1000));
+  assert.deepEqual([...new Set(fins.map(v => Math.round(v[1] * 1000) / 1000))].sort((a, b) => a - b), [0, 2, 2.5, 4, 4.5, 6, 6.5, 9]);
+  const coreTop = bounds(fins.filter(v => Math.abs(v[1] - 9) < 1e-4));
+  near([...coreTop.min, ...coreTop.max], [21.5, 9, 63, 48.5, 9, 87], 1e-4);
+  assert.deepEqual(materialsOf(gltf, 'feature:BLOCK1'), ['package-encapsulant', 'feature-top-photo', 'package-encapsulant']);
+  assert.deepEqual(materialsOf(gltf, 'feature:SINK1:fins'), ['machined-aluminum']);
+  // The front photo is embedded once and shared by the board top and the feature tops, which take the same UVs.
+  assert.equal(gltf.images.length, 1);
+  for (const name of ['board-top-photo', 'feature-top-photo']) assert.deepEqual(gltf.materials.find(m => m.name === name).pbrMetallicRoughness.baseColorTexture, {index: 0});
+  const top = primitive(gltf, 'feature:BLOCK1', 1), positions = readAccessor(gltf, bin, top.attributes.POSITION), uvs = readAccessor(gltf, bin, top.attributes.TEXCOORD_0);
+  for (const index of readAccessor(gltf, bin, top.indices)) {
+    const [x, y, z] = positions[index].map(v => v * 1000);
+    near([y], [4], 1e-5);
+    near(uvs[index], [(2 + (28 * x) / 120) / 32, (4 + (24 * z) / 100) / 32], 1e-6);
+  }
+  assert.deepEqual(parsed(files)['model.json'].layers, {appearance: ['body', 'features'], interfaces: ['interfaces']});
+  // Without a photo a feature keeps its material on every face.
+  const plain = syntheticPart();
+  plain.body.features = syntheticFeatures();
+  assert.deepEqual(materialsOf(readGlb((await buildWith(plain))['model.glb']).gltf, 'feature:BLOCK1'), ['package-encapsulant']);
+  const issues = edit => {
+    const edited = structuredClone(part);
+    edit(edited.body.features);
+    return partIssues(edited);
+  };
+  assert.match(issues(f => (f[0].material = 'chrome')), /body\.features\[0\] BLOCK1: material must be one of aluminum, can, epoxy, nickel/);
+  assert.match(issues(f => (f[1].id = 'BLOCK1')), /body\.features\[1\] BLOCK1: duplicate feature id/);
+  assert.match(issues(f => f[0].outlineMm.splice(2)), /body\.features\[0\] BLOCK1: outlineMm needs at least three \[x, z\] points/);
+  assert.match(issues(f => (f[0].heightMm = 0)), /body\.features\[0\] BLOCK1: baseMm must be a number and heightMm positive/);
+  assert.match(issues(f => (f[1].fins.capMm = 10)), /body\.features\[1\] SINK1: fins need positive pitchMm, thicknessMm below pitchMm, capMm below heightMm/);
+  assert.match(issues(f => delete f[0].method), /body\.features\[0\] BLOCK1: method must say how the feature was measured/);
+  assert.match(issues(f => (f[0].sources = ['synthetic-missing'])), /body\.features\[0\] BLOCK1\.sources cites unknown source receipt synthetic-missing/);
+});
+
+const syntheticShield = (sources = ['rear']) => ({
+  faceXMm: -2, thicknessMm: 0.5, outlineMm: [[10, -12], [90, -12], [90, 2], [10, 2]],
+  apertures: [{id: 'J1', outlineMm: [[20, -8], [30, -8], [30, -2], [20, -2]]}], method: 'SYNTHETIC shield outline', sources
+});
+const syntheticRearView = () => ({
+  id: 'rear-photo', source: 'rear', target: 'rear', method: 'SYNTHETIC: shield corners picked in the synthetic rear photo',
+  registration: {imagePx: [[2, 8], [30, 8], [30, 24], [2, 24]], boardMm: [[10, -12], [90, -12], [90, 2], [10, 2]]}
+});
+
+await test('A rear view textures the outer face of the rear I/O shield, which has the port apertures cut through it', async () => {
+  const part = {...syntheticPart(), appearance: {views: [syntheticRearView()]}};
+  part.body.rearShield = syntheticShield();
+  assert.equal(partIssues(part), '');
+  const files = await buildWith(part, syntheticImages('rear'));
+  const {gltf, bin} = readGlb(files['model.glb']);
+  near(boundsMm(readGeometry(files['model.glb']), 'rear-shield'), [-2, -2, 10, -1.5, 12, 90], 1e-4);
+  assert.deepEqual(materialsOf(gltf, 'rear-shield'), ['nickel-plating', 'rear-shield-photo', 'nickel-plating']);
+  // The outer face lies at x = faceXMm and maps (z, -y) through the registration: z 10..90 -> 2..30 px, -y -12..2 -> 8..24 px of 32.
+  const face = primitive(gltf, 'rear-shield', 1), positions = readAccessor(gltf, bin, face.attributes.POSITION), uvs = readAccessor(gltf, bin, face.attributes.TEXCOORD_0);
+  const outer = [];
+  for (const index of readAccessor(gltf, bin, face.indices)) {
+    const [x, y, z] = positions[index].map(v => v * 1000);
+    near([x], [-2], 1e-5);
+    near(uvs[index], [(2 + (28 * (z - 10)) / 80) / 32, (8 + (16 * (12 - y)) / 14) / 32], 1e-6);
+    outer.push([z, -y]);
+  }
+  // Aperture J1 (z 20..30, -y -8..-2) is open: its corners are on the face and no face vertex lies inside it.
+  for (const [s, t] of [[20, -8], [30, -8], [30, -2], [20, -2]]) assert.ok(outer.some(p => Math.hypot(p[0] - s, p[1] - t) < 1e-4), 'aperture corner ' + s + ', ' + t);
+  assert.ok(outer.every(([s, t]) => !(s > 20 + 1e-4 && s < 30 - 1e-4 && t > -8 + 1e-4 && t < -2 - 1e-4)));
+  assert.deepEqual(parsed(files)['model.json'].layers, {appearance: ['body', 'rear-shield'], interfaces: ['interfaces']});
+  // With a top view as well, the front and rear photos are two images.
+  const both = {...part, appearance: {views: [...syntheticAppearance().views, syntheticRearView()]}};
+  assert.equal(readGlb((await buildWith(both, new Map([...syntheticImages('front'), ...syntheticImages('rear')])))['model.glb']).gltf.images.length, 2);
+  // A keystone registration of the rear photo is refused, as for the top photo.
+  const keystone = structuredClone(part);
+  keystone.appearance.views[0].registration.imagePx = [[14, 8], [18, 8], [30, 24], [2, 24]];
+  await assert.rejects(buildWith(keystone, syntheticImages('rear')), /Appearance view rear-photo needs perspective/);
+  const issues = edit => {
+    const edited = structuredClone(part);
+    edit(edited);
+    return partIssues(edited);
+  };
+  assert.match(issues(p => delete p.body.rearShield), /appearance\.views\[0\] rear-photo: target rear needs body\.rearShield/);
+  assert.match(issues(p => p.body.rearShield.apertures.push(structuredClone(p.body.rearShield.apertures[0]))), /body\.rearShield\.apertures\[1\] J1: duplicate aperture id/);
+  assert.match(issues(p => (p.body.rearShield.thicknessMm = 0)), /body\.rearShield needs a faceXMm, a positive thicknessMm and an outlineMm of at least three \[z, -y\] points/);
+  assert.match(issues(p => (p.body.rearShield.sources = ['synthetic-missing'])), /body\.rearShield\.sources cites unknown source receipt synthetic-missing/);
+});
+
+await test('asset.json lists every source the part cites, the photos embedded in model.glb among them', async () => {
+  const sourceIds = async (part, images) => JSON.parse((await buildWith(part, images))['asset.json'].toString('utf8')).sources.map(s => s.id).filter(id => !id.startsWith('lib:'));
+  assert.deepEqual(await sourceIds(syntheticPart()), ['manual', 'front', 'side']);
+  const viewed = {...syntheticPart(), appearance: syntheticAppearance()};
+  viewed.appearance.views[0].source = 'rear';
+  const featured = syntheticPart(), drilled = syntheticPart(), shielded = syntheticPart();
+  featured.body.features = [{...syntheticFeatures()[0], sources: ['rear']}];
+  drilled.body.holes = syntheticHoles(['rear']);
+  shielded.body.rearShield = syntheticShield(['rear']);
+  for (const [part, images] of [[viewed, syntheticImages('rear')], [featured], [drilled], [shielded]]) {
+    assert.deepEqual(await sourceIds(part, images), ['manual', 'front', 'rear', 'side']);
+  }
+});
+
+await test('View UVs must be finite wherever they are assigned', async () => {
+  const uv = viewUv(syntheticAppearance().views[0].registration, {width: 0, height: 32});
+  assert.throws(() => uv(60, 50), /Appearance UV at \(60, 50\) is not finite; check the registration and the image size/);
+  const side = material('SYNTHETIC side', [0.1, 0.1, 0.1]), photo = material('SYNTHETIC photo', [1, 1, 1]);
+  const top = {material: photo, uv: () => [Number.NaN, 0], viewId: 'top-photo'};
+  assert.throws(() => boardBody({width: 120, depth: 100, thickness: 1.6, sideMaterial: side, top}), /Appearance view top-photo gives a non-finite UV on body; check its registration and image size/);
 });
 
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

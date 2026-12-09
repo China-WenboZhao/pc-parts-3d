@@ -3,8 +3,11 @@
 // photo in pixels. The homography between them generalises e48523c scripts/register.py, whose photos were
 // registered by a scale and an offset. No three.js: this is plain arithmetic, so the same inputs give the same UVs.
 
-// The surfaces a view may project onto: 'top' is the board top face, in board (x, z) millimetres.
-export const APPEARANCE_TARGETS = ['top'];
+// The surfaces a view may project onto, each with its plane coordinates in millimetres:
+// - 'top', the board top face, in board (x, z);
+// - 'rear', the outer face of body.rearShield, in board (z, -y). Seen from behind the board, z runs right and -y runs
+//   down, as in the photo. These are the local (x, z) of the e48523c rear I/O basis.
+export const APPEARANCE_TARGETS = ['top', 'rear'];
 
 // Twice the signed area of triangle a, b, c.
 const area2 = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
@@ -51,13 +54,15 @@ export function projectPoint(h, [x, y]) {
   return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w];
 }
 
-// UVs for one registered view: (x, z) on the target plane in mm -> [u, v] in glTF convention (origin at the
-// image's top-left corner, v down). image is {width, height} in pixels.
+// UVs for one registered view: a target-plane point (x, z) in mm -> [u, v] in glTF convention (origin at the
+// image's top-left corner, v down). image is {width, height} in pixels. A UV that is not finite is refused.
 export function viewUv(registration, image) {
   const h = homography(registration.boardMm, registration.imagePx);
   return (x, z) => {
     const [px, py] = projectPoint(h, [x, z]);
-    return [px / image.width, py / image.height];
+    const uv = [px / image.width, py / image.height];
+    if (!uv.every(Number.isFinite)) throw Error('Appearance UV at (' + x + ', ' + z + ') is not finite; check the registration and the image size');
+    return uv;
   };
 }
 

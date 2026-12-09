@@ -3,16 +3,20 @@
 import {APPEARANCE_TARGETS, homography, checkPointOrientation} from './appearance.mjs';
 
 export const SIDES = ['top', 'bottom'];
+// The side materials a body feature may name; the generator maps each to its e48523c build.js colour.
+export const FEATURE_MATERIALS = ['aluminum', 'can', 'epoxy', 'nickel'];
 const TIERS = ['T0', 'T1', 'T2', 'T3'];
 const INSTANCE_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
 const finite3 = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 const positive = v => Number.isFinite(v) && v > 0;
 const point2 = v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
+const outline = (v, min = 3) => Array.isArray(v) && v.length >= min && v.every(point2);
+const described = v => typeof v === 'string' && v.trim() !== '';
 
 // appearance.views: [{id, source, target, registration: {imagePx: 4 x [x, y], boardMm: 4 x [x, z]}, method}].
 // Each view projects one photo receipt onto one target surface; method says how the points were measured.
-function appearanceIssues(appearance, sources) {
+function appearanceIssues(appearance, sources, body) {
   if (appearance === undefined) return [];
   if (!Array.isArray(appearance?.views)) return ['appearance.views must be a list'];
   const issues = [], ids = new Set(), targets = new Set();
@@ -23,6 +27,7 @@ function appearanceIssues(appearance, sources) {
     ids.add(view?.id);
     if (!APPEARANCE_TARGETS.includes(view?.target)) issues.push(where + ': target must be one of ' + APPEARANCE_TARGETS.join(', '));
     else if (targets.has(view.target)) issues.push(where + ': only one view may project onto ' + view.target);
+    else if (view.target === 'rear' && body?.rearShield === undefined) issues.push(where + ': target rear needs body.rearShield');
     targets.add(view?.target);
     const receipt = sources.find(s => s.id === view?.source);
     if (!receipt) issues.push(where + ': cites unknown source receipt ' + view?.source);
@@ -58,6 +63,92 @@ function appearanceIssues(appearance, sources) {
   return issues;
 }
 
+// Every source receipt ID part.json cites: each `sources` list anywhere in it, and each appearance view's source.
+export function citedSourceIds(part) {
+  const cited = new Set();
+  const collect = value => {
+    if (Array.isArray(value)) value.forEach(collect);
+    else if (value && typeof value === 'object') for (const [key, child] of Object.entries(value)) {
+      if (key === 'sources' && Array.isArray(child)) child.forEach(id => cited.add(id));
+      else collect(child);
+    }
+  };
+  collect(part);
+  for (const view of part?.appearance?.views ?? []) cited.add(view?.source);
+  return cited;
+}
+
+const finsValid = (fins, height) =>
+  positive(fins?.pitchMm) && positive(fins?.thicknessMm) && fins.thicknessMm < fins.pitchMm && positive(fins?.capMm) && fins.capMm < height &&
+  positive(fins?.coreHeightMm) && fins.coreHeightMm <= height &&
+  Array.isArray(fins?.coreScale) && fins.coreScale.length === 2 && fins.coreScale.every(s => Number.isFinite(s) && s > 0 && s <= 1);
+
+// The optional body parts. cited(list, where) reports a missing or unknown source receipt.
+function bodyIssues(body, instances, cited) {
+  const issues = [];
+  // outlineMm.cornerRadiusMm rounds the four corners.
+  const {width, depth, cornerRadiusMm} = body?.outlineMm ?? {};
+  if (cornerRadiusMm !== undefined && !(Number.isFinite(cornerRadiusMm) && cornerRadiusMm >= 0 && cornerRadiusMm < Math.min(width, depth) / 2)) {
+    issues.push('body.outlineMm.cornerRadiusMm must be at least 0 and less than half the width and the depth');
+  }
+  // holes: drilled at the (x, z) of named instances, inside the outline.
+  const holes = body?.holes;
+  if (holes !== undefined) {
+    if (!positive(holes?.diameterMm)) issues.push('body.holes.diameterMm must be positive');
+    if (!described(holes?.method)) issues.push('body.holes.method must say how the holes were measured');
+    cited(holes?.sources, 'body.holes.sources');
+    const byId = new Map((Array.isArray(instances) ? instances : []).map(i => [i?.id, i]));
+    if (!Array.isArray(holes?.instances) || !holes.instances.length) issues.push('body.holes.instances must name at least one instance');
+    else if (new Set(holes.instances).size !== holes.instances.length) issues.push('body.holes.instances must not repeat an instance');
+    for (const id of Array.isArray(holes?.instances) ? holes.instances : []) {
+      const position = byId.get(id)?.placement?.positionMm;
+      if (!finite3(position)) {
+        issues.push('body.holes names unknown instance ' + id);
+        continue;
+      }
+      const r = holes.diameterMm / 2;
+      if (positive(r) && (position[0] - r < 0 || position[0] + r > width || position[2] - r < 0 || position[2] + r > depth)) issues.push('body.holes: the hole at ' + id + ' runs off the board outline');
+    }
+  }
+  // features: raised board features with board (x, z) outlines.
+  const features = body?.features;
+  if (features !== undefined && !Array.isArray(features)) issues.push('body.features must be a list');
+  const featureIds = new Set();
+  for (const [index, feature] of (Array.isArray(features) ? features : []).entries()) {
+    const where = 'body.features[' + index + ']' + (typeof feature?.id === 'string' ? ' ' + feature.id : '');
+    if (typeof feature?.id !== 'string' || !INSTANCE_ID.test(feature.id)) issues.push(where + ': id must match ' + INSTANCE_ID);
+    else if (featureIds.has(feature.id)) issues.push(where + ': duplicate feature id');
+    featureIds.add(feature?.id);
+    if (!outline(feature?.outlineMm)) issues.push(where + ': outlineMm needs at least three [x, z] points');
+    if (!Number.isFinite(feature?.baseMm) || !positive(feature?.heightMm)) issues.push(where + ': baseMm must be a number and heightMm positive');
+    if (!FEATURE_MATERIALS.includes(feature?.material)) issues.push(where + ': material must be one of ' + FEATURE_MATERIALS.join(', '));
+    if (feature?.fins !== undefined && !finsValid(feature.fins, feature.heightMm)) {
+      issues.push(where + ': fins need positive pitchMm, thicknessMm below pitchMm, capMm below heightMm, coreHeightMm up to heightMm and coreScale [x, z] in (0, 1]');
+    }
+    if (!described(feature?.method)) issues.push(where + ': method must say how the feature was measured');
+    cited(feature?.sources, where + '.sources');
+  }
+  // rearShield: the rear I/O plate, with rear-plane (z, -y) outlines.
+  const shield = body?.rearShield;
+  if (shield !== undefined) {
+    if (!Number.isFinite(shield?.faceXMm) || !positive(shield?.thicknessMm) || !outline(shield?.outlineMm)) {
+      issues.push('body.rearShield needs a faceXMm, a positive thicknessMm and an outlineMm of at least three [z, -y] points');
+    }
+    if (!Array.isArray(shield?.apertures)) issues.push('body.rearShield.apertures must be a list');
+    const apertureIds = new Set();
+    for (const [index, aperture] of (Array.isArray(shield?.apertures) ? shield.apertures : []).entries()) {
+      const where = 'body.rearShield.apertures[' + index + ']' + (typeof aperture?.id === 'string' ? ' ' + aperture.id : '');
+      if (typeof aperture?.id !== 'string' || !INSTANCE_ID.test(aperture.id)) issues.push(where + ': id must match ' + INSTANCE_ID);
+      else if (apertureIds.has(aperture.id)) issues.push(where + ': duplicate aperture id');
+      apertureIds.add(aperture?.id);
+      if (!outline(aperture?.outlineMm)) issues.push(where + ': outlineMm needs at least three [z, -y] points');
+    }
+    if (!described(shield?.method)) issues.push('body.rearShield.method must say how the shield was measured');
+    cited(shield?.sources, 'body.rearShield.sources');
+  }
+  return issues;
+}
+
 // sources: job receipts [{id, ...}]. components: Map ref -> resolved component ({component, mating, ...}).
 export function validatePart(part, {kind, sources, components}) {
   const issues = [];
@@ -82,7 +173,8 @@ export function validatePart(part, {kind, sources, components}) {
   evidence(part.body?.thicknessMm, 'body.thicknessMm');
   if (typeof part.inventory?.complete !== 'boolean') issues.push('inventory.complete must be true or false');
   cited(part.inventory?.sources, 'inventory.sources');
-  issues.push(...appearanceIssues(part.appearance, sources));
+  issues.push(...bodyIssues(part.body, part.instances, cited));
+  issues.push(...appearanceIssues(part.appearance, sources, part.body));
   if (!Array.isArray(part.instances) || !part.instances.length) return [...issues, 'instances must list at least one placed component'];
   const ids = new Set();
   for (const [index, instance] of part.instances.entries()) {

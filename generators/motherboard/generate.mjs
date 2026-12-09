@@ -1,20 +1,32 @@
-// Motherboard generator: a rectangular PCB body plus placed component instances. A registered 'top' photo view
-// textures the board top through UVs, and its bytes are embedded in the GLB unchanged.
+// Motherboard generator: the PCB body (outline, corners and drilled holes), raised board features, the rear I/O
+// shield and the placed component instances. A registered 'top' photo textures the board top and the feature tops,
+// a registered 'rear' photo textures the shield's outer face, and the photo bytes are embedded in the GLB unchanged.
 // Pure: same inputs give the same bytes. part_build resolves components, source receipts and image bytes beforehand.
 import {material, group} from '../../library/kernel/geometry.mjs';
+import {hexMaterial} from '../../library/kernel/profile.mjs';
 import {exportGlb} from '../shared/glb-export.mjs';
 import {embedImages} from '../shared/glb-images.mjs';
 import {viewUv} from '../shared/appearance.mjs';
-import {boardBody} from '../shared/body.mjs';
+import {boardBody, featureGroup, rearShield} from '../shared/body.mjs';
 import {validatePart} from '../shared/part.mjs';
 import {assembleInstances, buildManifest, jsonBytes} from '../shared/assemble.mjs';
 import {assetId, assetJson, inventoryJson, modelJson} from '../shared/contract.mjs';
 
-export const generator = {id: 'motherboard', version: '0.2.0'};
+export const generator = {id: 'motherboard', version: '0.3.0'};
 
 const solderMask = material('pcb-solder-mask', [0.05, 0.22, 0.12], 0, 0.6);
-// The photo supplies the colour, so the base colour is white; roughness follows e48523c build.js mapped().
+// The photos supply the colour, so photo materials are white; metalness and roughness follow e48523c build.js
+// mapped(): the board top, the feature tops and the rear shield markings.
 const topPhoto = material('board-top-photo', [1, 1, 1], 0, 0.69);
+const featurePhoto = material('feature-top-photo', [1, 1, 1], 0.09, 0.69);
+const rearPhoto = material('rear-shield-photo', [1, 1, 1], 0.12, 0.69);
+// Feature side materials by part.json name, in the e48523c build.js colours. The shield sides are nickel.
+const SIDE_MATERIALS = {
+  aluminum: hexMaterial('machined-aluminum', '#c7c8ca', 0.43, 0.39),
+  can: hexMaterial('capacitor-sleeve', '#999fa4', 0.4, 0.39),
+  epoxy: hexMaterial('package-encapsulant', '#414248'),
+  nickel: hexMaterial('nickel-plating', '#b7b7ba', 0.48, 0.37)
+};
 
 // input: {part, partSha256, sources: job receipts, components: Map ref -> resolved component,
 //         images: Map receipt ID -> {bytes, mimeType, width, height} for every appearance view source}
@@ -22,19 +34,33 @@ const topPhoto = material('board-top-photo', [1, 1, 1], 0, 0.69);
 export async function generate({part, partSha256, sources, components, images = new Map()}) {
   const issues = validatePart(part, {kind: 'motherboard', sources, components});
   if (issues.length) throw Error('part.json is invalid: ' + issues.join('; '));
-  const {width, depth} = part.body.outlineMm;
-  const thickness = part.body.thicknessMm.value;
-  const view = (part.appearance?.views ?? []).find(v => v.target === 'top');
-  const image = view ? images.get(view.source) : null;
-  if (view && !image) throw Error('Appearance view ' + view.id + ' needs the image bytes of source ' + view.source);
-  const body = boardBody({width, depth, thickness, sideMaterial: solderMask, top: view ? {material: topPhoto, uv: viewUv(view.registration, image), viewId: view.id, image} : null});
+  const photo = (target, photoMaterial) => {
+    const view = (part.appearance?.views ?? []).find(v => v.target === target);
+    if (!view) return null;
+    const image = images.get(view.source);
+    if (!image) throw Error('Appearance view ' + view.id + ' needs the image bytes of source ' + view.source);
+    return {material: photoMaterial, uv: viewUv(view.registration, image), viewId: view.id, image};
+  };
+  const top = photo('top', topPhoto), rear = photo('rear', rearPhoto);
+  const {width, depth, cornerRadiusMm = 0} = part.body.outlineMm;
+  const placed = new Map(part.instances.map(i => [i.id, i.placement.positionMm]));
+  const holes = (part.body.holes?.instances ?? []).map(id => ({centerMm: [placed.get(id)[0], placed.get(id)[2]], diameterMm: part.body.holes.diameterMm}));
+  const nodes = [boardBody({width, depth, thickness: part.body.thicknessMm.value, cornerRadius: cornerRadiusMm, holes, sideMaterial: solderMask, top})];
+  const features = part.body.features ?? [];
+  if (features.length) nodes.push(featureGroup(features, SIDE_MATERIALS, top && {...top, material: featurePhoto}));
+  if (part.body.rearShield) nodes.push(rearShield(part.body.rearShield, SIDE_MATERIALS.nickel, rear));
   const {layer, instances} = assembleInstances({part, components});
-  const glb = await exportGlb(group(assetId(part), [body, layer]));
+  const glb = await exportGlb(group(assetId(part), [...nodes, layer]));
+  const textures = [];
+  const texture = (photoMaterial, image) => textures.push({material: photoMaterial.name, mimeType: image.mimeType, bytes: image.bytes});
+  if (top) texture(topPhoto, top.image);
+  if (top && features.length) texture(featurePhoto, top.image);
+  if (rear) texture(rearPhoto, rear.image);
   const files = {
-    'model.glb': view ? embedImages(glb, [{material: topPhoto.name, mimeType: image.mimeType, bytes: image.bytes}]) : glb,
+    'model.glb': textures.length ? embedImages(glb, textures) : glb,
     'asset.json': jsonBytes(assetJson({part, sources, instances})),
     'inventory.json': jsonBytes(inventoryJson(part)),
-    'model.json': jsonBytes(modelJson({generator}))
+    'model.json': jsonBytes(modelJson({generator, appearance: nodes.map(node => node.name)}))
   };
   files['build-manifest.json'] = jsonBytes(buildManifest({generator, partSha256, part, sources, components, files}));
   return files;

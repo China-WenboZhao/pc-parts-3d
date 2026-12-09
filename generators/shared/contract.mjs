@@ -3,6 +3,7 @@
 //   identity evidence T1 or above (with job sources)  -> verified; T0 -> estimated
 //   component geometry and frames from a standard or supplier drawing (instance tier T2+) -> nominal, never
 //   verified: a generic component definition is not exact-part geometry. Below T2 -> estimated.
+import {citedSourceIds} from './part.mjs';
 const TIERS = ['T0', 'T1', 'T2', 'T3'];
 const tierIndex = tier => TIERS.indexOf(tier);
 const identityState = tier => (tierIndex(tier) >= 1 ? 'verified' : 'estimated');
@@ -53,6 +54,8 @@ function interfaceContract(placed) {
   // because zero would be a false claim. Only contactless mounts declare zero contacts.
   const unmodeled = !mount && expected.populated === 0;
   const keying = expected.keying !== undefined ? expected.keying : component.keying;
+  // Without modelled contacts or a stated key, nothing shows how the connector is polarized: unknown, not 'none'.
+  const polarizationUnknown = mount || (unmodeled && keying == null);
   return {
     id: instance.id,
     nodeName: 'interface:' + instance.id,
@@ -71,7 +74,7 @@ function interfaceContract(placed) {
       pin1: mount || unmodeled ? unknown() : {localMm: firstCell(expected), status: identity, sourceIds: withLib},
       pinout: mount || unmodeled ? {...unknown(), pins: []} : pinoutOf(placed, identity, withLib)
     },
-    polarization: mount ? {code: null, ...unknown()} : {code: keying ?? 'none', status: identity, sourceIds: withLib},
+    polarization: polarizationUnknown ? {code: null, ...unknown()} : {code: keying ?? 'none', status: identity, sourceIds: withLib},
     electrical: {},
     geometry: {
       status: geometry, complete: false, sourceIds: geometrySources, omittedFeatures: [],
@@ -97,11 +100,9 @@ function jobSource(s) {
   };
 }
 
+// asset.json lists every job source the part cites, the photos embedded in model.glb among them, then the library sources.
 export function assetJson({part, sources, instances}) {
-  const cited = new Set([
-    ...part.body.outlineMm.sources, ...part.body.thicknessMm.sources, ...part.inventory.sources,
-    ...part.instances.flatMap(i => [...i.evidence.position.sources, ...i.evidence.identity.sources])
-  ]);
+  const cited = citedSourceIds(part);
   const jobSources = sources.filter(s => cited.has(s.id)).map(jobSource);
   const libSources = new Map();
   for (const placed of instances) for (const entry of placed.resolved.sources) libSources.set(entry.id, librarySource(entry));
@@ -127,6 +128,7 @@ export function inventoryJson(part) {
   return {complete: part.inventory.complete, sourceIds: part.inventory.sources, interfaces: part.instances.map(i => ({id: i.id, component: i.component, sourceIds: i.evidence.identity.sources}))};
 }
 
-export function modelJson({generator}) {
-  return {glb: 'model.glb', units: 'metres', layers: {appearance: ['body'], interfaces: ['interfaces']}, formatReport: 'format.json', generator};
+// appearance: the names of the appearance-layer nodes, the board body first.
+export function modelJson({generator, appearance = ['body']}) {
+  return {glb: 'model.glb', units: 'metres', layers: {appearance, interfaces: ['interfaces']}, formatReport: 'format.json', generator};
 }
