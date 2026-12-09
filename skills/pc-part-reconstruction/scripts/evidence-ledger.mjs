@@ -53,7 +53,8 @@ export async function snapshot(root,state){
  const add=async file=>{if(file in inputs)return;const bytes=await optionalBytes(root,file);inputs[file]=bytes?(file==='workflow.json'?workflowDigest(bytes):hash(bytes)):null;return bytes;};
  await add('workflow.json');
  for(const file of Object.values(state.files??{}))await add(file);
- for(const source of state.sources??[])await add(source.file);
+ // Store receipts are bound by the hash workflow.json records; the references gate checks the store object.
+ for(const source of state.sources??[])if(!source.store)await add(source.file);
  if(state.build){await add('part.json');await add('build-manifest.json');}
  let model,review;try{model=await json(await confined(root,state.files.model));}catch{}try{review=await json(await confined(root,state.files.review));}catch{}
  if(model?.glb)await add(model.glb);if(model?.formatReport)await add(model.formatReport);
@@ -65,7 +66,7 @@ export async function snapshot(root,state){
 async function evidenceFiles(root,state,sourceIds=[],artifactFiles=[],required=false){
  if(!Array.isArray(sourceIds)||!Array.isArray(artifactFiles))throw Error('sourceIds and artifactFiles must be arrays');
  if(required&&(!sourceIds.length||!artifactFiles.length))throw Error('Supporting evidence requires cited source IDs and a concrete render/model/measurement artifact');
- const sources=[];for(const id of sourceIds){const source=state.sources.find(s=>s.id===id);if(!source)throw Error('Unknown source ID: '+id);const bytes=await readFile(await confined(root,source.file));if(hash(bytes)!==source.sha256)throw Error('Source bytes changed: '+id);sources.push({id,file:source.file,sha256:source.sha256});}
+ const sources=[];for(const id of sourceIds){const source=state.sources.find(s=>s.id===id);if(!source)throw Error('Unknown source ID: '+id);if(source.store){sources.push({id,store:true,sha256:source.sha256});continue;}const bytes=await readFile(await confined(root,source.file));if(hash(bytes)!==source.sha256)throw Error('Source bytes changed: '+id);sources.push({id,file:source.file,sha256:source.sha256});}
  const artifacts=[];for(const file of artifactFiles){const bytes=await readFile(await confined(root,file));artifacts.push({file,sha256:hash(bytes)});}
  return {sources,artifacts};
 }
@@ -123,7 +124,8 @@ export async function resolveObservation(root,state,input){
   return {type:'resolution',data:{findingId:input.findingId,note:input.note,evidence,binding}};
  });
 }
-async function evidenceCurrent(root,evidence){for(const e of [...(evidence?.sources??[]),...(evidence?.artifacts??[])]){const bytes=await optionalBytes(root,e.file);if(!bytes||hash(bytes)!==e.sha256)return false;}return true;}
+// A cited store object is identified by its hash, so only job files can go stale.
+async function evidenceCurrent(root,evidence){for(const e of [...(evidence?.sources??[]),...(evidence?.artifacts??[])]){if(e.store)continue;const bytes=await optionalBytes(root,e.file);if(!bytes||hash(bytes)!==e.sha256)return false;}return true;}
 export async function findings(root,state){
  const entries=await readLedger(root);
  const integrity=[...anchorIssues(entries,state),...budgetIssues(entries,state)];if(integrity.length)throw Error(integrity.join('; '));

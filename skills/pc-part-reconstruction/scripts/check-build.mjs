@@ -682,4 +682,14 @@ await test('Segmented, keyed and unmodelled connectors get matching contracts, a
   assert.equal(result.gates.find(g => g.id === 'measured').status, 'pass', issuesOf(result, 'measured'));
 });
 
+await test('Store receipts appear in asset.json by content address, and every job source states its license', async () => {
+  const sources = SYNTHETIC_RECEIPTS.map(r => (r.id === 'side' ? {...r, file: null, store: true, license: 'redistributable'} : r));
+  const files = await generate({part: syntheticPart(), partSha256: 'f'.repeat(64), sources, components});
+  const asset = JSON.parse(files['asset.json'].toString('utf8'));
+  assert.deepEqual(validateAsset(asset).errors, []);
+  const byId = Object.fromEntries(asset.sources.map(s => [s.id, s]));
+  assert.deepEqual(byId.side, {id: 'side', kind: 'manufacturer_photo', locator: 'SYNTHETIC side photo', url: 'store:sha256:' + '4'.repeat(64), view: 'side', sha256: '4'.repeat(64), license: 'redistributable'});
+  assert.deepEqual([byId.manual.file, byId.manual.license], ['references/synthetic-manual.pdf', 'restricted']);
+});
+
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

@@ -10,14 +10,18 @@ import {parseGlb,contactEvidence} from './model-evidence.mjs';
 import {renderGolden,releaseComponent,deprecateComponent,libraryImpact} from './library.mjs';
 import {resolveRoots} from './roots.mjs';
 import {partBuild,partRender} from './build-job.mjs';
+import {importJobSource,importLibrarySource} from './sources.mjs';
 const str=description=>({type:'string',description,minLength:1});
 const strings=description=>({type:'array',description,items:{type:'string'}});
 const job=str('Directory containing workflow.json; one exact SKU/revision per job');
 const component=str('Library component reference id@major.minor.patch');
+const license=str('restricted|redistributable; a source without a license counts as restricted');
+const localPath=str('Local file to import: absolute, or relative to the current directory');
 const definitions=[
  ['part_init','Initialize a part job; refuses overwriting existing state',{job,kind:str('motherboard|memory|gpu|fan|cooler|psu|case|cable'),manufacturer:str('Manufacturer'),name:str('Exact model including variant'),revision:str('Exact revision if known'),target:str('dimensioned, visual_reference or tiered; default dimensioned'),generator:str('For target tiered: generator directory under generators/, such as motherboard')},['job','kind','manufacturer','name']],
- ['source_fetch','Download an HTTPS source and save a content-hashed receipt',{job,id:str('Stable source ID'),kind:str('manufacturer_manual|manufacturer_drawing|manufacturer_cad|manufacturer_photo|physical_measurement'),url:str('HTTPS URL'),locator:str('Page, figure or drawing revision'),view:str('For photos: front|rear_io|side')},['job','id','kind','url','locator']],
- ['source_attach','Hash a source already stored inside this job',{job,id:str('Source ID'),kind:str('Source category'),file:str('Job-relative existing file'),locator:str('Page, figure or drawing revision'),url:str('Original source URL if available'),view:str('Photo view')},['job','id','kind','file','locator']],
+ ['source_fetch','Download an HTTPS source and save a content-hashed receipt',{job,id:str('Stable source ID'),kind:str('manufacturer_manual|manufacturer_drawing|manufacturer_cad|manufacturer_photo|physical_measurement'),url:str('HTTPS URL'),locator:str('Page, figure or drawing revision'),view:str('For photos: front|rear_io|side'),license},['job','id','kind','url','locator']],
+ ['source_attach','Hash a source already stored inside this job',{job,id:str('Source ID'),kind:str('Source category'),file:str('Job-relative existing file'),locator:str('Page, figure or drawing revision'),url:str('Original source URL if available'),view:str('Photo view'),license},['job','id','kind','file','locator']],
+ ['source_import','Copy a local file into the content-addressed store and record a store-backed source receipt; with sha256, changed bytes are refused',{job,id:str('Stable source ID'),kind:str('Source category'),path:localPath,locator:str('Page, figure or drawing revision'),sha256:str('Expected sha256 of the file'),url:str('Original source URL if known'),view:str('For photos: front|rear_io|side'),license,origin:str('Where the bytes came from, such as a git commit and path')},['job','id','kind','path','locator']],
  ['part_next','Resume from files and investigation memory; return a bounded repair/evidence queue',{job,limit:{type:'integer',minimum:1,maximum:50}},['job']],
  ['interface_inspect','Inspect one socket, its evidence obligations, actual tagged contact nodes and saved findings',{job,interfaceId:str('Stable interface ID')},['job','interfaceId']],
  ['knowledge_query','Query source-backed facts; returns conditions and uncertainty, never infers fit from names',{job,query:str('Case-insensitive text to search'),limit:{type:'integer',minimum:1,maximum:50}},['job','query']],
@@ -35,7 +39,8 @@ const definitions=[
  ['component_render','Render golden mating_face, oblique and geometry_only PNGs for every golden parameter combination of an unreleased library component version',{component},['component']],
  ['component_release','Run the component gates (schema, golden, renders, judgments, sources); only when all pass, write the version release record and mark it released',{component},['component']],
  ['component_deprecate','Mark a released component version deprecated; every job pinning it then fails its library gate',{component,reason:str('Why this version must no longer be used')},['component','reason']],
- ['library_impact','List jobs whose build-manifest.json pins this component version, and jobs pinning other versions of it',{component},['component']]
+ ['library_impact','List jobs whose build-manifest.json pins this component version, and jobs pinning other versions of it',{component},['component']],
+ ['library_source_import','Copy a local file into the store and add it to library/sources/index.json as a new, permanent library source',{id:str('Library source ID without the lib: prefix'),kind:str('Source category'),title:str('Document title'),locator:str('Edition, page or figure'),license:str('restricted|redistributable'),path:localPath,sha256:str('Expected sha256 of the file'),url:str('Original source URL if known')},['id','kind','title','locator','license','path']]
 ];
 export const toolDefinitions=definitions.map(([name,description,properties,required])=>({name,description,inputSchema:{type:'object',properties,required,additionalProperties:false}}));
 function validateInput(tool,input){
@@ -83,7 +88,8 @@ const libraryTools = {
   component_render: (input, roots) => renderGolden(roots, input.component),
   component_release: (input, roots) => releaseComponent(roots, input.component),
   component_deprecate: (input, roots) => deprecateComponent(roots, input.component, input.reason),
-  library_impact: (input, roots) => libraryImpact(roots, input.component)
+  library_impact: (input, roots) => libraryImpact(roots, input.component),
+  library_source_import: (input, roots) => importLibrarySource(roots, input)
 };
 // context.roots replaces the repository's library, store, jobs and generators directories. Only in-process
 // callers (tests and the demo script) pass it; the CLI always uses the repository directories.
@@ -96,6 +102,7 @@ export async function executeTool(name,input,context={}){
  const state=await json(await confined(root,'workflow.json'));
  if(name==='source_fetch')return runWorkflow('fetch',root,args);
  if(name==='source_attach')return runWorkflow('attach-source',root,args);
+ if(name==='source_import')return importJobSource(root,args,roots);
  if(name==='model_revision')return runWorkflow('record-revision',root,args);
  if(name==='part_build')return partBuild(root,roots,args);
  if(name==='part_render')return partRender(root,args);

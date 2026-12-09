@@ -11,6 +11,10 @@ import {validateAsset} from './asset-contract.mjs';
 import {hash} from './job-files.mjs';
 import {findings,readLedger,recordVerification} from './evidence-ledger.mjs';
 import {createLibrary,approveComponent} from './test-library-fixture.mjs';
+import {openStore} from './store.mjs';
+import {resolveRoots} from './roots.mjs';
+import {librarySources} from './library.mjs';
+import {restrictiveLicense} from './sources.mjs';
 const cli=fileURLToPath(new URL('./agent-tools.mjs',import.meta.url)),oldCli=fileURLToPath(new URL('./workflow.mjs',import.meta.url));
 async function fixture(){
  const job=await mkdtemp(path.join(tmpdir(),'pc-agent-tools-test-')),put=async(n,v)=>writeFile(path.join(job,n),JSON.stringify(v)),field=value=>({value,status:'verified',sourceIds:['cad']});
@@ -30,7 +34,7 @@ async function writeGlb(file,g){let j=Buffer.from(JSON.stringify(g));j=Buffer.co
 const defect=job=>({job,interfaceId:'fan',feature:'pinCount',verdict:'defect',note:'Synthetic mismatch between documented and rendered pins',sourceIds:['cad'],artifactFiles:['render.png']});
 const resolve=(job,id)=>({job,findingId:id,note:'Synthetic correction checked in the section artifact',sourceIds:['cad'],artifactFiles:['section.csv']});
 let passed=0;async function test(name,fn){const f=await fixture();await fn(f);passed++;console.log('PASS '+name);}
-await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,21);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
+await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,23);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
 await test('A silent revision-budget increase fails integrity',async({job})=>{
  await executeTool('part_verify',{job});
  const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
@@ -170,7 +174,7 @@ await test('CLIs still run through a symlinked directory',async()=>{
  const linked=path.join(await mkdtemp(path.join(tmpdir(),'pc-cli-link-')),'scripts');
  await symlink(path.dirname(cli),linked,'dir');
  const run=(file,...args)=>{try{return {status:0,out:execFileSync(process.execPath,[path.join(linked,file),...args],{encoding:'utf8',stdio:'pipe'})};}catch(e){return {status:e.status,out:e.stdout+e.stderr};}};
- assert.equal(JSON.parse(run('agent-tools.mjs','list').out).tools.length,21);
+ assert.equal(JSON.parse(run('agent-tools.mjs','list').out).tools.length,23);
  assert.match(run('workflow.mjs').out,/Commands:/);
  const contract=run('asset-contract.mjs');
  assert.equal(contract.status,2);
@@ -273,6 +277,67 @@ await test('Library tools take no job or root arguments', async () => {
   await assert.rejects(executeTool('library_impact', {component: 'fan-header@1.0.0', job: '/tmp'}), /Unknown argument: job/);
   await assert.rejects(executeTool('component_release', {component: 'fan-header@1.0.0', libraryRoot: '/tmp'}), /Unknown argument: libraryRoot/);
   await assert.rejects(executeTool('component_deprecate', {component: 'fan-header@1.0.0'}), /Missing required argument: reason/);
+});
+
+const importDir = async () => mkdtemp(path.join(tmpdir(), 'pc-import-test-'));
+const stateOf = async job => JSON.parse(await readFile(path.join(job, 'workflow.json'), 'utf8'));
+
+await test('source_import stores the bytes, records a store receipt, and the references gate checks the store object', async ({job}) => {
+  const roots = await createLibrary();
+  const photo = syntheticPng(32, 32, 'SYNTHETIC imported photo'), file = path.join(await importDir(), 'photo.png');
+  await writeFile(file, photo);
+  const receipt = await executeTool('source_import', {job, id: 'old-photo', kind: 'manufacturer_photo', path: file, locator: 'SYNTHETIC photo from an old commit', view: 'front', sha256: hash(photo), origin: 'SYNTHETIC git abc1234 photo.png'}, {roots});
+  assert.deepEqual([receipt.file, receipt.store, receipt.sha256, receipt.license, receipt.origin, receipt.view], [null, true, hash(photo), 'restricted', 'SYNTHETIC git abc1234 photo.png', 'front']);
+  const store = openStore(roots.storeRoot);
+  assert.deepEqual(await store.get(hash(photo)), photo);
+  assert.equal((await stateOf(job)).sources.at(-1).id, 'old-photo');
+  const references = async () => (await audit(job, await stateOf(job), resolveRoots(roots))).gates.find(g => g.id === 'references');
+  assert.equal((await references()).status, 'pass', (await references()).issues.join('; '));
+  // An observation may cite a store receipt; its evidence is the content address, not a job file.
+  const entry = await executeTool('observation_record', {job, interfaceId: 'fan', feature: 'position', verdict: 'unknown', note: 'SYNTHETIC position needs the imported photo', sourceIds: ['old-photo'], artifactFiles: ['render.png']}, {roots});
+  assert.deepEqual(entry.payload.evidence.sources, [{id: 'old-photo', store: true, sha256: hash(photo)}]);
+  assert.equal((await findings(job, await stateOf(job))).items[0].current, true);
+  await unlink(store.pathFor(hash(photo)));
+  assert.match((await references()).issues.join('; '), /Store object for source old-photo is missing or corrupt: Store has no object/);
+  // Refused: changed bytes, a reused ID, and a photo that is not an image.
+  await assert.rejects(executeTool('source_import', {job, id: 'old-photo-2', kind: 'manufacturer_photo', path: file, locator: 'x', sha256: '0'.repeat(64)}, {roots}), /Imported bytes hash [0-9a-f]{64}, not the expected 0{64}/);
+  await assert.rejects(executeTool('source_import', {job, id: 'old-photo', kind: 'manufacturer_photo', path: file, locator: 'x'}, {roots}), /Source ID already exists/);
+  await writeFile(file, 'SYNTHETIC text, not an image');
+  await assert.rejects(executeTool('source_import', {job, id: 'old-text', kind: 'manufacturer_photo', path: file, locator: 'x'}, {roots}), /Photo sources must be PNG or JPEG bytes/);
+});
+
+await test('A release records the most restrictive input license, and receipts carry the license they were given', async ({job}) => {
+  const roots = await createLibrary();
+  const file = path.join(await importDir(), 'notes.txt');
+  await writeFile(file, 'SYNTHETIC imported notes');
+  await executeTool('source_import', {job, id: 'notes', kind: 'manufacturer_manual', path: file, locator: 'SYNTHETIC notes p.1', license: 'redistributable'}, {roots});
+  const attached = await executeTool('source_attach', {job, id: 'section', kind: 'physical_measurement', file: 'section.csv', locator: 'SYNTHETIC section', license: 'redistributable'});
+  assert.equal(attached.license, 'redistributable');
+  await assert.rejects(executeTool('source_attach', {job, id: 'section-2', kind: 'physical_measurement', file: 'section.csv', locator: 'x', license: 'open'}), /license must be restricted or redistributable/);
+  const released = await executeTool('part_release', {job}, {roots});
+  assert.equal(released.released, true, released.next);
+  // The fixture's CAD receipt was attached without a license, so it counts as restricted.
+  assert.equal(released.license, 'restricted');
+  assert.equal(restrictiveLicense([{license: 'redistributable'}, {license: 'redistributable'}]), 'redistributable');
+  assert.equal(restrictiveLicense([{license: 'redistributable'}, {}]), 'restricted');
+  assert.equal(restrictiveLicense([{license: 'redistributable'}, {license: 'public domain'}]), 'restricted');
+});
+
+await test('library_source_import stores the bytes and adds a permanent library source', async () => {
+  const roots = await createLibrary();
+  const file = path.join(await importDir(), 'drawing.pdf'), bytes = Buffer.from('SYNTHETIC drawing bytes');
+  await writeFile(file, bytes);
+  const input = {id: 'synthetic-imported-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC imported drawing', locator: 'SYNTHETIC sheet 2', license: 'restricted', path: file, url: 'https://example.invalid/drawing.pdf'};
+  const entry = await executeTool('library_source_import', input, {roots});
+  assert.equal(entry.id, 'lib:synthetic-imported-drawing');
+  const index = JSON.parse(await readFile(path.join(roots.libraryRoot, 'sources', 'index.json'), 'utf8'));
+  assert.deepEqual(index.sources.map(s => s.id), ['synthetic-header-drawing', 'synthetic-imported-drawing']);
+  assert.deepEqual([index.sources[1].sha256, index.sources[1].license, index.sources[1].url, index.sources[1].bytes], [hash(bytes), 'restricted', 'https://example.invalid/drawing.pdf', 23]);
+  assert.deepEqual((await librarySources(resolveRoots(roots), ['lib:synthetic-imported-drawing'])).issues, []);
+  await assert.rejects(executeTool('library_source_import', input, {roots}), /Library source lib:synthetic-imported-drawing already exists; library sources are permanent/);
+  await assert.rejects(executeTool('library_source_import', {...input, id: 'lib:synthetic-x'}, {roots}), /without the lib: prefix/);
+  await assert.rejects(executeTool('library_source_import', {...input, id: 'synthetic-y', license: 'public'}, {roots}), /license must be restricted or redistributable/);
+  await assert.rejects(executeTool('library_source_import', {...input, id: 'synthetic-z', job: '/tmp'}, {roots}), /Unknown argument: job/);
 });
 
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

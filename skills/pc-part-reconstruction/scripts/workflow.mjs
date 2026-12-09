@@ -9,6 +9,8 @@ import {parseGlb,contactEvidence} from './model-evidence.mjs';
 import {fidelityGates} from './fidelity-gates.mjs';
 import {imageInfo} from './image-info.mjs';
 import {resolveRoots} from './roots.mjs';
+import {openStore} from './store.mjs';
+import {licenseIssue,restrictiveLicense} from './sources.mjs';
 import {tieredConfigurationIssues,tieredInit,libraryReceiptIds,tieredReviewGate,blocksRelease,tieredGates,tieredUnbuilt} from './tiered-gates.mjs';
 const kinds=new Set(['motherboard','memory','gpu','fan','cooler','psu','case','cable']);
 function configurationIssues(state) {
@@ -42,7 +44,13 @@ export async function audit(root,state,roots=resolveRoots()){
  const identityIssues=[];for(const key of ['manufacturer','model','revision'])if(state.part[key]!=null&&a.identity?.[key]!==state.part[key])identityIssues.push('Requested '+key+' and asset identity disagree');
  add('identity',identityIssues.length?'fail':'pass',identityIssues,'Resolve exact manufacturer/model/variant/revision before reusing geometry');
  const receiptIds=new Set(),referenceIssues=[];
- for(const r of state.sources??[]){try{const b=await readFile(await confined(root,r.file));if(hash(b)!==r.sha256)referenceIssues.push('Changed source bytes: '+r.id);else receiptIds.add(r.id);}catch{referenceIssues.push('Missing source bytes: '+r.id);}}
+ for(const r of state.sources??[]){
+  if(r.store===true){
+   try{await openStore(roots.storeRoot).get(r.sha256);receiptIds.add(r.id);}
+   catch(e){referenceIssues.push('Store object for source '+r.id+' is missing or corrupt: '+e.message);}
+   continue;
+  }
+  try{const b=await readFile(await confined(root,r.file));if(hash(b)!==r.sha256)referenceIssues.push('Changed source bytes: '+r.id);else receiptIds.add(r.id);}catch{referenceIssues.push('Missing source bytes: '+r.id);}}
  const library=tiered?await libraryReceiptIds(roots,a):{ids:new Set(),issues:[]};referenceIssues.push(...library.issues);
  for(const id of new Set([...verifiedSourceIds(a),...verifiedSourceIds(knowledge?.value)]))if(!receiptIds.has(id)&&!library.ids.has(id))referenceIssues.push('Verified claim lacks a current local source receipt: '+id);
  if(new Set((state.sources??[]).map(s=>s.id)).size!==state.sources.length)referenceIssues.push('Duplicate source receipt IDs');
@@ -145,10 +153,12 @@ export async function runWorkflow(command,jobArg,opts={},roots=resolveRoots()){
  if(command==='fetch'||command==='attach-source'){
   if(!opts.id||!/^[a-z0-9][a-z0-9_-]*$/i.test(opts.id)||!opts.kind||!opts.locator)throw Error('--id, --kind and --locator required');
   assertNewSource(state,opts.id);
+  const licenseProblem=licenseIssue(opts.license);
+  if(licenseProblem)throw Error(licenseProblem);
   let file,bytes,url=opts.url??null;
   if(command==='fetch'){const u=new URL(url);if(u.protocol!=='https:')throw Error('Fetch requires HTTPS');const response=await fetch(u,{signal:AbortSignal.timeout(45000)});if(!response.ok)throw Error('Download HTTP '+response.status);const chunks=[];let total=0;for await(const chunk of response.body){total+=chunk.length;if(total>100*1024*1024)throw Error('Source exceeds 100 MiB limit');chunks.push(chunk);}bytes=Buffer.concat(chunks);if(!bytes.length)throw Error('Empty source');await mkdir(path.join(root,'references'),{recursive:true});let ext=path.extname(u.pathname);if(!/^\.[a-z0-9]{1,7}$/i.test(ext))ext=bytes.subarray(0,4).toString()==='%PDF'?'.pdf':bytes.subarray(0,4).toString('hex')==='89504e47'?'.png':'.bin';if(ext.toLowerCase()==='.pdf'&&bytes.subarray(0,4).toString()!=='%PDF')throw Error('PDF URL returned non-PDF bytes');if(opts.kind==='manufacturer_photo'&&!(bytes.subarray(0,4).toString('hex')==='89504e47'||bytes.subarray(0,2).toString('hex')==='ffd8'||bytes.subarray(8,12).toString()==='WEBP'))throw Error('Photo source did not return PNG/JPEG/WebP bytes');file='references/'+opts.id+ext;}
   else{file=opts.file;bytes=await readFile(await confined(root,file));}
-  const receipt={id:opts.id,kind:opts.kind,file,url,locator:opts.locator,view:opts.view??null,sha256:hash(bytes),bytes:bytes.length,retrievedAt:new Date().toISOString()};
+  const receipt={id:opts.id,kind:opts.kind,file,url,locator:opts.locator,view:opts.view??null,sha256:hash(bytes),bytes:bytes.length,retrievedAt:new Date().toISOString(),...(opts.license?{license:opts.license}:{})};
   // The download or read ran unlocked; re-check the ID against the on-disk state before saving the receipt.
   await updateWorkflow(root,async current=>{
    assertNewSource(current,opts.id);
@@ -171,7 +181,7 @@ export async function runWorkflow(command,jobArg,opts={},roots=resolveRoots()){
   });
   return {recorded:true,revision:count,modelSha256:report.modelSha256};
  }
- if(command==='release'){if(!report.ready)return {released:false,status:report.status,next:report.next};const binding=await snapshot(root,state),ledgerHead=(await readLedger(root)).at(-1)?.entryHash??null;if(binding.sha256!==beforeRelease.binding.sha256||ledgerHead!==beforeRelease.head)return {released:false,status:'needs_review',next:'Job inputs changed during release verification; retry against stable artifacts'};const receipt={releasedAt:new Date().toISOString(),qualityTarget:state.target,inputSha256:binding.sha256,inputs:binding.files,evidenceLedgerHead:ledgerHead,modelSha256:report.modelSha256,assetSha256:report.assetSha256,files:state.files,...(report.tiers?{tiers:report.tiers.tiers,tierGap:report.tiers.tierGap,requiredTiers:report.tiers.requiredTiers}:{}),note:state.target==='dimensioned'?'Declared evidence and review gates passed; no universal fit claim':state.target==='tiered'?'Achieved tiers per interface; generic component geometry is nominal, not exact-part; no fit claim below T3':'Visual reference only; estimated geometry is not assembly-ready'};await save(await confined(root,'release.json',false),receipt);return {released:true,...receipt};}
+ if(command==='release'){if(!report.ready)return {released:false,status:report.status,next:report.next};const binding=await snapshot(root,state),ledgerHead=(await readLedger(root)).at(-1)?.entryHash??null;if(binding.sha256!==beforeRelease.binding.sha256||ledgerHead!==beforeRelease.head)return {released:false,status:'needs_review',next:'Job inputs changed during release verification; retry against stable artifacts'};const releasedAsset=await json(await confined(root,state.files.asset)),license=restrictiveLicense([...state.sources,...(releasedAsset.sources??[]).filter(s=>String(s.id).startsWith('lib:'))]);const receipt={releasedAt:new Date().toISOString(),qualityTarget:state.target,license,inputSha256:binding.sha256,inputs:binding.files,evidenceLedgerHead:ledgerHead,modelSha256:report.modelSha256,assetSha256:report.assetSha256,files:state.files,...(report.tiers?{tiers:report.tiers.tiers,tierGap:report.tiers.tierGap,requiredTiers:report.tiers.requiredTiers}:{}),note:state.target==='dimensioned'?'Declared evidence and review gates passed; no universal fit claim':state.target==='tiered'?'Achieved tiers per interface; generic component geometry is nominal, not exact-part; no fit claim below T3':'Visual reference only; estimated geometry is not assembly-ready'};await save(await confined(root,'release.json',false),receipt);return {released:true,...receipt};}
  throw Error('Unknown command');
 }
 if(isMain(import.meta.url)){

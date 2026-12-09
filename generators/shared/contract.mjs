@@ -84,12 +84,22 @@ function interfaceContract(placed) {
   };
 }
 
+// A job source names its job file or, for a store receipt, its content address. A missing license is restricted.
+function jobSource(s) {
+  return {
+    id: s.id, kind: s.kind, ...(s.file ? {file: s.file} : {}), locator: s.locator,
+    ...(s.url ? {url: s.url} : s.store ? {url: 'store:sha256:' + s.sha256} : {}),
+    ...(s.view ? {view: s.view} : {}), ...(s.store ? {sha256: s.sha256} : {}),
+    license: s.license === 'redistributable' ? 'redistributable' : 'restricted'
+  };
+}
+
 export function assetJson({part, sources, instances}) {
   const cited = new Set([
     ...part.body.outlineMm.sources, ...part.body.thicknessMm.sources, ...part.inventory.sources,
     ...part.instances.flatMap(i => [...i.evidence.position.sources, ...i.evidence.identity.sources])
   ]);
-  const jobSources = sources.filter(s => cited.has(s.id)).map(s => ({id: s.id, kind: s.kind, file: s.file, locator: s.locator, ...(s.url ? {url: s.url} : {}), ...(s.view ? {view: s.view} : {})}));
+  const jobSources = sources.filter(s => cited.has(s.id)).map(jobSource);
   const libSources = new Map();
   for (const placed of instances) for (const entry of placed.resolved.sources) libSources.set(entry.id, librarySource(entry));
   const body = part.body;

@@ -1,0 +1,81 @@
+// Source imports and licenses. A job receipt names a job file (source_fetch, source_attach) or an object in the
+// content-addressed store (source_import). Store objects never change, so a store receipt is bound by the hash
+// that workflow.json records, and the references gate checks that the object is still in the store.
+// Library sources live in library/sources/index.json, with their bytes in the store; they are permanent.
+import {readFile, mkdir} from 'node:fs/promises';
+import path from 'node:path';
+import {confined, hash, json, save} from './job-files.mjs';
+import {openStore} from './store.mjs';
+import {imageInfo} from './image-info.mjs';
+import {updateWorkflow} from './evidence-ledger.mjs';
+
+export const LICENSES = ['restricted', 'redistributable'];
+
+// A missing or unrecognised license counts as restricted.
+export const licenseOf = source => (source?.license === 'redistributable' ? 'redistributable' : 'restricted');
+
+// The most restrictive license among the inputs: redistributable only when every input is.
+export const restrictiveLicense = sources => (sources.every(s => licenseOf(s) === 'redistributable') ? 'redistributable' : 'restricted');
+
+export function licenseIssue(license) {
+  return license === undefined || LICENSES.includes(license) ? null : 'license must be restricted or redistributable';
+}
+
+// Bytes of a local file to import, checked against the expected hash when one is given.
+async function importBytes(input) {
+  const bytes = await readFile(path.resolve(input.path));
+  if (!bytes.length) throw Error('Empty source');
+  const sha256 = hash(bytes);
+  if (input.sha256 !== undefined && input.sha256 !== sha256) throw Error('Imported bytes hash ' + sha256 + ', not the expected ' + input.sha256);
+  return {bytes, sha256};
+}
+
+const duplicate = (state, id) => {
+  if (state.sources.some(s => s.id === id)) throw Error('Source ID already exists; preserve provenance instead of overwriting');
+};
+
+// Copy a local file into the store and record a store-backed receipt in the job's workflow.json.
+export async function importJobSource(root, input, {storeRoot}) {
+  if (!input.id || !/^[a-z0-9][a-z0-9_-]*$/i.test(input.id) || !input.kind || !input.locator) throw Error('id, kind and locator required');
+  const problem = licenseIssue(input.license);
+  if (problem) throw Error(problem);
+  duplicate(await json(await confined(root, 'workflow.json')), input.id);
+  const {bytes, sha256} = await importBytes(input);
+  if (input.kind === 'manufacturer_photo' && !imageInfo(bytes)) throw Error('Photo sources must be PNG or JPEG bytes');
+  await openStore(storeRoot).put(bytes);
+  const receipt = {
+    id: input.id, kind: input.kind, file: null, store: true, url: input.url ?? null, locator: input.locator, view: input.view ?? null,
+    sha256, bytes: bytes.length, retrievedAt: new Date().toISOString(), license: input.license ?? 'restricted', origin: input.origin ?? null
+  };
+  // The file was read unlocked; re-check the ID against the on-disk state before saving the receipt.
+  await updateWorkflow(root, current => {
+    duplicate(current, input.id);
+    current.sources.push(receipt);
+  });
+  return receipt;
+}
+
+// Copy a local file into the store and add it to library/sources/index.json under a new, permanent ID.
+// There is no library writer lock: run one library import at a time.
+export async function importLibrarySource({libraryRoot, storeRoot}, input) {
+  if (typeof input.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(input.id)) throw Error('Library source id must be lowercase letters, digits and dashes, without the lib: prefix');
+  if (!LICENSES.includes(input.license)) throw Error('license must be restricted or redistributable');
+  const indexFile = path.join(libraryRoot, 'sources', 'index.json');
+  let index = {sources: []};
+  try {
+    index = await json(indexFile);
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw Error('library/sources/index.json is unreadable: ' + e.message);
+  }
+  if (index.sources.some(s => s.id === input.id)) throw Error('Library source lib:' + input.id + ' already exists; library sources are permanent, so import changed bytes under a new ID');
+  const {bytes, sha256} = await importBytes(input);
+  await openStore(storeRoot).put(bytes);
+  const entry = {
+    id: input.id, kind: input.kind, title: input.title, locator: input.locator, license: input.license, sha256, bytes: bytes.length,
+    ...(input.url ? {url: input.url} : {}), importedAt: new Date().toISOString()
+  };
+  index.sources.push(entry);
+  await mkdir(path.dirname(indexFile), {recursive: true});
+  await save(indexFile, index);
+  return {...entry, id: 'lib:' + input.id};
+}
