@@ -34,6 +34,12 @@ job/
   review/closeups/              part_render close-ups, <interface>-<mode>.png
   review/views/                 part_render whole-part views, <view>-<mode>.png
   review/renders.json           part_render index of the current GLB's captures
+  review/crops/                 photo_crop gridded crops, listed in review/crops/index.json
+  review/observations.json      written by photo_observe: the observer's blind marks
+  review/overlays/              part_render mode overlay, <interface>-<registration>.png
+  registrations/<id>.json       written by photo_register; a registration never changes
+  measurements/placements.json  written by placement_measure: measured housing placements
+  measurements/dimensions/      written by photo_measure, <name>.json; a measurement never changes
   scripts/                      optional job scripts, such as a part.json writer or an acceptance check
 ~~~
 
@@ -76,15 +82,16 @@ Run scripts/validate-glb.mjs MODEL.glb REPORT.json [gltf-validator-package-path]
 | Review | Current file/render hashes, applicable feature checks and dimensional comparisons pass; socket renders are PNG/JPEG images |
 | Knowledge | Facts belong to this asset and preserve evidence/conditions; positive fit facts need pair assessment |
 | Findings | No unresolved/stale defects or unknowns; history intact and matching its workflow.json anchor; budget raised only through logged extensions; recorded revisions never removed |
+| Escapes | No open escape: escape_close has closed every escape_record entry with the gate, test or rubric item that would have caught it |
 | Library | Tiered: every pinned component version is released and intact, and its cited library sources are intact in the store |
-| Measured | Tiered: contacts sit on their component grid and mating frames match part.json placements, measured from the GLB; the generator's kind rules, such as the ATX rule, verify the outline and the positions that cite a form-factor standard |
+| Measured | Tiered: contacts sit on their component grid and mating frames match part.json placements, measured from the GLB; the generator's kind rules, such as the ATX rule, verify the outline and the positions that cite a form-factor standard; a position citing a placement_measure measurement matches it; each landmark lands on its blind photo_observe mark (the landmark gate), and one not observed, hidden or ambiguous is listed as unknown |
 | Rebuild | Tiered: regenerating from part.json and the pinned components reproduces the current outputs; a changed output is an integrity error |
 | Tiers | Tiered: every interface reaches T1 and appearance reaches T0, the release floor; release.json lists interfaces below requiredTiers in tierGap |
 
-For tiered jobs the measurements gate does not apply. The review gate checks the stamped type, position and orientation verdicts that part_review records, appearance is the only fidelity review, and open findings on T2 and T3 checks lower tiers instead of blocking.
+For tiered jobs the measurements gate does not apply. The review gate checks the stamped type, position and orientation verdicts that part_review records, appearance is the only fidelity review, and open findings on T2 and T3 checks lower tiers instead of blocking. part_review records an instance verdict only with answers to the review rubric, and judges an interface with landmarks or a stated keying in a verdict of its own. An interface whose component has landmarks reaches T0 only while the landmark gate passes.
 
 Statuses: ready; needs_work; needs_evidence; needs_review (revision limit or damaged history). Invalid job configuration fails before artifact checks. visual_reference must be an explicitly requested target; its receipt cannot establish assembly readiness. No automatic downgrade is allowed.
 
-Release rechecks current inputs and records their hashes, the ledger head and the most restrictive license among the inputs. A store receipt whose bytes are also a library source counts with the more restrictive of the two licenses. Consumers must recheck freshness with release_verify. It reports changed inputs and lost ledger history only; a defect or unknown recorded after release does not make it report current:false, so also check part_next's findings gate. Reviews are evidence-backed assertions; scripts cannot authenticate judgments or replace physical metrology. Standalone release is separate from pair compatibility and path/collision verification.
+Release rechecks current inputs and records their hashes, the ledger head and the most restrictive license among the inputs. A store receipt whose bytes are also a library source counts with the more restrictive of the two licenses. Consumers must recheck freshness with release_verify. It reports changed inputs and lost ledger history only; a defect or unknown recorded after release does not make it report current:false, so also check part_next's findings gate and its escapes counts. Reviews are evidence-backed assertions; scripts cannot authenticate judgments or replace physical metrology. Standalone release is separate from pair compatibility and path/collision verification.
 
 For many jobs, run the classic workflow.mjs batch JOB_LIST.json with an array of job paths relative to that list. It audits jobs independently; the agent performs generation using [the execution loop](agent-loop.md).

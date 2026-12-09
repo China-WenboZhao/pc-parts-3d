@@ -15,6 +15,9 @@ The target is a source-like motherboard, including printed PCB details, componen
 
 Claude/Codex does research, geometry generation and visual review. Scripts enforce evidence integrity, contract consistency, annotation coverage, review freshness and release conditions. They do not authenticate reviewers or perform full collision simulation.
 
+## Evidence from the workflow
+A generated model takes every position and dimension from a tool that records its evidence: gridded photo crops, blind marks by a separate observer agent, photo registrations checked against the observer's marks, measured placements, and component dimension tables that cite their drawings. An earlier model is never a source. The landmark gate checks the orientation of each keyed part against the observer's marks, and reviewers answer the review rubric. A defect found later, by the user or by an agent, is recorded as an escape. It blocks release until it is closed with the gate, test or rubric item that would have caught it. See [workflow-produced evidence](skills/pc-part-reconstruction/references/agent-loop.md#workflow-produced-evidence).
+
 ## Start or resume
 Open this project in either coding agent. [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) route both hosts to the common [skill](skills/pc-part-reconstruction/SKILL.md).
 
@@ -48,4 +51,4 @@ Use a separate job per exact part/revision. Reuse connector models by identified
 Knowledge facts retain sources and conditions such as DDR generation, support limits and lane sharing. Pair assessment treats mechanical, electrical, firmware and clearance independently. Assembly animation additionally requires verified mating transforms, retention actions and swept clearance; see [assembly rules](skills/pc-part-reconstruction/references/assembly.md).
 
 ## Checks
-Run the nine check scripts listed in [AGENTS.md](AGENTS.md) after changing tools, the library or generators. Current coverage includes 73 tool/persistence, 27 coordinator, 24 connector/evidence, 40 hook, 42 store/library, 18 geometry, 16 tier, 59 build and 10 viewer cases. Synthetic fixtures test software decisions; they do not certify real hardware.
+Run the nine check scripts listed in [AGENTS.md](AGENTS.md) after changing tools, the library or generators. Current coverage includes 81 tool/persistence, 27 coordinator, 24 connector/evidence, 44 hook, 49 store/library, 21 geometry, 19 tier, 66 build and 10 viewer cases. Synthetic fixtures test software decisions; they do not certify real hardware.
