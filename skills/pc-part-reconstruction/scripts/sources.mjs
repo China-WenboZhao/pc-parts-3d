@@ -88,6 +88,44 @@ async function importBytes(input, repoRoot = defaultRepoRoot) {
   return {bytes, sha256};
 }
 
+// Bytes of an HTTPS URL to import (spec §7.4): HTTPS only, at most MAX_SOURCE_BYTES, read as a stream so a larger
+// body is never held, and checked against the expected hash when one is given. Redirects are followed by hand, at
+// most five, so that every hop is checked for HTTPS before it is requested. The bytes are data: they go into the store
+// and are never run. fetchImpl replaces the global fetch for tests.
+async function fetchBytes(input, fetchImpl = fetch) {
+  let url;
+  try {
+    url = new URL(input.url);
+  } catch {
+    throw Error('url must be an absolute HTTPS URL: ' + input.url);
+  }
+  if (url.protocol !== 'https:') throw Error('url ' + input.url + ' is not HTTPS; library_source_import fetches only HTTPS URLs');
+  let response;
+  for (let hop = 0; ; hop++) {
+    response = await fetchImpl(url, {signal: AbortSignal.timeout(45000), redirect: 'manual'});
+    if (![301, 302, 303, 307, 308].includes(response.status)) break;
+    const next = response.headers.get('location');
+    if (!next || hop >= 5) throw Error('url ' + input.url + ' redirects too often or without a Location; give the final HTTPS URL');
+    const target = new URL(next, url);
+    if (target.protocol !== 'https:') throw Error('url ' + input.url + ' redirected to ' + target.href + ', which is not HTTPS');
+    url = target;
+  }
+  if (response.type === 'opaqueredirect') throw Error('url ' + input.url + ' redirected without a readable Location; give the final HTTPS URL');
+  if (!response.ok) throw Error('Download HTTP ' + response.status + ' for ' + input.url);
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of response.body ?? []) {
+    total += chunk.length;
+    if (total > MAX_SOURCE_BYTES) throw Error('Source exceeds 100 MiB limit');
+    chunks.push(chunk);
+  }
+  const bytes = Buffer.concat(chunks);
+  if (!bytes.length) throw Error('Empty source');
+  const sha256 = hash(bytes);
+  if (input.sha256 !== undefined && input.sha256 !== sha256) throw Error('Fetched bytes hash ' + sha256 + ', not the expected ' + input.sha256);
+  return {bytes, sha256};
+}
+
 // A job source ID: letters, digits, underscores and dashes, starting with a letter or digit.
 export const SOURCE_ID = /^[a-z0-9][a-z0-9_-]*$/i;
 
@@ -130,11 +168,14 @@ export async function importJobSource(root, input, {storeRoot, libraryRoot, repo
   return receipt;
 }
 
-// Copy a local file into the store and add it to library/sources/index.json under a new, permanent ID.
-// There is no library writer lock: run one library import at a time.
-export async function importLibrarySource({libraryRoot, storeRoot, repoRoot}, input) {
+// Copy a local file into the store, or fetch an HTTPS URL when no path is given (spec §7.4), and add it to
+// library/sources/index.json under a new, permanent ID. A missing license counts as restricted. fetchImpl replaces
+// the global fetch for tests. There is no library writer lock: run one library import at a time.
+export async function importLibrarySource({libraryRoot, storeRoot, repoRoot, fetchImpl}, input) {
   if (typeof input.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(input.id)) throw Error('Library source id must be lowercase letters, digits and dashes, without the lib: prefix');
-  if (!LICENSES.includes(input.license)) throw Error('license must be restricted or redistributable');
+  const license = input.license ?? 'restricted';
+  if (!LICENSES.includes(license)) throw Error('license must be restricted or redistributable');
+  if (input.path === undefined && input.url === undefined) throw Error('Give path, a local file to import, or url, an HTTPS URL to fetch');
   const indexFile = path.join(libraryRoot, 'sources', 'index.json');
   let index = {sources: []};
   try {
@@ -143,12 +184,12 @@ export async function importLibrarySource({libraryRoot, storeRoot, repoRoot}, in
     if (e.code !== 'ENOENT') throw Error('library/sources/index.json is unreadable: ' + e.message);
   }
   if (index.sources.some(s => s.id === input.id)) throw Error('Library source lib:' + input.id + ' already exists; library sources are permanent; use a new ID for new content');
-  const {bytes, sha256} = await importBytes(input, repoRoot);
+  const {bytes, sha256} = input.path !== undefined ? await importBytes(input, repoRoot) : await fetchBytes(input, fetchImpl);
   const existingBySha = (index.sources ?? []).find(s => s.sha256 === sha256);
-  if (existingBySha) licenseLoosen('lib:' + existingBySha.id, existingBySha.license, input.license);
+  if (existingBySha) licenseLoosen('lib:' + existingBySha.id, existingBySha.license, license);
   await openStore(storeRoot).put(bytes);
   const entry = {
-    id: input.id, kind: input.kind, title: input.title, locator: input.locator, license: input.license, sha256, bytes: bytes.length,
+    id: input.id, kind: input.kind, title: input.title, locator: input.locator, license, sha256, bytes: bytes.length,
     ...(input.url ? {url: input.url} : {}), importedAt: new Date().toISOString()
   };
   index.sources.push(entry);

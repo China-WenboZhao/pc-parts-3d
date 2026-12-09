@@ -657,4 +657,44 @@ await test('photo_measure measures one distance on a registered photo once, and 
   const entry = await executeTool('library_source_import', {id: 'synthetic-jhdr1-housing-length', kind: 'physical_measurement', title: 'SYNTHETIC JHDR1 housing length measured on top-board', locator: 'distanceMm', license: 'redistributable', path: path.join(job, file)}, {roots});
   assert.deepEqual([entry.id, entry.kind, entry.sha256], ['lib:synthetic-jhdr1-housing-length', 'physical_measurement', hash(await readFile(path.join(job, file)))]);
 });
+await test('library_source_import fetches an HTTPS URL when no path is given, within the 100 MiB cap, and the license defaults to restricted', async () => {
+  const roots = await createLibrary();
+  const bytes = Buffer.from('%PDF SYNTHETIC drawing fetched for software tests; not real hardware');
+  const requested = [];
+  // A stand-in for the network: no test opens a connection.
+  const serve = body => async url => {
+    requested.push(String(url));
+    return new Response(body, {status: 200});
+  };
+  const input = {id: 'synthetic-fetched-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC fetched drawing', locator: 'SYNTHETIC sheet 1', url: 'https://example.invalid/drawing.pdf'};
+  const entry = await executeTool('library_source_import', input, {roots, fetch: serve(bytes)});
+  assert.deepEqual([entry.id, entry.license, entry.sha256, entry.bytes, entry.url], ['lib:synthetic-fetched-drawing', 'restricted', hash(bytes), bytes.length, 'https://example.invalid/drawing.pdf']);
+  assert.deepEqual(requested, ['https://example.invalid/drawing.pdf']);
+  assert.deepEqual(await openStore(roots.storeRoot).get(hash(bytes)), bytes);
+  // A redirect to another HTTPS URL is followed, and the entry records the URL that was given.
+  const bytes2 = Buffer.from('%PDF SYNTHETIC drawing behind a redirect, for software tests; not real hardware');
+  const hops = [];
+  const redirecting = async url => {
+    hops.push(String(url));
+    if (String(url) === 'https://example.invalid/drawing.pdf') return new Response(null, {status: 302, headers: {location: 'https://example.invalid/final.pdf'}});
+    return new Response(bytes2, {status: 200});
+  };
+  const moved = await executeTool('library_source_import', {...input, id: 'synthetic-redirected-drawing'}, {roots, fetch: redirecting});
+  assert.deepEqual([moved.sha256, moved.url], [hash(bytes2), 'https://example.invalid/drawing.pdf']);
+  assert.deepEqual(hops, ['https://example.invalid/drawing.pdf', 'https://example.invalid/final.pdf']);
+  const fetchFrom = (extra, fetch = serve(bytes)) => executeTool('library_source_import', {...input, id: 'synthetic-refused', ...extra}, {roots, fetch});
+  await assert.rejects(fetchFrom({url: 'http://example.invalid/drawing.pdf'}), /url http:\/\/example\.invalid\/drawing\.pdf is not HTTPS; library_source_import fetches only HTTPS URLs/);
+  await assert.rejects(fetchFrom({url: 'drawing.pdf'}), /url must be an absolute HTTPS URL: drawing\.pdf/);
+  await assert.rejects(fetchFrom({}, async () => new Response('SYNTHETIC not found', {status: 404})), /Download HTTP 404 for https:\/\/example\.invalid\/drawing\.pdf/);
+  await assert.rejects(fetchFrom({}, async () => new Response(null, {status: 302, headers: {location: 'http://example.invalid/drawing.pdf'}})), /redirected to http:\/\/example\.invalid\/drawing\.pdf, which is not HTTPS/);
+  // An endless body stops at the cap; the same 8 MiB chunk is sent again and again.
+  const chunk = new Uint8Array(8 * 1024 * 1024);
+  await assert.rejects(fetchFrom({}, async () => new Response(new ReadableStream({pull: controller => controller.enqueue(chunk)}), {status: 200})), /Source exceeds 100 MiB limit/);
+  await assert.rejects(fetchFrom({}, async () => new Response(new Uint8Array(0), {status: 200})), /Empty source/);
+  await assert.rejects(fetchFrom({sha256: '0'.repeat(64)}), new RegExp('Fetched bytes hash ' + hash(bytes) + ', not the expected 0{64}'));
+  await assert.rejects(executeTool('library_source_import', {id: 'synthetic-nothing', kind: 'manufacturer_drawing', title: 'SYNTHETIC', locator: 'SYNTHETIC'}, {roots}), /Give path, a local file to import, or url, an HTTPS URL to fetch/);
+  // A refused import adds nothing.
+  const index = JSON.parse(await readFile(path.join(roots.libraryRoot, 'sources', 'index.json'), 'utf8'));
+  assert.deepEqual(index.sources.map(s => s.id), ['synthetic-header-drawing', 'synthetic-fetched-drawing', 'synthetic-redirected-drawing']);
+});
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

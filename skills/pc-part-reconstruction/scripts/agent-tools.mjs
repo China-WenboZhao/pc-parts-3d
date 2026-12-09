@@ -56,7 +56,7 @@ const definitions=[
  ['photo_register','Fit a photo registration and write it to registrations/<id>.json: at least four points read off photo_crop crops, each with the board position a cited non-reconstruction source gives; accepted only if an independent observer\'s photo_observe check points land within max(2 px, 0.25 mm); called by the author, never the observer',{job,id:str('Registration ID, such as front-top'),sourceId:str('PNG manufacturer_photo receipt ID'),target:str('top|rear'),points:objects('At least four {name, imagePx: [x, y], boardMm: [x, z], sourceId, locator}; the first four, in order around the board, carry the photo texture'),checkPoints:objects('At least two {name, boardMm: [x, z], sourceId, locator}: where the cited source puts the points the observer marked'),checkSubject:str('The photo_observe subject of the check points; default mounting-hole'),author:str('Author agent ID'),session:str('Registration session ID')},['job','id','sourceId','target','points','checkPoints','author','session']],
  ['placement_measure','Measure one housing on a registered photo and append it to measurements/placements.json: its four corners read off a photo_crop crop, mapped to board mm, give the centre, the long-axis angle modulo 180, the size and the uncertainty; part.json cites it as evidence.position.measurementId; called by the author',{job,interfaceId:str('Instance ID in part.json'),registrationId:str('Accepted photo_register registration'),cornersPx:{type:'array',description:'The four housing corners [x, y] in full-image px, in order around the housing',items:{type:'array',items:{type:'number'},minItems:2,maxItems:2},minItems:4,maxItems:4},heightMm:{type:'number',description:'Optional housing height from the component drawing'},author:str('Author agent ID'),session:str('Measurement session ID')},['job','interfaceId','registrationId','cornersPx','author','session']],
  ['photo_measure','Measure one distance between two points of a registered photo, read off a photo_crop crop, and write it once to measurements/dimensions/<name>.json with its uncertainty and method; a component dimension cites it after library_source_import as kind physical_measurement, at T1; called by the author',{job,registrationId:str('Accepted photo_register registration'),aPx:numbers('First end [x, y] in full-image px',2,2),bPx:numbers('Second end [x, y] in full-image px',2,2),name:str('Measurement name: lowercase letters, digits and dashes, such as sata-housing-length'),note:str('What was measured, between which edges'),author:str('Author agent ID'),session:str('Measurement session ID')},['job','registrationId','aPx','bPx','name','note','author','session']],
- ['library_source_import','Copy a local file into the store and add it to library/sources/index.json as a new, permanent library source',{id:str('Library source ID without the lib: prefix'),kind:str('Source category'),title:str('Document title'),locator:str('Edition, page or figure'),license:str('restricted|redistributable'),path:localPath,sha256:str('Expected sha256 of the file'),url:str('Original source URL if known')},['id','kind','title','locator','license','path']]
+ ['library_source_import','Copy a local file, or fetch an HTTPS URL when path is absent, into the store and add it to library/sources/index.json as a new, permanent library source; the license defaults to restricted',{id:str('Library source ID without the lib: prefix'),kind:str('Source category'),title:str('Document title'),locator:str('Edition, page or figure'),license:str('restricted|redistributable; default restricted'),path:localPath,sha256:str('Expected sha256 of the bytes'),url:str('HTTPS URL: fetched, up to 100 MiB, when path is absent; else recorded as the original source')},['id','kind','title','locator']]
 ];
 export const toolDefinitions=definitions.map(([name,description,properties,required])=>({name,description,inputSchema:{type:'object',properties,required,additionalProperties:false}}));
 // One argument against its schema: string, integer, number, boolean, object, or an array of any of these.
@@ -118,14 +118,15 @@ const libraryTools = {
   component_release: (input, roots) => releaseComponent(roots, input.component),
   component_deprecate: (input, roots) => deprecateComponent(roots, input.component, input.reason),
   library_impact: (input, roots) => libraryImpact(roots, input.component),
-  library_source_import: (input, roots) => importLibrarySource(roots, input)
+  library_source_import: (input, roots, context) => importLibrarySource({...roots, fetchImpl: context.fetch}, input)
 };
-// context.roots replaces the repository's library, store, jobs and generators directories. Only in-process
-// callers (tests and the demo script) pass it; the CLI always uses the repository directories.
+// context.roots replaces the repository's library, store, jobs and generators directories, and context.fetch the
+// global fetch for library_source_import's URL imports. Only in-process callers (tests and the demo script) pass
+// them; the CLI always uses the repository directories and the network.
 export async function executeTool(name,input,context={}){
  const tool=toolDefinitions.find(t=>t.name===name);if(!tool)throw Error('Unknown tool: '+name);validateInput(tool,input);
  const roots=resolveRoots(context.roots);
- if(libraryTools[name])return libraryTools[name](input,roots);
+ if(libraryTools[name])return libraryTools[name](input,roots,context);
  const {job:jobArg,...args}=input,root=path.resolve(jobArg);
  if(name==='part_init')return runWorkflow('init',root,args,roots);
  const state=await json(await confined(root,'workflow.json'));
