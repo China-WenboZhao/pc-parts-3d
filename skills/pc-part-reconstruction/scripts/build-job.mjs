@@ -5,18 +5,20 @@ import path from 'node:path';
 import {readFile, mkdir} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {hash, json, confined, saveBytes} from './job-files.mjs';
-import {resolveComponent, componentSources, librarySources, validateParams, contactTolerance} from './library.mjs';
+import {resolveComponent, componentSources, librarySources, validateParams, contactTolerance, componentLandmarks} from './library.mjs';
 import {readGeometry, bounds, contactCentres} from './glb-reader.mjs';
-import {fromTRS, scaleMatrix, transformDirection} from './transform.mjs';
+import {fromTRS, scaleMatrix, transformDirection, transformPoint} from './transform.mjs';
 import {DEFAULT_TOLERANCE_MM, measureContactGrid, placementMatrix, interfaceFrameMatrix, compareFrames, rebuildIssues} from './measured-checks.mjs';
-import {interfaceViews, partViews} from './render.mjs';
+import {interfaceViews, partViews, encodePng} from './render.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
 import {receiptBytes} from './sources.mjs';
 import {imageInfo} from './image-info.mjs';
 import {reconstructionIssues} from './policies.mjs';
-import {readRegistration, registrationQuad} from './registration.mjs';
+import {mmPerPx, readRegistration, registrationQuad} from './registration.mjs';
 import {placementIssues} from './placements.mjs';
-import {landmarkGate} from './landmarks.mjs';
+import {LANDMARK_LIMIT_MIN_PX, landmarkGate, landmarkPoints, onPlane, readRegistrations} from './landmarks.mjs';
+import {MARK_COLORS, MIN_CROP_PX, decodePng, drawMarks, gridStep, griddedCrop, photoReceipt} from './photo.mjs';
+import {projectPoint} from '../../../generators/shared/appearance.mjs';
 import {wholePartViews} from './review-vocabulary.mjs';
 
 export const PART_FILE = 'part.json';
@@ -369,12 +371,106 @@ export async function currentRenders(root, modelSha256) {
   return new Map(index.modelSha256 === modelSha256 && Array.isArray(index.captures) ? index.captures.map(c => [c.renderFile, c]) : []);
 }
 
+export const OVERLAY_DIR = 'review/overlays';
+const OVERLAY_MARGIN_PX = 20, OVERLAY_MIN_PX = 50, OVERLAY_MAX_PX = 1480;
+// The eight corners of a box, numbered by the bits x, y, z, and its twelve edges.
+const boxCorners = ({min, max}) => [0, 1, 2, 3, 4, 5, 6, 7].map(i => [i & 1 ? max[0] : min[0], i & 2 ? max[1] : min[1], i & 4 ? max[2] : min[2]]);
+const BOX_EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
+
+// One side of an overlay box: the span from lo to hi with the margin on both ends, from OVERLAY_MIN_PX to
+// OVERLAY_MAX_PX long, moved inside 0..limit where it would cross an edge of the photo.
+function overlaySide(lo, hi, margin, limit) {
+  const size = Math.ceil(Math.min(OVERLAY_MAX_PX, Math.max(OVERLAY_MIN_PX, hi - lo + 2 * margin)));
+  let from = Math.floor((lo + hi) / 2 - size / 2), to = from + size;
+  if (from < 0) [from, to] = [0, size];
+  if (to > limit) [from, to] = [Math.max(0, limit - size), limit];
+  return [from, to];
+}
+
+// The photo box an overlay shows: the bounds of the projected points with a margin of 20 px and a tenth of their
+// size. null when the points lie outside the photo.
+function overlayBox(points, {width, height}) {
+  const lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+  for (const point of points) {
+    for (const k of [0, 1]) {
+      lo[k] = Math.min(lo[k], point[k]);
+      hi[k] = Math.max(hi[k], point[k]);
+    }
+  }
+  if (hi[0] < 0 || hi[1] < 0 || lo[0] > width || lo[1] > height) return null;
+  const margin = OVERLAY_MARGIN_PX + 0.1 * Math.max(hi[0] - lo[0], hi[1] - lo[1]);
+  const [x0, x1] = overlaySide(lo[0], hi[0], margin, width), [y0, y1] = overlaySide(lo[1], hi[1], margin, height);
+  return [x0, y0, x1, y1];
+}
+
+// part_render mode overlay (spec §6.5): for each instance and each registration of a view that shows it, the photo
+// around the instance as a gridded crop with the model's outline, contacts and landmarks drawn on top, written to
+// review/overlays/<ID>-<registration id>.png. A top registration shows the top-side instances; a rear registration
+// shows the instances inserted sideways, such as the rear I/O. Each landmark is a ring at the landmark gate's limit,
+// and contact 1 is green. The marks come from part.json and the components, as the landmark gate places them.
+// Overlays are for instance reviewers and the user, never for observers. ids: the instances to draw, or null for all.
+async function renderOverlays(root, state, roots, ids) {
+  const resolved = await resolveBuild(root, state, roots);
+  const instances = resolved.part.instances;
+  for (const id of ids ?? []) if (!instances.some(i => i.id === id)) throw Error('part.json has no instance ' + id);
+  const problems = [];
+  const registrations = await readRegistrations(root, state, problems);
+  if (problems.length) throw Error(problems.join('; '));
+  if (!registrations.length) throw Error('This job has no registration; register a photo with photo_register before rendering overlays');
+  const photos = new Map(), overlays = [];
+  for (const {id: registrationId, registration, sha256} of registrations) {
+    if (!photos.has(registration.sourceId)) photos.set(registration.sourceId, decodePng((await photoReceipt(root, registration.sourceId, roots)).bytes));
+    const photo = photos.get(registration.sourceId);
+    const plane = point => onPlane(registration.target, point);
+    const toPx = point => projectPoint(registration.homography, plane(point));
+    for (const instance of instances) {
+      if (ids && !ids.includes(instance.id)) continue;
+      const component = resolved.components.get(instance.component);
+      const upright = component.component.frame?.insertionAxis?.[1] === 1;
+      if (registration.target === 'top' ? instance.placement.side !== 'top' : upright) continue;
+      const params = instance.params ?? {};
+      const expected = component.mating.expected(structuredClone(params));
+      const place = point => transformPoint(placementMatrix(instance.placement), point);
+      const outline = boxCorners(expected.outlineMm).map(corner => toPx(place(corner)));
+      const contacts = expected.positions.map(p => ({position: p.position, px: toPx(place(p.mm))}));
+      const landmarks = componentLandmarks(component, params).landmarks.filter(l => l.view === registration.target).map(l => {
+        const modelled = landmarkPoints(instance.placement, l, expected.outlineMm).modelled;
+        return {px: toPx(modelled), limitPx: Math.max(LANDMARK_LIMIT_MIN_PX, l.toleranceMm / mmPerPx(registration.homography, plane(modelled)))};
+      });
+      const box = overlayBox([...outline, ...contacts.map(c => c.px), ...landmarks.map(l => l.px)], photo);
+      if (!box) continue;
+      const scale = Math.ceil(MIN_CROP_PX / Math.max(box[2] - box[0], box[3] - box[1]));
+      const image = griddedCrop(photo, box, gridStep(box), scale);
+      drawMarks(image, [
+        ...BOX_EDGES.map(([a, b]) => ({type: 'line', from: image.toCrop(outline[a]), to: image.toCrop(outline[b]), color: MARK_COLORS.outline})),
+        ...contacts.map(c => ({type: 'dot', at: image.toCrop(c.px), radius: Math.max(1, Math.round(scale / 2)), color: c.position === 1 ? MARK_COLORS.pin1 : MARK_COLORS.contact})),
+        ...landmarks.map(l => ({type: 'ring', at: image.toCrop(l.px), radius: l.limitPx * scale, color: MARK_COLORS.landmark}))
+      ]);
+      const png = encodePng(image.width, image.height, image.rgb);
+      const renderFile = OVERLAY_DIR + '/' + instance.id + '-' + registrationId + '.png';
+      overlays.push({png, capture: {interfaceId: instance.id, framing: 'overlay', mode: 'overlay', registrationId, registrationSha256: sha256, sourceId: registration.sourceId, boxPx: box, scale, renderFile, renderSha256: hash(png)}});
+    }
+  }
+  for (const id of ids ?? []) if (!overlays.some(o => o.capture.interfaceId === id)) throw Error(id + ' lies in no registered photo; register a photo of its view with photo_register');
+  await mkdir(await confined(root, OVERLAY_DIR, false), {recursive: true});
+  for (const {png, capture} of overlays) await saveBytes(await confined(root, capture.renderFile, false), png);
+  return overlays.map(o => o.capture);
+}
+
+// Write review/renders.json: renders of an older model drop out of the index, and renders of this model are replaced
+// by file.
+async function indexCaptures(root, glb, captures) {
+  const modelSha256 = hash(glb), kept = [...(await currentRenders(root, modelSha256)).values()].filter(c => !captures.some(n => n.renderFile === c.renderFile));
+  await saveBytes(await confined(root, RENDER_INDEX, false), Buffer.from(JSON.stringify({modelSha256, captures: [...kept, ...captures]}, null, 2) + '\n'));
+  return {modelSha256, captures};
+}
+
 // part_render: mating_face, oblique and geometry_only close-ups of each interface instance in the current
 // model.glb, written to review/closeups/<id>-<mode>.png, and, when views are named, whole-part beauty and
 // geometry_only views, written to review/views/<view>-<mode>.png. With views and no interfaces, no close-ups
-// are rendered. Every capture is listed in review/renders.json under the model hash it was rendered from.
-// Returns capture records for review.json.
-export async function partRender(root, {interfaces = null, views = null} = {}) {
+// are rendered. Mode overlay draws the model on the registered photos instead (renderOverlays). Every capture is
+// listed in review/renders.json under the model hash it was rendered from. Returns capture records for review.json.
+export async function partRender(root, {interfaces = null, views = null, mode} = {}, roots) {
   root = path.resolve(root);
   const state = await json(await confined(root, 'workflow.json'));
   if (!state.build?.generator) throw Error('This job has no build.generator; part_render runs only for generated jobs');
@@ -384,6 +480,11 @@ export async function partRender(root, {interfaces = null, views = null} = {}) {
     glb = await readFile(await confined(root, 'model.glb'));
   } catch {
     throw Error('model.glb is missing; run part_build first');
+  }
+  if (mode !== undefined && mode !== 'overlay') throw Error('mode must be overlay, or left out for close-ups and views');
+  if (mode === 'overlay') {
+    if (views) throw Error('mode overlay draws on registered photos; leave views out');
+    return indexCaptures(root, glb, await renderOverlays(root, state, roots, interfaces));
   }
   const geometry = readGeometry(glb);
   const available = geometry.nodes.filter(n => n.extras.featureType === 'interface').map(n => n.extras.interfaceId);
@@ -410,8 +511,5 @@ export async function partRender(root, {interfaces = null, views = null} = {}) {
       captures.push({view: view.view, framing: 'whole_part', mode: view.mode, renderFile, renderSha256: hash(view.png), camera: view.camera, renderer: {...RENDERER, viewport: view.viewport}});
     }
   }
-  // Renders of an older model drop out of the index; renders of this model are replaced by file.
-  const modelSha256 = hash(glb), kept = [...(await currentRenders(root, modelSha256)).values()].filter(c => !captures.some(n => n.renderFile === c.renderFile));
-  await saveBytes(await confined(root, RENDER_INDEX, false), Buffer.from(JSON.stringify({modelSha256, captures: [...kept, ...captures]}, null, 2) + '\n'));
-  return {modelSha256, captures};
+  return indexCaptures(root, glb, captures);
 }

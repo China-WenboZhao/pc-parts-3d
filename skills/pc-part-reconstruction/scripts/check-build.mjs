@@ -31,6 +31,7 @@ import {hash} from './job-files.mjs';
 import {registrationQuad} from './registration.mjs';
 import {placementIssues} from './placements.mjs';
 import {landmarkGate, judgeLandmark} from './landmarks.mjs';
+import {decodePng} from './photo.mjs';
 import {imageInfo} from './image-info.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
 import {audit, runWorkflow} from './workflow.mjs';
@@ -1481,6 +1482,49 @@ await test('An interface whose component has landmarks reaches T0 only while its
   assert.equal(report.tiers.tiers.interfaces.GAP1, null);
   assert.equal(gateOf(report, 'measured').status, 'fail');
   assert.equal(report.ready, false);
+});
+
+await test('part_render mode overlay draws the outline, contacts and landmarks of each instance on every registered photo', async () => {
+  const roots = await gapRoots();
+  const job = await createBuildJob(roots, {part: gapPart()});
+  await runBuild(job, 'SYNTHETIC overlay build', roots);
+  const render = args => executeTool('part_render', {job, mode: 'overlay', ...args}, {roots});
+  const {modelSha256, captures} = await render({});
+  // MH2 is on the bottom side, so the top photo does not show it.
+  assert.deepEqual(captures.map(c => c.renderFile), ['JHDR1', 'FAN1', 'MH1', 'GAP1'].map(id => 'review/overlays/' + id + '-top-board.png'));
+  const gap = captures.find(c => c.interfaceId === 'GAP1');
+  assert.deepEqual([gap.framing, gap.mode, gap.registrationId, gap.sourceId, gap.boxPx, gap.scale], ['overlay', 'overlay', 'top-board', 'top', [144, 124, 215, 180], 7]);
+  assert.equal(gap.registrationSha256, hash(await readFile(path.join(job, 'registrations', 'top-board.json'))));
+  const png = await readFile(path.join(job, gap.renderFile));
+  assert.equal(gap.renderSha256, hash(png));
+  // Crop px = margin + (full-image px - box corner) x scale, with the 48 x 16 px ruler margin. Contact 1 at photo
+  // (170, 150) is crop (230, 198) and contact 2 at (170, 155.08) is crop (230, 233.56). The landmark at
+  // (190.32, 155.08) is crop (372.24, 233.56), its ring at the 3 px limit is 21 crop px out, and the outline's near
+  // edge is at photo y 147.46, crop y 180.22. Away from the marks the photo shows through.
+  const image = decodePng(png), at = (x, y) => [...image.rgb.subarray((y * image.width + x) * 3, (y * image.width + x) * 3 + 3)];
+  assert.deepEqual([image.width, image.height], [48 + 71 * 7, 16 + 56 * 7]);
+  assert.deepEqual([at(230, 198), at(230, 234), at(393, 234), at(301, 180), at(86, 54)], [[0, 255, 0], [255, 220, 0], [255, 0, 0], [0, 200, 255], [40, 90, 60]]);
+  const index = JSON.parse(await readFile(path.join(job, 'review', 'renders.json'), 'utf8'));
+  assert.equal(index.modelSha256, modelSha256);
+  assert.deepEqual(index.captures.map(c => c.renderFile), captures.map(c => c.renderFile));
+  // The same photo, registration and model give the same bytes.
+  assert.deepEqual((await render({interfaces: ['GAP1']})).captures.map(c => c.renderSha256), [gap.renderSha256]);
+  await assert.rejects(render({interfaces: ['MH2']}), /MH2 lies in no registered photo; register a photo of its view with photo_register/);
+  await assert.rejects(render({interfaces: ['NOPE']}), /part\.json has no instance NOPE/);
+  await assert.rejects(render({views: ['front']}), /mode overlay draws on registered photos; leave views out/);
+  await assert.rejects(render({mode: 'xray'}), /mode must be overlay, or left out for close-ups and views/);
+  const bare = await createBuildJob(roots, {part: gapPart(), measure: false});
+  await runBuild(bare, 'SYNTHETIC unregistered build', roots);
+  await assert.rejects(executeTool('part_render', {job: bare, mode: 'overlay'}, {roots}), /This job has no registration; register a photo with photo_register before rendering overlays/);
+  // An instance verdict may cite an overlay of its interface next to a close-up, never alone or of another interface.
+  await executeTool('part_render', {job, interfaces: ['GAP1']}, {roots});
+  await writeFile(path.join(job, 'knowledge.json'), JSON.stringify({assetId: 'synthetic', facts: []}) + '\n');
+  const review = renderFiles => executeTool('part_review', {job, target: 'instance', feature: 'orientation', status: 'pass', reason: 'SYNTHETIC gap matches the overlay', reviewer: 'synthetic-reviewer', session: 'synthetic-review-1', referenceSourceIds: ['top'], interfaceIds: ['GAP1'], renderFiles}, {roots});
+  await review(['review/closeups/GAP1-mating_face.png', gap.renderFile]);
+  const reviewed = JSON.parse(await readFile(path.join(job, 'review.json'), 'utf8'));
+  assert.equal(reviewed.renderSha256[gap.renderFile], gap.renderSha256);
+  await assert.rejects(review([gap.renderFile]), /renderFiles must cite at least one close-up of GAP1/);
+  await assert.rejects(review(['review/closeups/GAP1-mating_face.png', 'review/overlays/JHDR1-top-board.png']), /review\/overlays\/JHDR1-top-board\.png is an overlay of JHDR1, not GAP1/);
 });
 
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

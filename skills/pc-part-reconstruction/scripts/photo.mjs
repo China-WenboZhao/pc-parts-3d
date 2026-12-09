@@ -140,6 +140,32 @@ export function griddedCrop(photo, [x0, y0, x1, y1], step, scale) {
   return {...image, toCrop};
 }
 
+// Overlay marks (spec §6.5), drawn by part_render on a gridded crop: the model outline, its contacts, contact 1 and the
+// landmarks.
+export const MARK_COLORS = {outline: [0, 200, 255], contact: [255, 220, 0], pin1: [0, 255, 0], landmark: [255, 0, 0]};
+
+// Draw marks in crop pixels on an image from griddedCrop: {type: 'line', from, to, color}, {type: 'dot', at, radius,
+// color}, a filled square, and {type: 'ring', at, radius, color}. Returns the image.
+export function drawMarks(image, marks) {
+  for (const mark of marks) {
+    if (mark.type === 'line') {
+      const [x0, y0] = mark.from, [x1, y1] = mark.to;
+      const steps = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))));
+      for (let k = 0; k <= steps; k++) setPixel(image, Math.round(x0 + ((x1 - x0) * k) / steps), Math.round(y0 + ((y1 - y0) * k) / steps), mark.color);
+    } else if (mark.type === 'dot') {
+      const x = Math.round(mark.at[0]), y = Math.round(mark.at[1]);
+      for (let dy = -mark.radius; dy <= mark.radius; dy++) for (let dx = -mark.radius; dx <= mark.radius; dx++) setPixel(image, x + dx, y + dy, mark.color);
+    } else if (mark.type === 'ring') {
+      const samples = Math.max(16, Math.ceil(4 * Math.PI * mark.radius));
+      for (let k = 0; k < samples; k++) {
+        const angle = (2 * Math.PI * k) / samples;
+        setPixel(image, Math.round(mark.at[0] + mark.radius * Math.cos(angle)), Math.round(mark.at[1] + mark.radius * Math.sin(angle)), mark.color);
+      }
+    } else throw Error('Unknown mark type ' + mark.type);
+  }
+  return image;
+}
+
 export const CROP_DIR = 'review/crops', CROP_INDEX = 'review/crops/index.json';
 
 // The crop records photo_crop wrote, by file: {file, sourceId, sourceSha256, boxPx, gridStepPx, scale, sha256, widthPx, heightPx}.

@@ -79,9 +79,9 @@ export function judgeLandmark({interfaceId, landmark, points, registrations, obs
   return {status: 'unknown', issues: [], unknowns: unknowns.length ? unknowns : [named + ' not observed']};
 }
 
-// Every registration in registrations/, read as photo_register wrote it. A registration that no longer matches its
-// photo is an issue, and is not used.
-async function readRegistrations(root, state, issues) {
+// Every registration in registrations/, as [{id, registration, sha256}], read as photo_register wrote it. A registration
+// that no longer matches its photo is pushed to issues, and is not used.
+export async function readRegistrations(root, state, issues) {
   let names = [];
   try {
     names = (await readdir(await confined(root, REGISTRATION_DIR))).filter(name => name.endsWith('.json')).sort();

@@ -95,13 +95,17 @@ export async function recordPartVerdict(root, input) {
       if (input.renderFiles && ids.length !== 1) throw Error('renderFiles applies to one interface; leave it out to cite each interface\'s close-ups');
       for (const id of ids) {
         const files = input.renderFiles ?? CLOSEUP_MODES.map(mode => 'review/closeups/' + id + '-' + mode + '.png');
-        // An instance verdict needs at least one close-up, and every cited capture must be a close-up of this interface.
-        if (!files.length) throw Error('renderFiles must cite at least one close-up of ' + id);
+        // An instance verdict needs at least one close-up, and every cited capture must be a close-up or an overlay
+        // (spec §6.5) of this interface.
+        let closeups = 0;
         for (const f of files) {
           const capture = await currentCapture(root, renders, f);
-          if (capture.framing !== 'interface' || capture.interfaceId !== id) throw Error(f + ' is a close-up of ' + (capture.interfaceId ?? capture.view) + ', not ' + id);
+          const what = capture.framing === 'overlay' ? 'an overlay' : 'a close-up';
+          if (!['interface', 'overlay'].includes(capture.framing) || capture.interfaceId !== id) throw Error(f + ' is ' + what + ' of ' + (capture.interfaceId ?? capture.view) + ', not ' + id);
+          if (capture.framing === 'interface') closeups++;
           next.renderSha256[f] = capture.renderSha256;
         }
+        if (!closeups) throw Error('renderFiles must cite at least one close-up of ' + id);
         let socket = next.sockets.find(s => s.interfaceId === id);
         if (!socket) next.sockets.push((socket = {interfaceId: id, features: {}, renderFiles: [], referenceSourceIds: []}));
         // A review.json written outside part_review may lack these fields; start them empty.
