@@ -1,0 +1,39 @@
+{
+  "id": "pin-header",
+  "version": "1.0.0",
+  "status": "draft",
+  "family": "pin header",
+  "matingRole": "board_header",
+  "gender": "male_pin",
+  "pinoutRequired": true,
+  "params": {
+    "style": {"enum": ["fan", "open", "shrouded"]},
+    "rows": {"type": "integer", "min": 1, "max": 2},
+    "cols": {"type": "integer", "min": 1, "max": 12},
+    "pitchPx": {"enum": [6.68, 5.25]},
+    "keyPosition": {"type": "integer", "min": 0, "max": 24},
+    "housing": {"enum": ["graphite", "ivory"]}
+  },
+  "golden": {
+    "params": [
+      {"style": "fan", "rows": 1, "cols": 4, "pitchPx": 6.68, "keyPosition": 0, "housing": "graphite"},
+      {"style": "open", "rows": 1, "cols": 4, "pitchPx": 6.68, "keyPosition": 3, "housing": "ivory"},
+      {"style": "open", "rows": 1, "cols": 4, "pitchPx": 6.68, "keyPosition": 2, "housing": "graphite"},
+      {"style": "open", "rows": 1, "cols": 2, "pitchPx": 6.68, "keyPosition": 0, "housing": "graphite"},
+      {"style": "open", "rows": 2, "cols": 5, "pitchPx": 6.68, "keyPosition": 8, "housing": "graphite"},
+      {"style": "open", "rows": 2, "cols": 5, "pitchPx": 6.68, "keyPosition": 10, "housing": "graphite"},
+      {"style": "open", "rows": 2, "cols": 7, "pitchPx": 5.25, "keyPosition": 11, "housing": "graphite"},
+      {"style": "open", "rows": 2, "cols": 7, "pitchPx": 5.25, "keyPosition": 14, "housing": "graphite"},
+      {"style": "shrouded", "rows": 2, "cols": 5, "pitchPx": 6.68, "keyPosition": 9, "housing": "graphite"},
+      {"style": "shrouded", "rows": 2, "cols": 5, "pitchPx": 6.68, "keyPosition": 10, "housing": "graphite"},
+      {"style": "shrouded", "rows": 2, "cols": 10, "pitchPx": 5.25, "keyPosition": 20, "housing": "graphite"}
+    ]
+  },
+  "keying": null,
+  "frame": {"origin": "housing centre on the board top", "insertionAxis": [0, 1, 0]},
+  "supplierParts": [],
+  "mates": [],
+  "shapeTier": "T1",
+  "sources": ["lib:e48523c-asus-build-js", "lib:e48523c-asus-registration", "lib:asus-e25799-manual", "lib:asus-b650e-max-gaming-wifi-w-front", "lib:asus-b650e-max-gaming-wifi-w-side", "lib:molex-sd-47053-001"],
+  "provenance": "Ported from e48523c model/build.js fan() and header() in registration pixels, scaled by 305/803 mm per px. The fan style's ramp was refined against the Molex SD-47053-001 drawing, a generic candidate that ASUS does not name as the installed part. The golden combinations are the 11 header variants on the ASUS B650E MAX GAMING WIFI W."
+}
