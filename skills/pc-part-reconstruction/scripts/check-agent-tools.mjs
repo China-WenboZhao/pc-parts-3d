@@ -340,4 +340,66 @@ await test('library_source_import stores the bytes and adds a permanent library 
   await assert.rejects(executeTool('library_source_import', {...input, id: 'synthetic-z', job: '/tmp'}, {roots}), /Unknown argument: job/);
 });
 
+await test('release_verify and evidence currency detect a deleted or corrupt store object', async ({job}) => {
+  const roots = await createLibrary();
+  const photo = syntheticPng(32, 32, 'SYNTHETIC store-ph photo');
+  const tmpFile = path.join(await importDir(), 'store-ph.png');
+  await writeFile(tmpFile, photo);
+  const receipt = await executeTool('source_import', {job, id: 'store-ph', kind: 'manufacturer_photo', path: tmpFile, locator: 'SYNTHETIC imported photo', view: 'side'}, {roots});
+  const store = openStore(roots.storeRoot);
+  // Release with the store object present
+  const released = await executeTool('part_release', {job}, {roots});
+  assert.equal(released.released, true, released.next);
+  assert.equal((await executeTool('release_verify', {job}, {roots})).current, true);
+  // Record observation citing the store receipt
+  const obs = await executeTool('observation_record', {job, interfaceId: 'fan', feature: 'position', verdict: 'unknown', note: 'SYNTHETIC store-ph evidence', sourceIds: ['store-ph'], artifactFiles: ['render.png']}, {roots});
+  assert.equal((await findings(job, await stateOf(job), resolveRoots(roots))).items.find(f => f.id === obs.payload.id).current, true);
+  // Delete the store object
+  await unlink(store.pathFor(receipt.sha256));
+  // release_verify detects missing object
+  const stale = await executeTool('release_verify', {job}, {roots});
+  assert.equal(stale.current, false);
+  assert.ok(stale.problems.some(p => /store-ph|missing or corrupt/.test(p)), JSON.stringify(stale.problems));
+  // Observation is no longer current
+  assert.equal((await findings(job, await stateOf(job), resolveRoots(roots))).items.find(f => f.id === obs.payload.id).current, false);
+  // Corrupt the object: release_verify also fails (second case)
+  await writeFile(store.pathFor(receipt.sha256), Buffer.from('SYNTHETIC corrupt'));
+  const corrupt = await executeTool('release_verify', {job}, {roots});
+  assert.equal(corrupt.current, false);
+  assert.ok(corrupt.problems.some(p => /store-ph|does not match|missing or corrupt/.test(p)), JSON.stringify(corrupt.problems));
+});
+
+await test('License loosening on re-import is refused; same license under a new ID succeeds', async ({job}) => {
+  const roots = await createLibrary();
+  const bytes = Buffer.from('SYNTHETIC identical bytes for license loosening test');
+  const f = path.join(await importDir(), 'shared.pdf');
+  await writeFile(f, bytes);
+  // Library: import as restricted, then re-import as redistributable → refused
+  await executeTool('library_source_import', {id: 'shared-restr', kind: 'manufacturer_drawing', title: 'SYNTHETIC', locator: 'p.1', license: 'restricted', path: f}, {roots});
+  await assert.rejects(executeTool('library_source_import', {id: 'shared-redist', kind: 'manufacturer_drawing', title: 'SYNTHETIC', locator: 'p.1', license: 'redistributable', path: f}, {roots}), /already recorded as restricted/);
+  // Library: same license under new ID → succeeds
+  await executeTool('library_source_import', {id: 'shared-restr-2', kind: 'manufacturer_drawing', title: 'SYNTHETIC', locator: 'p.1', license: 'restricted', path: f}, {roots});
+  // Job: import as restricted, then re-import as redistributable → refused (sibling receipt)
+  await executeTool('source_import', {job, id: 'src-restr', kind: 'manufacturer_manual', path: f, locator: 'p.1', license: 'restricted'}, {roots});
+  await assert.rejects(executeTool('source_import', {job, id: 'src-redist', kind: 'manufacturer_manual', path: f, locator: 'p.1', license: 'redistributable'}, {roots}), /already recorded as restricted/);
+  // Job: same bytes as restricted in library → refused (against library index)
+  const roots2 = await createLibrary();
+  const f2 = path.join(await importDir(), 'lib-only.pdf');
+  await writeFile(f2, bytes);
+  await executeTool('library_source_import', {id: 'lib-restr', kind: 'manufacturer_drawing', title: 'SYNTHETIC', locator: 'p.1', license: 'restricted', path: f2}, {roots: roots2});
+  const job2 = await mkdtemp(path.join(tmpdir(), 'pc-lib-restr-test-'));
+  await executeTool('part_init', {job: job2, kind: 'fan', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC lib license test'}, {roots: roots2});
+  await assert.rejects(executeTool('source_import', {job: job2, id: 'redist-attempt', kind: 'manufacturer_manual', path: f2, locator: 'p.1', license: 'redistributable'}, {roots: roots2}), /already recorded as restricted/);
+});
+
+await test('A release with only redistributable sources records license redistributable', async ({job}) => {
+  const file = path.join(job, 'workflow.json');
+  const state = JSON.parse(await readFile(file, 'utf8'));
+  state.sources.find(s => s.id === 'cad').license = 'redistributable';
+  await writeFile(file, JSON.stringify(state, null, 2) + '\n');
+  const released = await executeTool('part_release', {job});
+  assert.equal(released.released, true, released.next);
+  assert.equal(released.license, 'redistributable');
+});
+
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

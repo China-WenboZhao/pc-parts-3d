@@ -84,12 +84,15 @@ function interfaceContract(placed) {
   };
 }
 
+// contract.mjs cannot import from skills/; this mirrors isStoreReceipt from evidence-ledger.mjs.
+const isStoreReceipt = s => s?.store === true;
+
 // A job source names its job file or, for a store receipt, its content address. A missing license is restricted.
 function jobSource(s) {
   return {
     id: s.id, kind: s.kind, ...(s.file ? {file: s.file} : {}), locator: s.locator,
-    ...(s.url ? {url: s.url} : s.store ? {url: 'store:sha256:' + s.sha256} : {}),
-    ...(s.view ? {view: s.view} : {}), ...(s.store ? {sha256: s.sha256} : {}),
+    ...(s.url ? {url: s.url} : isStoreReceipt(s) ? {url: 'store:sha256:' + s.sha256} : {}),
+    ...(s.view ? {view: s.view} : {}), ...(isStoreReceipt(s) ? {sha256: s.sha256} : {}),
     license: s.license === 'redistributable' ? 'redistributable' : 'restricted'
   };
 }

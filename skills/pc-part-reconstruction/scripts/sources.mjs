@@ -34,22 +34,37 @@ const duplicate = (state, id) => {
   if (state.sources.some(s => s.id === id)) throw Error('Source ID already exists; preserve provenance instead of overwriting');
 };
 
+// Refuse when the same bytes are already recorded with a more restrictive license.
+function licenseLoosen(existingId, existingLicense, newLicense) {
+  if (licenseOf({license: existingLicense}) === 'restricted' && newLicense === 'redistributable')
+    throw Error('These bytes are already recorded as restricted (' + existingId + '); import them as restricted');
+}
+
 // Copy a local file into the store and record a store-backed receipt in the job's workflow.json.
-export async function importJobSource(root, input, {storeRoot}) {
+export async function importJobSource(root, input, {storeRoot, libraryRoot}) {
   if (!input.id || !/^[a-z0-9][a-z0-9_-]*$/i.test(input.id) || !input.kind || !input.locator) throw Error('id, kind and locator required');
   const problem = licenseIssue(input.license);
   if (problem) throw Error(problem);
   duplicate(await json(await confined(root, 'workflow.json')), input.id);
   const {bytes, sha256} = await importBytes(input);
   if (input.kind === 'manufacturer_photo' && !imageInfo(bytes)) throw Error('Photo sources must be PNG or JPEG bytes');
+  // Check library index for sha256 collision with a more restrictive license.
+  if (libraryRoot) {
+    let libIndex = {sources: []};
+    try { libIndex = await json(path.join(libraryRoot, 'sources', 'index.json')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    const libEntry = (libIndex.sources ?? []).find(s => s.sha256 === sha256);
+    if (libEntry) licenseLoosen('lib:' + libEntry.id, libEntry.license, input.license);
+  }
   await openStore(storeRoot).put(bytes);
   const receipt = {
     id: input.id, kind: input.kind, file: null, store: true, url: input.url ?? null, locator: input.locator, view: input.view ?? null,
     sha256, bytes: bytes.length, retrievedAt: new Date().toISOString(), license: input.license ?? 'restricted', origin: input.origin ?? null
   };
-  // The file was read unlocked; re-check the ID against the on-disk state before saving the receipt.
+  // The file was read unlocked; re-check the ID and sha256 against the on-disk state before saving the receipt.
   await updateWorkflow(root, current => {
     duplicate(current, input.id);
+    const existing = current.sources.find(s => s.sha256 === sha256);
+    if (existing) licenseLoosen(existing.id, existing.license, input.license);
     current.sources.push(receipt);
   });
   return receipt;
@@ -67,8 +82,10 @@ export async function importLibrarySource({libraryRoot, storeRoot}, input) {
   } catch (e) {
     if (e.code !== 'ENOENT') throw Error('library/sources/index.json is unreadable: ' + e.message);
   }
-  if (index.sources.some(s => s.id === input.id)) throw Error('Library source lib:' + input.id + ' already exists; library sources are permanent, so import changed bytes under a new ID');
+  if (index.sources.some(s => s.id === input.id)) throw Error('Library source lib:' + input.id + ' already exists; library sources are permanent; use a new ID for new content');
   const {bytes, sha256} = await importBytes(input);
+  const existingBySha = (index.sources ?? []).find(s => s.sha256 === sha256);
+  if (existingBySha) licenseLoosen('lib:' + existingBySha.id, existingBySha.license, input.license);
   await openStore(storeRoot).put(bytes);
   const entry = {
     id: input.id, kind: input.kind, title: input.title, locator: input.locator, license: input.license, sha256, bytes: bytes.length,

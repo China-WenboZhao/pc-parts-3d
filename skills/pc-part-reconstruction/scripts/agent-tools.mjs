@@ -78,8 +78,8 @@ async function contacts(root,state,iface) {
   return contactEvidence(gltf,iface);
  } catch(e) {return {count:null,annotationCoverage:'unknown',error:e.message};}
 }
-async function memoryForResume(root,state) {
- try {return await findings(root,state);}
+async function memoryForResume(root,state,roots) {
+ try {return await findings(root,state,roots);}
  catch(e) {return {entries:null,head:null,binding:await snapshot(root,state),items:[],error:e.message};}
 }
 async function verified(root,state,roots){const before=await snapshot(root,state);const report=await audit(root,state,roots);if((await snapshot(root,state)).sha256!==before.sha256)throw Error('Job inputs changed during verification; retry against stable artifacts');await save(await confined(root,'workflow-report.json',false),report);const record=await recordVerification(root,state,report);return {...report,verificationId:record.sequence,ledgerHead:record.entryHash};}
@@ -111,15 +111,15 @@ export async function executeTool(name,input,context={}){
  if(name==='observation_resolve')return resolveObservation(root,state,args);
  if(name==='part_verify')return verified(root,state,roots);
  if(name==='part_release'){try{const report=await verified(root,state,roots);if(!report.ready)return {released:false,status:report.status,next:report.next,verificationId:report.verificationId};return runWorkflow('release',root,{},roots);}catch(e){return {released:false,status:'needs_review',next:e.message};}}
- if(name==='release_verify')return releaseStatus(root,state);
+ if(name==='release_verify')return releaseStatus(root,state,roots);
  let asset;try{asset=await json(await confined(root,state.files.asset));}catch(e){if(!['part_next','handoff_export'].includes(name))throw e;asset={interfaces:[]};}if(['part_next','handoff_export'].includes(name)&&!Array.isArray(asset?.interfaces))asset={interfaces:[]};
  if(name==='interface_inspect'){
   const i=asset.interfaces.find(i=>i.id===args.interfaceId);if(!i)throw Error('Unknown interface ID: '+args.interfaceId);
-  const memory=await memoryForResume(root,state),claims=obligations(i);return {interface:i,obligations:claims,sourceReceipts:(state.sources??[]).filter(s=>new Set([...(i.sourceIds??[]),...claims.flatMap(c=>c.sourceIds)]).has(s.id)),modeledContacts:await contacts(root,state,i),contractValidation:validateAsset(asset),historyError:memory.error??null,findings:memory.items.filter(f=>f.interfaceId===i.id),note:'Evidence states describe source-backed contract claims; modeledContacts checks annotation coverage. Neither establishes physical accuracy by itself'};
+  const memory=await memoryForResume(root,state,roots),claims=obligations(i);return {interface:i,obligations:claims,sourceReceipts:(state.sources??[]).filter(s=>new Set([...(i.sourceIds??[]),...claims.flatMap(c=>c.sourceIds)]).has(s.id)),modeledContacts:await contacts(root,state,i),contractValidation:validateAsset(asset),historyError:memory.error??null,findings:memory.items.filter(f=>f.interfaceId===i.id),note:'Evidence states describe source-backed contract claims; modeledContacts checks annotation coverage. Neither establishes physical accuracy by itself'};
  }
  if(name==='knowledge_query'){const knowledge=await json(await confined(root,state.files.knowledge)),needle=args.query.toLowerCase(),matching=(knowledge.facts??[]).filter(f=>JSON.stringify(f).toLowerCase().includes(needle));return {assetId:asset.assetId,total:matching.length,facts:matching.slice(0,args.limit??20),note:'Preserve fact sources, conditions and uncertainty; use mating_assess for pair claims'};}
  if(name==='mating_assess'){const otherRoot=path.resolve(args.otherJob),otherState=await json(await confined(otherRoot,'workflow.json')),other=await json(await confined(otherRoot,otherState.files.asset));return assessMating(asset,args.interfaceId,other,args.otherInterfaceId);}
- const report=await audit(root,state,roots),memory=await memoryForResume(root,state);
+ const report=await audit(root,state,roots),memory=await memoryForResume(root,state,roots);
  if(name==='handoff_export')return {schemaVersion:'1.0',jobDirectory:root,suggestedFile:'workflow-handoff.json',part:state.part,target:state.target,artifacts:memory.binding,sourceReceipts:state.sources,report:compact(report),findings:memory.items,history:{entries:memory.entries,head:memory.head,error:memory.error??null},resume:'Read SKILL.md, call part_next, inspect a failing interface, perform one bounded action, then part_verify. Recheck all hashes locally; this index does not authorize claims.'};
  const limit=args.limit??3;
  const queue=report.gates.filter(g=>g.status!=='pass').map(g=>({gate:g.id,status:g.status,issueCount:g.issues.length,examples:g.issues.slice(0,limit),action:g.action}));
@@ -130,7 +130,7 @@ export async function executeTool(name,input,context={}){
   independentWork:report.independentWork,repairQueue:queue,totalOpenFindings:open.length,
   openFindings:open.slice(0,limit).map(f=>({id:f.id,interfaceId:f.interfaceId,feature:f.feature,note:f.note,resolutionStale:!!f.resolution})),
   contractEvidence:{total:asset.interfaces.length*8,unverified:unverified.length,examples:unverified.slice(0,limit).map(c=>({id:c.id,evidenceStatus:c.evidenceStatus,needed:c.needed}))},
-  release:await releaseStatus(root,state)
+  release:await releaseStatus(root,state,roots)
  };
 
 }

@@ -2,7 +2,7 @@
 // Agent-driven workflow coordinator. It verifies artifacts/evidence; it does not call an AI service.
 import {readFile,writeFile,mkdir,stat} from 'node:fs/promises';
 import {confined,hash,json,save,isMain} from './job-files.mjs';
-import {openFindings,findingsGate,snapshot,readLedger,updateWorkflow} from './evidence-ledger.mjs';
+import {openFindings,findingsGate,snapshot,readLedger,updateWorkflow,isStoreReceipt} from './evidence-ledger.mjs';
 import path from 'node:path';
 import {validateAsset} from './asset-contract.mjs';
 import {parseGlb,contactEvidence} from './model-evidence.mjs';
@@ -45,7 +45,7 @@ export async function audit(root,state,roots=resolveRoots()){
  add('identity',identityIssues.length?'fail':'pass',identityIssues,'Resolve exact manufacturer/model/variant/revision before reusing geometry');
  const receiptIds=new Set(),referenceIssues=[];
  for(const r of state.sources??[]){
-  if(r.store===true){
+  if(isStoreReceipt(r)){
    try{await openStore(roots.storeRoot).get(r.sha256);receiptIds.add(r.id);}
    catch(e){referenceIssues.push('Store object for source '+r.id+' is missing or corrupt: '+e.message);}
    continue;
@@ -104,7 +104,7 @@ export async function audit(root,state,roots=resolveRoots()){
  if(knowledge?.value.assetId!==a.assetId)knowledgeIssues.push('Knowledge base belongs to a different asset');
  add('knowledge',knowledgeIssues.length?'fail':'pass',knowledgeIssues,'Extract source-backed facts such as DDR generation, lane sharing and limits; preserve conditions and unknowns; do not turn labels into fit guarantees');
  gates.push(...(await fidelityGates(root,a,model?.value,review?.value,gltf,receiptIds,glbHash,state.part.kind)).filter(g=>!tiered||g.id==='appearance'));
- const memory=await openFindings(root,state);gates.push(findingsGate(memory,tiered?blocksRelease:null));
+ const memory=await openFindings(root,state,roots);gates.push(findingsGate(memory,tiered?blocksRelease:null));
  const tiering=tiered?await tieredGates({root,state,roots,asset:a,review:q,gltf,glbHash,assetSha:asset.sha,inventorySha:inventory?.sha,knowledgeSha:knowledge?.sha,gates,open:memory.open}):null;if(tiering)gates.push(...tiering.gates);
  // A stale tiered review needs a re-review, not another model, so it does not exhaust the revision loop.
  const attempts=(state.revisions??[]).length,ready=gates.every(g=>g.status==='pass'),missingPrecision=!targetVisual&&dimensionIssues.length>0,modelGates=tiered?['model','appearance','socket_geometry','measured']:['model','review','appearance','socket_geometry','measured'],loopExhausted=attempts>=state.maxModelRevisions&&gates.some(g=>modelGates.includes(g.id)&&g.status!=='pass'),integrityGate=gates.find(g=>g.integrityError);
@@ -112,7 +112,7 @@ export async function audit(root,state,roots=resolveRoots()){
  return {ready,status:ready?'ready':integrityGate?'needs_review':loopExhausted?'needs_review':missingPrecision?'needs_evidence':'needs_work',target:state.target,gates,modelSha256:glbHash,assetSha256:asset.sha,modelRevisions:attempts,maxModelRevisions:state.maxModelRevisions,...(tiering?{tiers:tiering.tiers}:{}),next:integrityGate?integrityGate.action:loopExhausted?'Revision budget reached: request review or new evidence; do not keep regenerating':nextGate?.action??'Package verified artifacts',independentWork:missingPrecision?['Build or improve provisional visual geometry with estimated labels','Extract supported knowledge facts','Resolve connector genders, counts and pinout tables without inventing dimensions']:[]};
 }
 // Re-hash the current inputs against release.json. A release describes only the bytes it recorded.
-export async function releaseStatus(root,state){
+export async function releaseStatus(root,state,roots=resolveRoots()){
  let receipt;
  try{receipt=await json(await confined(root,'release.json'));}
  catch(e){if(e.code==='ENOENT')return {present:false};return {present:true,current:false,changedFiles:[],problems:['release.json is unreadable: '+e.message]};}
@@ -123,6 +123,7 @@ export async function releaseStatus(root,state){
  let entries=[];
  try{entries=await readLedger(root);}catch(e){problems.push(e.message);}
  if(receipt.evidenceLedgerHead&&!entries.some(e=>e.entryHash===receipt.evidenceLedgerHead))problems.push('Evidence ledger no longer contains the release head');
+ for(const r of state.sources??[]){if(isStoreReceipt(r)){try{await openStore(roots.storeRoot).get(r.sha256);}catch(e){problems.push('Source '+r.id+' store object '+r.sha256+' is missing or corrupt: '+e.message);}}}
  return {present:true,current:problems.length===0,releasedAt:receipt.releasedAt,qualityTarget:receipt.qualityTarget,changedFiles,problems};
 }
 // Source IDs are permanent receipts: a new source never replaces an existing one.
