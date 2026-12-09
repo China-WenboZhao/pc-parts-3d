@@ -48,4 +48,4 @@ Use a separate job per exact part/revision. Reuse connector models by identified
 Knowledge facts retain sources and conditions such as DDR generation, support limits and lane sharing. Pair assessment treats mechanical, electrical, firmware and clearance independently. Assembly animation additionally requires verified mating transforms, retention actions and swept clearance; see [assembly rules](skills/pc-part-reconstruction/references/assembly.md).
 
 ## Checks
-Run the nine check scripts listed in [AGENTS.md](AGENTS.md) after changing tools, the library or generators. Current coverage includes 72 tool/persistence, 27 coordinator, 24 connector/evidence, 38 hook, 42 store/library, 18 geometry, 16 tier, 59 build and 10 viewer cases. Synthetic fixtures test software decisions; they do not certify real hardware.
+Run the nine check scripts listed in [AGENTS.md](AGENTS.md) after changing tools, the library or generators. Current coverage includes 73 tool/persistence, 27 coordinator, 24 connector/evidence, 40 hook, 42 store/library, 18 geometry, 16 tier, 59 build and 10 viewer cases. Synthetic fixtures test software decisions; they do not certify real hardware.

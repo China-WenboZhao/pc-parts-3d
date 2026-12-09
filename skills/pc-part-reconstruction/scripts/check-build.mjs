@@ -744,7 +744,7 @@ await test('part_build embeds the photo from its receipt, a job file or a store 
   await writeFile(path.join(job, 'part.json'), JSON.stringify(part, null, 2) + '\n');
   await writeFile(path.join(job, 'references', 'synthetic-front.png'), syntheticPng(32, 32, 'SYNTHETIC changed front'));
   await assert.rejects(runBuild(job, 'SYNTHETIC changed photo'), /Appearance source front is unreadable: Source front bytes changed since its receipt/);
-  // Fix 3: a view image with zero dimensions is refused before generation
+  // A view image with zero dimensions is refused before generation.
   await writeFile(path.join(job, 'references', 'synthetic-front.png'), syntheticPng(32, 32, 'front'));
   const zeroPng = syntheticPng(0, 32, 'SYNTHETIC zero-width photo');
   const zeroFile = path.join(await mkdtemp(path.join(tmpdir(), 'pc-zero-ph-')), 'zero.png');
@@ -754,7 +754,7 @@ await test('part_build embeds the photo from its receipt, a job file or a store 
   zeroPart.appearance.views[0].source = 'zero-src';
   await writeFile(path.join(job, 'part.json'), JSON.stringify(zeroPart, null, 2) + '\n');
   await assert.rejects(runBuild(job, 'SYNTHETIC zero-width'), /View source zero-src has invalid image dimensions/);
-  // Fix 4: a view pointing at a non-photo receipt gets the kind error, not the bytes error
+  // A view pointing at a non-photo receipt gets the kind error, not the bytes error.
   const manualPart = structuredClone(part);
   manualPart.appearance.views[0].source = 'manual';
   await writeFile(path.join(job, 'part.json'), JSON.stringify(manualPart, null, 2) + '\n');
@@ -923,11 +923,11 @@ await test('part_review starts a new review when the model changes, and refuses 
   const first = await fan();
   assert.equal(first.replacedStaleReview, false);
   assert.equal(first.pending.instances.length, 11);
-  // Fix 3 (folded): a renders index of {} is treated as empty; the citation is refused as "not a current render".
+  // A renders index of {} is treated as empty, so the citation is refused as not a current render.
   await writeFile(path.join(job, 'review', 'renders.json'), JSON.stringify({}));
   await assert.rejects(fan(), /is not a part_render capture/);
   await executeTool('part_render', {job, interfaces: ['FAN1', 'JHDR1']}, {roots: released});
-  // Fix 2: empty renderFiles and wrong-interface closeups are refused.
+  // Empty renderFiles and close-ups of another interface are refused.
   await assert.rejects(fan({renderFiles: []}), /renderFiles must cite at least one close-up/);
   await assert.rejects(fan({renderFiles: ['review/closeups/JHDR1-mating_face.png']}), /JHDR1-mating_face\.png is a close-up of JHDR1, not FAN1/);
   await assert.rejects(fan({feature: 'pinCount'}), /An instance feature is one of type, position, orientation/);
@@ -947,7 +947,7 @@ await test('part_review starts a new review when the model changes, and refuses 
   await executeTool('part_render', {job, interfaces: ['FAN1']}, {roots: released});
   const second = await fan({feature: 'position'});
   assert.equal(second.replacedStaleReview, true);
-  // Fix 1: lock prevents concurrent writes; review.json is unchanged while the lock is held.
+  // The review lock prevents concurrent writes: review.json is unchanged while the lock is held.
   await writeFile(path.join(job, 'review.lock'), '');
   const reviewBefore = await readFile(path.join(job, 'review.json'), 'utf8');
   await assert.rejects(fan({feature: 'orientation'}), /Job review for .* is locked; retry/);

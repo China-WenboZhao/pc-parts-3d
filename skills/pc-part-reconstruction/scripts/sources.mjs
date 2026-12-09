@@ -9,6 +9,7 @@ import {openStore} from './store.mjs';
 import {imageInfo} from './image-info.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
 import {isStoreReceipt, licenseOf} from '../../../generators/shared/receipts.mjs';
+import {repoRoot as defaultRepoRoot} from './roots.mjs';
 
 export const LICENSES = ['restricted', 'redistributable'];
 // The largest source source_fetch downloads and source_import or library_source_import copies.
@@ -51,13 +52,18 @@ export async function receiptBytes(root, receipt, {storeRoot}) {
   return bytes;
 }
 
-// The first hidden name (starting with '.') on a resolved path, such as .ssh, .aws or .env, or null.
-const hiddenSegment = file => file.split(path.sep).find(segment => segment.startsWith('.')) ?? null;
+// The first hidden name (starting with '.') on a resolved path, such as .ssh, .aws or .env, or null. For a path
+// inside the repository only the names below its root count: the checkout itself may sit under a dot-directory, such
+// as .claude/worktrees, and the names of the root's own path are not the file's.
+function hiddenSegment(file, repoRoots) {
+  const below = repoRoots.map(root => path.relative(root, file)).find(rel => rel && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel));
+  return (below ?? file).split(path.sep).find(segment => segment.startsWith('.')) ?? null;
+}
 
 // Bytes of a local file to import, checked against the expected hash when one is given. Imports copy bytes into the
 // committed store, so only a regular file of at most MAX_SOURCE_BYTES is read, and never one whose path, or the
 // path a symlink leads to, passes through a hidden file or directory, where credentials and configuration live.
-async function importBytes(input) {
+async function importBytes(input, repoRoot = defaultRepoRoot) {
   if (typeof input.path !== 'string' || !input.path) throw Error('path must name a local file to import');
   const file = path.resolve(input.path);
   let real;
@@ -66,7 +72,11 @@ async function importBytes(input) {
   } catch (e) {
     throw Error('Cannot import ' + input.path + ': ' + e.message);
   }
-  const hidden = hiddenSegment(file) ?? hiddenSegment(real);
+  const repoRoots = [path.resolve(repoRoot)];
+  try {
+    repoRoots.push(await realpath(repoRoots[0]));
+  } catch {}
+  const hidden = hiddenSegment(file, repoRoots) ?? hiddenSegment(real, repoRoots);
   if (hidden) throw Error('Refusing to import ' + input.path + ': its path passes through ' + hidden + ', a hidden file or directory, which holds credentials or configuration rather than sources');
   const info = await stat(real);
   if (!info.isFile()) throw Error(input.path + ' is not a regular file; import one file at a time');
@@ -93,12 +103,12 @@ function licenseLoosen(existingId, existingLicense, newLicense) {
 }
 
 // Copy a local file into the store and record a store-backed receipt in the job's workflow.json.
-export async function importJobSource(root, input, {storeRoot, libraryRoot}) {
+export async function importJobSource(root, input, {storeRoot, libraryRoot, repoRoot}) {
   if (!input.id || !SOURCE_ID.test(input.id) || !input.kind || !input.locator) throw Error('id, kind and locator required');
   const problem = licenseIssue(input.license);
   if (problem) throw Error(problem);
   assertNewSource(await json(await confined(root, 'workflow.json')), input.id);
-  const {bytes, sha256} = await importBytes(input);
+  const {bytes, sha256} = await importBytes(input, repoRoot);
   if (input.kind === 'manufacturer_photo' && !imageInfo(bytes)) throw Error('Photo sources must be PNG or JPEG bytes');
   // Check library index for sha256 collision with a more restrictive license.
   if (libraryRoot) {
@@ -122,7 +132,7 @@ export async function importJobSource(root, input, {storeRoot, libraryRoot}) {
 
 // Copy a local file into the store and add it to library/sources/index.json under a new, permanent ID.
 // There is no library writer lock: run one library import at a time.
-export async function importLibrarySource({libraryRoot, storeRoot}, input) {
+export async function importLibrarySource({libraryRoot, storeRoot, repoRoot}, input) {
   if (typeof input.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(input.id)) throw Error('Library source id must be lowercase letters, digits and dashes, without the lib: prefix');
   if (!LICENSES.includes(input.license)) throw Error('license must be restricted or redistributable');
   const indexFile = path.join(libraryRoot, 'sources', 'index.json');
@@ -133,7 +143,7 @@ export async function importLibrarySource({libraryRoot, storeRoot}, input) {
     if (e.code !== 'ENOENT') throw Error('library/sources/index.json is unreadable: ' + e.message);
   }
   if (index.sources.some(s => s.id === input.id)) throw Error('Library source lib:' + input.id + ' already exists; library sources are permanent; use a new ID for new content');
-  const {bytes, sha256} = await importBytes(input);
+  const {bytes, sha256} = await importBytes(input, repoRoot);
   const existingBySha = (index.sources ?? []).find(s => s.sha256 === sha256);
   if (existingBySha) licenseLoosen('lib:' + existingBySha.id, existingBySha.license, input.license);
   await openStore(storeRoot).put(bytes);

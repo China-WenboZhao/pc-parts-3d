@@ -485,4 +485,26 @@ await test('source_import reads only regular files up to 100 MiB, never from a h
   const state = JSON.parse(await readFile(path.join(job, 'workflow.json'), 'utf8'));
   assert.deepEqual(state.sources.map(s => s.id), ['cad']);
 });
+
+await test('Imports ignore the hidden directories in the repository root\'s own path, and check every name below it', async ({job}) => {
+  // A SYNTHETIC repository checked out under a dot-directory, as a worktree under .claude/worktrees or .worktrees is.
+  const repoRoot = path.join(await importDir(), '.worktrees', 'synthetic-repo');
+  await mkdir(path.join(repoRoot, 'inputs'), {recursive: true});
+  const bytes = Buffer.from('SYNTHETIC manual bytes inside a worktree');
+  await writeFile(path.join(repoRoot, 'inputs', 'x.pdf'), bytes);
+  await writeFile(path.join(repoRoot, '.env'), 'SYNTHETIC not a secret');
+  const outside = path.join(await importDir(), '.aws');
+  await mkdir(outside);
+  await writeFile(path.join(outside, 'credentials'), 'SYNTHETIC not a credential');
+  const roots = {...(await createLibrary()), repoRoot};
+  const importPath = (id, file) => executeTool('source_import', {job, id, kind: 'manufacturer_manual', path: file, locator: 'SYNTHETIC p.1'}, {roots});
+  const receipt = await importPath('worktree-manual', path.join(repoRoot, 'inputs', 'x.pdf'));
+  assert.deepEqual([receipt.store, receipt.sha256], [true, hash(bytes)]);
+  await assert.rejects(importPath('worktree-dotfile', path.join(repoRoot, '.env')), /Refusing to import .*\.env.*hidden file or directory/);
+  await assert.rejects(importPath('outside-dot-dir', path.join(outside, 'credentials')), /Refusing to import .*\.aws.*hidden file or directory/);
+  // library_source_import reads files the same way.
+  const entry = await executeTool('library_source_import', {id: 'synthetic-worktree-manual', kind: 'manufacturer_manual', title: 'SYNTHETIC worktree manual', locator: 'SYNTHETIC p.1', license: 'restricted', path: path.join(repoRoot, 'inputs', 'x.pdf')}, {roots});
+  assert.equal(entry.id, 'lib:synthetic-worktree-manual');
+  await assert.rejects(executeTool('library_source_import', {id: 'synthetic-worktree-env', kind: 'manufacturer_manual', title: 'SYNTHETIC', locator: 'SYNTHETIC', license: 'restricted', path: path.join(repoRoot, '.env')}, {roots}), /Refusing to import .*\.env/);
+});
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

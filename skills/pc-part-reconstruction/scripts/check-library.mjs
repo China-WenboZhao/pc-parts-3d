@@ -61,7 +61,7 @@ await test('Missing objects and malformed keys are refused', async () => {
 
 await test('Default roots resolve from the repository and can be overridden', async () => {
   assert.deepEqual(resolveRoots(), {
-    libraryRoot: path.join(repoRoot, 'library'), storeRoot: path.join(repoRoot, 'store'),
+    repoRoot, libraryRoot: path.join(repoRoot, 'library'), storeRoot: path.join(repoRoot, 'store'),
     jobsRoot: path.join(repoRoot, 'jobs'), generatorsRoot: path.join(repoRoot, 'generators')
   });
   assert.equal(resolveRoots({storeRoot: '/tmp/elsewhere'}).storeRoot, path.resolve('/tmp/elsewhere'));
