@@ -20,9 +20,10 @@ import {LANDMARK_LIMIT_MIN_PX, landmarkGate, landmarkPoints, onPlane, readRegist
 import {MARK_COLORS, MIN_CROP_PX, decodePng, drawMarks, gridStep, griddedCrop, photoReceipt} from './photo.mjs';
 import {projectPoint} from '../../../generators/shared/appearance.mjs';
 import {wholePartViews} from './review-vocabulary.mjs';
+import {BUILD_OUTPUTS, LAYOUT, closeupFile, overlayFile, registrationFile, viewFile} from './paths.mjs';
 
-export const PART_FILE = 'part.json';
-export const BUILD_OUTPUTS = ['model.glb', 'asset.json', 'inventory.json', 'model.json', 'build-manifest.json'];
+// The outputs part_build writes, by job-relative path: the generator returns its files keyed by these paths.
+export {BUILD_OUTPUTS};
 export const GENERATOR_ID = /^[a-z0-9][a-z0-9-]*$/;
 
 // generators/<id>/generate.mjs must export generator {id, version} and generate(input).
@@ -46,15 +47,15 @@ export async function resolveBuild(root, state, roots) {
   const generator = await loadGenerator(roots.generatorsRoot, state.build?.generator);
   let partBytes;
   try {
-    partBytes = await readFile(await confined(root, PART_FILE));
+    partBytes = await readFile(await confined(root, LAYOUT.part));
   } catch (e) {
-    throw Error('part.json is missing or unreadable: ' + e.message);
+    throw Error(LAYOUT.part + ' is missing or unreadable: ' + e.message);
   }
   let part;
   try {
     part = JSON.parse(partBytes.toString('utf8'));
   } catch (e) {
-    throw Error('part.json is not valid JSON: ' + e.message);
+    throw Error(LAYOUT.part + ' is not valid JSON: ' + e.message);
   }
   const instances = Array.isArray(part?.instances) ? part.instances : [];
   const refs = [...new Set(instances.map(i => i?.component).filter(ref => typeof ref === 'string'))].sort();
@@ -62,7 +63,7 @@ export async function resolveBuild(root, state, roots) {
   const libraryIssues = [];
   for (const ref of refs) {
     const resolved = await resolveComponent({libraryRoot: roots.libraryRoot, jobRoot: root}, ref);
-    if (resolved.origin === 'job') throw Error('Cannot build ' + ref + ': it is a job-local component; promote it to library/components to build');
+    if (resolved.origin === 'job') throw Error('Cannot build ' + ref + ': it is a job-local component in ' + LAYOUT.components + '/; promote it to library/components to build');
     const sources = await librarySources(roots, [...componentSources(resolved.component)]);
     libraryIssues.push(...resolved.issues, ...sources.issues.map(issue => ref + ': ' + issue));
     components.set(ref, {...resolved, sources: [...sources.entries].map(([id, entry]) => ({...entry, id}))});
@@ -72,7 +73,7 @@ export async function resolveBuild(root, state, roots) {
     const resolved = components.get(instance?.component);
     if (resolved) paramIssues.push(...validateParams(resolved.component, instance.params ?? {}).map(issue => instance.id + ': ' + issue));
   }
-  if (paramIssues.length) throw Error('part.json params are invalid: ' + paramIssues.join('; '));
+  if (paramIssues.length) throw Error(LAYOUT.part + ' params are invalid: ' + paramIssues.join('; '));
   // Appearance views project photo receipts; the generator embeds their bytes. An unknown source is left for
   // the generator's part.json validation to report.
   const sources = state.sources ?? [], images = new Map();
@@ -114,10 +115,11 @@ export async function resolveBuild(root, state, roots) {
   return {generator, part, partSha256: hash(partBytes), sources, components, libraryIssues, images, registrations};
 }
 
-// Run the generator. Returns the output bytes by name, and the resolution they came from.
+// Run the generator, which names its files by the job layout it is given. Returns the output bytes by job-relative
+// path, and the resolution they came from.
 export async function generateJob(root, state, roots) {
   const resolved = await resolveBuild(root, state, roots);
-  const files = await resolved.generator.generate({part: resolved.part, partSha256: resolved.partSha256, sources: resolved.sources, components: resolved.components, images: resolved.images, registrations: resolved.registrations});
+  const files = await resolved.generator.generate({part: resolved.part, partSha256: resolved.partSha256, sources: resolved.sources, components: resolved.components, images: resolved.images, registrations: resolved.registrations, layout: LAYOUT});
   const names = Object.keys(files ?? {}).sort();
   if (JSON.stringify(names) !== JSON.stringify([...BUILD_OUTPUTS].sort())) throw Error('Generator ' + resolved.generator.generator.id + ' must return exactly ' + BUILD_OUTPUTS.join(', '));
   return {files, resolved};
@@ -147,7 +149,7 @@ function measureInstances({resolved, glb, asset}) {
   try {
     geometry = readGeometry(glb);
   } catch (e) {
-    issues.push('model.glb cannot be read: ' + e.message);
+    issues.push(LAYOUT.glb + ' cannot be read: ' + e.message);
   }
   const contract = new Map((asset?.interfaces ?? []).map(i => [i.id, i]));
   for (const instance of resolved.part.instances) {
@@ -166,11 +168,11 @@ function measureInstances({resolved, glb, asset}) {
     const expectedFrame = interfaceFrameMatrix(instance.placement, built.frame);
     const frameIssues = [];
     const node = geometry.byName.get('interface:' + instance.id);
-    if (!node) frameIssues.push('model.glb has no node interface:' + instance.id);
+    if (!node) frameIssues.push(LAYOUT.glb + ' has no node interface:' + instance.id);
     else frameIssues.push(...compareFrames(scaleMatrix(node.world, 1000), expectedFrame, DEFAULT_TOLERANCE_MM, 'interface:' + instance.id));
     const declared = contract.get(instance.id)?.frame;
-    if (!declared?.positionMm || !declared?.quaternion) frameIssues.push('asset.json has no frame for ' + instance.id);
-    else frameIssues.push(...compareFrames(fromTRS(declared.positionMm, declared.quaternion), expectedFrame, DEFAULT_TOLERANCE_MM, 'asset.json frame'));
+    if (!declared?.positionMm || !declared?.quaternion) frameIssues.push(LAYOUT.asset + ' has no frame for ' + instance.id);
+    else frameIssues.push(...compareFrames(fromTRS(declared.positionMm, declared.quaternion), expectedFrame, DEFAULT_TOLERANCE_MM, LAYOUT.asset + ' frame'));
     issues.push(...frameIssues.map(issue => instance.id + ' frame: ' + issue));
     result.frames = frameIssues.length ? 'fail' : 'pass';
   }
@@ -215,12 +217,12 @@ async function measureKindRules({resolved, geometry, roots}) {
     }
     const body = geometry.byName.get('body');
     if (!body) {
-      issues.push(where + 'model.glb has no body node to measure');
+      issues.push(where + LAYOUT.glb + ' has no body node to measure');
       continue;
     }
     const box = bounds(geometry.subtree(body).flatMap(n => geometry.vertices(n)));
     if (!box) {
-      issues.push(where + 'model.glb body has no vertices to measure');
+      issues.push(where + LAYOUT.glb + ' body has no vertices to measure');
       continue;
     }
     const outline = {min: box.min.map(v => v * 1000), max: box.max.map(v => v * 1000)};
@@ -270,15 +272,15 @@ export async function buildGates(root, state, roots) {
     bytes[name] = await currentBytes(root, name);
     current[name] = bytes[name] ? hash(bytes[name]) : null;
   }
-  const manifest = parseJson(bytes['build-manifest.json']);
+  const manifest = parseJson(bytes[LAYOUT.manifest]);
   const rebuilt = Object.fromEntries(BUILD_OUTPUTS.map(name => [name, hash(files[name])]));
-  const rebuild = rebuildIssues({rebuilt, current, manifestOutputs: manifest?.outputs ?? null});
-  if (manifest && manifest.part?.sha256 !== resolved.partSha256) rebuild.issues.unshift('part.json changed after the last part_build; run part_build');
+  const rebuild = rebuildIssues({rebuilt, current, manifestOutputs: manifest?.outputs ?? null, manifestFile: LAYOUT.manifest});
+  if (manifest && manifest.part?.sha256 !== resolved.partSha256) rebuild.issues.unshift(LAYOUT.part + ' changed after the last part_build; run part_build');
   for (const {id, sha256} of resolved.registrations) {
     const built = (manifest?.registrations ?? []).find(r => r.id === id);
-    if (built && built.sha256 !== sha256) rebuild.issues.unshift('registrations/' + id + '.json changed after the last part_build; run part_build');
+    if (built && built.sha256 !== sha256) rebuild.issues.unshift(registrationFile(id) + ' changed after the last part_build; run part_build');
   }
-  const measured = bytes['model.glb'] ? measureInstances({resolved, glb: bytes['model.glb'], asset: parseJson(bytes['asset.json'])}) : {issues: ['model.glb is missing; run part_build'], byInterface: {}};
+  const measured = bytes[LAYOUT.glb] ? measureInstances({resolved, glb: bytes[LAYOUT.glb], asset: parseJson(bytes[LAYOUT.asset])}) : {issues: [LAYOUT.glb + ' is missing; run part_build'], byInterface: {}};
   let kindRuled = new Set();
   if (measured.geometry) {
     const kind = await measureKindRules({resolved, geometry: measured.geometry, roots});
@@ -317,14 +319,14 @@ export async function buildGates(root, state, roots) {
 // A GLB already recorded (an identical rebuild, or a revert) writes outputs without a new revision.
 export async function partBuild(root, roots, {reason}) {
   root = path.resolve(root);
-  const state = await json(await confined(root, 'workflow.json'));
+  const state = await json(await confined(root, LAYOUT.workflow));
   if (!state.build?.generator) throw Error('This job has no build.generator; part_build runs only for generated jobs');
   if (state.target !== 'tiered') throw Error('part_build runs only for target tiered');
   const {files, resolved} = await generateJob(root, state, roots);
-  const modelSha256 = hash(files['model.glb']);
+  const modelSha256 = hash(files[LAYOUT.glb]);
   return updateWorkflow(root, async current => {
     // Generation ran unlocked; refuse if part.json changed meanwhile, so outputs always match their manifest.
-    if (hash(await readFile(await confined(root, PART_FILE))) !== resolved.partSha256) throw Error('part.json changed during part_build; run part_build again');
+    if (hash(await readFile(await confined(root, LAYOUT.part))) !== resolved.partSha256) throw Error(LAYOUT.part + ' changed during part_build; run part_build again');
     const isNew = !current.revisions.some(r => r.modelSha256 === modelSha256);
     if (isNew && current.revisions.length >= current.maxModelRevisions) {
       throw Error('Revision budget exhausted (' + current.revisions.length + ' of ' + current.maxModelRevisions + '); nothing was written. Acquire evidence, request review, or call budget_extend with a reason');
@@ -339,7 +341,7 @@ export async function partBuild(root, roots, {reason}) {
     }
     let revision = null;
     if (isNew) {
-      current.revisions.push({modelSha256, assetSha256: hash(files['asset.json']), buildManifestSha256: hash(files['build-manifest.json']), reason, recordedAt: new Date().toISOString()});
+      current.revisions.push({modelSha256, assetSha256: hash(files[LAYOUT.asset]), buildManifestSha256: hash(files[LAYOUT.manifest]), reason, recordedAt: new Date().toISOString()});
       revision = current.revisions.length;
     }
     return {
@@ -356,7 +358,7 @@ export async function partBuild(root, roots, {reason}) {
 export const CLOSEUP_VIEWPORT = [384, 384];
 export const RENDERER = {name: 'pc-part-reconstruction software renderer', colorSpace: 'srgb', toneMapping: 'none', lighting: 'flat Lambert, 0.3 ambient, one light above and right of the camera', exposure: 1};
 export const VIEW_VIEWPORT = [1024, 1024];
-export const RENDER_INDEX = 'review/renders.json';
+export const RENDER_INDEX = LAYOUT.renders;
 // The whole-part views a part's appearance review compares, the same list the appearance gate requires.
 export {wholePartViews};
 
@@ -371,7 +373,7 @@ export async function currentRenders(root, modelSha256) {
   return new Map(index.modelSha256 === modelSha256 && Array.isArray(index.captures) ? index.captures.map(c => [c.renderFile, c]) : []);
 }
 
-export const OVERLAY_DIR = 'review/overlays';
+export const OVERLAY_DIR = LAYOUT.overlays;
 const OVERLAY_MARGIN_PX = 20, OVERLAY_MIN_PX = 50, OVERLAY_MAX_PX = 1480;
 // The eight corners of a box, numbered by the bits x, y, z, and its twelve edges.
 const boxCorners = ({min, max}) => [0, 1, 2, 3, 4, 5, 6, 7].map(i => [i & 1 ? max[0] : min[0], i & 2 ? max[1] : min[1], i & 4 ? max[2] : min[2]]);
@@ -412,7 +414,7 @@ function overlayBox(points, {width, height}) {
 async function renderOverlays(root, state, roots, ids) {
   const resolved = await resolveBuild(root, state, roots);
   const instances = resolved.part.instances;
-  for (const id of ids ?? []) if (!instances.some(i => i.id === id)) throw Error('part.json has no instance ' + id);
+  for (const id of ids ?? []) if (!instances.some(i => i.id === id)) throw Error(LAYOUT.part + ' has no instance ' + id);
   const problems = [];
   const registrations = await readRegistrations(root, state, problems);
   if (problems.length) throw Error(problems.join('; '));
@@ -447,7 +449,7 @@ async function renderOverlays(root, state, roots, ids) {
         ...landmarks.map(l => ({type: 'ring', at: image.toCrop(l.px), radius: l.limitPx * scale, color: MARK_COLORS.landmark}))
       ]);
       const png = encodePng(image.width, image.height, image.rgb);
-      const renderFile = OVERLAY_DIR + '/' + instance.id + '-' + registrationId + '.png';
+      const renderFile = overlayFile(instance.id, registrationId);
       overlays.push({png, capture: {interfaceId: instance.id, framing: 'overlay', mode: 'overlay', registrationId, registrationSha256: sha256, sourceId: registration.sourceId, boxPx: box, scale, renderFile, renderSha256: hash(png)}});
     }
   }
@@ -472,14 +474,14 @@ async function indexCaptures(root, glb, captures) {
 // listed in review/renders.json under the model hash it was rendered from. Returns capture records for review.json.
 export async function partRender(root, {interfaces = null, views = null, mode} = {}, roots) {
   root = path.resolve(root);
-  const state = await json(await confined(root, 'workflow.json'));
+  const state = await json(await confined(root, LAYOUT.workflow));
   if (!state.build?.generator) throw Error('This job has no build.generator; part_render runs only for generated jobs');
   if (state.target !== 'tiered') throw Error('part_render runs only for target tiered');
   let glb;
   try {
-    glb = await readFile(await confined(root, 'model.glb'));
+    glb = await readFile(await confined(root, LAYOUT.glb));
   } catch {
-    throw Error('model.glb is missing; run part_build first');
+    throw Error(LAYOUT.glb + ' is missing; run part_build first');
   }
   if (mode !== undefined && mode !== 'overlay') throw Error('mode must be overlay, or left out for close-ups and views');
   if (mode === 'overlay') {
@@ -490,23 +492,23 @@ export async function partRender(root, {interfaces = null, views = null, mode} =
   const available = geometry.nodes.filter(n => n.extras.featureType === 'interface').map(n => n.extras.interfaceId);
   const ids = interfaces ?? (views ? [] : available);
   if (views) for (const view of views) if (!wholePartViews(state.part.kind).includes(view)) throw Error('A ' + state.part.kind + ' has whole-part views ' + wholePartViews(state.part.kind).join(', ') + ', not ' + view);
-  for (const id of ids) if (!available.includes(id) || !geometry.byName.has('instance:' + id)) throw Error('model.glb has no interface ' + id);
-  await mkdir(await confined(root, 'review/closeups', false), {recursive: true});
+  for (const id of ids) if (!available.includes(id) || !geometry.byName.has('instance:' + id)) throw Error(LAYOUT.glb + ' has no interface ' + id);
+  await mkdir(await confined(root, LAYOUT.closeups, false), {recursive: true});
   const captures = [];
   for (const id of ids) {
     const triangles = geometry.subtree(geometry.byName.get('instance:' + id)).flatMap(n => geometry.triangles(n)).map(t => ({...t, vertices: t.vertices.map(v => v.map(x => x * 1000))}));
     const normal = transformDirection(geometry.byName.get('interface:' + id).world, [0, 0, 1]);
     for (const view of interfaceViews({triangles, normal, viewport: CLOSEUP_VIEWPORT})) {
-      const renderFile = 'review/closeups/' + id + '-' + view.mode + '.png';
+      const renderFile = closeupFile(id, view.mode);
       await saveBytes(await confined(root, renderFile, false), view.png);
       captures.push({interfaceId: id, framing: 'interface', mode: view.mode, renderFile, renderSha256: hash(view.png), camera: view.camera, renderer: {...RENDERER, viewport: view.viewport}, interfacePixels: view.interfacePixels});
     }
   }
   if (views?.length) {
-    await mkdir(await confined(root, 'review/views', false), {recursive: true});
+    await mkdir(await confined(root, LAYOUT.views, false), {recursive: true});
     const triangles = geometry.nodes.flatMap(n => geometry.triangles(n)).map(t => ({...t, vertices: t.vertices.map(v => v.map(x => x * 1000))}));
     for (const view of partViews({triangles, views, viewport: VIEW_VIEWPORT})) {
-      const renderFile = 'review/views/' + view.view + '-' + view.mode + '.png';
+      const renderFile = viewFile(view.view, view.mode);
       await saveBytes(await confined(root, renderFile, false), view.png);
       captures.push({view: view.view, framing: 'whole_part', mode: view.mode, renderFile, renderSha256: hash(view.png), camera: view.camera, renderer: {...RENDERER, viewport: view.viewport}});
     }

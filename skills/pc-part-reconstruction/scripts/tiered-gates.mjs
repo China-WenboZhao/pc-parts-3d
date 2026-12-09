@@ -6,29 +6,24 @@ import {confined, hash, json} from './job-files.mjs';
 import {imageInfo} from './image-info.mjs';
 import {contactEvidence} from './model-evidence.mjs';
 import {JUDGMENTS, effectiveVerdict, verdictStampIssues, librarySources} from './library.mjs';
-import {PART_FILE, buildGates, loadGenerator, GENERATOR_ID} from './build-job.mjs';
+import {buildGates, loadGenerator, GENERATOR_ID} from './build-job.mjs';
 import {FEATURE_TIERS, RELEASE_FLOOR, effectiveRequiredTiers, interfaceTier, partTiers, requiredTiersIssues, tierIndex} from './tiers.mjs';
+import {LAYOUT} from './paths.mjs';
 
-const GENERATED_FILES = {asset: 'asset.json', inventory: 'inventory.json', model: 'model.json'};
-// part_review's verdicts. The project hook protects a tiered job's review.json by that name, so it cannot move.
-const REVIEW_FILE = 'review.json';
 export const INSTANCE_REVIEW_FEATURES = ['type', 'position', 'orientation'];
 export const blocksRelease = i => tierIndex(FEATURE_TIERS[i.feature] ?? 'T0') <= tierIndex(RELEASE_FLOOR.interfaces);
 
+// The job layout is fixed (paths.mjs), so a tiered job's configuration is its generator and required tiers.
 export function tieredConfigurationIssues(state) {
   const issues = [];
   if (typeof state?.build?.generator !== 'string' || !GENERATOR_ID.test(state.build.generator)) issues.push('Target tiered needs build.generator naming a directory under generators/');
   issues.push(...requiredTiersIssues(state?.requiredTiers));
-  for (const [key, file] of Object.entries(GENERATED_FILES)) if (state?.files?.[key] !== file) issues.push('Target tiered writes ' + file + '; files.' + key + ' must be ' + file);
-  if (state?.files?.review !== REVIEW_FILE) issues.push('Target tiered keeps its part_review verdicts in ' + REVIEW_FILE + '; files.review must be ' + REVIEW_FILE);
   return issues;
 }
 
 // part_init for target tiered: the generator must load, and the job starts at the release floor.
 export async function tieredInit(state, opts, roots) {
   if (!opts.generator) throw Error('Target tiered needs --generator, such as motherboard');
-  for (const key of Object.keys(GENERATED_FILES)) if (opts[key]) throw Error('Target tiered writes its own ' + GENERATED_FILES[key] + '; do not pass ' + key);
-  if (opts.review && opts.review !== REVIEW_FILE) throw Error('Target tiered keeps its verdicts in ' + REVIEW_FILE + '; do not pass review');
   if (!GENERATOR_ID.test(opts.generator)) throw Error('Cannot load generator ' + opts.generator + ': --generator must name a directory under generators/');
   await loadGenerator(roots.generatorsRoot, opts.generator);
   state.build = {generator: opts.generator};
@@ -145,14 +140,14 @@ function passedChecks({contract, gltf, appearancePassed, judged, socket, reviewF
 
 // The audit of a tiered job with no asset.json yet: write part.json first, then part_build generates the rest.
 export async function tieredUnbuilt(root) {
-  const written = await confined(root, PART_FILE).then(() => true, () => false);
+  const written = await confined(root, LAYOUT.part).then(() => true, () => false);
   const action = written
-    ? 'Run part_build to generate asset.json, model.glb and the other outputs from part.json'
-    : 'Write part.json from cited sources: identity, body, inventory, and instances pinned to library components with placement evidence; then run part_build';
+    ? 'Run part_build to generate ' + LAYOUT.asset + ', ' + LAYOUT.glb + ' and the other outputs from ' + LAYOUT.part
+    : 'Write ' + LAYOUT.part + ' from cited sources: identity, body, inventory, and instances pinned to library components with placement evidence; then run part_build';
   return {
     ready: false,
     status: written ? 'needs_work' : 'needs_evidence',
-    gates: [{id: 'identity', status: 'unknown', issues: [written ? 'Not built yet: part_build generates asset.json from part.json' : 'part.json is missing'], action}],
+    gates: [{id: 'identity', status: 'unknown', issues: [written ? 'Not built yet: part_build generates ' + LAYOUT.asset + ' from ' + LAYOUT.part : LAYOUT.part + ' is missing'], action}],
     next: action,
     independentWork: written ? [] : ['Gather the manufacturer manual, front, rear I/O and side references, and the drawings that place each component']
   };

@@ -6,6 +6,7 @@
 // No three.js: tools import this module.
 import path from 'node:path';
 import {readFile, readdir} from 'node:fs/promises';
+import {STAMP_FILES} from './paths.mjs';
 
 export const ROLES = ['author', 'observer'];
 export const RECONSTRUCTION = 'reconstruction';
@@ -24,8 +25,8 @@ export function stampIssues(stamp, role) {
   return issues;
 }
 
-// The job files that carry tool stamps, relative to the job root. A directory entry covers its *.json files.
-export const STAMP_FILES = ['registrations/', 'measurements/placements.json', 'measurements/dimensions/', 'review/observations.json'];
+// The job files that carry tool stamps, relative to the job root (paths.mjs). A directory entry covers its *.json files.
+export {STAMP_FILES};
 
 // Every stamp held anywhere in a JSON value, as {type, id, session, role}.
 function stampsIn(value, found = []) {
@@ -57,10 +58,10 @@ export async function jobStamps(root) {
   const stamps = [];
   for (const entry of STAMP_FILES) {
     const files = [];
-    if (entry.endsWith('/')) {
-      const names = await readdir(path.join(root, entry)).catch(e => (e.code === 'ENOENT' ? [] : Promise.reject(e)));
-      files.push(...names.filter(n => n.endsWith('.json')).sort().map(n => entry + n));
-    } else files.push(entry);
+    if (entry.dir) {
+      const names = await readdir(path.join(root, entry.dir)).catch(e => (e.code === 'ENOENT' ? [] : Promise.reject(e)));
+      files.push(...names.filter(n => n.endsWith('.json')).sort().map(n => entry.dir + '/' + n));
+    } else files.push(entry.file);
     for (const file of files) {
       const value = await readJsonIfPresent(path.join(root, file));
       if (value !== null) for (const stamp of stampsIn(value)) stamps.push({...stamp, file});
@@ -103,7 +104,7 @@ export function derivedShapeTier(kinds) {
   return {tier: TIER_ORDER[lowest], issues: []};
 }
 
-// A photo_measure record, measurements/dimensions/<name>.json as photoMeasure in placements.mjs writes it, is the only
+// A photo_measure record, evidence/measurements/dimensions/<name>.json as photoMeasure in placements.mjs writes it, is the only
 // physical_measurement a library source may be, and such a record may be no other kind (spec §2.2: it gives T1).
 // Returns {record, issues}. record is null for bytes that are not JSON with a record's distanceMm or registrationId;
 // any other JSON object is a record, and issues lists each field that is not as photo_measure writes it.

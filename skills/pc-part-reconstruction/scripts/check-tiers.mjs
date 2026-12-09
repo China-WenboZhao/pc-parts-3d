@@ -7,6 +7,7 @@ import {mkdtemp, mkdir, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {stampOf, stampIssues, independenceIssues, jobStamps, reconstructionIssues, DIMENSION_SOURCE_TIERS, derivedShapeTier, evidenceRulesApply} from './policies.mjs';
+import {LAYOUT, registrationFile} from './paths.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -218,19 +219,18 @@ await test('Stamps record a role, and an observer who shares an id or a session 
   assert.deepEqual(stampIssues({...author, session: ' '}, 'observer'), ['stamp session must be a nonempty string', 'stamp role must be observer']);
   // A SYNTHETIC job: one registration by the author, one observation by a separate observer.
   const root = await mkdtemp(path.join(tmpdir(), 'pc-policy-test-'));
-  await mkdir(path.join(root, 'registrations'));
-  await mkdir(path.join(root, 'review'));
-  await writeFile(path.join(root, 'registrations', 'front-top.json'), JSON.stringify({id: 'front-top', author}));
+  await mkdir(path.join(root, LAYOUT.registrations), {recursive: true});
+  await writeFile(path.join(root, registrationFile('front-top')), JSON.stringify({id: 'front-top', author}));
   const observer = stampOf({agent: 'synthetic-observer', session: 'synthetic-session-b'}, 'observer');
-  await writeFile(path.join(root, 'review', 'observations.json'), JSON.stringify({observations: [{id: 'observation-1', observer}]}));
+  await writeFile(path.join(root, LAYOUT.observations), JSON.stringify({observations: [{id: 'observation-1', observer}]}));
   const stamps = await jobStamps(root);
-  assert.deepEqual(stamps.map(s => [s.role, s.id, s.file]), [['author', 'synthetic-author', 'registrations/front-top.json'], ['observer', 'synthetic-observer', 'review/observations.json']]);
+  assert.deepEqual(stamps.map(s => [s.role, s.id, s.file]), [['author', 'synthetic-author', 'evidence/registrations/front-top.json'], ['observer', 'synthetic-observer', 'evidence/observations.json']]);
   assert.deepEqual(independenceIssues(observer, stamps), []);
   // Bypass attempts: the author observing, and an author reusing the observer's session.
-  assert.deepEqual(independenceIssues({...author, role: 'observer'}, stamps), ['The observer shares id synthetic-author with the author stamp in registrations/front-top.json; an observer must be a separate agent with its own session']);
-  assert.deepEqual(independenceIssues(stampOf({agent: 'synthetic-other', session: 'synthetic-session-b'}, 'author'), stamps), ['The author shares session synthetic-session-b with the observer stamp in review/observations.json; an author must be a separate agent with its own session']);
+  assert.deepEqual(independenceIssues({...author, role: 'observer'}, stamps), ['The observer shares id synthetic-author with the author stamp in evidence/registrations/front-top.json; an observer must be a separate agent with its own session']);
+  assert.deepEqual(independenceIssues(stampOf({agent: 'synthetic-other', session: 'synthetic-session-b'}, 'author'), stamps), ['The author shares session synthetic-session-b with the observer stamp in evidence/observations.json; an author must be a separate agent with its own session']);
   assert.deepEqual(await jobStamps(await mkdtemp(path.join(tmpdir(), 'pc-policy-empty-'))), []);
-  await writeFile(path.join(root, 'review', 'observations.json'), '{not json');
+  await writeFile(path.join(root, LAYOUT.observations), '{not json');
   await assert.rejects(jobStamps(root), /observations\.json is not valid JSON/);
 });
 

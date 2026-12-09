@@ -10,6 +10,7 @@ import {imageInfo} from './image-info.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
 import {isStoreReceipt, licenseOf} from '../../../generators/shared/receipts.mjs';
 import {repoRoot as defaultRepoRoot} from './roots.mjs';
+import {LAYOUT} from './paths.mjs';
 import {photoMeasureRecord} from './policies.mjs';
 
 export const LICENSES = ['restricted', 'redistributable'];
@@ -153,7 +154,7 @@ export async function importJobSource(root, input, {storeRoot, libraryRoot, repo
   if (!input.id || !SOURCE_ID.test(input.id) || !input.kind || !input.locator) throw Error('id, kind and locator required');
   const problem = licenseIssue(input.license);
   if (problem) throw Error(problem);
-  assertNewSource(await json(await confined(root, 'workflow.json')), input.id);
+  assertNewSource(await json(await confined(root, LAYOUT.workflow)), input.id);
   const {bytes, sha256} = await importBytes(input, repoRoot);
   if (input.kind === 'manufacturer_photo' && !imageInfo(bytes)) throw Error('Photo sources must be PNG or JPEG bytes');
   // Check library index for sha256 collision with a more restrictive license.
@@ -195,7 +196,7 @@ export async function importLibrarySource({libraryRoot, storeRoot, repoRoot, fet
   const {bytes, sha256} = input.path !== undefined ? await importBytes(input, repoRoot) : await fetchBytes(input, fetchImpl);
   // A physical_measurement gives a dimension T1, so it must be a photo_measure record, and a record no other kind.
   const measurement = photoMeasureRecord(bytes);
-  if (input.kind === 'physical_measurement' && (!measurement.record || measurement.issues.length)) throw Error('A physical_measurement library source must be a photo_measure record, measurements/dimensions/<name>.json as photo_measure writes it' + (measurement.issues.length ? ': ' + measurement.issues.join('; ') : ''));
+  if (input.kind === 'physical_measurement' && (!measurement.record || measurement.issues.length)) throw Error('A physical_measurement library source must be a photo_measure record, ' + LAYOUT.dimensions + '/<name>.json as photo_measure writes it' + (measurement.issues.length ? ': ' + measurement.issues.join('; ') : ''));
   if (input.kind !== 'physical_measurement' && measurement.record) throw Error('These bytes are a photo_measure record; import them as kind physical_measurement, which gives T1, not as ' + input.kind);
   const existingBySha = (index.sources ?? []).find(s => s.sha256 === sha256);
   if (existingBySha) licenseLoosen('lib:' + existingBySha.id, existingBySha.license, license);

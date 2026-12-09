@@ -1,4 +1,4 @@
-import {readFile,writeFile,rename,rm,stat,open,unlink} from 'node:fs/promises';
+import {readFile,writeFile,rename,rm,stat,open,unlink,mkdir} from 'node:fs/promises';
 import {realpathSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -6,8 +6,10 @@ import {createHash,randomUUID} from 'node:crypto';
 export const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 export const json = async file => JSON.parse(await readFile(file,'utf8'));
 
-// Write a sibling temp file, then rename it over the target, so readers never see a half-written file.
+// Write a sibling temp file, then rename it over the target, so readers never see a half-written file. The parent
+// folder is created when missing, so a tool can write into a job folder (evidence/, work/, output/) on first use.
 export async function saveBytes(file,bytes){
+ await mkdir(path.dirname(file),{recursive:true});
  const temp=file+'.'+randomUUID()+'.tmp';
  try{
   await writeFile(temp,bytes,{flag:'wx'});

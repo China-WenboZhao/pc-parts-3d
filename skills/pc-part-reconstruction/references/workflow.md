@@ -1,47 +1,39 @@
 # Artifact paths, formats and gates
-One exact SKU/revision occupies one job directory. workflow.json is its manifest. Stored artifact paths and tool artifact-file arguments are relative to the job directory, including workflow.files, asset.sources, source receipts, model.json and review.json. The manifest’s subfolder does not change the base. Paths resolving outside the job are refused. Exceptions: job and mating_assess.otherJob name job directories; CLI --input names a request file. These accept absolute paths or paths relative to the host working directory.
+One exact SKU/revision occupies one job directory, jobs/<kind>/<slug>. workflow.json is its manifest. Stored artifact paths and tool artifact-file arguments are relative to the job directory, including asset.sources, source receipts, model.json and review.json. Paths resolving outside the job are refused. Exceptions: job and mating_assess.otherJob name job directories; CLI --input names a request file. These accept absolute paths or paths relative to the host working directory.
 
 ## Folder contract
+Every job has the same layout, defined in scripts/paths.mjs; no other module names a job file, and workflow.json names no paths.
 ~~~text
-job/
-  workflow.json                 identity, target, paths, source receipts, revisions
-  asset.json                    interface/measurement contract (default path)
-  inventory.json                complete interface inventory
-  knowledge.json                sourced facts and conditions
-  model.json                    GLB location, units and format-report location
-  review.json                   socket/dimension reviews and current file hashes
-  references/                   fetched sources; attached sources may be elsewhere in job
-  outputs/model.glb             suggested model output; model.json declares the actual path
-  outputs/gltf-validation.json  suggested format-report location
-  review/                       suggested render/measurement evidence directory
-  evidence-ledger.jsonl         tool-written investigation memory
-  workflow-report.json          tool-written latest verification
-  workflow-handoff.json         agent saves handoff_export.result here
-  release.json                  tool-written receipt, only after all gates pass
+jobs/<kind>/<slug>/
+  workflow.json                           tool-managed: identity, target, source receipts, revisions, ledger anchor
+  resources/                              fetched sources (source_fetch writes resources/<id><ext>)
+  spec/                                   agent-written
+    part.json                             tiered: identity, body, inventory, appearance, pinned instances and evidence
+    knowledge.json                        sourced facts and conditions
+    components/<id>/<version>/            job-local components (always draft; promote to library/components to build)
+  evidence/                               tool-written; the hook blocks direct writes for every target
+    evidence-ledger.jsonl (and .lock)     investigation memory (observation_*, escape_*, part_verify, ...)
+    review.json                           part_review verdicts (tiered); socket/dimension reviews and file hashes
+    renders.json                          part_render index of the current GLB's captures
+    observations.json                     photo_observe: the observer's blind marks
+    registrations/<id>.json               photo_register; a registration never changes
+    measurements/placements.json          placement_measure: measured housing placements
+    measurements/dimensions/<name>.json   photo_measure; a measurement never changes
+    format.json                           scripts/validate-glb.mjs report, named by output/model.json
+  work/                                   regenerable
+    crops/<source>-<box>.png              photo_crop gridded crops, listed in work/crops/index.json
+    closeups/<interface>-<mode>.png       part_render close-ups
+    views/<view>-<mode>.png               part_render whole-part views
+    overlays/<interface>-<registration>.png  part_render mode overlay
+    workflow-report.json                  latest verification
+    workflow-handoff.json                 the agent saves handoff_export.result here
+  output/                                 deliverables
+    model.glb                             part_build (tiered), with asset.json, inventory.json, model.json and build-manifest.json
+    release.json                          part_release receipt, only after all gates pass
+  scripts/                                optional job checks, such as an acceptance or regression check
 ~~~
 
-The initializer creates only workflow.json. Its files map defines asset/inventory/knowledge/model/review filenames; the classic init command accepts --asset/--inventory/--knowledge/--model/--review to customize them. Create required subdirectories with ordinary filesystem tools. A job's manifest/receipts are authoritative. Do not relocate existing job files just to match the suggested tree.
-
-A generated (tiered) job holds:
-~~~text
-job/
-  workflow.json                 as above, plus build.generator and requiredTiers
-  part.json                     agent-written identity, body, inventory, appearance, pinned instances and evidence
-  model.glb                     written by part_build, with asset.json, inventory.json, model.json and build-manifest.json
-  format.json                   validator report named by model.json
-  knowledge.json                agent-written sourced facts
-  review.json                   written by part_review: stamped instance, appearance and detail verdicts
-  review/closeups/              part_render close-ups, <interface>-<mode>.png
-  review/views/                 part_render whole-part views, <view>-<mode>.png
-  review/renders.json           part_render index of the current GLB's captures
-  review/crops/                 photo_crop gridded crops, listed in review/crops/index.json
-  review/observations.json      written by photo_observe: the observer's blind marks
-  review/overlays/              part_render mode overlay, <interface>-<registration>.png
-  registrations/<id>.json       written by photo_register; a registration never changes
-  measurements/placements.json  written by placement_measure: measured housing placements
-  measurements/dimensions/      written by photo_measure, <name>.json; a measurement never changes
-  scripts/                      optional job scripts, such as a part.json writer or an acceptance check
-~~~
+The initializer creates only workflow.json; the tools create the folders they write. For a dimensioned or visual_reference job the agent writes output/asset.json, output/inventory.json, output/model.json and output/model.glb. No tool writes such a job's evidence/review.json yet, and the hook blocks agent writes under evidence/, so in Claude Code the user writes it.
 
 Store-backed sources keep their bytes in store/sha256/<first two hex characters>/<sha256>, tracked with git LFS, not in the job.
 
@@ -50,10 +42,10 @@ See [appearance and interface representations](appearance-and-interfaces.md) for
 ## Required artifacts
 | File | Required content |
 | --- | --- |
-| workflow.json | schemaVersion:1.0; part.kind/manufacturer/model/revision; target:dimensioned, visual_reference or tiered (tiered adds build.generator and requiredTiers); positive integer maxModelRevisions (default 3); files; sources; revisions; ledger anchor (tool-written) |
+| workflow.json | schemaVersion:1.0; part.kind/manufacturer/model/revision; target:dimensioned, visual_reference or tiered (tiered adds build.generator and requiredTiers); positive integer maxModelRevisions (default 3); sources; revisions; ledger anchor (tool-written) |
 | asset.json | [Asset contract](asset-contract.md), including source IDs, per-interface semantics, measurements, datums, evidence states and explicit unknown standalone fit |
 | inventory.json | complete:boolean; interfaces:[{id,sourceIds}]; IDs unique and matching the asset |
-| model.json | glb:job-relative path; units:metres; formatReport:job-relative path |
+| model.json | glb:output/model.glb; units:metres; formatReport:evidence/format.json |
 | review.json | Current modelSha256, assetSha256, inventorySha256, knowledgeSha256; renderSha256 mapping each render path to its actual SHA-256; sockets; dimensions |
 | knowledge.json | assetId; facts:[{id,subject,predicate,value,status,sourceIds,locator,conditions}] |
 
@@ -65,7 +57,7 @@ Dimensional reviews contain {interfaceId,name,modelValueMm,method,sourceIds}. Th
 
 Every contact mesh carries extras {interfaceId,featureType:contact,contactPosition}. Position numbers must be unique, within documented positions and absent from missingPositions. Counts match populated contacts; verified pinouts cover every populated contact. Contactless mounts declare zero positions/contacts. Preserve interface nodeName through export.
 
-Run scripts/validate-glb.mjs MODEL.glb REPORT.json [gltf-validator-package-path] to obtain a hash-bound Khronos report. Format validation and annotation coverage cannot establish shape, scale or physical fit by themselves.
+Run scripts/validate-glb.mjs JOB/output/model.glb JOB/evidence/format.json [gltf-validator-package-path] to obtain a hash-bound Khronos report. Format validation and annotation coverage cannot establish shape, scale or physical fit by themselves.
 
 ## Verification results
 | Gate | Acceptance |

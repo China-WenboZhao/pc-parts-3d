@@ -143,10 +143,11 @@ export function compareFrames(actual, expected, toleranceMm, label) {
   return issues;
 }
 
-// Rebuild check. rebuilt and current map output names to sha256 (current null when the file is missing);
-// manifestOutputs is build-manifest.json "outputs", or null when there is no readable manifest.
+// Rebuild check. rebuilt and current map output paths to sha256 (current null when the file is missing);
+// manifestOutputs is the build manifest's "outputs", or null when there is no readable manifest, and manifestFile
+// the manifest's own path among the outputs.
 // tampered is true when an output on disk no longer matches the manifest part_build wrote with it.
-export function rebuildIssues({rebuilt, current, manifestOutputs}) {
+export function rebuildIssues({rebuilt, current, manifestOutputs, manifestFile}) {
   const issues = [];
   let tampered = false;
   for (const [name, digest] of Object.entries(rebuilt)) {
@@ -154,9 +155,9 @@ export function rebuildIssues({rebuilt, current, manifestOutputs}) {
       issues.push(name + ' is missing; run part_build');
       continue;
     }
-    if (name !== 'build-manifest.json' && manifestOutputs && manifestOutputs[name] !== current[name]) {
+    if (name !== manifestFile && manifestOutputs && manifestOutputs[name] !== current[name]) {
       tampered = true;
-      issues.push(name + ' does not match its hash in build-manifest.json; it was changed outside part_build');
+      issues.push(name + ' does not match its hash in ' + manifestFile + '; it was changed outside part_build');
     }
     if (current[name] !== digest) issues.push('Regenerating ' + name + ' gives different bytes than the current file; run part_build');
   }

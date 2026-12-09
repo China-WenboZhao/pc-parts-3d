@@ -1,12 +1,14 @@
 // Persistent investigation memory. Hashes detect stale evidence; they do not authenticate a reviewer.
-import {readFile,appendFile,open,unlink} from 'node:fs/promises';
+import {readFile,appendFile,open,unlink,mkdir} from 'node:fs/promises';
 import {confined,hash,json,save} from './job-files.mjs';
 import {openStore} from './store.mjs';
 import {isStoreReceipt} from '../../../generators/shared/receipts.mjs';
+import {LAYOUT} from './paths.mjs';
 export {isStoreReceipt};
 export const OBSERVATION_FEATURES=['type','contactGender','pinCount','pinLayout','keying','opening','position','orientation','pinout','dimensions','electrical','clearance','retention'];
 const features=new Set(OBSERVATION_FEATURES);
-const ledgerName='evidence-ledger.jsonl';
+// The files every snapshot binds, besides workflow.json, the source receipts and the files model.json and review.json name.
+const BOUND_FILES=[LAYOUT.asset,LAYOUT.inventory,LAYOUT.model,LAYOUT.review,LAYOUT.knowledge];
 
 // workflow.json carries a tool-maintained anchor ({entries, head}) of the ledger.
 // The anchor is excluded from snapshot hashes, so appending evidence never makes other evidence stale.
@@ -41,7 +43,7 @@ export function budgetIssues(entries,state){
  return issues;
 }
 export async function readLedger(root){
- let text;try{text=await readFile(await confined(root,ledgerName),'utf8');}catch(e){if(e.code==='ENOENT')return [];throw e;}
+ let text;try{text=await readFile(await confined(root,LAYOUT.ledger),'utf8');}catch(e){if(e.code==='ENOENT')return [];throw e;}
  const entries=[];let previousHash=null;
  for(const line of text.split('\n').filter(Boolean)){
   const entry=JSON.parse(line),{entryHash,...body}=entry;
@@ -54,13 +56,13 @@ export async function readLedger(root){
 async function optionalBytes(root,file){try{return await readFile(await confined(root,file));}catch(e){if(e.code==='ENOENT')return null;throw e;}}
 export async function snapshot(root,state){
  const inputs={};
- const add=async file=>{if(file in inputs)return;const bytes=await optionalBytes(root,file);inputs[file]=bytes?(file==='workflow.json'?workflowDigest(bytes):hash(bytes)):null;return bytes;};
- await add('workflow.json');
- for(const file of Object.values(state.files??{}))await add(file);
+ const add=async file=>{if(file in inputs)return;const bytes=await optionalBytes(root,file);inputs[file]=bytes?(file===LAYOUT.workflow?workflowDigest(bytes):hash(bytes)):null;return bytes;};
+ await add(LAYOUT.workflow);
+ for(const file of BOUND_FILES)await add(file);
  // Store receipts are bound by the hash workflow.json records; the references gate checks the store object.
  for(const source of state.sources??[])if(!isStoreReceipt(source))await add(source.file);
- if(state.build){await add('part.json');await add('build-manifest.json');}
- let model,review;try{model=await json(await confined(root,state.files.model));}catch{}try{review=await json(await confined(root,state.files.review));}catch{}
+ if(state.build){await add(LAYOUT.part);await add(LAYOUT.manifest);}
+ let model,review;try{model=await json(await confined(root,LAYOUT.model));}catch{}try{review=await json(await confined(root,LAYOUT.review));}catch{}
  if(model?.glb)await add(model.glb);if(model?.formatReport)await add(model.formatReport);
  for(const socket of review?.sockets??[])for(const file of socket.renderFiles??[])await add(file);
  for(const c of [...(review?.appearance?.comparisons??[]),...(review?.socketGeometry??[]).flatMap(s=>s.captures??[])])if(c.renderFile)await add(c.renderFile);
@@ -77,7 +79,8 @@ export async function evidenceFiles(root,state,sourceIds=[],artifactFiles=[],req
 // One lock guards both the ledger and workflow.json, so tool writers never overwrite each other's updates.
 // A held lock fails fast: a concurrent caller gets an error instead of silently losing data.
 export async function withLedgerLock(root,fn){
- const lockFile=await confined(root,'evidence-ledger.lock',false);let lock;
+ await mkdir(await confined(root,LAYOUT.evidence,false),{recursive:true});
+ const lockFile=await confined(root,LAYOUT.ledgerLock,false);let lock;
  try{lock=await open(lockFile,'wx');}catch(e){if(e.code==='EEXIST')throw Error('Evidence ledger is locked; finish the other writer or investigate the interrupted writer');throw e;}
  try{return await fn();}
  finally{await lock.close();await unlink(lockFile);}
@@ -87,7 +90,7 @@ export async function withLedgerLock(root,fn){
 // mutate may throw to refuse the change; its return value is passed back to the caller.
 export async function updateWorkflow(root,mutate){
  return withLedgerLock(root,async()=>{
-  const stateFile=await confined(root,'workflow.json'),state=await json(stateFile);
+  const stateFile=await confined(root,LAYOUT.workflow),state=await json(stateFile);
   const result=await mutate(state);
   await save(stateFile,state);
   return result;
@@ -99,7 +102,7 @@ export async function updateWorkflow(root,mutate){
 // anchor, in one write. Returns the entry, or the list of entries for a list.
 export async function appendLocked(root,build){
  return withLedgerLock(root,async()=>{
-  const entries=await readLedger(root),stateFile=await confined(root,'workflow.json'),state=await json(stateFile);
+  const entries=await readLedger(root),stateFile=await confined(root,LAYOUT.workflow),state=await json(stateFile);
   const integrity=anchorIssues(entries,state);
   if(integrity.length)throw Error(integrity.join('; ')+'; refusing to append');
   const built=await build(entries,state),payloads=Array.isArray(built)?built:[built];
@@ -109,7 +112,7 @@ export async function appendLocked(root,build){
    const body={sequence:entries.length+written.length+1,previousHash:(written.at(-1)??entries.at(-1))?.entryHash??null,type:payload.type,createdAt:new Date().toISOString(),payload:payload.data};
    written.push({...body,entryHash:hash(JSON.stringify(body))});
   }
-  const file=await confined(root,ledgerName,false);await appendFile(file,written.map(entry=>JSON.stringify(entry)+'\n').join(''));
+  const file=await confined(root,LAYOUT.ledger,false);await appendFile(file,written.map(entry=>JSON.stringify(entry)+'\n').join(''));
   for(const payload of payloads)payload.mutate?.(state);
   state.ledger={entries:written.at(-1).sequence,head:written.at(-1).entryHash};await save(stateFile,state);
   return Array.isArray(built)?written:written[0];
@@ -119,7 +122,7 @@ export async function recordObservation(root,state,input){
  if(!features.has(input.feature))throw Error('Choose a socket feature: '+[...features].join(', '));
  if(!['defect','unknown','supported'].includes(input.verdict))throw Error('Observation verdict must be defect, unknown or supported; observations cannot approve release');
  if(typeof input.note!=='string'||!input.note.trim())throw Error('Describe the concrete finding or missing evidence');
- const asset=await json(await confined(root,state.files.asset));if(!asset.interfaces.some(i=>i.id===input.interfaceId))throw Error('Unknown interface ID');
+ const asset=await json(await confined(root,LAYOUT.asset));if(!asset.interfaces.some(i=>i.id===input.interfaceId))throw Error('Unknown interface ID');
  const evidence=await evidenceFiles(root,state,input.sourceIds,input.artifactFiles,input.verdict==='supported');
  const binding=await snapshot(root,state);
  return appendLocked(root,entries=>({type:'observation',data:{id:'finding-'+(entries.length+1),interfaceId:input.interfaceId,feature:input.feature,verdict:input.verdict,note:input.note,evidence,binding}}));

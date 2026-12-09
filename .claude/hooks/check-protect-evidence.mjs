@@ -13,7 +13,7 @@ const bash=command=>decide({tool_name:'Bash',tool_input:{command}}).block;
 test('Writing release.json is blocked',()=>assert.equal(decide({tool_name:'Write',tool_input:{file_path:'/repo/jobs/a/release.json'}}).block,true));
 test('Editing the evidence ledger is blocked',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/poc/A/evidence-ledger.jsonl'}}).block,true));
 test('Writing the review policy is blocked',()=>assert.equal(decide({tool_name:'Write',tool_input:{file_path:'/repo/registry/review-policy.json'}}).block,true));
-test('Editing ordinary job artifacts is allowed',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/poc/A/review.json'}}).block,false));
+test('Editing ordinary job artifacts is allowed',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/jobs/a/spec/part.json'}}).block,false));
 test('Shell deletion of the ledger is blocked',()=>assert.equal(bash('rm poc/A/evidence-ledger.jsonl'),true));
 test('Shell redirection into release.json is blocked',()=>assert.equal(bash('echo {} > jobs/a/release.json'),true));
 test('git restore of the ledger is blocked',()=>assert.equal(bash('git restore poc/A/evidence-ledger.jsonl'),true));
@@ -30,7 +30,7 @@ test('Hook run through a symlinked directory still blocks',()=>{
 });
 test('Editing the workflow.json ledger anchor is blocked',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/poc/A/workflow.json',old_string:'"ledger": {"entries": 3}',new_string:''}}).block,true));
 test('MultiEdit of the workflow.json ledger anchor is blocked',()=>assert.equal(decide({tool_name:'MultiEdit',tool_input:{file_path:'/repo/poc/A/workflow.json',edits:[{old_string:'"target": "dimensioned"',new_string:'"target": "visual_reference"'},{old_string:'"ledger": {',new_string:'"x": {'}]}}).block,true));
-test('Editing an unrelated workflow.json field is allowed',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/poc/A/workflow.json',old_string:'"review": "review.json"',new_string:'"review": "review-v2.json"'}}).block,false));
+test('Editing an unrelated workflow.json field is allowed',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/poc/A/workflow.json',old_string:'"notes": "SYNTHETIC"',new_string:'"notes": "SYNTHETIC, edited"'}}).block,false));
 test('Writing workflow.json is blocked',()=>assert.equal(decide({tool_name:'Write',tool_input:{file_path:'/tmp/job/workflow.json',content:'{}'}}).block,true));
 test('Protected names match case-insensitively',()=>assert.equal(decide({tool_name:'Write',tool_input:{file_path:'/repo/jobs/a/Release.json'}}).block,true));
 test('Reading with stderr sent to /dev/null is allowed',()=>assert.equal(bash('cat poc/A/release.json 2>/dev/null'),false));
@@ -106,39 +106,93 @@ test('Shell writes to a component review or the sources index are blocked, reads
  assert.equal(bash('cat library/components/synthetic-header/1.1.0/review.json'),false);
  assert.equal(bash('jq .sources library/sources/index.json 2>&1'),false);
 });
-// SYNTHETIC jobs: one tiered, whose verdict files only part_review and part_render write, and one legacy job.
+// SYNTHETIC jobs in the paths.mjs layout: one tiered and one dimensioned. Everything under a job's evidence/ folder,
+// and its output/release.json, is tool-written for every target; a directory is a job when it holds workflow.json.
 const tieredJob=path.join(repo,'jobs','motherboard','synthetic-tiered');
 const legacyJob=path.join(repo,'jobs','fan','synthetic-legacy');
-mkdirSync(path.join(tieredJob,'review'),{recursive:true});
-mkdirSync(legacyJob,{recursive:true});
+for(const job of [tieredJob,legacyJob])mkdirSync(path.join(job,'evidence'),{recursive:true});
 writeFileSync(path.join(tieredJob,'workflow.json'),JSON.stringify({schemaVersion:'1.0',target:'tiered'}));
 writeFileSync(path.join(legacyJob,'workflow.json'),JSON.stringify({schemaVersion:'1.0',target:'dimensioned'}));
-test('A tiered job\'s review.json and review/renders.json are blocked; a non-tiered job\'s review.json stays editable',()=>{
- for(const file of ['review.json','review/renders.json']){
-  const target=path.join(tieredJob,file);
-  assert.equal(decide({tool_name:'Edit',tool_input:{file_path:target,old_string:'a',new_string:'b'}}).block,true,'Edit '+file);
-  assert.equal(decide({tool_name:'Write',tool_input:{file_path:target,content:'{}'}}).block,true,'Write '+file);
-  assert.equal(inRepo('Write',{file_path:'jobs/motherboard/synthetic-tiered/'+file,content:'{}'}),true,'cwd-relative Write '+file);
-  assert.equal(bashInRepo('node -e "require(\'fs\').writeFileSync(\'jobs/motherboard/synthetic-tiered/'+file+'\',\'{}\')"'),true,'node -e '+file);
+// Each tool-written job file, the tool its refusal names, and whether the file name alone is protected anywhere
+// (the ledger and release.json are, so their shell refusals give the name-based message).
+const JOB_EVIDENCE=[
+ ['evidence/evidence-ledger.jsonl',/observation_record/,true],
+ ['evidence/evidence-ledger.lock',/observation_record/,true],
+ ['evidence/review.json',/written only by part_review\./,false],
+ ['evidence/review.lock',/written only by part_review\./,false],
+ ['evidence/renders.json',/written only by part_render\./,false],
+ ['evidence/observations.json',/written only by photo_observe\./,false],
+ ['evidence/registrations/front-top.json',/written only by photo_register; a registration never changes/,false],
+ ['evidence/measurements/placements.json',/written only by placement_measure\./,false],
+ ['evidence/measurements/dimensions/sata-housing-length.json',/written only by photo_measure; a measurement never changes/,false],
+ ['evidence/format.json',/written only by scripts\/validate-glb\.mjs\./,false],
+ ['evidence/notes.md',/written only by the PC-part tools\./,false],
+ ['evidence/registrations/notes.md',/written only by photo_register/,false],
+ ['output/release.json',/part_release/,true]
+];
+test('Every file under a job\'s evidence/ folder, and its output/release.json, is blocked for every target and every write path, naming its tool',()=>{
+ for(const job of [tieredJob,legacyJob])for(const [file,owner,named] of JOB_EVIDENCE){
+  const target=path.join(job,file),rel=path.relative(repo,target);
+  const edit=decide({tool_name:'Edit',tool_input:{file_path:target,old_string:'a',new_string:'b'}});
+  assert.equal(edit.block,true,'Edit '+rel);
+  assert.match(edit.reason,owner,'Edit '+rel);
+  assert.equal(decide({tool_name:'Write',tool_input:{file_path:target,content:'{}'}}).block,true,'Write '+rel);
+  assert.equal(decide({tool_name:'MultiEdit',tool_input:{file_path:target,edits:[{old_string:'a',new_string:'b'}]}}).block,true,'MultiEdit '+rel);
+  assert.equal(inRepo('Write',{file_path:rel,content:'{}'}),true,'cwd-relative Write '+rel);
+  assert.equal(decide({tool_name:'Write',cwd:path.join(job,'spec'),tool_input:{file_path:'../'+file,content:'{}'}}).block,true,'Write from spec/ '+rel);
+  for(const command of ['echo {} > '+rel,'printf x >> '+rel,'rm '+rel,'mv /tmp/x '+rel,'cp /tmp/x '+rel,'sed -i "" s/a/b/ '+rel,'tee '+rel+' < /tmp/x','node -e "require(\'fs\').writeFileSync(\''+rel+'\',\'{}\')"','git checkout -- '+rel,'echo {} > $(echo '+rel+')'])
+   assert.equal(bashInRepo(command),true,command);
+  // Reading stays allowed, and so does copying a file that is not name-protected away.
+  assert.equal(bashInRepo('cat '+rel),false,'cat '+rel);
+  assert.equal(bashInRepo('jq . '+rel+' 2>&1'),false,'jq '+rel);
+  if(!named)assert.equal(bashInRepo('cp '+rel+' /tmp/evidence-backup'),false,'cp from '+rel);
  }
- assert.match(decide({tool_name:'Edit',tool_input:{file_path:path.join(tieredJob,'review.json'),old_string:'a',new_string:'b'}}).reason,/part_review/);
- assert.match(decide({tool_name:'Write',tool_input:{file_path:path.join(tieredJob,'review','renders.json'),content:'{}'}}).reason,/part_render/);
- assert.equal(bashInRepo('cat jobs/motherboard/synthetic-tiered/review.json jobs/motherboard/synthetic-tiered/review/renders.json'),false);
- assert.equal(decide({tool_name:'Edit',tool_input:{file_path:path.join(legacyJob,'review.json'),old_string:'a',new_string:'b'}}).block,false);
- assert.equal(bashInRepo('echo {} > jobs/fan/synthetic-legacy/review.json'),false);
+ // Removing the evidence folder, or a folder in it, is a write too.
+ assert.equal(bashInRepo('rm -r jobs/fan/synthetic-legacy/evidence'),true);
+ assert.equal(bashInRepo('rm -rf jobs/motherboard/synthetic-tiered/evidence/registrations'),true);
+});
+test('A shell refusal names the tools that write the job evidence it touches',()=>{
+ const reason=command=>decide({tool_name:'Bash',cwd:repo,tool_input:{command}}).reason;
+ assert.match(reason('echo {} > jobs/motherboard/synthetic-tiered/evidence/observations.json'),/job's evidence\/ folder, which only the PC-part tools write\. Use photo_observe instead/);
+ assert.match(reason('rm jobs/fan/synthetic-legacy/evidence/registrations/front-top.json'),/Use photo_register instead/);
+ assert.match(reason('cp /tmp/x jobs/fan/synthetic-legacy/evidence/measurements/placements.json'),/Use placement_measure instead/);
+ assert.match(reason('sed -i "" s/a/b/ jobs/fan/synthetic-legacy/evidence/review.json jobs/fan/synthetic-legacy/evidence/renders.json'),/Use part_render or part_review instead/);
+});
+test('Paths to job evidence are normalised before matching',()=>{
+ for(const file of ['evidence//review.json','evidence/./review.json','./evidence/review.json','../synthetic-tiered/evidence/review.json','spec/../evidence/renders.json','evidence/registrations//front-top.json']){
+  assert.equal(bashInRepo('echo {} > jobs/motherboard/synthetic-tiered/'+file),true,'redirect '+file);
+  assert.equal(bashInRepo('node -e "require(\'fs\').writeFileSync(\'jobs/motherboard/synthetic-tiered/'+file+'\',\'{}\')"'),true,'node -e '+file);
+  assert.equal(decide({tool_name:'Edit',tool_input:{file_path:path.join(tieredJob)+'/'+file,old_string:'a',new_string:'b'}}).block,true,'Edit '+file);
+  assert.equal(bashInRepo('cat jobs/motherboard/synthetic-tiered/'+file),false,'cat '+file);
+ }
+ assert.equal(bashInRepo('cp /tmp/review-backup.json jobs/motherboard/synthetic-tiered/evidence//renders.json'),true);
+ // The hook process reads cwd from the event.
+ assert.equal(exitCode(JSON.stringify({tool_name:'Write',cwd:repo,tool_input:{file_path:'jobs/fan/synthetic-legacy/evidence/review.json',content:'{}'}})),2);
+});
+test('A job\'s spec/, resources/, work/, scripts/ and generated outputs stay editable, and so does an evidence/ folder outside a job',()=>{
+ for(const job of [tieredJob,legacyJob])for(const file of ['spec/part.json','spec/knowledge.json','spec/components/local-fan/1.0.0/component.json','resources/manual.pdf','work/closeups/J1-oblique.png','work/crops/index.json','scripts/check-regression.mjs','output/model.glb','output/model.json']){
+  const target=path.join(job,file),rel=path.relative(repo,target);
+  assert.equal(decide({tool_name:'Write',tool_input:{file_path:target,content:'{}'}}).block,false,'Write '+rel);
+  assert.equal(bashInRepo('echo {} > '+rel),false,'redirect '+rel);
+ }
+ const outside=path.join(repo,'docs','evidence','review.json');
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:outside,content:'{}'}}).block,false);
+ assert.equal(bashInRepo('echo {} > docs/evidence/review.json'),false);
+ // output/ holds only release.json among the tool-written files.
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(legacyJob,'output','release.json.bak'),content:'{}'}}).block,false);
 });
 test('Edits and shell writes that change a workflow.json receipt license, sha256, store or file are blocked',()=>{
  const job=path.join(repo,'jobs','motherboard','synthetic-receipts'),file=path.join(job,'workflow.json');
  mkdirSync(job,{recursive:true});
  const receipt={id:'manual',kind:'manufacturer_manual',file:null,store:true,sha256:'1'.repeat(64),license:'restricted'};
- writeFileSync(file,JSON.stringify({schemaVersion:'1.0',target:'tiered',files:{review:'review.json'},sources:[receipt]},null,2)+'\n');
+ writeFileSync(file,JSON.stringify({schemaVersion:'1.0',target:'tiered',sources:[receipt]},null,2)+'\n');
  const edit=(old_string,new_string)=>decide({tool_name:'Edit',tool_input:{file_path:file,old_string,new_string}});
  assert.equal(edit('"license": "restricted"','"license": "redistributable"').block,true);
  assert.match(edit('"license": "restricted"','"license": "redistributable"').reason,/source receipts/i);
  // The value alone, without its key, still changes the receipt on disk.
  assert.equal(edit('"restricted"','"redistributable"').block,true);
  assert.equal(edit('"store": true','"store": false').block,true);
- assert.equal(edit('"file": null','"file": "references/manual.pdf"').block,true);
+ assert.equal(edit('"file": null','"file": "resources/manual.pdf"').block,true);
  assert.equal(decide({tool_name:'MultiEdit',tool_input:{file_path:file,edits:[{old_string:'"tiered"',new_string:'"tiered"'},{old_string:'111',new_string:'222'}]}}).block,true);
  assert.equal(bashInRepo('sed -i "" s/restricted/redistributable/ jobs/motherboard/synthetic-receipts/workflow.json'),true);
  assert.equal(bashInRepo('node -e "const fs=require(\'fs\'),f=\'jobs/motherboard/synthetic-receipts/workflow.json\',s=JSON.parse(fs.readFileSync(f));s.sources[0].license=\'redistributable\';fs.writeFileSync(f,JSON.stringify(s))"'),true);
@@ -148,24 +202,23 @@ test('Edits and shell writes that change a workflow.json receipt license, sha256
  assert.equal(bashInRepo('cp jobs/motherboard/synthetic-receipts/workflow.json /tmp/file-backup.json'),false);
  assert.equal(bashInRepo('cp /tmp/file-backup.json jobs/motherboard/synthetic-receipts/workflow.json'),true);
 });
-test('A tiered job\'s workflow.json target and files cannot be changed by hand, so its verdict files stay protected',()=>{
+test('A tiered job\'s workflow.json target cannot be changed by hand, so the audit keeps running its tiered gates',()=>{
  const job=path.join(repo,'jobs','motherboard','synthetic-tiered-config'),file=path.join(job,'workflow.json');
  mkdirSync(job,{recursive:true});
- writeFileSync(file,JSON.stringify({schemaVersion:'1.0',target:'tiered',notes:'SYNTHETIC',files:{asset:'asset.json',review:'review.json'},sources:[]},null,2)+'\n');
+ writeFileSync(file,JSON.stringify({schemaVersion:'1.0',target:'tiered',notes:'SYNTHETIC',sources:[]},null,2)+'\n');
  const edit=(old_string,new_string)=>decide({tool_name:'Edit',tool_input:{file_path:file,old_string,new_string}});
- // Flipping the target away from tiered, which would unprotect review.json until it is flipped back.
+ // Flipping the target away from tiered, which would skip the build, tier and stamped-review gates.
  assert.equal(edit('"target": "tiered"','"target": "dimensioned"').block,true);
- assert.match(edit('"target": "tiered"','"target": "dimensioned"').reason,/target and files of a tiered job/);
- // Renaming files.review, so verdicts would be read from a file the hook does not know.
- assert.equal(edit('"review": "review.json"','"review": "verdicts.json"').block,true);
- assert.equal(edit('"asset": "asset.json"','"asset": "other.json"').block,true);
+ assert.match(edit('"target": "tiered"','"target": "dimensioned"').reason,/target of a tiered job's workflow\.json is fixed/);
  assert.equal(decide({tool_name:'MultiEdit',tool_input:{file_path:file,edits:[{old_string:'"SYNTHETIC"',new_string:'"SYNTHETIC 2"'},{old_string:'"tiered"',new_string:'"visual_reference"'}]}}).block,true);
- // An edit that leaves the file unparseable could hide either change, so it is blocked too.
+ // Removing the target is a change too.
+ assert.equal(edit('"target": "tiered",\n','').block,true);
+ // An edit that leaves the file unparseable could hide the change, so it is blocked too.
  assert.equal(edit('"target": "tiered",','"target": "tiered"').block,true);
  // The same changes through the shell.
  assert.equal(bashInRepo('sed -i "" s/tiered/dimensioned/ jobs/motherboard/synthetic-tiered-config/workflow.json'),true);
- assert.equal(bashInRepo('node -e "const fs=require(\'fs\'),f=\'jobs/motherboard/synthetic-tiered-config/workflow.json\',s=JSON.parse(fs.readFileSync(f));s.files.review=\'verdicts.json\';fs.writeFileSync(f,JSON.stringify(s))"'),true);
- // Other fields of a tiered job, and the target and files of a non-tiered job, stay editable.
+ assert.equal(bashInRepo('node -e "const fs=require(\'fs\'),f=\'jobs/motherboard/synthetic-tiered-config/workflow.json\',s=JSON.parse(fs.readFileSync(f));s.target=\'dimensioned\';fs.writeFileSync(f,JSON.stringify(s))"'),true);
+ // Other fields of a tiered job, and the target of a non-tiered job, stay editable.
  assert.equal(edit('"notes": "SYNTHETIC"','"notes": "SYNTHETIC, edited"').block,false);
  assert.equal(bashInRepo('jq .target jobs/motherboard/synthetic-tiered-config/workflow.json'),false);
  // cp writes only its destination: copying the file away reads it, copying onto it is a write.
@@ -173,53 +226,26 @@ test('A tiered job\'s workflow.json target and files cannot be changed by hand, 
  assert.equal(bashInRepo('cp /tmp/model-backup.json jobs/motherboard/synthetic-tiered-config/workflow.json'),true);
  assert.equal(decide({tool_name:'Edit',tool_input:{file_path:path.join(legacyJob,'workflow.json'),old_string:'"target":"dimensioned"',new_string:'"target":"visual_reference"'}}).block,false);
 });
-test('Shell paths to a tiered job\'s verdict files are normalised before matching',()=>{
- for(const file of ['review//renders.json','review/./renders.json','./review.json','../synthetic-tiered/review.json']){
-  assert.equal(bashInRepo('echo {} > jobs/motherboard/synthetic-tiered/'+file),true,'redirect '+file);
-  assert.equal(bashInRepo('node -e "require(\'fs\').writeFileSync(\'jobs/motherboard/synthetic-tiered/'+file+'\',\'{}\')"'),true,'node -e '+file);
+test('A job is any directory holding workflow.json: a job inside another job\'s folder is protected, a folder named evidence/ elsewhere in a job is not',()=>{
+ const inner=path.join(tieredJob,'work','synthetic-inner');
+ mkdirSync(path.join(inner,'evidence'),{recursive:true});
+ writeFileSync(path.join(inner,'workflow.json'),JSON.stringify({schemaVersion:'1.0',target:'visual_reference'}));
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(inner,'evidence','review.json'),content:'{}'}}).block,true);
+ assert.equal(bashInRepo('echo {} > '+path.relative(repo,path.join(inner,'output','release.json'))),true);
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(tieredJob,'work','evidence','notes.md'),content:'x'}}).block,false);
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(tieredJob,'spec','evidence','review.json'),content:'{}'}}).block,false);
+});
+test('Every per-file rule the hook had before the job layout is covered by the evidence/ rule, for every target',()=>{
+ // Before: a tiered job's review.json, review/renders.json, review/observations.json, registrations/*.json,
+ // measurements/placements.json and measurements/dimensions/*.json, and release.json and the ledger by name.
+ // Each of those files now lives under evidence/ (output/ for release.json), and a dimensioned job gets the same rules.
+ const before=['evidence/review.json','evidence/renders.json','evidence/observations.json','evidence/registrations/front-top.json','evidence/measurements/placements.json','evidence/measurements/dimensions/sata-housing-length.json','evidence/evidence-ledger.jsonl','output/release.json'];
+ for(const job of [tieredJob,legacyJob])for(const file of before){
+  assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(job,file),content:'{}'}}).block,true,job+' '+file);
+  assert.equal(bashInRepo('echo {} > '+path.relative(repo,path.join(job,file))),true,job+' '+file);
  }
- assert.equal(decide({tool_name:'Edit',tool_input:{file_path:path.join(tieredJob,'review')+'//renders.json',old_string:'a',new_string:'b'}}).block,true);
- assert.equal(bashInRepo('cat jobs/motherboard/synthetic-tiered/review//renders.json'),false);
- assert.equal(bashInRepo('cp jobs/motherboard/synthetic-tiered/review.json /tmp/review-backup.json'),false);
- assert.equal(bashInRepo('cp /tmp/review-backup.json jobs/motherboard/synthetic-tiered/review//renders.json'),true);
-});
-test('A tiered job\'s review/observations.json is written only by photo_observe; a non-tiered job\'s stays editable',()=>{
- const target=path.join(tieredJob,'review','observations.json');
- assert.match(decide({tool_name:'Write',tool_input:{file_path:target,content:'{}'}}).reason,/written only by photo_observe/);
- assert.equal(decide({tool_name:'Edit',tool_input:{file_path:target,old_string:'a',new_string:'b'}}).block,true);
- assert.equal(inRepo('Write',{file_path:'jobs/motherboard/synthetic-tiered/review/observations.json',content:'{}'}),true);
- assert.equal(bashInRepo('echo {} > jobs/motherboard/synthetic-tiered/review/observations.json'),true);
- assert.match(decide({tool_name:'Bash',tool_input:{command:'echo {} > jobs/motherboard/synthetic-tiered/review/observations.json'},cwd:repo}).reason,/Use photo_observe instead/);
- assert.equal(bashInRepo('node -e "require(\'fs\').writeFileSync(\'jobs/motherboard/synthetic-tiered/review//observations.json\',\'{}\')"'),true);
- assert.equal(bashInRepo('cat jobs/motherboard/synthetic-tiered/review/observations.json'),false);
- assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(legacyJob,'review','observations.json'),content:'{}'}}).block,false);
-});
-test('A tiered job\'s registrations/*.json are written only by photo_register; other jobs\' and other paths stay editable',()=>{
- const target=path.join(tieredJob,'registrations','front-top.json');
- assert.match(decide({tool_name:'Write',tool_input:{file_path:target,content:'{}'}}).reason,/written only by photo_register, and never changes/);
- assert.equal(decide({tool_name:'Edit',tool_input:{file_path:target,old_string:'a',new_string:'b'}}).block,true);
- assert.equal(inRepo('Write',{file_path:'jobs/motherboard/synthetic-tiered/registrations/front-top.json',content:'{}'}),true);
- assert.equal(bashInRepo('rm jobs/motherboard/synthetic-tiered/registrations/front-top.json'),true);
- assert.match(decide({tool_name:'Bash',tool_input:{command:'echo {} > jobs/motherboard/synthetic-tiered/registrations//front-top.json'},cwd:repo}).reason,/Use photo_register instead/);
- assert.equal(bashInRepo('cat jobs/motherboard/synthetic-tiered/registrations/front-top.json'),false);
- assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(tieredJob,'registrations','notes.md'),content:'x'}}).block,false);
- assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(legacyJob,'registrations','front-top.json'),content:'{}'}}).block,false);
-});
-test('A tiered job\'s measurements/placements.json is written only by placement_measure',()=>{
- const target=path.join(tieredJob,'measurements','placements.json');
- assert.match(decide({tool_name:'Write',tool_input:{file_path:target,content:'{}'}}).reason,/written only by placement_measure/);
- assert.equal(inRepo('Edit',{file_path:'jobs/motherboard/synthetic-tiered/measurements/placements.json',old_string:'a',new_string:'b'}),true);
- assert.match(decide({tool_name:'Bash',tool_input:{command:'echo {} > jobs/motherboard/synthetic-tiered/measurements/placements.json'},cwd:repo}).reason,/Use placement_measure instead/);
- assert.equal(bashInRepo('cat jobs/motherboard/synthetic-tiered/measurements/placements.json'),false);
- assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(legacyJob,'measurements','placements.json'),content:'{}'}}).block,false);
-});
-test('A tiered job\'s measurements/dimensions/*.json are written only by photo_measure, and never change',()=>{
- const target=path.join(tieredJob,'measurements','dimensions','sata-housing-length.json');
- assert.match(decide({tool_name:'Write',tool_input:{file_path:target,content:'{}'}}).reason,/written only by photo_measure, and never changes/);
- assert.equal(inRepo('Edit',{file_path:'jobs/motherboard/synthetic-tiered/measurements/dimensions/sata-housing-length.json',old_string:'a',new_string:'b'}),true);
- assert.match(decide({tool_name:'Bash',tool_input:{command:'echo {} > jobs/motherboard/synthetic-tiered/measurements/dimensions/sata-housing-length.json'},cwd:repo}).reason,/Use photo_measure instead/);
- assert.equal(bashInRepo('cat jobs/motherboard/synthetic-tiered/measurements/dimensions/sata-housing-length.json'),false);
- assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(tieredJob,'measurements','dimensions','notes.md'),content:'x'}}).block,false);
- assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(legacyJob,'measurements','dimensions','sata-housing-length.json'),content:'{}'}}).block,false);
+ // The name-based rules still hold anywhere, in a job or not.
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:'/repo/anywhere/release.json',content:'{}'}}).block,true);
+ assert.equal(bash('rm /repo/anywhere/evidence-ledger.lock'),true);
 });
 console.log(passed+' evidence-protection hook tests passed');

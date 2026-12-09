@@ -7,6 +7,7 @@ import {confined, hash, json, save, saveBytes, withFileLock} from './job-files.m
 import {encodePng} from './render.mjs';
 import {imageInfo} from './image-info.mjs';
 import {receiptBytes} from './sources.mjs';
+import {LAYOUT, cropFile} from './paths.mjs';
 
 const CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4};
 
@@ -166,7 +167,7 @@ export function drawMarks(image, marks) {
   return image;
 }
 
-export const CROP_DIR = 'review/crops', CROP_INDEX = 'review/crops/index.json';
+export const CROP_DIR = LAYOUT.crops, CROP_INDEX = LAYOUT.cropIndex;
 
 // The crop records photo_crop wrote, by file: {file, sourceId, sourceSha256, boxPx, gridStepPx, scale, sha256, widthPx, heightPx}.
 export async function cropIndex(root) {
@@ -180,7 +181,7 @@ export async function cropIndex(root) {
 
 // The receipt and bytes of a photo receipt. Only PNG photos can be cropped.
 export async function photoReceipt(root, sourceId, roots) {
-  const state = await json(await confined(root, 'workflow.json'));
+  const state = await json(await confined(root, LAYOUT.workflow));
   const receipt = (state.sources ?? []).find(s => s.id === sourceId);
   if (!receipt) throw Error('Unknown source receipt ' + sourceId);
   if (receipt.kind !== 'manufacturer_photo') throw Error(sourceId + ' is a ' + receipt.kind + ' receipt, not a manufacturer_photo');
@@ -189,7 +190,7 @@ export async function photoReceipt(root, sourceId, roots) {
   return {state, receipt, bytes};
 }
 
-// photo_crop: write review/crops/<sourceId>-<x0>-<y0>-<x1>-<y1>.png and list it in review/crops/index.json.
+// photo_crop: write work/crops/<sourceId>-<x0>-<y0>-<x1>-<y1>.png and list it in work/crops/index.json (paths.mjs).
 export async function photoCrop(root, {sourceId, boxPx, scale}, roots) {
   const {receipt, bytes} = await photoReceipt(root, sourceId, roots);
   const photo = decodePng(bytes);
@@ -203,10 +204,10 @@ export async function photoCrop(root, {sourceId, boxPx, scale}, roots) {
   if (factor < least) throw Error('scale ' + factor + ' enlarges the box to ' + factor * longer + ' px; use at least ' + least + ' for ' + MIN_CROP_PX + ' px on the longer side');
   const image = griddedCrop(photo, box, step, factor);
   const png = encodePng(image.width, image.height, image.rgb);
-  const file = CROP_DIR + '/' + sourceId + '-' + box.join('-') + '.png';
+  const file = cropFile(sourceId, box);
   const record = {file, sourceId, sourceSha256: receipt.sha256, boxPx: box, gridStepPx: step, scale: factor, sha256: hash(png), widthPx: image.width, heightPx: image.height};
   await mkdir(await confined(root, CROP_DIR, false), {recursive: true});
-  return withFileLock(await confined(root, CROP_DIR + '/index.lock', false), 'The crop index of ' + root + ' is locked; retry', async () => {
+  return withFileLock(await confined(root, LAYOUT.cropLock, false), 'The crop index of ' + root + ' is locked; retry', async () => {
     await saveBytes(await confined(root, file, false), png);
     const crops = [...(await cropIndex(root)).values()].filter(c => c.file !== file);
     await save(await confined(root, CROP_INDEX, false), {crops: [...crops, record].sort((a, b) => a.file.localeCompare(b.file))});

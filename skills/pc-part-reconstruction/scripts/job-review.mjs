@@ -8,15 +8,16 @@
 // A separate reviewer agent records verdicts, never the agent that wrote part.json.
 // An instance verdict answers the review rubric items of its feature (references/review-rubric.json), and an
 // interface with landmarks or a stated keying is judged in a verdict of its own (spec §8.3 and §8.4).
-import {readFile} from 'node:fs/promises';
+import {readFile, mkdir} from 'node:fs/promises';
 import {confined, hash, json, save, withFileLock} from './job-files.mjs';
 import {readGlb} from './glb-reader.mjs';
 import {componentLandmarks, effectiveVerdict, resolveComponent} from './library.mjs';
 import {INSTANCE_REVIEW_FEATURES} from './tiered-gates.mjs';
-import {PART_FILE, currentRenders} from './build-job.mjs';
+import {currentRenders} from './build-job.mjs';
 import {APPEARANCE_FEATURES, CLOSEUP_MODES, DETAIL_KINDS, VIEW_MODES, wholePartViews} from './review-vocabulary.mjs';
 import {loadRubric, rubricIssues} from './rubric.mjs';
 import {resolveRoots} from './roots.mjs';
+import {LAYOUT, closeupFile, viewFile} from './paths.mjs';
 
 export {APPEARANCE_FEATURES, DETAIL_KINDS};
 export const REVIEW_TARGETS = ['instance', 'appearance', 'detail'];
@@ -30,18 +31,18 @@ async function bytesOf(root, file, missing) {
 }
 
 // The four hashes a review is bound to. Every file must exist: build first and write knowledge.json.
-async function reviewedHashes(root, state) {
-  const need = 'run part_build and write ' + state.files.knowledge + ' before the review';
-  const model = JSON.parse((await bytesOf(root, state.files.model, state.files.model + ' is missing; ' + need)).toString('utf8'));
+async function reviewedHashes(root) {
+  const need = 'run part_build and write ' + LAYOUT.knowledge + ' before the review';
+  const model = JSON.parse((await bytesOf(root, LAYOUT.model, LAYOUT.model + ' is missing; ' + need)).toString('utf8'));
   const glb = await bytesOf(root, model.glb, model.glb + ' is missing; ' + need);
-  const sha = async key => hash(await bytesOf(root, state.files[key], state.files[key] + ' is missing; ' + need));
+  const sha = async key => hash(await bytesOf(root, LAYOUT[key], LAYOUT[key] + ' is missing; ' + need));
   return {glb, hashes: {modelSha256: hash(glb), assetSha256: await sha('asset'), inventorySha256: await sha('inventory'), knowledgeSha256: await sha('knowledge')}};
 }
 
 // A cited render must be a part_render capture of the current model whose bytes are unchanged.
 async function currentCapture(root, renders, file) {
   const capture = renders.get(file);
-  if (!capture) throw Error('Render ' + file + ' is not a part_render capture of the current model.glb; run part_render');
+  if (!capture) throw Error('Render ' + file + ' is not a part_render capture of the current ' + LAYOUT.glb + '; run part_render');
   if (hash(await bytesOf(root, file, 'Render ' + file + ' is missing; run part_render')) !== capture.renderSha256) throw Error('Render ' + file + ' changed after part_render; run part_render');
   return capture;
 }
@@ -55,7 +56,7 @@ async function asymmetricInterfaces(root, roots, asset, ids) {
   let instances = [];
   let partReadable = false;
   try {
-    const part = await json(await confined(root, PART_FILE));
+    const part = await json(await confined(root, LAYOUT.part));
     if (Array.isArray(part?.instances)) { instances = part.instances; partReadable = true; }
   } catch {}
   const found = [];
@@ -111,11 +112,11 @@ function pending(review, asset, kind) {
 }
 
 export async function recordPartVerdict(root, input, roots = resolveRoots()) {
-  const state = await json(await confined(root, 'workflow.json'));
+  const state = await json(await confined(root, LAYOUT.workflow));
   if (state.target !== 'tiered') throw Error('part_review runs only for target tiered');
   if (!REVIEW_TARGETS.includes(input.target)) throw Error('target must be one of ' + REVIEW_TARGETS.join(', '));
   if (!['pass', 'fail'].includes(input.status)) throw Error('status must be pass or fail');
-  const {glb, hashes} = await reviewedHashes(root, state);
+  const {glb, hashes} = await reviewedHashes(root);
   const receipts = new Map((state.sources ?? []).map(s => [s.id, s]));
   const cited = input.referenceSourceIds ?? [];
   const unknown = cited.filter(id => !receipts.has(id));
@@ -123,20 +124,21 @@ export async function recordPartVerdict(root, input, roots = resolveRoots()) {
   const renders = await currentRenders(root, hashes.modelSha256);
   const verdict = {status: input.status, reason: input.reason, reviewer: {type: 'agent', id: input.reviewer, session: input.session}, ...(input.rubric !== undefined ? {rubric: input.rubric} : {}), recordedAt: new Date().toISOString()};
 
-  const file = await confined(root, state.files.review, false);
+  const file = await confined(root, LAYOUT.review, false);
   // An exclusive lock around the read-modify-write, so a verdict recorded in parallel, such as a detail fail, is never overwritten.
-  const lockFile = await confined(root, 'review.lock', false);
+  await mkdir(await confined(root, LAYOUT.evidence, false), {recursive: true});
+  const lockFile = await confined(root, LAYOUT.reviewLock, false);
   return withFileLock(lockFile, 'Job review for ' + root + ' is locked; retry', async () => {
     let review = null;
     try {
       review = await json(file);
     } catch (e) {
-      if (e.code !== 'ENOENT') throw Error(state.files.review + ' is unreadable: ' + e.message);
+      if (e.code !== 'ENOENT') throw Error(LAYOUT.review + ' is unreadable: ' + e.message);
     }
     const current = review !== null && Object.entries(hashes).every(([key, value]) => review[key] === value) && Array.isArray(review.sockets);
     const next = current ? review : {...hashes, renderSha256: {}, sockets: [], appearance: null};
     next.renderSha256 = next.renderSha256 ?? {};
-    const asset = await json(await confined(root, state.files.asset));
+    const asset = await json(await confined(root, LAYOUT.asset));
 
     if (input.target === 'instance') {
       if (!INSTANCE_REVIEW_FEATURES.includes(input.feature)) throw Error('An instance feature is one of ' + INSTANCE_REVIEW_FEATURES.join(', '));
@@ -149,7 +151,7 @@ export async function recordPartVerdict(root, input, roots = resolveRoots()) {
       if (ids.length > 1 && asymmetric.length) throw Error('One part per verdict: ' + asymmetric.map(a => a.id + ' has ' + a.what).join('; ') + '. Judge each of them in a part_review verdict of its own; only symmetric parts may share one');
       await rubricRefusal(input, asymmetric.length > 0);
       for (const id of ids) {
-        const files = input.renderFiles ?? CLOSEUP_MODES.map(mode => 'review/closeups/' + id + '-' + mode + '.png');
+        const files = input.renderFiles ?? CLOSEUP_MODES.map(mode => closeupFile(id, mode));
         // An instance verdict needs at least one close-up, and every cited capture must be a close-up or an overlay
         // (spec §6.5) of this interface.
         let closeups = 0;
@@ -189,9 +191,9 @@ export async function recordPartVerdict(root, input, roots = resolveRoots()) {
           const photo = cited.find(id => receipts.get(id).kind === 'manufacturer_photo' && receipts.get(id).view === view);
           if (!photo) throw Error('Cite a manufacturer_photo receipt with view ' + view + ' for the ' + view + ' comparison');
           for (const mode of VIEW_MODES) {
-            const capture = await currentCapture(root, renders, 'review/views/' + view + '-' + mode + '.png');
+            const capture = await currentCapture(root, renders, viewFile(view, mode));
             // An appearance verdict compares whole-part views; an interface close-up cannot stand in for one.
-            if (capture.framing !== 'whole_part') throw Error('review/views/' + view + '-' + mode + '.png is not a whole-part view capture; run part_render with views');
+            if (capture.framing !== 'whole_part') throw Error(viewFile(view, mode) + ' is not a whole-part view capture; run part_render with views');
             comparisons.push({...capture, referenceSourceId: photo});
           }
         }

@@ -18,6 +18,7 @@ import {DEFAULT_TOLERANCE_MM, contactCell, contactSegments, contactTotal, measur
 import {checkRawMeasurement} from './measurements.mjs';
 import {DIMENSION_SOURCE_TIERS, derivedShapeTier, evidenceRulesApply, photoMeasureRecord, reconstructionIssues} from './policies.mjs';
 import {loadRubric, rubricIssues} from './rubric.mjs';
+import {jobPaths} from './paths.mjs';
 
 // glb-export.mjs loads three.js. It is imported on first use, so importing this module (and, through it,
 // workflow.mjs and agent-tools.mjs) never loads three.js for jobs that do not build or release components.
@@ -449,7 +450,7 @@ export async function releaseRecordIssues(loaded, libraryRoot) {
 export async function resolveComponent({libraryRoot, jobRoot = null}, ref) {
   const {id, version} = parseRef(ref);
   const libraryDir = path.join(libraryRoot, 'components', id, version);
-  const jobDir = jobRoot ? path.join(jobRoot, 'components', id, version) : null;
+  const jobDir = jobRoot ? jobPaths(jobRoot).componentDir(id, version) : null;
   const inLibrary = await exists(path.join(libraryDir, 'component.json'));
   const inJob = jobDir ? await exists(path.join(jobDir, 'component.json')) : false;
   if (inLibrary && inJob) throw Error(ref + ' exists both in the library and in the job; remove one');
@@ -993,7 +994,7 @@ export async function deprecateComponent({libraryRoot}, ref, reason) {
   return {deprecated: true, component: ref, reason};
 }
 
-// Jobs under jobsRoot/<kind>/<sku>/ whose build-manifest.json pins this component, exactly or at another version.
+// Jobs under jobsRoot/<kind>/<sku>/ whose build manifest (paths.mjs) pins this component, exactly or at another version.
 export async function libraryImpact({jobsRoot}, ref) {
   const {id} = parseRef(ref);
   const pinned = [], otherVersions = [];
@@ -1002,7 +1003,7 @@ export async function libraryImpact({jobsRoot}, ref) {
     for (const jobDir of await dirs(kindDir)) {
       let manifest;
       try {
-        manifest = await json(path.join(jobDir, 'build-manifest.json'));
+        manifest = await json(jobPaths(jobDir).manifest);
       } catch {
         continue;
       }

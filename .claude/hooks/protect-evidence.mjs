@@ -4,7 +4,9 @@
 import {readFileSync,realpathSync,existsSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {LAYOUT,within} from '../../skills/pc-part-reconstruction/scripts/paths.mjs';
 
+const escapeRegExp=text=>text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 const protectedPaths=[
  /(^|[\/\\])release\.json$/i,
  /(^|[\/\\])evidence-ledger\.(jsonl|lock)$/i,
@@ -17,7 +19,8 @@ const toolWrittenLibraryFiles=[
  [/(^|[\/\\])library[\/\\]sources[\/\\]index\.json$/i,'library_source_import']
 ];
 const protectedNames=/release\.json|evidence-ledger\.(jsonl|lock)|calibration\.jsonl|review-policy\.json|library[\/\\]components[\/\\][^\s'"<>|;&()]+[\/\\]review\.json(?=$|[\s'"<>|;&()])|library[\/\\]sources[\/\\]index\.json(?=$|[\s'"<>|;&()])/i;
-const workflowFile=/(^|[\/\\])workflow\.json$/i;
+const workflowName=new RegExp(escapeRegExp(LAYOUT.workflow),'i');
+const workflowFile=new RegExp('(^|[\\/\\\\])'+escapeRegExp(LAYOUT.workflow)+'$','i');
 // Shell text that contains '>' without writing a file: fd duplication (2>&1), redirects to /dev/null, and => / >= operators.
 const harmlessRedirects=/\d*>&\d+|\d*>>?\s*\/dev\/null|=>|>=/g;
 // The target word of a > / >> / >| / >& redirect: quoted and bare segments joined together, e.g. "$JOB"/release.json.
@@ -35,13 +38,13 @@ const cpDestinations=text=>text.split(/&&|\|\||[;|]/).map(segment=>segment.trim(
 // a receipt changed by hand could release restricted bytes as redistributable.
 const RECEIPT_FIELDS=['license','sha256','store','file'];
 const receiptKey=new RegExp('(^|\\W)('+RECEIPT_FIELDS.join('|')+')"');
-const receiptReason='Source receipts in workflow.json (license, sha256, store, file) are written only by source_fetch, source_attach and source_import. Do not change them by hand; ask the user to.';
+const receiptReason='Source receipts in '+LAYOUT.workflow+' (license, sha256, store, file) are written only by source_fetch, source_attach and source_import. Do not change them by hand; ask the user to.';
 const receiptValues=state=>JSON.stringify((Array.isArray(state?.sources)?state.sources:[]).map(s=>RECEIPT_FIELDS.map(f=>s?.[f]??null)));
 
-// A tiered job's verdict files are protected by name, through its target and files. Changing either by hand, even
-// for a moment, would leave review.json or the file the audit reads as verdicts writable.
-const tieredConfigReason='The target and files of a tiered job\'s workflow.json are fixed: they decide which verdict files only part_review and part_render may write. Do not change them by hand; ask the user to.';
-const tieredConfig=state=>JSON.stringify([state?.target??null,state?.files??null]);
+// A tiered job's target decides which gates the audit runs: switching it away from tiered by hand, even for a
+// moment, would skip the build, tier and stamped-review gates.
+const tieredConfigReason='The target of a tiered job\'s '+LAYOUT.workflow+' is fixed: it decides which gates the audit runs. Do not change it by hand; ask the user to.';
+const tieredConfig=state=>JSON.stringify(state?.target??null);
 const parsed=text=>{try{return JSON.parse(text);}catch{return null;}};
 // The target of the workflow.json at file, or null when it cannot be read.
 const workflowTarget=file=>{try{return parsed(readFileSync(file,'utf8'))?.target??null;}catch{return null;}};
@@ -64,14 +67,14 @@ function editedStates(file,cwd,input){
 }
 
 function workflowDecision(tool,input,file,cwd){
- if(tool==='Write')return {block:true,reason:'workflow.json is tool-managed; do not rewrite it whole. Use the PC-part tools, or Edit for targeted fixes to other fields.'};
+ if(tool==='Write')return {block:true,reason:LAYOUT.workflow+' is tool-managed; do not rewrite it whole. Use the PC-part tools, or Edit for targeted fixes to other fields.'};
  const texts=[input.old_string,input.new_string,...(Array.isArray(input.edits)?input.edits:[]).flatMap(e=>[e?.old_string,e?.new_string])];
- if(texts.some(t=>typeof t==='string'&&t.includes('ledger"')))return {block:true,reason:'The ledger anchor in workflow.json is written only by the PC-part tools. Never edit or remove it; a lost ledger must be restored by the user.'};
+ if(texts.some(t=>typeof t==='string'&&t.includes('ledger"')))return {block:true,reason:'The ledger anchor in '+LAYOUT.workflow+' is written only by the PC-part tools. Never edit or remove it; a lost ledger must be restored by the user.'};
  if(texts.some(t=>typeof t==='string'&&receiptKey.test(t)))return {block:true,reason:receiptReason};
  const states=editedStates(file,cwd,input);
  if(!states?.before)return {block:false};
  // An edit that breaks the JSON hides what it changes, and a later edit could finish the change unseen.
- if(states.changed&&!states.after)return {block:true,reason:'This edit leaves workflow.json invalid JSON, so the hook cannot tell which fields it changes. Make an edit that keeps the file valid JSON.'};
+ if(states.changed&&!states.after)return {block:true,reason:'This edit leaves '+LAYOUT.workflow+' invalid JSON, so the hook cannot tell which fields it changes. Make an edit that keeps the file valid JSON.'};
  if(receiptValues(states.before)!==receiptValues(states.after))return {block:true,reason:receiptReason};
  if(states.before.target==='tiered'&&tieredConfig(states.before)!==tieredConfig(states.after))return {block:true,reason:tieredConfigReason};
  return {block:false};
@@ -81,10 +84,10 @@ function workflowDecision(tool,input,file,cwd){
 // a//b, a/./b and a/x/../b name the same file as a/b. cd and $VAR are not followed.
 const pathWords=(text,cwd)=>(String(text).match(/[^\s'"`<>|;&()=,]+/g)??[]).map(word=>path.resolve(cwd,word));
 
-// A shell command that writes a tiered job's workflow.json and mentions its target or files.
-const tieredConfigWords=/\b(target|tiered|files|asset|inventory|model|review|knowledge)\b/i;
+// A shell command that writes a tiered job's workflow.json and mentions its target.
+const tieredConfigWords=/\b(target|tiered)\b/i;
 function shellWritesTieredConfig(command,cwd){
- if(!/workflow\.json/i.test(command)||!tieredConfigWords.test(command))return false;
+ if(!workflowName.test(command)||!tieredConfigWords.test(command))return false;
  const text=command.replace(harmlessRedirects,' ');
  const tiered=value=>pathWords(value,cwd).some(file=>workflowFile.test(file)&&workflowTarget(file)==='tiered');
  return [...text.matchAll(redirectTarget)].some(m=>tiered(m[1]))||cpDestinations(text).some(tiered)||((versionWriteTokens.test(text)||substitutedTarget.test(text))&&tiered(text));
@@ -93,7 +96,7 @@ function shellWritesTieredConfig(command,cwd){
 // A shell command that writes workflow.json and mentions a receipt field or a license value.
 const receiptWords=/\b(license|sha256|store|file)\b|redistributable|restricted/i;
 function shellWritesReceipts(command){
- if(!/workflow\.json/i.test(command)||!receiptWords.test(command))return false;
+ if(!workflowName.test(command)||!receiptWords.test(command))return false;
  const text=command.replace(harmlessRedirects,' ');
  const names=value=>workflowFile.test(String(value).replace(/["']/g,''));
  return substitutedTarget.test(text)||[...text.matchAll(redirectTarget)].some(m=>names(m[1]))||cpDestinations(text).some(names)||versionWriteTokens.test(text);
@@ -135,42 +138,45 @@ function shellWritesReleased(command,cwd){
 
 const releasedReason=refs=>refs.join(', ')+(refs.length>1?' are':' is')+' released; released component versions never change. Copy the version to a new version directory, change that, and release it with component_release.';
 
-// A tiered job's tool-written files, by their path inside the job, and the one tool that writes each: part_review
-// writes review.json, part_render review/renders.json, photo_observe review/observations.json, photo_register
-// registrations/<id>.json, placement_measure measurements/placements.json and photo_measure
-// measurements/dimensions/<name>.json. The job is tiered when the
-// workflow.json of the directory holding that path says target "tiered"; that target and files.review, which the
-// audit requires to be review.json, cannot be changed by hand (workflowDecision). The files of other jobs stay
-// hand-editable. A person can still change these files outside Claude Code.
-const tieredToolFiles=[
- [/^review\.json$/i,'part_review','review.json in a tiered job is written only by part_review. Record the verdict with part_review, or ask the user to change it by hand.'],
- [/^review\/renders\.json$/i,'part_render','review/renders.json in a tiered job is written only by part_render. Run part_render, or ask the user to change it by hand.'],
- [/^review\/observations\.json$/i,'photo_observe','review/observations.json in a tiered job is written only by photo_observe. Record the observation with photo_observe, or ask the user to change it by hand.'],
- [/^registrations\/[^/]+\.json$/i,'photo_register','A registration in a tiered job is written only by photo_register, and never changes. Register the photo again under a new id with photo_register, or ask the user to change it by hand.'],
- [/^measurements\/placements\.json$/i,'placement_measure','measurements/placements.json in a tiered job is written only by placement_measure. Measure the housing again with placement_measure, or ask the user to change it by hand.'],
- [/^measurements\/dimensions\/[^/]+\.json$/i,'photo_measure','A dimension measurement in a tiered job is written only by photo_measure, and never changes. Measure again under a new name with photo_measure, or ask the user to change it by hand.'],
+// A job's tool-written files (paths.mjs): everything under its evidence/ folder, and its output/release.json. A
+// directory is a job when it holds workflow.json. Each evidence file has one owner, [file or folder, tool, note],
+// named in the refusal; the folder as a whole, and any file in it without a listed owner, belongs to the PC-part tools.
+const LEDGER_TOOLS='observation_record, observation_resolve, escape_record, escape_close, acceptance_record, part_verify, part_release and budget_extend';
+const EVIDENCE_OWNERS=[
+ [LAYOUT.ledger,LEDGER_TOOLS],[LAYOUT.ledgerLock,LEDGER_TOOLS],
+ [LAYOUT.review,'part_review'],[LAYOUT.reviewLock,'part_review'],
+ [LAYOUT.renders,'part_render'],
+ [LAYOUT.observations,'photo_observe'],[LAYOUT.observationsLock,'photo_observe'],
+ [LAYOUT.registrations,'photo_register','a registration never changes'],
+ [LAYOUT.placements,'placement_measure'],[LAYOUT.placementsLock,'placement_measure'],
+ [LAYOUT.dimensionsLock,'photo_measure'],[LAYOUT.dimensions,'photo_measure','a measurement never changes'],
+ [LAYOUT.format,'scripts/validate-glb.mjs'],
+ [LAYOUT.release,'part_release']
 ];
-function tieredVerdictTool(file,cwd){
- const parts=path.resolve(cwd,String(file).replace(/["']/g,'')).split(/[\/\\]/);
- for(let depth=1;depth<=3&&depth<parts.length;depth++){
-  const match=tieredToolFiles.find(([pattern])=>pattern.test(parts.slice(-depth).join('/')));
-  if(match&&workflowTarget(path.join(path.sep,...parts.slice(0,-depth),'workflow.json'))==='tiered')return match[1];
- }
- return null;
-}
-const verdictReason=tool=>tieredToolFiles.find(([,owner])=>owner===tool)[2];
+const ownerOf=relative=>{const entry=EVIDENCE_OWNERS.find(([file])=>within(file,relative));return {tool:entry?.[1]??'the PC-part tools',note:entry?.[2]??null};};
 
-// The tools owning the tiered verdict files that a shell command writes: through a redirect, a cp destination, or a
-// write command or a command substitution in a command that names the file. Paths are normalised first (pathWords).
-function shellWritesVerdicts(command,cwd){
- if(!/review|registrations|measurements/i.test(command))return [];
+// The job file a path names when it is tool-written: {job, relative, tool, note}, or null. Every ancestor directory
+// that holds workflow.json counts as a job, so the check also holds for a job inside another job's folder.
+function jobEvidence(file,cwd){
+ const resolved=path.resolve(cwd,String(file).replace(/["']/g,''));
+ for(let dir=path.dirname(resolved);;dir=path.dirname(dir)){
+  const relative=path.relative(dir,resolved).split(path.sep).join('/');
+  if((within(LAYOUT.evidence,relative)||relative===LAYOUT.release)&&existsSync(path.join(dir,LAYOUT.workflow)))return {job:dir,relative,...ownerOf(relative)};
+  if(path.dirname(dir)===dir)return null;
+ }
+}
+const evidenceReason=hit=>hit.relative+' is in a job\'s '+(hit.relative===LAYOUT.release?LAYOUT.output:LAYOUT.evidence)+'/ folder and is written only by '+hit.tool+(hit.note?'; '+hit.note:'')+'. Use the tool, or ask the user to change it by hand.';
+
+// The job evidence a shell command writes: through a redirect, a cp destination, or a write command or a command
+// substitution in a command that names the file. Paths are normalised first (pathWords).
+function shellWritesJobEvidence(command,cwd){
  const text=command.replace(harmlessRedirects,' ');
- const named=value=>pathWords(value,cwd).map(file=>tieredVerdictTool(file,cwd)).filter(Boolean);
- const tools=new Set();
- for(const m of text.matchAll(redirectTarget))for(const tool of named(m[1]))tools.add(tool);
- for(const destination of cpDestinations(text))for(const tool of named(destination))tools.add(tool);
- if(versionWriteTokens.test(text)||substitutedTarget.test(text))for(const tool of named(text))tools.add(tool);
- return [...tools].sort();
+ const named=value=>pathWords(value,cwd).map(file=>jobEvidence(file,cwd)).filter(Boolean);
+ const hits=[];
+ for(const m of text.matchAll(redirectTarget))hits.push(...named(m[1]));
+ for(const destination of cpDestinations(text))hits.push(...named(destination));
+ if(versionWriteTokens.test(text)||substitutedTarget.test(text))hits.push(...named(text));
+ return [...new Set(hits.map(hit=>hit.tool))].sort();
 }
 
 export function decide(event){
@@ -182,8 +188,8 @@ export function decide(event){
   const resolved=path.resolve(cwd,file);
   const libraryFile=toolWrittenLibraryFiles.find(([pattern])=>pattern.test(resolved));
   if(libraryFile)return {block:true,reason:path.basename(file)+' in the library is written only by '+libraryFile[1]+'. Use the tool, or ask the user to change it by hand.'};
-  const verdictTool=tieredVerdictTool(file,cwd);
-  if(verdictTool)return {block:true,reason:verdictReason(verdictTool)};
+  const evidence=jobEvidence(file,cwd);
+  if(evidence)return {block:true,reason:evidenceReason(evidence)};
   if(workflowFile.test(resolved))return workflowDecision(tool,input,file,cwd);
  }
  if(tool==='Bash'&&shellWritesReceipts(String(input.command??'')))return {block:true,reason:receiptReason};
@@ -191,8 +197,8 @@ export function decide(event){
  if(tool==='Bash'&&shellWritesEvidence(String(input.command??'')))return {block:true,reason:'This command appears to modify a tool-owned evidence file (release.json, evidence-ledger.jsonl, registry calibration or review policy, a library component review.json or library/sources/index.json). Use the PC-part tools instead, or ask the user to run it.'};
  if(tool==='Bash'){const refs=shellWritesReleased(String(input.command??''),cwd);if(refs.length)return {block:true,reason:releasedReason(refs)};}
  if(tool==='Bash'){
-  const tools=shellWritesVerdicts(String(input.command??''),cwd);
-  if(tools.length)return {block:true,reason:'This command appears to modify a tiered job\'s file that only a PC-part tool writes. Use '+tools.join(' or ')+' instead, or ask the user to run it.'};
+  const owners=shellWritesJobEvidence(String(input.command??''),cwd);
+  if(owners.length)return {block:true,reason:'This command appears to modify a file in a job\'s '+LAYOUT.evidence+'/ folder, which only the PC-part tools write. Use '+owners.join(' or ')+' instead, or ask the user to run it.'};
  }
  return {block:false};
 }

@@ -9,8 +9,9 @@ import {mmPerPx, readRegistration} from './registration.mjs';
 import {independenceIssues, jobStamps, stampIssues, stampOf} from './policies.mjs';
 import {invertRigid, transformPoint} from './transform.mjs';
 import {projectPoint} from '../../../generators/shared/appearance.mjs';
+import {LAYOUT, dimensionFile} from './paths.mjs';
 
-export const PLACEMENTS_FILE = 'measurements/placements.json';
+export const PLACEMENTS_FILE = LAYOUT.placements;
 export const POSITION_TOLERANCE_MM = 0.01, ROTATION_TOLERANCE_DEG = 0.01;
 export const MARKING_UNCERTAINTY_PX = 1;
 const INSTANCE_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
@@ -66,14 +67,14 @@ export async function readPlacements(root) {
   return (await json(file)).placements ?? [];
 }
 
-// placement_measure: append one stamped measurement to measurements/placements.json.
+// placement_measure: append one stamped measurement to evidence/measurements/placements.json (paths.mjs).
 export async function placementMeasure(root, {interfaceId, registrationId, cornersPx, heightMm, author, session}) {
   if (!INSTANCE_ID.test(interfaceId)) throw Error('interfaceId must match ' + INSTANCE_ID);
   if (heightMm !== undefined && !(heightMm > 0)) throw Error('heightMm must be a positive number of millimetres');
   const stamp = stampOf({agent: author, session}, 'author');
   const stampProblems = stampIssues(stamp, 'author');
   if (stampProblems.length) throw Error(stampProblems.join('; '));
-  const state = await json(await confined(root, 'workflow.json'));
+  const state = await json(await confined(root, LAYOUT.workflow));
   const {registration, sha256} = await readRegistration(root, registrationId, state);
   const {width, height} = registration.image;
   for (const [x, y] of cornersPx) if (!(x >= 0 && y >= 0 && x <= width && y <= height)) throw Error('cornersPx [' + x + ', ' + y + '] lies outside the ' + width + ' x ' + height + ' px photo');
@@ -84,8 +85,8 @@ export async function placementMeasure(root, {interfaceId, registrationId, corne
   };
   // A failed measurement writes nothing (spec §10): every check runs before the directory is made, and again under the lock.
   await independent();
-  await mkdir(await confined(root, 'measurements', false), {recursive: true});
-  return withFileLock(await confined(root, 'measurements/placements.lock', false), 'The placement measurements of ' + root + ' are locked; retry', async () => {
+  await mkdir(await confined(root, LAYOUT.measurements, false), {recursive: true});
+  return withFileLock(await confined(root, LAYOUT.placementsLock, false), 'The placement measurements of ' + root + ' are locked; retry', async () => {
     await independent();
     const placements = await readPlacements(root);
     const entry = {
@@ -103,17 +104,17 @@ export async function placementMeasure(root, {interfaceId, registrationId, corne
 // Photo measurement (spec §7.3): one distance between two points of a registered photo, each read off a photo_crop
 // crop. Each end carries the marking uncertainty combined with the registration RMS, so the distance carries √2 times
 // that. A component cites the record after library_source_import as kind physical_measurement, at T1.
-export const DIMENSIONS_DIR = 'measurements/dimensions';
+export const DIMENSIONS_DIR = LAYOUT.dimensions;
 const MEASUREMENT_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
-// photo_measure: write measurements/dimensions/<name>.json once; a measurement never changes.
+// photo_measure: write evidence/measurements/dimensions/<name>.json once (paths.mjs); a measurement never changes.
 export async function photoMeasure(root, {registrationId, aPx, bPx, name, note, author, session}) {
   if (typeof name !== 'string' || !MEASUREMENT_NAME.test(name)) throw Error('name must be lowercase letters, digits and dashes, such as sata-housing-length');
   if (typeof note !== 'string' || !note.trim()) throw Error('note must say what was measured');
   const stamp = stampOf({agent: author, session}, 'author');
   const stampProblems = stampIssues(stamp, 'author');
   if (stampProblems.length) throw Error(stampProblems.join('; '));
-  const state = await json(await confined(root, 'workflow.json'));
+  const state = await json(await confined(root, LAYOUT.workflow));
   const {registration, sha256} = await readRegistration(root, registrationId, state);
   const {width, height} = registration.image;
   for (const [label, [x, y]] of [['aPx', aPx], ['bPx', bPx]]) if (!(x >= 0 && y >= 0 && x <= width && y <= height)) throw Error(label + ' [' + x + ', ' + y + '] lies outside the ' + width + ' x ' + height + ' px photo');
@@ -122,7 +123,7 @@ export async function photoMeasure(root, {registrationId, aPx, bPx, name, note, 
   const [aMm, bMm] = [aPx, bPx].map(p => projectPoint(toMm, p));
   const scale = mmPerPx(registration.homography, [(aMm[0] + bMm[0]) / 2, (aMm[1] + bMm[1]) / 2]);
   const rmsPx = registration.crossCheck?.rmsPx ?? 0;
-  const file = DIMENSIONS_DIR + '/' + name + '.json';
+  const file = dimensionFile(name);
   const writable = async () => {
     const independence = independenceIssues(stamp, await jobStamps(root));
     if (independence.length) throw Error(independence.join('; '));
@@ -132,7 +133,7 @@ export async function photoMeasure(root, {registrationId, aPx, bPx, name, note, 
   // A failed measurement writes nothing (spec §10): every check runs before the directory is made, and again under the lock.
   await writable();
   await mkdir(await confined(root, DIMENSIONS_DIR, false), {recursive: true});
-  return withFileLock(await confined(root, 'measurements/dimensions.lock', false), 'The dimension measurements of ' + root + ' are locked; retry', async () => {
+  return withFileLock(await confined(root, LAYOUT.dimensionsLock, false), 'The dimension measurements of ' + root + ' are locked; retry', async () => {
     await writable();
     const record = {
       name, registrationId, registrationSha256: sha256, sourceId: registration.sourceId, sourceSha256: registration.sourceSha256, target: registration.target,

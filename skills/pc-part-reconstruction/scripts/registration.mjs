@@ -12,8 +12,9 @@ import {photoReceipt} from './photo.mjs';
 import {independenceIssues, jobStamps, reconstructionIssues, stampIssues, stampOf} from './policies.mjs';
 import {SOURCE_ID} from './sources.mjs';
 import {APPEARANCE_TARGETS, checkPointOrientation, homography, interpolationError, projectPoint} from '../../../generators/shared/appearance.mjs';
+import {LAYOUT, registrationFile, registrationLock} from './paths.mjs';
 
-export const REGISTRATION_DIR = 'registrations';
+export const REGISTRATION_DIR = LAYOUT.registrations;
 export const INTERPOLATION_LIMIT_PX = 1;
 export const CHECK_LIMIT_MM = 0.25, CHECK_LIMIT_MIN_PX = 2;
 
@@ -137,9 +138,9 @@ export async function readRegistration(root, id, state) {
   if (typeof id !== 'string' || !SOURCE_ID.test(id)) throw Error('Registration ID ' + id + ' must match ' + SOURCE_ID);
   let bytes;
   try {
-    bytes = await readFile(await confined(root, REGISTRATION_DIR + '/' + id + '.json'));
+    bytes = await readFile(await confined(root, registrationFile(id)));
   } catch (e) {
-    if (e.code === 'ENOENT') throw Error('Registration ' + id + ' is not in registrations/; register the photo with photo_register');
+    if (e.code === 'ENOENT') throw Error('Registration ' + id + ' is not in ' + REGISTRATION_DIR + '/; register the photo with photo_register');
     throw e;
   }
   const registration = JSON.parse(bytes.toString('utf8'));
@@ -156,7 +157,7 @@ export const registrationQuad = registration => {
   return {boardMm, imagePx: boardMm.map(p => projectPoint(registration.homography, p))};
 };
 
-// photo_register: fit, check and write registrations/<id>.json.
+// photo_register: fit, check and write evidence/registrations/<id>.json (paths.mjs).
 export async function photoRegister(root, {id, sourceId, target, points, checkPoints, checkSubject = 'mounting-hole', author, session}, roots) {
   if (!SOURCE_ID.test(id)) throw Error('Registration ID ' + id + ' must match ' + SOURCE_ID);
   if (!APPEARANCE_TARGETS.includes(target)) throw Error('target must be ' + APPEARANCE_TARGETS.join(' or '));
@@ -184,10 +185,10 @@ export async function photoRegister(root, {id, sourceId, target, points, checkPo
   const scale = mmPerPx(h, centre), limitPx = Math.max(CHECK_LIMIT_MIN_PX, CHECK_LIMIT_MM / scale);
   const {width, height} = imageInfo(bytes);
   await mkdir(await confined(root, REGISTRATION_DIR, false), {recursive: true});
-  return withFileLock(await confined(root, REGISTRATION_DIR + '/' + id + '.lock', false), 'Registration ' + id + ' is locked; retry', async () => {
+  return withFileLock(await confined(root, registrationLock(id), false), 'Registration ' + id + ' is locked; retry', async () => {
     const independence = independenceIssues(stamp, await jobStamps(root));
     if (independence.length) throw Error(independence.join('; '));
-    const file = await confined(root, REGISTRATION_DIR + '/' + id + '.json', false);
+    const file = await confined(root, registrationFile(id), false);
     if (await readFile(file).then(() => true, e => (e.code === 'ENOENT' ? false : Promise.reject(e)))) throw Error('Registration ' + id + ' already exists; registrations never change, so register under a new id');
     const observed = observationsOf(await readObservations(root), {sourceId, sourceSha256: receipt.sha256, subject: checkSubject}).filter(o => o.imagePx);
     if (!observed.length) throw Error('Registration ' + id + ' has no ' + checkSubject + ' observations of ' + sourceId + '; an observer marks them with photo_observe first');

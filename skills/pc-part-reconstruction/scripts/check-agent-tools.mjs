@@ -16,24 +16,28 @@ import {openStore} from './store.mjs';
 import {resolveRoots} from './roots.mjs';
 import {librarySources} from './library.mjs';
 import {restrictiveLicense,receiptLicense,MAX_SOURCE_BYTES} from './sources.mjs';
+import {LAYOUT,resourceFile,workFile} from './paths.mjs';
+const L=LAYOUT,SOURCE=resourceFile('source','.step'),RENDER=workFile('render.png'),SECTION=workFile('section.csv');
 const cli=fileURLToPath(new URL('./agent-tools.mjs',import.meta.url)),oldCli=fileURLToPath(new URL('./workflow.mjs',import.meta.url));
+// Writes a job file, creating its folder first.
+const save=async(job,rel,bytes)=>{await mkdir(path.dirname(path.join(job,rel)),{recursive:true});await writeFile(path.join(job,rel),bytes);};
 async function fixture(){
- const job=await mkdtemp(path.join(tmpdir(),'pc-agent-tools-test-')),put=async(n,v)=>writeFile(path.join(job,n),JSON.stringify(v)),field=value=>({value,status:'verified',sourceIds:['cad']});
+ const job=await mkdtemp(path.join(tmpdir(),'pc-agent-tools-test-')),put=async(n,v)=>save(job,n,JSON.stringify(v)),field=value=>({value,status:'verified',sourceIds:['cad']});
  await executeTool('part_init',{job,kind:'fan',manufacturer:'Synthetic',name:'SYNTHETIC test header'});
- const source=Buffer.from('SYNTHETIC CAD FIXTURE — NOT REAL HARDWARE'),render=syntheticPng(64,64,'review render');await writeFile(path.join(job,'source.step'),source);await writeFile(path.join(job,'render.png'),render);await writeFile(path.join(job,'section.csv'),'SYNTHETIC measurement,10');
- await executeTool('source_attach',{job,id:'cad',kind:'manufacturer_cad',file:'source.step',locator:'Synthetic drawing for software tests'});
- const asset={schemaVersion:'1.0',assetId:'synthetic',identity:{manufacturer:'Synthetic',model:'SYNTHETIC test header'},coordinateFrame:{units:'mm',handedness:'right'},sources:[{id:'cad',kind:'manufacturer_cad',file:'source.step',locator:'SYNTHETIC fixture'}],interfaces:[{id:'fan',nodeName:'interface:fan',label:'Synthetic male header',family:'pc-fan',key:'test',matingRole:'board_header',identityStatus:'verified',sourceIds:['cad'],contacts:{gender:field('male_pin'),positions:field(4),populated:field(4),layout:{rows:1,columns:4,status:'verified',sourceIds:['cad']},modeledCount:4,pin1:{status:'verified',sourceIds:['cad']},pinout:{status:'verified',view:'synthetic mating face',sourceIds:['cad'],pins:[1,2,3,4].map(position=>({position,function:'test',direction:'input',sourceIds:['cad']}))}},polarization:{code:'test',status:'verified',sourceIds:['cad']},electrical:{},geometry:{status:'verified',sourceIds:['cad'],complete:true,criticalDimensions:[{name:'width',value:10,unit:'mm',status:'verified',toleranceMm:.1,sourceIds:['cad'],raw:{value:1,unit:'cm',locator:'Synthetic test fixture'}}]},frame:{positionMm:[0,0,0],quaternion:[0,0,0,1],status:'verified',sourceIds:['cad']},insertion:{outwardNormal:[0,0,1],status:'verified',sourceIds:['cad']},keepOut:{status:'verified',sourceIds:['cad'],volumes:[{}]},checks:[]}],claims:{mechanicalFit:'unknown',assemblyReady:false}};
+ const source=Buffer.from('SYNTHETIC CAD FIXTURE — NOT REAL HARDWARE'),render=syntheticPng(64,64,'review render');await save(job,SOURCE,source);await save(job,RENDER,render);await save(job,SECTION,'SYNTHETIC measurement,10');
+ await executeTool('source_attach',{job,id:'cad',kind:'manufacturer_cad',file:SOURCE,locator:'Synthetic drawing for software tests'});
+ const asset={schemaVersion:'1.0',assetId:'synthetic',identity:{manufacturer:'Synthetic',model:'SYNTHETIC test header'},coordinateFrame:{units:'mm',handedness:'right'},sources:[{id:'cad',kind:'manufacturer_cad',file:SOURCE,locator:'SYNTHETIC fixture'}],interfaces:[{id:'fan',nodeName:'interface:fan',label:'Synthetic male header',family:'pc-fan',key:'test',matingRole:'board_header',identityStatus:'verified',sourceIds:['cad'],contacts:{gender:field('male_pin'),positions:field(4),populated:field(4),layout:{rows:1,columns:4,status:'verified',sourceIds:['cad']},modeledCount:4,pin1:{status:'verified',sourceIds:['cad']},pinout:{status:'verified',view:'synthetic mating face',sourceIds:['cad'],pins:[1,2,3,4].map(position=>({position,function:'test',direction:'input',sourceIds:['cad']}))}},polarization:{code:'test',status:'verified',sourceIds:['cad']},electrical:{},geometry:{status:'verified',sourceIds:['cad'],complete:true,criticalDimensions:[{name:'width',value:10,unit:'mm',status:'verified',toleranceMm:.1,sourceIds:['cad'],raw:{value:1,unit:'cm',locator:'Synthetic test fixture'}}]},frame:{positionMm:[0,0,0],quaternion:[0,0,0,1],status:'verified',sourceIds:['cad']},insertion:{outwardNormal:[0,0,1],status:'verified',sourceIds:['cad']},keepOut:{status:'verified',sourceIds:['cad'],volumes:[{}]},checks:[]}],claims:{mechanicalFit:'unknown',assemblyReady:false}};
  const inventory={complete:true,interfaces:[{id:'fan',sourceIds:['cad']}]},knowledge={assetId:'synthetic',facts:[{id:'f',subject:'fan',predicate:'pin_count',value:4,status:'verified',sourceIds:['cad'],conditions:['Synthetic test only']}]};
- const g={asset:{version:'2.0'},nodes:[{name:'interface:fan'},...[1,2,3,4].map(position=>({mesh:0,extras:{interfaceId:'fan',featureType:'contact',contactPosition:position}}))],meshes:[{}]};let j=Buffer.from(JSON.stringify(g));j=Buffer.concat([j,Buffer.alloc((4-j.length%4)%4,32)]);const h=Buffer.alloc(20);h.writeUInt32LE(0x46546c67);h.writeUInt32LE(2,4);h.writeUInt32LE(20+j.length,8);h.writeUInt32LE(j.length,12);h.writeUInt32LE(0x4e4f534a,16);const glb=Buffer.concat([h,j]);await writeFile(path.join(job,'model.glb'),glb);
- await put('asset.json',asset);await put('inventory.json',inventory);await put('knowledge.json',knowledge);await put('model.json',{glb:'model.glb',units:'metres',formatReport:'format.json'});await put('format.json',{tool:'Khronos glTF Validator',errors:0,warnings:0,modelSha256:hash(glb),note:'MOCK validator report; not actual Khronos validation'});
- const review={modelSha256:hash(glb),assetSha256:hash(await readFile(path.join(job,'asset.json'))),inventorySha256:hash(await readFile(path.join(job,'inventory.json'))),knowledgeSha256:hash(await readFile(path.join(job,'knowledge.json'))),renderSha256:{'render.png':hash(render)},sockets:[{interfaceId:'fan',features:Object.fromEntries(['type','contactGender','pinCount','pinLayout','keying','opening','position','orientation'].map(k=>[k,{status:'pass',reason:'SYNTHETIC REVIEW ASSERTION'}])),referenceSourceIds:['cad'],renderFiles:['render.png']}],dimensions:[{interfaceId:'fan',name:'width',modelValueMm:10,method:'Synthetic software fixture',sourceIds:['cad']}]};await put('review.json',review);
+ const g={asset:{version:'2.0'},nodes:[{name:'interface:fan'},...[1,2,3,4].map(position=>({mesh:0,extras:{interfaceId:'fan',featureType:'contact',contactPosition:position}}))],meshes:[{}]};let j=Buffer.from(JSON.stringify(g));j=Buffer.concat([j,Buffer.alloc((4-j.length%4)%4,32)]);const h=Buffer.alloc(20);h.writeUInt32LE(0x46546c67);h.writeUInt32LE(2,4);h.writeUInt32LE(20+j.length,8);h.writeUInt32LE(j.length,12);h.writeUInt32LE(0x4e4f534a,16);const glb=Buffer.concat([h,j]);await save(job,L.glb,glb);
+ await put(L.asset,asset);await put(L.inventory,inventory);await put(L.knowledge,knowledge);await put(L.model,{glb:L.glb,units:'metres',formatReport:L.format});await put(L.format,{tool:'Khronos glTF Validator',errors:0,warnings:0,modelSha256:hash(glb),note:'MOCK validator report; not actual Khronos validation'});
+ const review={modelSha256:hash(glb),assetSha256:hash(await readFile(path.join(job,L.asset))),inventorySha256:hash(await readFile(path.join(job,L.inventory))),knowledgeSha256:hash(await readFile(path.join(job,L.knowledge))),renderSha256:{[RENDER]:hash(render)},sockets:[{interfaceId:'fan',features:Object.fromEntries(['type','contactGender','pinCount','pinLayout','keying','opening','position','orientation'].map(k=>[k,{status:'pass',reason:'SYNTHETIC REVIEW ASSERTION'}])),referenceSourceIds:['cad'],renderFiles:[RENDER]}],dimensions:[{interfaceId:'fan',name:'width',modelValueMm:10,method:'Synthetic software fixture',sourceIds:['cad']}]};await put(L.review,review);
  const initial=JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8'));Object.assign(review,await prepareFidelity(job,initial));
  await executeTool('model_revision',{job,reason:'Synthetic fixture model'});
  const state=JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8'));return {job,put,asset,review,state};
 }
 async function writeGlb(file,g){let j=Buffer.from(JSON.stringify(g));j=Buffer.concat([j,Buffer.alloc((4-j.length%4)%4,32)]);const h=Buffer.alloc(20);h.writeUInt32LE(0x46546c67);h.writeUInt32LE(2,4);h.writeUInt32LE(20+j.length,8);h.writeUInt32LE(j.length,12);h.writeUInt32LE(0x4e4f534a,16);const bytes=Buffer.concat([h,j]);await writeFile(file,bytes);return bytes;}
-const defect=job=>({job,interfaceId:'fan',feature:'pinCount',verdict:'defect',note:'Synthetic mismatch between documented and rendered pins',sourceIds:['cad'],artifactFiles:['render.png']});
-const resolve=(job,id)=>({job,findingId:id,note:'Synthetic correction checked in the section artifact',sourceIds:['cad'],artifactFiles:['section.csv']});
+const defect=job=>({job,interfaceId:'fan',feature:'pinCount',verdict:'defect',note:'Synthetic mismatch between documented and rendered pins',sourceIds:['cad'],artifactFiles:[RENDER]});
+const resolve=(job,id)=>({job,findingId:id,note:'Synthetic correction checked in the section artifact',sourceIds:['cad'],artifactFiles:[SECTION]});
 let passed=0;async function test(name,fn){const f=await fixture();await fn(f);passed++;console.log('PASS '+name);}
 await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,33);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
 await test('A silent revision-budget increase fails integrity',async({job})=>{
@@ -68,46 +72,46 @@ await test('Existing state and unknown arguments cannot be overwritten',async({j
 await test('Interface inspection reads actual tagged meshes and contact role',async({job})=>{const r=await executeTool('interface_inspect',{job,interfaceId:'fan'});assert.equal(r.modeledContacts.count,4);assert.equal(r.interface.contacts.gender.value,'male_pin');assert.equal(r.obligations.length,8);});
 await test('Knowledge query retains conditions and evidence',async({job})=>{const r=await executeTool('knowledge_query',{job,query:'pin_count'});assert.equal(r.facts[0].value,4);assert.deepEqual(r.facts[0].sourceIds,['cad']);assert.ok(r.facts[0].conditions.length);});
 await test('Supported synthetic inputs can pass checks, without a fit claim',async({job})=>{const r=await executeTool('part_verify',{job});assert.equal(r.ready,true);assert.ok(r.ledgerHead);assert.equal((await readLedger(job))[0].type,'verification');});
-await test('Saved defects block both shared tools and the original CLI',async({job})=>{await executeTool('observation_record',defect(job));const r=await executeTool('part_release',{job});assert.equal(r.released,false);assert.equal((await runWorkflow('release',job)).released,false);for(const args of [[cli,'call','part_release','--job',job],[oldCli,'release',job]]){let status;try{execFileSync(process.execPath,args,{windowsHide:true,stdio:'pipe'});}catch(e){status=e.status;}assert.equal(status,2);}await assert.rejects(access(path.join(job,'release.json')));});
+await test('Saved defects block both shared tools and the original CLI',async({job})=>{await executeTool('observation_record',defect(job));const r=await executeTool('part_release',{job});assert.equal(r.released,false);assert.equal((await runWorkflow('release',job)).released,false);for(const args of [[cli,'call','part_release','--job',job],[oldCli,'release',job]]){let status;try{execFileSync(process.execPath,args,{windowsHide:true,stdio:'pipe'});}catch(e){status=e.status;}assert.equal(status,2);}await assert.rejects(access(path.join(job,L.release)));});
 await test('A supporting note cannot close a saved defect',async({job})=>{await executeTool('observation_record',defect(job));await executeTool('observation_record',{...defect(job),verdict:'supported',note:'Looks good is not a resolution'});assert.equal((await executeTool('part_next',{job})).openFindings.length,1);});
 await test('Unknown observations stay open across processes',async({job})=>{await executeTool('observation_record',{...defect(job),verdict:'unknown',note:'Need exact key dimensions'});const r=JSON.parse(execFileSync(process.execPath,[cli,'call','part_next','--job',job],{windowsHide:true,encoding:'utf8'}));assert.equal(r.result.openFindings[0].id,'finding-1');});
 await test('Empty proof cannot close a finding',async({job})=>{const e=await executeTool('observation_record',defect(job));await assert.rejects(executeTool('observation_resolve',{...resolve(job,e.payload.id),sourceIds:[],artifactFiles:[]}),/Supporting evidence/);});
 await test('Unknown sources and escaping artifacts are rejected',async({job})=>{await assert.rejects(executeTool('observation_record',{...defect(job),sourceIds:['invented']}),/Unknown source/);await assert.rejects(executeTool('observation_record',{...defect(job),artifactFiles:['../outside.png']}),/escapes job/);});
-await test('Cited current correction evidence closes an open finding',async({job})=>{const e=await executeTool('observation_record',defect(job));await executeTool('observation_resolve',resolve(job,e.payload.id));assert.equal((await findings(job,JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8')))).items[0].resolved,true);const released=await executeTool('part_release',{job});assert.equal(released.released,true);assert.ok(released.inputSha256);assert.ok(released.evidenceLedgerHead);assert.ok(released.inputs['render.png']);});
-await test('Changing the GLB reopens a prior resolution',async({job})=>{const e=await executeTool('observation_record',defect(job));await executeTool('observation_resolve',resolve(job,e.payload.id));await writeFile(path.join(job,'model.glb'),Buffer.from('changed'));const r=await executeTool('part_next',{job});assert.equal(r.openFindings[0].resolutionStale,true);assert.equal(r.ready,false);});
-await test('Changing supplemental proof reopens a resolution',async({job})=>{const e=await executeTool('observation_record',defect(job));await executeTool('observation_resolve',resolve(job,e.payload.id));await writeFile(path.join(job,'section.csv'),'changed');assert.equal((await executeTool('part_next',{job})).openFindings.length,1);});
-await test('Changed source bytes cannot support a resolution',async({job})=>{const e=await executeTool('observation_record',defect(job));await writeFile(path.join(job,'source.step'),'changed');await assert.rejects(executeTool('observation_resolve',resolve(job,e.payload.id)),/Source bytes changed/);});
-await test('Hash-chain damage blocks release rather than resetting history',async({job,state})=>{await executeTool('observation_record',defect(job));const file=path.join(job,'evidence-ledger.jsonl'),text=await readFile(file,'utf8');await writeFile(file,text.replace('Synthetic mismatch','Tampered mismatch'));const r=await audit(job,state);assert.equal(r.gates.find(g=>g.id==='findings').status,'fail');assert.equal((await runWorkflow('release',job)).released,false);});
-await test('An active ledger writer is respected',async({job})=>{await writeFile(path.join(job,'evidence-ledger.lock'),'test writer');await assert.rejects(executeTool('observation_record',defect(job)),/locked/);await unlink(path.join(job,'evidence-ledger.lock'));assert.equal((await readLedger(job)).length,0);});
+await test('Cited current correction evidence closes an open finding',async({job})=>{const e=await executeTool('observation_record',defect(job));await executeTool('observation_resolve',resolve(job,e.payload.id));assert.equal((await findings(job,JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8')))).items[0].resolved,true);const released=await executeTool('part_release',{job});assert.equal(released.released,true);assert.ok(released.inputSha256);assert.ok(released.evidenceLedgerHead);assert.ok(released.inputs[RENDER]);});
+await test('Changing the GLB reopens a prior resolution',async({job})=>{const e=await executeTool('observation_record',defect(job));await executeTool('observation_resolve',resolve(job,e.payload.id));await writeFile(path.join(job,L.glb),Buffer.from('changed'));const r=await executeTool('part_next',{job});assert.equal(r.openFindings[0].resolutionStale,true);assert.equal(r.ready,false);});
+await test('Changing supplemental proof reopens a resolution',async({job})=>{const e=await executeTool('observation_record',defect(job));await executeTool('observation_resolve',resolve(job,e.payload.id));await writeFile(path.join(job,SECTION),'changed');assert.equal((await executeTool('part_next',{job})).openFindings.length,1);});
+await test('Changed source bytes cannot support a resolution',async({job})=>{const e=await executeTool('observation_record',defect(job));await writeFile(path.join(job,SOURCE),'changed');await assert.rejects(executeTool('observation_resolve',resolve(job,e.payload.id)),/Source bytes changed/);});
+await test('Hash-chain damage blocks release rather than resetting history',async({job,state})=>{await executeTool('observation_record',defect(job));const file=path.join(job,L.ledger),text=await readFile(file,'utf8');await writeFile(file,text.replace('Synthetic mismatch','Tampered mismatch'));const r=await audit(job,state);assert.equal(r.gates.find(g=>g.id==='findings').status,'fail');assert.equal((await runWorkflow('release',job)).released,false);});
+await test('An active ledger writer is respected',async({job})=>{await writeFile(path.join(job,L.ledgerLock),'test writer');await assert.rejects(executeTool('observation_record',defect(job)),/locked/);await unlink(path.join(job,L.ledgerLock));assert.equal((await readLedger(job)).length,0);});
 await test('Verification history does not make unchanged evidence stale',async({job})=>{const e=await executeTool('observation_record',defect(job));await executeTool('observation_resolve',resolve(job,e.payload.id));await executeTool('part_verify',{job});await executeTool('part_verify',{job});assert.equal((await executeTool('part_next',{job})).openFindings.length,0);});
-await test('Handoff export preserves hashes and unresolved findings',async({job})=>{await executeTool('observation_record',defect(job));const r=await executeTool('handoff_export',{job});assert.equal(r.findings[0].blocking,true);assert.ok(r.artifacts.files['model.glb']);assert.equal(r.sourceReceipts[0].id,'cad');});
-await test('Render replacement invalidates the socket review',async({job})=>{await writeFile(path.join(job,'render.png'),'replaced');const r=await executeTool('part_verify',{job});assert.ok(r.gates.find(g=>g.id==='review').issues.some(s=>s.includes('render hash')));assert.equal(r.ready,false);});
-await test('Review citations cannot reference an invented source',async({job,put,review})=>{review.sockets[0].referenceSourceIds=['invented'];await put('review.json',review);assert.equal((await executeTool('part_verify',{job})).ready,false);});
-await test('Revision budget prevents more speculative model attempts',async({job,put,state,review})=>{review.sockets[0].features.keying.status='fail';await put('review.json',review);state.revisions=[{},{},{}];await put('workflow.json',state);assert.equal((await executeTool('part_next',{job})).stopModelGeneration,true);await assert.rejects(executeTool('model_revision',{job,reason:'one more guess'}),/budget exhausted/);});
-await test('Malformed contracts become failed gates',async({job,put})=>{await put('asset.json',{schemaVersion:'1.0'});const r=await executeTool('part_verify',{job});assert.equal(r.ready,false);assert.equal(r.gates[0].id,'semantics');});
+await test('Handoff export preserves hashes and unresolved findings',async({job})=>{await executeTool('observation_record',defect(job));const r=await executeTool('handoff_export',{job});assert.equal(r.findings[0].blocking,true);assert.ok(r.artifacts.files[L.glb]);assert.equal(r.sourceReceipts[0].id,'cad');});
+await test('Render replacement invalidates the socket review',async({job})=>{await writeFile(path.join(job,RENDER),'replaced');const r=await executeTool('part_verify',{job});assert.ok(r.gates.find(g=>g.id==='review').issues.some(s=>s.includes('render hash')));assert.equal(r.ready,false);});
+await test('Review citations cannot reference an invented source',async({job,put,review})=>{review.sockets[0].referenceSourceIds=['invented'];await put(L.review,review);assert.equal((await executeTool('part_verify',{job})).ready,false);});
+await test('Revision budget prevents more speculative model attempts',async({job,put,state,review})=>{review.sockets[0].features.keying.status='fail';await put(L.review,review);state.revisions=[{},{},{}];await put('workflow.json',state);assert.equal((await executeTool('part_next',{job})).stopModelGeneration,true);await assert.rejects(executeTool('model_revision',{job,reason:'one more guess'}),/budget exhausted/);});
+await test('Malformed contracts become failed gates',async({job,put})=>{await put(L.asset,{schemaVersion:'1.0'});const r=await executeTool('part_verify',{job});assert.equal(r.ready,false);assert.equal(r.gates[0].id,'semantics');});
 await test('Pair assessment retains an incompatible gender result',async({job})=>{const r=await executeTool('mating_assess',{job,interfaceId:'fan',otherJob:job,otherInterfaceId:'fan'});assert.equal(r.status,'incompatible');});
 
-await test('A different manufacturer cannot pass exact-part identity',async({job,put,asset})=>{asset.identity.manufacturer='Other manufacturer';await put('asset.json',asset);assert.equal((await executeTool('part_verify',{job})).gates.find(g=>g.id==='identity').status,'fail');});
-await test('A known revision must match the reconstructed part',async({job,put,state,asset})=>{state.part.revision='2';asset.identity.revision='1';await put('workflow.json',state);await put('asset.json',asset);assert.equal((await executeTool('part_verify',{job})).gates.find(g=>g.id==='identity').status,'fail');});
+await test('A different manufacturer cannot pass exact-part identity',async({job,put,asset})=>{asset.identity.manufacturer='Other manufacturer';await put(L.asset,asset);assert.equal((await executeTool('part_verify',{job})).gates.find(g=>g.id==='identity').status,'fail');});
+await test('A known revision must match the reconstructed part',async({job,put,state,asset})=>{state.part.revision='2';asset.identity.revision='1';await put('workflow.json',state);await put(L.asset,asset);assert.equal((await executeTool('part_verify',{job})).gates.find(g=>g.id==='identity').status,'fail');});
 await test('A verified pinout must cover every populated contact',async({asset})=>{asset.interfaces[0].contacts.pinout.pins.pop();assert.equal(validateAsset(asset).valid,false);});
 await test('Missing positions cannot be duplicated or populated',async({asset})=>{asset.interfaces[0].contacts.layout.missingPositions=[4,4];assert.equal(validateAsset(asset).valid,false);});
-await test('Tagged contact numbers must be valid documented positions',async({job})=>{const file=path.join(job,'model.glb'),bytes=await readFile(file),g=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));g.nodes[4].extras.contactPosition=99;await writeGlb(file,g);const r=await executeTool('part_verify',{job});assert.equal(r.gates.find(g=>g.id==='model').status,'fail');});
-await test('Critical connector review cannot be waived as not applicable',async({job,put,review})=>{review.sockets[0].features.contactGender={status:'not_applicable',reason:'Skipped inspection'};await put('review.json',review);assert.equal((await executeTool('part_verify',{job})).gates.find(g=>g.id==='review').status,'fail');});
-await test('Inventory citations must identify actual sources',async({job,put})=>{await put('inventory.json',{complete:true,interfaces:[{id:'fan',sourceIds:['invented']}]});assert.equal((await executeTool('part_verify',{job})).gates.find(g=>g.id==='inventory').status,'fail');});
-await test('Dimensional reviews cannot use invented source IDs',async({job,put,review})=>{review.dimensions[0].sourceIds=['invented'];await put('review.json',review);assert.equal((await executeTool('part_verify',{job})).gates.find(g=>g.id==='review').status,'fail');});
-await test('Verified facts require a current local source receipt',async({job,put,asset})=>{asset.sources.push({id:'external',kind:'manufacturer_manual',url:'https://example.invalid/manual.pdf',locator:'Synthetic external source'});await put('asset.json',asset);await put('knowledge.json',{assetId:asset.assetId,facts:[{id:'f',subject:'fan',predicate:'pin_count',value:4,status:'verified',sourceIds:['external']}]});assert.notEqual((await executeTool('part_verify',{job})).gates.find(g=>g.id==='references').status,'pass');});
+await test('Tagged contact numbers must be valid documented positions',async({job})=>{const file=path.join(job,L.glb),bytes=await readFile(file),g=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));g.nodes[4].extras.contactPosition=99;await writeGlb(file,g);const r=await executeTool('part_verify',{job});assert.equal(r.gates.find(g=>g.id==='model').status,'fail');});
+await test('Critical connector review cannot be waived as not applicable',async({job,put,review})=>{review.sockets[0].features.contactGender={status:'not_applicable',reason:'Skipped inspection'};await put(L.review,review);assert.equal((await executeTool('part_verify',{job})).gates.find(g=>g.id==='review').status,'fail');});
+await test('Inventory citations must identify actual sources',async({job,put})=>{await put(L.inventory,{complete:true,interfaces:[{id:'fan',sourceIds:['invented']}]});assert.equal((await executeTool('part_verify',{job})).gates.find(g=>g.id==='inventory').status,'fail');});
+await test('Dimensional reviews cannot use invented source IDs',async({job,put,review})=>{review.dimensions[0].sourceIds=['invented'];await put(L.review,review);assert.equal((await executeTool('part_verify',{job})).gates.find(g=>g.id==='review').status,'fail');});
+await test('Verified facts require a current local source receipt',async({job,put,asset})=>{asset.sources.push({id:'external',kind:'manufacturer_manual',url:'https://example.invalid/manual.pdf',locator:'Synthetic external source'});await put(L.asset,asset);await put(L.knowledge,{assetId:asset.assetId,facts:[{id:'f',subject:'fan',predicate:'pin_count',value:4,status:'verified',sourceIds:['external']}]});assert.notEqual((await executeTool('part_verify',{job})).gates.find(g=>g.id==='references').status,'pass');});
 await test('Invalid quality targets cannot produce a ready job',async({job,put,state})=>{state.target='perfect';await put('workflow.json',state);assert.equal((await executeTool('part_verify',{job})).ready,false);});
-await test('Damaged history still produces a useful safe resume response',async({job})=>{await executeTool('observation_record',defect(job));const file=path.join(job,'evidence-ledger.jsonl'),text=await readFile(file,'utf8');await writeFile(file,text.replace('Synthetic mismatch','Tampered mismatch'));const r=await executeTool('part_next',{job});assert.equal(r.ready,false);assert.equal(r.stopModelGeneration,true);assert.match(r.historyError,/ledger chain/);});
+await test('Damaged history still produces a useful safe resume response',async({job})=>{await executeTool('observation_record',defect(job));const file=path.join(job,L.ledger),text=await readFile(file,'utf8');await writeFile(file,text.replace('Synthetic mismatch','Tampered mismatch'));const r=await executeTool('part_next',{job});assert.equal(r.ready,false);assert.equal(r.stopModelGeneration,true);assert.match(r.historyError,/ledger chain/);});
 await test('Inspection distinguishes contract evidence from modeled coverage',async({job})=>{const r=await executeTool('interface_inspect',{job,interfaceId:'fan'});assert.equal(r.obligations.find(c=>c.id.endsWith('/pinCount')).evidenceStatus,'verified');assert.equal(r.obligations.find(c=>c.id.endsWith('/pinCount')).status,undefined);assert.equal(r.modeledContacts.annotationCoverage,'pass');});
 await test('Contactless mounts do not require electrical pin evidence',async({job,put,asset,review})=>{
- const i=asset.interfaces[0];i.matingRole='mount';i.family='mount';i.contacts={gender:{value:'unknown',status:'unknown',sourceIds:[]},positions:{value:0,status:'verified',sourceIds:['cad']},populated:{value:0,status:'verified',sourceIds:['cad']},layout:{rows:0,columns:0,status:'unknown',sourceIds:[]},modeledCount:0,pin1:{status:'unknown',sourceIds:[]},pinout:{status:'unknown',sourceIds:[],pins:[]}};i.polarization={code:null,status:'unknown',sourceIds:[]};await put('asset.json',asset);
- const g={asset:{version:'2.0'},nodes:[{name:'interface:fan',mesh:0}],meshes:[{}]};const glb=await writeGlb(path.join(job,'model.glb'),g);await put('format.json',{tool:'Khronos glTF Validator',errors:0,warnings:0,modelSha256:hash(glb),note:'MOCK'});review.assetSha256=hash(await readFile(path.join(job,'asset.json')));review.modelSha256=hash(glb);for(const f of ['contactGender','pinCount','pinLayout','keying'])review.sockets[0].features[f]={status:'not_applicable',reason:'Contactless mechanical mount'};await put('review.json',review);await prepareFidelity(job,JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8')));await executeTool('model_revision',{job,reason:'Synthetic contactless mount model'});const r=await executeTool('part_verify',{job});assert.equal(r.ready,true,JSON.stringify(r.gates.filter(g=>g.status!=='pass')));
+ const i=asset.interfaces[0];i.matingRole='mount';i.family='mount';i.contacts={gender:{value:'unknown',status:'unknown',sourceIds:[]},positions:{value:0,status:'verified',sourceIds:['cad']},populated:{value:0,status:'verified',sourceIds:['cad']},layout:{rows:0,columns:0,status:'unknown',sourceIds:[]},modeledCount:0,pin1:{status:'unknown',sourceIds:[]},pinout:{status:'unknown',sourceIds:[],pins:[]}};i.polarization={code:null,status:'unknown',sourceIds:[]};await put(L.asset,asset);
+ const g={asset:{version:'2.0'},nodes:[{name:'interface:fan',mesh:0}],meshes:[{}]};const glb=await writeGlb(path.join(job,L.glb),g);await put(L.format,{tool:'Khronos glTF Validator',errors:0,warnings:0,modelSha256:hash(glb),note:'MOCK'});review.assetSha256=hash(await readFile(path.join(job,L.asset)));review.modelSha256=hash(glb);for(const f of ['contactGender','pinCount','pinLayout','keying'])review.sockets[0].features[f]={status:'not_applicable',reason:'Contactless mechanical mount'};await put(L.review,review);await prepareFidelity(job,JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8')));await executeTool('model_revision',{job,reason:'Synthetic contactless mount model'});const r=await executeTool('part_verify',{job});assert.equal(r.ready,true,JSON.stringify(r.gates.filter(g=>g.status!=='pass')));
 });
 
-await test('Sidecar source paths must stay inside the declared job',async({job,put,asset})=>{asset.sources[0].file='../outside.step';await put('asset.json',asset);assert.notEqual((await executeTool('part_verify',{job})).gates.find(g=>g.id==='references').status,'pass');});
+await test('Sidecar source paths must stay inside the declared job',async({job,put,asset})=>{asset.sources[0].file='../outside.step';await put(L.asset,asset);assert.notEqual((await executeTool('part_verify',{job})).gates.find(g=>g.id==='references').status,'pass');});
 await test('Deleting the evidence ledger cannot clear saved findings',async({job})=>{
  await executeTool('observation_record',defect(job));
- await unlink(path.join(job,'evidence-ledger.jsonl'));
+ await unlink(path.join(job,L.ledger));
  const state=JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8'));
  const gate=(await audit(job,state)).gates.find(g=>g.id==='findings');
  assert.equal(gate.status,'fail');
@@ -119,7 +123,7 @@ await test('Deleting the evidence ledger cannot clear saved findings',async({job
 await test('Truncating the evidence ledger is detected',async({job})=>{
  await executeTool('observation_record',defect(job));
  await executeTool('observation_record',{...defect(job),note:'Second synthetic defect'});
- const file=path.join(job,'evidence-ledger.jsonl'),[first]=(await readFile(file,'utf8')).split('\n');
+ const file=path.join(job,L.ledger),[first]=(await readFile(file,'utf8')).split('\n');
  await writeFile(file,first+'\n');
  const r=await executeTool('part_next',{job});
  assert.match(r.historyError??'',/deleted or truncated/);
@@ -127,7 +131,7 @@ await test('Truncating the evidence ledger is detected',async({job})=>{
 });
 await test('New evidence cannot be appended onto a deleted ledger',async({job})=>{
  await executeTool('observation_record',defect(job));
- await unlink(path.join(job,'evidence-ledger.jsonl'));
+ await unlink(path.join(job,L.ledger));
  await assert.rejects(executeTool('observation_record',defect(job)),/refusing to append/);
 });
 await test('Jobs without a ledger anchor keep working and gain one on the next entry',async({job})=>{
@@ -165,10 +169,10 @@ await test('Later verification does not make a release stale',async({job})=>{
 });
 await test('Changed inputs after release are reported as stale',async({job})=>{
  await executeTool('part_release',{job});
- await writeFile(path.join(job,'render.png'),'changed render');
+ await writeFile(path.join(job,RENDER),'changed render');
  const r=await executeTool('release_verify',{job});
  assert.equal(r.current,false);
- assert.ok(r.changedFiles.includes('render.png'));
+ assert.ok(r.changedFiles.includes(RENDER));
  assert.equal((await executeTool('part_next',{job})).release.current,false);
 });
 await test('CLIs still run through a symlinked directory',async()=>{
@@ -181,9 +185,9 @@ await test('CLIs still run through a symlinked directory',async()=>{
  assert.equal(contract.status,2);
  assert.match(contract.out,/Usage/);
 });
-const lockLedger=job=>writeFile(path.join(job,'evidence-ledger.lock'),'test writer');
+const lockLedger=job=>writeFile(path.join(job,L.ledgerLock),'test writer');
 await test('A held ledger lock stops model_revision without changing workflow.json',async({job})=>{
- const file=path.join(job,'model.glb'),bytes=await readFile(file),g=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
+ const file=path.join(job,L.glb),bytes=await readFile(file),g=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
  g.asset.generator='Synthetic second revision';
  await writeGlb(file,g);
  const before=await readFile(path.join(job,'workflow.json'),'utf8');
@@ -233,7 +237,7 @@ await test('A same-length replacement ledger does not match its anchor',async({j
  await executeTool('observation_record',defect(job));
  const other=await fixture();
  await executeTool('observation_record',{...defect(other.job),note:'A different synthetic defect in another job'});
- await writeFile(path.join(job,'evidence-ledger.jsonl'),await readFile(path.join(other.job,'evidence-ledger.jsonl')));
+ await writeFile(path.join(job,L.ledger),await readFile(path.join(other.job,L.ledger)));
  assert.equal((await readLedger(job)).length,1);
  const state=JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8'));
  const gate=(await audit(job,state)).gates.find(g=>g.id==='findings');
@@ -295,7 +299,7 @@ await test('source_import stores the bytes, records a store receipt, and the ref
   const references = async () => (await audit(job, await stateOf(job), resolveRoots(roots))).gates.find(g => g.id === 'references');
   assert.equal((await references()).status, 'pass', (await references()).issues.join('; '));
   // An observation may cite a store receipt; its evidence is the content address, not a job file.
-  const entry = await executeTool('observation_record', {job, interfaceId: 'fan', feature: 'position', verdict: 'unknown', note: 'SYNTHETIC position needs the imported photo', sourceIds: ['old-photo'], artifactFiles: ['render.png']}, {roots});
+  const entry = await executeTool('observation_record', {job, interfaceId: 'fan', feature: 'position', verdict: 'unknown', note: 'SYNTHETIC position needs the imported photo', sourceIds: ['old-photo'], artifactFiles: [RENDER]}, {roots});
   assert.deepEqual(entry.payload.evidence.sources, [{id: 'old-photo', store: true, sha256: hash(photo)}]);
   assert.equal((await findings(job, await stateOf(job))).items[0].current, true);
   await unlink(store.pathFor(hash(photo)));
@@ -312,9 +316,9 @@ await test('A release records the most restrictive input license, and receipts c
   const file = path.join(await importDir(), 'notes.txt');
   await writeFile(file, 'SYNTHETIC imported notes');
   await executeTool('source_import', {job, id: 'notes', kind: 'manufacturer_manual', path: file, locator: 'SYNTHETIC notes p.1', license: 'redistributable'}, {roots});
-  const attached = await executeTool('source_attach', {job, id: 'section', kind: 'physical_measurement', file: 'section.csv', locator: 'SYNTHETIC section', license: 'redistributable'});
+  const attached = await executeTool('source_attach', {job, id: 'section', kind: 'physical_measurement', file: SECTION, locator: 'SYNTHETIC section', license: 'redistributable'});
   assert.equal(attached.license, 'redistributable');
-  await assert.rejects(executeTool('source_attach', {job, id: 'section-2', kind: 'physical_measurement', file: 'section.csv', locator: 'x', license: 'open'}), /license must be restricted or redistributable/);
+  await assert.rejects(executeTool('source_attach', {job, id: 'section-2', kind: 'physical_measurement', file: SECTION, locator: 'x', license: 'open'}), /license must be restricted or redistributable/);
   const released = await executeTool('part_release', {job}, {roots});
   assert.equal(released.released, true, released.next);
   // The fixture's CAD receipt was attached without a license, so it counts as restricted.
@@ -353,7 +357,7 @@ await test('release_verify and evidence currency detect a deleted or corrupt sto
   assert.equal(released.released, true, released.next);
   assert.equal((await executeTool('release_verify', {job}, {roots})).current, true);
   // Record observation citing the store receipt
-  const obs = await executeTool('observation_record', {job, interfaceId: 'fan', feature: 'position', verdict: 'unknown', note: 'SYNTHETIC store-ph evidence', sourceIds: ['store-ph'], artifactFiles: ['render.png']}, {roots});
+  const obs = await executeTool('observation_record', {job, interfaceId: 'fan', feature: 'position', verdict: 'unknown', note: 'SYNTHETIC store-ph evidence', sourceIds: ['store-ph'], artifactFiles: [RENDER]}, {roots});
   assert.equal((await findings(job, await stateOf(job), resolveRoots(roots))).items.find(f => f.id === obs.payload.id).current, true);
   // Delete the store object
   await unlink(store.pathFor(receipt.sha256));
@@ -432,7 +436,7 @@ await test('acceptance_record keeps a script report by hash as a verification en
   await assert.rejects(executeTool('acceptance_record', {job, id: 'Synthetic Regression', scriptFile: 'check.mjs', reportFile: 'acceptance.json', sourceIds: ['cad']}), /Acceptance id must be lowercase letters, digits and hyphens/);
   await assert.rejects(executeTool('acceptance_record', {job, id: 'synthetic-regression-3', scriptFile: 'check.mjs', reportFile: 'missing.json', sourceIds: ['cad']}), /Acceptance report missing\.json is missing or not JSON/);
 });
-await test('Every agent tool is named in references/agent-loop.md, and no instruction file names the removed poc ASUS job', async () => {
+await test('Every agent tool is named in references/agent-loop.md, and no instruction file names a removed ASUS job', async () => {
   const repo = fileURLToPath(new URL('../../../', import.meta.url));
   const read = file => readFile(path.join(repo, file), 'utf8');
   const loop = await read('skills/pc-part-reconstruction/references/agent-loop.md');
@@ -440,7 +444,9 @@ await test('Every agent tool is named in references/agent-loop.md, and no instru
   const references = ['agent-loop', 'workflow', 'asset-contract', 'appearance-and-interfaces', 'connector-semantics', 'assembly'].map(name => 'skills/pc-part-reconstruction/references/' + name + '.md');
   const stale = [];
   for (const file of ['AGENTS.md', 'CLAUDE.md', 'PC_ASSET_WORKFLOW.md', 'skills/pc-part-reconstruction/SKILL.md', ...references]) {
-    if ((await read(file)).includes('poc/ASUS_B650E_Max_Gaming_Wifi_W')) stale.push(file);
+    const text = await read(file);
+    // The poc job, and the jobs/ job and its hand-built predecessor (e48523c), both removed with the job layout.
+    for (const name of ['poc/ASUS_B650E_Max_Gaming_Wifi_W', 'asus-b650e-max-gaming-wifi-w', 'e48523c']) if (text.includes(name)) stale.push(file + ': ' + name);
   }
   assert.deepEqual(stale, []);
 });
@@ -515,11 +521,11 @@ await test('photo_crop writes the same gridded crop of a PNG photo every time, a
   await writeFile(path.join(job, 'photo.png'), drawnPng(160, 90, rects));
   await executeTool('source_attach', {job, id: 'photo', kind: 'manufacturer_photo', file: 'photo.png', locator: 'SYNTHETIC top photo', view: 'front'});
   const crop = await executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110, 64]});
-  assert.deepEqual([crop.file, crop.gridStepPx, crop.scale, crop.widthPx, crop.heightPx], ['review/crops/photo-30-20-110-64.png', 5, 6, 528, 280]);
+  assert.deepEqual([crop.file, crop.gridStepPx, crop.scale, crop.widthPx, crop.heightPx], ['work/crops/photo-30-20-110-64.png', 5, 6, 528, 280]);
   const bytes = await readFile(path.join(job, crop.file));
   assert.equal(hash(bytes), crop.sha256);
   const photoSha256 = hash(await readFile(path.join(job, 'photo.png')));
-  assert.deepEqual(JSON.parse(await readFile(path.join(job, 'review/crops/index.json'), 'utf8')).crops.map(c => [c.file, c.sourceSha256 === photoSha256]), [['review/crops/photo-30-20-110-64.png', true]]);
+  assert.deepEqual(JSON.parse(await readFile(path.join(job, 'work/crops/index.json'), 'utf8')).crops.map(c => [c.file, c.sourceSha256 === photoSha256]), [['work/crops/photo-30-20-110-64.png', true]]);
   const again = await executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110, 64]});
   assert.equal(again.sha256, crop.sha256);
   await writeFile(path.join(job, 'photo.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 16, 0, 16, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
@@ -541,30 +547,30 @@ await test('photo_observe records blind observations read off photo_crop crops, 
   const crop = await executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110, 64]});
   const observer = {observer: 'synthetic-observer', session: 'synthetic-observe-1'};
   const gap = await executeTool('photo_observe', {job, sourceId: 'photo', subject: 'JHDR1 missing_contact:9', imagePx: [96, 37], crop: crop.file, ...observer});
-  assert.deepEqual(gap, {id: 'obs-1', sourceId: 'photo', sourceSha256: photoSha256, subject: 'JHDR1 missing_contact:9', imagePx: [96, 37], crop: 'review/crops/photo-30-20-110-64.png', cropSha256: crop.sha256, observer: {type: 'agent', id: 'synthetic-observer', session: 'synthetic-observe-1', role: 'observer'}});
+  assert.deepEqual(gap, {id: 'obs-1', sourceId: 'photo', sourceSha256: photoSha256, subject: 'JHDR1 missing_contact:9', imagePx: [96, 37], crop: 'work/crops/photo-30-20-110-64.png', cropSha256: crop.sha256, observer: {type: 'agent', id: 'synthetic-observer', session: 'synthetic-observe-1', role: 'observer'}});
   const hidden = await executeTool('photo_observe', {job, sourceId: 'photo', subject: 'JHDR1 key', hidden: 'the key wall faces away from the camera', crop: crop.file, ...observer});
   assert.deepEqual([hidden.id, hidden.hidden, 'imagePx' in hidden], ['obs-2', 'the key wall faces away from the camera', false]);
-  const stored = () => readFile(path.join(job, 'review/observations.json'), 'utf8').then(text => JSON.parse(text).observations.map(o => o.id));
+  const stored = () => readFile(path.join(job, L.observations), 'utf8').then(text => JSON.parse(text).observations.map(o => o.id));
   assert.deepEqual(await stored(), ['obs-1', 'obs-2']);
   const observe = extra => executeTool('photo_observe', {job, sourceId: 'photo', subject: 'JHDR1 missing_contact:9', crop: crop.file, ...observer, ...extra});
   await assert.rejects(observe({imagePx: [96, 37], hidden: 'both'}), /Give imagePx or hidden with a reason, not both/);
   await assert.rejects(observe({}), /Give imagePx, or hidden with a reason/);
-  await assert.rejects(observe({imagePx: [120, 37]}), /imagePx \[120, 37\] lies outside crop review\/crops\/photo-30-20-110-64\.png box \[30, 20, 110, 64\]/);
+  await assert.rejects(observe({imagePx: [120, 37]}), /imagePx \[120, 37\] lies outside crop work\/crops\/photo-30-20-110-64\.png box \[30, 20, 110, 64\]/);
   await assert.rejects(observe({imagePx: [96, 37], subject: 'JHDR1 missing contact 9'}), /subject must be "<interface ID> <landmark id>" or one set name such as mounting-hole/);
-  await assert.rejects(observe({imagePx: [96, 37], crop: 'review/crops/made-by-hand.png'}), /review\/crops\/made-by-hand\.png is not a photo_crop crop of photo; crop the photo with photo_crop first/);
+  await assert.rejects(observe({imagePx: [96, 37], crop: 'work/crops/made-by-hand.png'}), /work\/crops\/made-by-hand\.png is not a photo_crop crop of photo; crop the photo with photo_crop first/);
   // A crop of another photo does not count for this one.
   await writeFile(path.join(job, 'photo-2.png'), drawnPng(160, 90, []));
   await executeTool('source_attach', {job, id: 'photo-2', kind: 'manufacturer_photo', file: 'photo-2.png', locator: 'SYNTHETIC blank photo', view: 'side'});
-  await assert.rejects(observe({imagePx: [96, 37], sourceId: 'photo-2'}), /review\/crops\/photo-30-20-110-64\.png is not a photo_crop crop of photo-2/);
+  await assert.rejects(observe({imagePx: [96, 37], sourceId: 'photo-2'}), /work\/crops\/photo-30-20-110-64\.png is not a photo_crop crop of photo-2/);
   // A crop changed after photo_crop wrote it is refused until it is cut again.
   const cropBytes = await readFile(path.join(job, crop.file));
   await writeFile(path.join(job, crop.file), drawnPng(4, 4, []));
   await assert.rejects(observe({imagePx: [96, 37]}), /no longer matches its photo_crop record; crop it again/);
   await writeFile(path.join(job, crop.file), cropBytes);
   // Independence: an author of this job's registrations may not observe, by agent ID or by session.
-  await mkdir(path.join(job, 'registrations'));
-  await writeFile(path.join(job, 'registrations/front-top.json'), JSON.stringify({id: 'front-top', author: {type: 'agent', id: 'synthetic-author', session: 'synthetic-author-1', role: 'author'}}));
-  await assert.rejects(observe({imagePx: [96, 37], observer: 'synthetic-author'}), /The observer shares id synthetic-author with the author stamp in registrations\/front-top\.json; an observer must be a separate agent with its own session/);
+  await mkdir(path.join(job, L.registrations), {recursive: true});
+  await writeFile(path.join(job, L.registrations, 'front-top.json'), JSON.stringify({id: 'front-top', author: {type: 'agent', id: 'synthetic-author', session: 'synthetic-author-1', role: 'author'}}));
+  await assert.rejects(observe({imagePx: [96, 37], observer: 'synthetic-author'}), /The observer shares id synthetic-author with the author stamp in evidence\/registrations\/front-top\.json; an observer must be a separate agent with its own session/);
   await assert.rejects(observe({imagePx: [96, 37], session: 'synthetic-author-1'}), /The observer shares session synthetic-author-1 with the author stamp/);
   await assert.rejects(observe({imagePx: [96, 37, 1]}), /imagePx must have 2 items/);
   // Direct calls that bypass executeTool's schema validation must also be refused.
@@ -587,7 +593,7 @@ await test('photo_register fits the board corners, accepts the registration only
   const checkPoints = [hole('H1', [10, 10]), hole('H2', [70, 10]), hole('H3', [10, 50]), hole('H4', [70, 50])];
   const author = {author: 'synthetic-author', session: 'synthetic-register-1'};
   const register = extra => executeTool('photo_register', {job, id: 'top-board', sourceId: 'board', target: 'top', points, checkPoints, ...author, ...extra});
-  await assert.rejects(register({author: 'synthetic-observer'}), /The author shares id synthetic-observer with the observer stamp in review\/observations\.json; an author must be a separate agent with its own session/);
+  await assert.rejects(register({author: 'synthetic-observer'}), /The author shares id synthetic-observer with the observer stamp in evidence\/observations\.json; an author must be a separate agent with its own session/);
   await assert.rejects(register({checkPoints: [...checkPoints.slice(0, 3), hole('H4', [70, 45])]}), /Registration top-board misses its check points: RMS 5\.0 px, max 10\.0 px at H4 \(limit 2\.0 px\)/);
   await writeFile(path.join(job, 'old-model.json'), '{"SYNTHETIC": "an earlier model"}');
   await executeTool('source_attach', {job, id: 'old-model', kind: 'reconstruction', file: 'old-model.json', locator: 'SYNTHETIC earlier model'});
@@ -605,10 +611,10 @@ await test('photo_register fits the board corners, accepts the registration only
   assert.deepEqual(registration.crossCheck.observers, [{type: 'agent', id: 'synthetic-observer', session: 'synthetic-observe-1', role: 'observer'}]);
   assert.deepEqual(registration.author, {type: 'agent', id: 'synthetic-author', session: 'synthetic-register-1', role: 'author'});
   assert.equal(registration.sourceSha256, hash(await readFile(path.join(job, 'board.png'))));
-  assert.deepEqual(JSON.parse(await readFile(path.join(job, 'registrations/top-board.json'), 'utf8')), registration);
+  assert.deepEqual(JSON.parse(await readFile(path.join(job, L.registrations, 'top-board.json'), 'utf8')), registration);
   await assert.rejects(register({}), /Registration top-board already exists; registrations never change, so register under a new id/);
   // Once the job has an author, that agent can no longer observe.
-  await assert.rejects(executeTool('photo_observe', {job, sourceId: 'board', subject: 'mounting-hole', imagePx: [40, 35], crop: crop.file, observer: 'synthetic-author', session: 'synthetic-observe-2'}), /The observer shares id synthetic-author with the author stamp in registrations\/top-board\.json/);
+  await assert.rejects(executeTool('photo_observe', {job, sourceId: 'board', subject: 'mounting-hole', imagePx: [40, 35], crop: crop.file, observer: 'synthetic-author', session: 'synthetic-observe-2'}), /The observer shares id synthetic-author with the author stamp in evidence\/registrations\/top-board\.json/);
 });
 await test('placement_measure maps housing corners through the registration to a centre, a long axis, a size and an uncertainty', async ({job}) => {
   await writeFile(path.join(job, 'manual.txt'), 'SYNTHETIC board drawing for software tests');
@@ -618,7 +624,7 @@ await test('placement_measure maps housing corners through the registration to a
   const measure = extra => executeTool('placement_measure', {job, interfaceId: 'JHDR1', registrationId: 'top-board', cornersPx: corners(SYNTHETIC_TOP.boxes.JHDR1), ...FIXTURE_AUTHOR, ...extra});
   const header = await measure({heightMm: 8.5});
   assert.deepEqual([header.id, header.cornersMm, header.centreMm, header.axisDeg, header.lengthMm, header.widthMm, header.mmPerPx, header.uncertaintyMm, header.axisUncertaintyDeg, header.heightMm, header.target], ['pm-1', [[17.5, 8.5], [22.5, 8.5], [22.5, 21.5], [17.5, 21.5]], [20, 15], 90, 13, 5, 0.5, 0.5, 4.3987, 8.5, 'top']);
-  assert.equal(header.registrationSha256, hash(await readFile(path.join(job, 'registrations/top-board.json'))));
+  assert.equal(header.registrationSha256, hash(await readFile(path.join(job, L.registrations, 'top-board.json'))));
   assert.deepEqual(header.author, {type: 'agent', id: 'synthetic-author', session: 'synthetic-author-1', role: 'author'});
   const fan = await measure({interfaceId: 'FAN1', cornersPx: corners(SYNTHETIC_TOP.boxes.FAN1)});
   assert.deepEqual([fan.id, fan.centreMm, fan.axisDeg, fan.lengthMm, fan.widthMm], ['pm-2', [60, 20], 0, 10, 6]);
@@ -630,9 +636,9 @@ await test('placement_measure maps housing corners through the registration to a
   await assert.rejects(measure({cornersPx: [[45, 27], [55, 53], [55, 27], [45, 53]]}), /cornersPx must be the four housing corners in order around the housing, with no three on one line/);
   await assert.rejects(measure({cornersPx: [[-1, 27], [55, 27], [55, 53], [45, 53]]}), /cornersPx \[-1, 27\] lies outside the 260 x 220 px photo/);
   await assert.rejects(measure({cornersPx: corners(SYNTHETIC_TOP.boxes.JHDR1).slice(0, 3)}), /cornersPx must have 4 items/);
-  await assert.rejects(measure({registrationId: 'elsewhere'}), /Registration elsewhere is not in registrations\//);
-  await assert.rejects(measure({author: FIXTURE_OBSERVER.observer}), /The author shares id synthetic-observer with the observer stamp in review\/observations\.json/);
-  assert.deepEqual(JSON.parse(await readFile(path.join(job, 'measurements/placements.json'), 'utf8')).placements.map(p => [p.id, p.interfaceId]), [['pm-1', 'JHDR1'], ['pm-2', 'FAN1'], ['pm-3', 'MH1'], ['pm-4', 'TILT1']]);
+  await assert.rejects(measure({registrationId: 'elsewhere'}), /Registration elsewhere is not in evidence\/registrations\//);
+  await assert.rejects(measure({author: FIXTURE_OBSERVER.observer}), /The author shares id synthetic-observer with the observer stamp in evidence\/observations\.json/);
+  assert.deepEqual(JSON.parse(await readFile(path.join(job, L.placements), 'utf8')).placements.map(p => [p.id, p.interfaceId]), [['pm-1', 'JHDR1'], ['pm-2', 'FAN1'], ['pm-3', 'MH1'], ['pm-4', 'TILT1']]);
 });
 await test('photo_measure measures one distance on a registered photo once, and a component cites it through library_source_import', async ({job}) => {
   await writeFile(path.join(job, 'manual.txt'), 'SYNTHETIC board drawing for software tests');
@@ -641,17 +647,17 @@ await test('photo_measure measures one distance on a registered photo once, and 
   // The long side of the drawn JHDR1 housing, 26 px at 0.5 mm per px.
   const measure = extra => executeTool('photo_measure', {job, registrationId: 'top-board', aPx: [45, 27], bPx: [45, 53], name: 'jhdr1-housing-length', note: 'SYNTHETIC JHDR1 housing length between its short ends', ...FIXTURE_AUTHOR, ...extra});
   const record = await measure({});
-  assert.deepEqual([record.file, record.aMm, record.bMm, record.distanceMm, record.mmPerPx, record.uncertaintyMm, record.target, record.sourceId], ['measurements/dimensions/jhdr1-housing-length.json', [17.5, 8.5], [17.5, 21.5], 13, 0.5, 0.7071, 'top', 'top']);
-  assert.equal(record.registrationSha256, hash(await readFile(path.join(job, 'registrations/top-board.json'))));
+  assert.deepEqual([record.file, record.aMm, record.bMm, record.distanceMm, record.mmPerPx, record.uncertaintyMm, record.target, record.sourceId], [L.dimensions + '/jhdr1-housing-length.json', [17.5, 8.5], [17.5, 21.5], 13, 0.5, 0.7071, 'top', 'top']);
+  assert.equal(record.registrationSha256, hash(await readFile(path.join(job, L.registrations, 'top-board.json'))));
   assert.deepEqual(record.author, {type: 'agent', id: 'synthetic-author', session: 'synthetic-author-1', role: 'author'});
   const {file, ...written} = record;
   assert.deepEqual(JSON.parse(await readFile(path.join(job, file), 'utf8')), written);
-  await assert.rejects(measure({}), /measurements\/dimensions\/jhdr1-housing-length\.json already exists; a measurement never changes, so measure again under a new name/);
+  await assert.rejects(measure({}), /evidence\/measurements\/dimensions\/jhdr1-housing-length\.json already exists; a measurement never changes, so measure again under a new name/);
   await assert.rejects(measure({name: 'JHDR1 length'}), /name must be lowercase letters, digits and dashes/);
   await assert.rejects(measure({name: 'same-point', bPx: [45, 27]}), /aPx and bPx are the same point; mark the two ends of the distance/);
   await assert.rejects(measure({name: 'outside', bPx: [45, 400]}), /bPx \[45, 400\] lies outside the 260 x 220 px photo/);
-  await assert.rejects(measure({name: 'unregistered', registrationId: 'elsewhere'}), /Registration elsewhere is not in registrations\//);
-  await assert.rejects(measure({name: 'observed', author: FIXTURE_OBSERVER.observer}), /The author shares id synthetic-observer with the observer stamp in review\/observations\.json/);
+  await assert.rejects(measure({name: 'unregistered', registrationId: 'elsewhere'}), /Registration elsewhere is not in evidence\/registrations\//);
+  await assert.rejects(measure({name: 'observed', author: FIXTURE_OBSERVER.observer}), /The author shares id synthetic-observer with the observer stamp in evidence\/observations\.json/);
   // A component dimension cites the record as a library source of kind physical_measurement.
   const roots = resolveRoots(await createLibrary());
   const entry = await executeTool('library_source_import', {id: 'synthetic-jhdr1-housing-length', kind: 'physical_measurement', title: 'SYNTHETIC JHDR1 housing length measured on top-board', locator: 'distanceMm', license: 'redistributable', path: path.join(job, file)}, {roots});
@@ -698,7 +704,7 @@ await test('library_source_import fetches an HTTPS URL when no path is given, wi
   assert.deepEqual(index.sources.map(s => s.id), ['synthetic-header-drawing', 'synthetic-fetched-drawing', 'synthetic-redirected-drawing']);
 });
 await test('escape_record keeps a defect found after the workflow passed it, with its root cause and a linked defect on each interface it covers, and an open escape blocks release',async({job,put,asset})=>{
- const escape={job,interfaceId:'fan',feature:'pinLayout',foundBy:{type:'human',id:'synthetic-user'},description:'SYNTHETIC the real header has its key on the other side',rootCause:{step:'landmark',explanation:'SYNTHETIC no landmark compared the key with the photo'},sourceIds:['cad'],artifactFiles:['render.png']};
+ const escape={job,interfaceId:'fan',feature:'pinLayout',foundBy:{type:'human',id:'synthetic-user'},description:'SYNTHETIC the real header has its key on the other side',rootCause:{step:'landmark',explanation:'SYNTHETIC no landmark compared the key with the photo'},sourceIds:['cad'],artifactFiles:[RENDER]};
  const recorded=await executeTool('escape_record',escape);
  assert.deepEqual([recorded.escape.action,recorded.escape.id,recorded.escape.interfaceId,recorded.escape.interfaceIds,recorded.findings,recorded.sequence],['record','escape-1','fan',['fan'],['finding-2'],1]);
  assert.deepEqual(recorded.escape.rootCause,{step:'landmark',explanation:'SYNTHETIC no landmark compared the key with the photo'});
@@ -733,7 +739,7 @@ await test('escape_record keeps a defect found after the workflow passed it, wit
  await refused({...escape,sourceIds:['invented']},'Unknown source ID: invented');
  assert.equal((await readLedger(job)).length,before);
  // componentRef covers every interface whose contract pins that component.
- await put('asset.json',{...asset,interfaces:asset.interfaces.map(i=>({...i,component:'synthetic-header@1.0.0'}))});
+ await put(L.asset,{...asset,interfaces:asset.interfaces.map(i=>({...i,component:'synthetic-header@1.0.0'}))});
  const byComponent=await executeTool('escape_record',{...unplaced,componentRef:'synthetic-header@1.0.0',feature:'keying'});
  assert.deepEqual([byComponent.escape.id,byComponent.escape.componentRef,byComponent.escape.interfaceIds,byComponent.findings],['escape-2','synthetic-header@1.0.0',['fan'],['finding-'+(before+2)]]);
  assert.deepEqual((await gates()).escapes.issues.at(-1),'escape-2: synthetic-header@1.0.0/keying found by human synthetic-user — SYNTHETIC the real header has its key on the other side');
@@ -747,7 +753,7 @@ await test('escape_close records the gate, test or rubric item that would have c
  const record=feature=>executeTool('escape_record',{job,interfaceId:'fan',feature,foundBy:{type:'agent',id:'synthetic-checker'},description:'SYNTHETIC the render shows three pins and the drawing four',rootCause:{step:'review',explanation:'SYNTHETIC the reviewer did not count the pins'}});
  const first=await record('pinCount');
  await executeTool('observation_resolve',resolve(job,first.findings[0]));
- const close={job,escapeId:'escape-1',prevention:{kind:'test',ref:'Saved defects block both shared tools and the original CLI'},demonstration:{note:'SYNTHETIC the test saves a pinCount defect, and part_release refuses',artifactFiles:['section.csv']},reviewer:'synthetic-closer',session:'synthetic-session-close'};
+ const close={job,escapeId:'escape-1',prevention:{kind:'test',ref:'Saved defects block both shared tools and the original CLI'},demonstration:{note:'SYNTHETIC the test saves a pinCount defect, and part_release refuses',artifactFiles:[SECTION]},reviewer:'synthetic-closer',session:'synthetic-session-close'};
  const refused=(input,message)=>assert.rejects(executeTool('escape_close',input),{message});
  const {prevention,...unprevented}=close;
  await refused(unprevented,'Missing required argument: prevention');
@@ -756,13 +762,13 @@ await test('escape_close records the gate, test or rubric item that would have c
  await refused({...close,prevention:{kind:'gate',ref:'synthetic-gate'}},'prevention gate synthetic-gate is not a gate the audit runs on this job; it runs identity, references, inventory, semantics, format, model, measurements, review, knowledge, appearance, socket_geometry, findings, escapes');
  await refused({...close,prevention:{kind:'gate',ref:'escapes'}},'prevention gate escapes only reports defects already recorded; name a gate that checks the model, a test or a rubric item');
  await refused({...close,prevention:{kind:'rubric',ref:'R-SYNTHETIC-1'}},'prevention rubric item R-SYNTHETIC-1 is not in references/review-rubric.json');
- await refused({...close,demonstration:{artifactFiles:['section.csv']}},'demonstration needs a note on how the prevention catches the original defect');
+ await refused({...close,demonstration:{artifactFiles:[SECTION]}},'demonstration needs a note on how the prevention catches the original defect');
  await refused({...close,escapeId:'escape-9'},'Unknown escape escape-9; escape_record names them escape-<n>');
  await refused({...close,reviewer:'synthetic-checker'},'The reviewer who closes escape-1 must not be synthetic-checker, who found it');
  assert.equal((await executeTool('part_release',{job})).released,false);
  const closed=await executeTool('escape_close',close);
  assert.deepEqual([closed.action,closed.escapeId,closed.prevention],['close','escape-1',{kind:'test',ref:'Saved defects block both shared tools and the original CLI',file:'skills/pc-part-reconstruction/scripts/check-agent-tools.mjs'}]);
- assert.deepEqual([closed.demonstration.evidence.artifacts.map(a=>a.file),closed.reviewer],[['section.csv'],{type:'agent',id:'synthetic-closer',session:'synthetic-session-close'}]);
+ assert.deepEqual([closed.demonstration.evidence.artifacts.map(a=>a.file),closed.reviewer],[[SECTION],{type:'agent',id:'synthetic-closer',session:'synthetic-session-close'}]);
  await refused(close,'escape-1 is already closed; an escape closes once');
  // A gate the audit runs and a rubric item close escapes too.
  for(const [n,feature,kind,ref] of [[2,'pinLayout','gate','model'],[3,'orientation','rubric','R-ORIENT-1']]){
@@ -802,7 +808,7 @@ await test('library_source_import gives kind physical_measurement only to a phot
  const importAs=(id,kind,file)=>executeTool('library_source_import',{id,kind,title:'SYNTHETIC '+id,locator:'distanceMm',license:'redistributable',path:file},{roots});
  const record=await write('pitch.json',syntheticMeasurementRecord('synthetic-pitch',2.54));
  for(const kind of ['manufacturer_cad','manufacturer_drawing','standard'])await assert.rejects(importAs('synthetic-pitch-as-'+kind.replace('_','-'),kind,record),{message:'These bytes are a photo_measure record; import them as kind physical_measurement, which gives T1, not as '+kind});
- const notMeasured='A physical_measurement library source must be a photo_measure record, measurements/dimensions/<name>.json as photo_measure writes it';
+ const notMeasured='A physical_measurement library source must be a photo_measure record, '+L.dimensions+'/<name>.json as photo_measure writes it';
  await assert.rejects(importAs('synthetic-notes','physical_measurement',await write('notes.txt','SYNTHETIC pitch 2.54 mm read off a ruler; not real hardware')),{message:notMeasured});
  const {uncertaintyMm,...partial}=syntheticMeasurementRecord('synthetic-partial',2.54),partialFile=await write('partial.json',partial);
  await assert.rejects(importAs('synthetic-partial','physical_measurement',partialFile),{message:notMeasured+': uncertaintyMm must be a positive number of millimetres'});
@@ -821,7 +827,7 @@ await test('source_fetch follows at most five redirects, checking HTTPS on every
   const redirects=count=>async url=>{requested.push(String(url));if(requested.length<=count)return new Response(null,{status:302,headers:{location:'https://example.invalid/hop-'+requested.length+'.pdf'}});return new Response('%PDF SYNTHETIC drawing fetched for software tests; not real hardware',{status:200});};
   const input={job,kind:'manufacturer_drawing',url:'https://example.invalid/drawing.pdf',locator:'SYNTHETIC sheet 1'};
   const receipt=await executeTool('source_fetch',{...input,id:'fetched'},{fetch:redirects(5)});
-  assert.deepEqual([receipt.file,receipt.url,requested],['references/fetched.pdf','https://example.invalid/drawing.pdf',['https://example.invalid/drawing.pdf',...[1,2,3,4,5].map(n=>'https://example.invalid/hop-'+n+'.pdf')]]);
+  assert.deepEqual([receipt.file,receipt.url,requested],[resourceFile('fetched','.pdf'),'https://example.invalid/drawing.pdf',['https://example.invalid/drawing.pdf',...[1,2,3,4,5].map(n=>'https://example.invalid/hop-'+n+'.pdf')]]);
   requested.length=0;
   await assert.rejects(executeTool('source_fetch',{...input,id:'too-far'},{fetch:redirects(6)}),{message:'url https://example.invalid/drawing.pdf redirects too often or without a Location; give the final HTTPS URL'});
   assert.equal(requested.length,6);
@@ -841,6 +847,6 @@ await test('A refused placement_measure or photo_measure leaves no measurements 
  const observerAsAuthor={author:FIXTURE_OBSERVER.observer,session:'synthetic-measure-1'};
  await assert.rejects(executeTool('placement_measure',{job,interfaceId:'JHDR1',registrationId:'top-board',cornersPx:[[45,27],[55,27],[55,53],[45,53]],...observerAsAuthor}),/The author shares id synthetic-observer with the observer stamp/);
  await assert.rejects(executeTool('photo_measure',{job,registrationId:'top-board',aPx:[45,27],bPx:[45,53],name:'jhdr1-housing-length',note:'SYNTHETIC JHDR1 housing length',...observerAsAuthor}),/The author shares id synthetic-observer with the observer stamp/);
- await assert.rejects(access(path.join(job,'measurements')),{code:'ENOENT'});
+ await assert.rejects(access(path.join(job,L.measurements)),{code:'ENOENT'});
 });
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

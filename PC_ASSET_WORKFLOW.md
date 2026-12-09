@@ -1,5 +1,5 @@
 # PC-part reconstruction workflow
-A repeatable workflow for Claude Code or Codex: collect evidence, describe interfaces, generate an annotated model, check it, then repair or request missing measurements. The ASUS board, jobs/motherboard/asus-b650e-max-gaming-wifi-w, is the first regression job.
+A repeatable workflow for Claude Code or Codex: collect evidence, describe interfaces, generate an annotated model, check it, then repair or request missing measurements.
 
 ## Appearance and socket accuracy
 The target is a source-like motherboard, including printed PCB details, component density, material finishes and real connector profiles. Use separate appearance and mating-geometry render groups plus assembly/knowledge data. Preserve appearance during socket repair. A count-correct header still fails if its housing/contact/key shape is wrong. See [the representation and review contract](skills/pc-part-reconstruction/references/appearance-and-interfaces.md). Both appearance and socket_geometry are required gates; overview screenshots and GLB validity cannot substitute for isolated socket inspection.
@@ -8,7 +8,7 @@ The target is a source-like motherboard, including printed PCB details, componen
 1. Identify the exact manufacturer/model/variant/revision and requested accuracy.
 2. Save the manual, clear reference views, drawings/CAD and measurements with source receipts.
 3. Inventory every mating interface and mount. Record contact gender, populated pins, absent positions, pin functions, keying, datums and tolerances.
-4. Generate the model and source-backed knowledge; for a generated job, write part.json and run part_build. Preserve individual interface/contact IDs. Accept the source-like beauty baseline before targeted connector replacement; recheck appearance after each repair.
+4. Generate the model and source-backed knowledge; for a generated job, write spec/part.json and run part_build. Preserve individual interface/contact IDs. Accept the source-like beauty baseline before targeted connector replacement; recheck appearance after each repair.
 5. Inspect socket renders and run coded gates.
 6. Route failures: missing evidence → research; geometry defect → targeted repair; changed reviewed files → recheck. Record each GLB revision; default budget: three.
 7. Release only when required gates pass. Otherwise save provisional artifacts, open findings and a precise measurement queue.
@@ -24,7 +24,7 @@ Open this project in either coding agent. [AGENTS.md](AGENTS.md) and [CLAUDE.md]
 From Mega_pc_assistant:
 ~~~sh
 node skills/pc-part-reconstruction/scripts/agent-tools.mjs list
-node skills/pc-part-reconstruction/scripts/agent-tools.mjs call part_next --job jobs/motherboard/asus-b650e-max-gaming-wifi-w
+node skills/pc-part-reconstruction/scripts/agent-tools.mjs call part_next --job jobs/<kind>/<slug>
 ~~~
 
 The tool catalog exposes input schemas. For detailed calls and stopping rules, read [agent execution](skills/pc-part-reconstruction/references/agent-loop.md).
@@ -34,9 +34,7 @@ Run `node viewer/serve.mjs 5181`, then open `http://127.0.0.1:5181/viewer/?job=<
 For a synthetic example, first run `node skills/pc-part-reconstruction/scripts/demo-library-job.mjs`. It runs the whole library loop through the agent tools against a temporary library and writes the released job `demo/motherboard/synthetic-board`. `demo/` is git-ignored.
 
 ## Where files go
-Each part has one job directory. workflow.json declares its artifact paths; model.json declares the GLB and validation-report paths. Stored artifact/source/render paths and tool artifact-file arguments are job-relative. Job directories (job/otherJob) and CLI request files (--input) resolve from the host working directory or an absolute path. Downloaded sources default to references/. Verification results and the evidence ledger live in the job root; save the returned handoff there as workflow-handoff.json. release.json is written only after successful verification.
-
-The ASUS job is generated through the component library: part.json, 20 library components and the motherboard generator. Its earlier hand-built model is in git history (e48523c), and the job's scripts/check-regression.mjs compares the two contact by contact. See the [folder map and artifact contract](skills/pc-part-reconstruction/references/workflow.md).
+Each part has one job directory, jobs/<kind>/<slug>, with a fixed layout that skills/pc-part-reconstruction/scripts/paths.mjs defines: workflow.json at the root, fetched sources in resources/, agent-written part.json, knowledge.json and components/ in spec/, tool-written evidence in evidence/, regenerable renders, crops and reports in work/, deliverables in output/ and job checks in scripts/. Stored artifact/source/render paths and tool artifact-file arguments are job-relative. Job directories (job/otherJob) and CLI request files (--input) resolve from the host working directory or an absolute path. The evidence ledger lives in evidence/ and the latest verification report in work/; save the returned handoff as work/workflow-handoff.json. output/release.json is written only after successful verification. See the [folder map and artifact contract](skills/pc-part-reconstruction/references/workflow.md).
 
 ## What a pass means
 Keep four questions separate: is the file valid, is the modeled interface accurate, is its source evidence sufficient, and does it fit a particular counterpart?
@@ -51,4 +49,4 @@ Use a separate job per exact part/revision. Reuse connector models by identified
 Knowledge facts retain sources and conditions such as DDR generation, support limits and lane sharing. Pair assessment treats mechanical, electrical, firmware and clearance independently. Assembly animation additionally requires verified mating transforms, retention actions and swept clearance; see [assembly rules](skills/pc-part-reconstruction/references/assembly.md).
 
 ## Checks
-Run the nine check scripts listed in [AGENTS.md](AGENTS.md) after changing tools, the library or generators. Current coverage includes 81 tool/persistence, 27 coordinator, 24 connector/evidence, 44 hook, 49 store/library, 21 geometry, 19 tier, 66 build and 10 viewer cases. Synthetic fixtures test software decisions; they do not certify real hardware.
+Run the nine check scripts listed in [AGENTS.md](AGENTS.md) after changing tools, the library or generators. Current coverage includes 85 tool/persistence, 29 coordinator, 24 connector/evidence, 44 hook, 51 store/library, 21 geometry, 19 tier, 66 build and 10 viewer cases. Synthetic fixtures test software decisions; they do not certify real hardware.

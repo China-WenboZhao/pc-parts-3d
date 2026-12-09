@@ -61,12 +61,13 @@ export function assembleInstances({part, components}) {
 export const jsonBytes = value => Buffer.from(JSON.stringify(value, null, 2) + '\n');
 
 // build-manifest.json: generator, part hash, pinned components, cited source hashes and every output hash.
-export function buildManifest({generator, partSha256, part, sources, components, files, registrations = []}) {
+// layout: the job layout (paths.mjs LAYOUT); files are keyed by its job-relative paths.
+export function buildManifest({generator, partSha256, part, sources, components, files, registrations = [], layout}) {
   const cited = citedSourceIds(part);
   return {
     schemaVersion: '1.0',
     generator,
-    part: {file: 'part.json', sha256: partSha256},
+    part: {file: layout.part, sha256: partSha256},
     components: [...new Set(part.instances.map(i => i.component))].sort().map(ref => {
       const c = components.get(ref);
       return {ref, componentSha256: c.componentSha256, matingSha256: c.matingSha256, releaseSha256: c.releaseSha256};

@@ -9,6 +9,7 @@ import path from 'node:path';
 import {confined, json} from './job-files.mjs';
 import {OBSERVATION_FEATURES, appendLocked, evidenceFiles, readLedger, snapshot} from './evidence-ledger.mjs';
 import {loadRubric} from './rubric.mjs';
+import {LAYOUT} from './paths.mjs';
 
 export const ESCAPE_STEPS = ['registration', 'placement', 'landmark', 'component-shape', 'component-dimensions', 'inventory', 'knowledge', 'review', 'other'];
 export const FOUND_BY = ['human', 'agent', 'gate'];
@@ -59,8 +60,8 @@ const words = value => typeof value === 'string' && value.trim() !== '';
 // escape_record: one escape entry, then one linked observation defect per covered interface, appended together.
 // interfaceId names one interface; componentRef covers every interface of the job whose contract pins that component.
 export async function escapeRecord(root, input) {
-  const state = await json(await confined(root, 'workflow.json'));
-  const asset = await json(await confined(root, state.files.asset));
+  const state = await json(await confined(root, LAYOUT.workflow));
+  const asset = await json(await confined(root, LAYOUT.asset));
   if ((input.interfaceId === undefined) === (input.componentRef === undefined)) throw Error('Give interfaceId, the interface with the defect, or componentRef, the component whose interfaces in this job all have it; not both');
   const interfaceIds = (asset.interfaces ?? []).filter(i => (input.interfaceId !== undefined ? i.id === input.interfaceId : i.component === input.componentRef)).map(i => i.id);
   if (!interfaceIds.length) throw Error(input.interfaceId !== undefined ? 'Unknown interface ID: ' + input.interfaceId : 'No interface of this job uses ' + input.componentRef);
@@ -119,7 +120,7 @@ async function preventionWhere(prevention, {gateIds, repoRoot}) {
 // escape_close: the prevention and its demonstration, confirmed by a reviewer who did not find the escape. gateIds:
 // the gates the audit runs on this job; repoRoot: the repository whose check scripts a test prevention names.
 export async function escapeClose(root, input, {gateIds, repoRoot}) {
-  const state = await json(await confined(root, 'workflow.json'));
+  const state = await json(await confined(root, LAYOUT.workflow));
   const prevention = input.prevention;
   if (!PREVENTION_KINDS.includes(prevention?.kind) || !words(prevention?.ref)) throw Error('prevention must be {kind: gate|test|rubric, ref}: the gate, test or rubric item that would have caught the defect');
   const demonstration = input.demonstration;

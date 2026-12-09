@@ -12,6 +12,7 @@ import {partRender} from './build-job.mjs';
 import {executeTool} from './agent-tools.mjs';
 import {syntheticPng, drawnPng} from './test-fidelity-fixture.mjs';
 import {projectPoint} from '../../../generators/shared/appearance.mjs';
+import {LAYOUT, jobPaths, resourceFile, workFile} from './paths.mjs';
 
 export const SYNTHETIC_SOURCE = {id: 'synthetic-header-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC header drawing (test fixture, not real hardware)', locator: 'Synthetic sheet 1', license: 'redistributable'};
 const lib = 'lib:' + SYNTHETIC_SOURCE.id;
@@ -241,9 +242,18 @@ export function build(params, dims) {
   }
 };
 
-export async function writeComponent(libraryRoot, ref, {component, mating}) {
+export async function writeComponent(libraryRoot, ref, definition) {
   const [id, version] = ref.split('@');
-  const dir = path.join(libraryRoot, 'components', id, version);
+  return writeComponentDir(path.join(libraryRoot, 'components', id, version), definition);
+}
+
+// A job-local component, in the job's own components folder (paths.mjs).
+export async function writeJobComponent(job, ref, definition) {
+  const [id, version] = ref.split('@');
+  return writeComponentDir(jobPaths(job).componentDir(id, version), definition);
+}
+
+async function writeComponentDir(dir, {component, mating}) {
   await mkdir(dir, {recursive: true});
   await writeFile(path.join(dir, 'component.json'), JSON.stringify(component, null, 2) + '\n');
   await writeFile(path.join(dir, 'mating.mjs'), mating);
@@ -303,10 +313,10 @@ export async function releaseFixtures({libraryRoot, storeRoot}, refs = Object.ke
 // SYNTHETIC job source receipts, in the shape part_build passes to generators. The hashes are placeholders;
 // end-to-end tests attach real files instead.
 export const SYNTHETIC_RECEIPTS = [
-  {id: 'manual', kind: 'manufacturer_manual', file: 'references/synthetic-manual.pdf', locator: 'SYNTHETIC manual p.1', url: null, view: null, sha256: '1'.repeat(64)},
-  {id: 'front', kind: 'manufacturer_photo', file: 'references/synthetic-front.png', locator: 'SYNTHETIC front photo', url: null, view: 'front', sha256: '2'.repeat(64)},
-  {id: 'rear', kind: 'manufacturer_photo', file: 'references/synthetic-rear.png', locator: 'SYNTHETIC rear I/O photo', url: null, view: 'rear_io', sha256: '3'.repeat(64)},
-  {id: 'side', kind: 'manufacturer_photo', file: 'references/synthetic-side.png', locator: 'SYNTHETIC side photo', url: null, view: 'side', sha256: '4'.repeat(64)}
+  {id: 'manual', kind: 'manufacturer_manual', file: resourceFile('synthetic-manual', '.pdf'), locator: 'SYNTHETIC manual p.1', url: null, view: null, sha256: '1'.repeat(64)},
+  {id: 'front', kind: 'manufacturer_photo', file: resourceFile('synthetic-front', '.png'), locator: 'SYNTHETIC front photo', url: null, view: 'front', sha256: '2'.repeat(64)},
+  {id: 'rear', kind: 'manufacturer_photo', file: resourceFile('synthetic-rear', '.png'), locator: 'SYNTHETIC rear I/O photo', url: null, view: 'rear_io', sha256: '3'.repeat(64)},
+  {id: 'side', kind: 'manufacturer_photo', file: resourceFile('synthetic-side', '.png'), locator: 'SYNTHETIC side photo', url: null, view: 'side', sha256: '4'.repeat(64)}
 ];
 
 // A SYNTHETIC motherboard: a parametric 2x5 header, a fixed 4-pin header placed from a photo (T0 position),
@@ -369,12 +379,14 @@ export async function createBuildJob(roots, {part = syntheticPart(), measure = t
   await mkdir(path.join(jobsRoot, 'motherboard'), {recursive: true});
   const job = await mkdtemp(path.join(jobsRoot, 'motherboard', 'synthetic-board-'));
   await runWorkflow('init', job, {kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC test board', target: 'tiered', generator: 'motherboard'}, resolveRoots(roots));
-  await mkdir(path.join(job, 'references'));
+  const paths = jobPaths(job);
+  await mkdir(paths.resources);
   for (const receipt of SYNTHETIC_RECEIPTS) {
-    await writeFile(path.join(job, receipt.file), receiptBytes(receipt));
+    await writeFile(paths.file(receipt.file), receiptBytes(receipt));
     await runWorkflow('attach-source', job, {id: receipt.id, kind: receipt.kind, file: receipt.file, locator: receipt.locator, view: receipt.view ?? undefined});
   }
-  await writeFile(path.join(job, 'part.json'), JSON.stringify(part, null, 2) + '\n');
+  await mkdir(paths.spec, {recursive: true});
+  await writeFile(paths.part, JSON.stringify(part, null, 2) + '\n');
   if (measure) await measureFixturePlacements(job, {roots});
   return job;
 }
@@ -407,9 +419,9 @@ export function syntheticMeasurementRecord(name, distanceMm, uncertaintyMm = 0.0
 // author, with the holes as check points. Both cite the synthetic board drawing, the receipt 'manual'.
 export async function registerFixturePhoto(job, {roots, id = 'top-board'} = {}) {
   const call = (tool, args) => executeTool(tool, {job, ...args}, {roots});
-  await mkdir(path.join(job, 'references'), {recursive: true});
-  await writeFile(path.join(job, 'references', 'synthetic-top.png'), syntheticTopPhoto());
-  await call('source_attach', {id: 'top', kind: 'manufacturer_photo', file: 'references/synthetic-top.png', locator: 'SYNTHETIC top photo, 0.5 mm per px', view: 'front'});
+  await mkdir(jobPaths(job).resources, {recursive: true});
+  await writeFile(jobPaths(job).resourceFile('synthetic-top', '.png'), syntheticTopPhoto());
+  await call('source_attach', {id: 'top', kind: 'manufacturer_photo', file: resourceFile('synthetic-top', '.png'), locator: 'SYNTHETIC top photo, 0.5 mm per px', view: 'front'});
   const crop = await call('photo_crop', {sourceId: 'top', boxPx: [0, 0, SYNTHETIC_TOP.width, SYNTHETIC_TOP.height]});
   for (const imagePx of [[20, 20], [240, 200]]) await call('photo_observe', {sourceId: 'top', subject: 'mounting-hole', imagePx, crop: crop.file, ...FIXTURE_OBSERVER});
   const drawing = (name, boardMm, what) => ({name, boardMm, sourceId: 'manual', locator: 'SYNTHETIC board drawing p.2: ' + what});
@@ -428,9 +440,9 @@ export async function registerFixturePhoto(job, {roots, id = 'top-board'} = {}) 
 // Returns {registration, placements: {interfaceId: measurement}}.
 export async function measureFixturePlacements(job, {roots} = {}) {
   const registration = await registerFixturePhoto(job, {roots});
-  const state = JSON.parse(await readFile(path.join(job, 'workflow.json'), 'utf8'));
+  const state = JSON.parse(await readFile(jobPaths(job).workflow, 'utf8'));
   const standards = new Set((state.sources ?? []).filter(s => s.kind === 'standard').map(s => s.id));
-  const file = path.join(job, 'part.json'), part = JSON.parse(await readFile(file, 'utf8')), placements = {};
+  const file = jobPaths(job).part, part = JSON.parse(await readFile(file, 'utf8')), placements = {};
   const toPx = ([x, z]) => projectPoint(registration.homography, [x, z]);
   for (const instance of part.instances) {
     if ((instance.evidence?.position?.sources ?? []).some(id => standards.has(id))) continue;
@@ -468,12 +480,16 @@ export function rewriteGlb(bytes, edit) {
 // a MOCK validator report, synthetic whole-part comparisons, and stamped type/position/orientation verdicts.
 // overrides: {'<interfaceId>/<feature>': Verdict | Verdict[]} replaces single verdicts.
 export async function reviewTieredJob(job, {reviewer = AGENT_REVIEWER, overrides = {}} = {}) {
-  const read = async file => JSON.parse(await readFile(path.join(job, file), 'utf8'));
-  const sha = async file => hash(await readFile(path.join(job, file)));
-  const asset = await read('asset.json');
-  const modelSha256 = await sha('model.glb');
-  await writeFile(path.join(job, 'knowledge.json'), JSON.stringify({assetId: asset.assetId, facts: [{id: 'jhdr1-pins', subject: 'JHDR1', predicate: 'pin_count', value: 10, status: 'verified', sourceIds: ['manual'], conditions: ['SYNTHETIC test only']}]}, null, 2) + '\n');
-  await writeFile(path.join(job, 'format.json'), JSON.stringify({tool: 'Khronos glTF Validator', errors: 0, warnings: 0, modelSha256, note: 'MOCK SYNTHETIC TEST'}, null, 2) + '\n');
+  const paths = jobPaths(job);
+  const read = async file => JSON.parse(await readFile(file, 'utf8'));
+  const sha = async file => hash(await readFile(file));
+  const asset = await read(paths.asset);
+  const modelSha256 = await sha(paths.glb);
+  await mkdir(paths.spec, {recursive: true});
+  await mkdir(paths.evidence, {recursive: true});
+  await mkdir(paths.work, {recursive: true});
+  await writeFile(paths.knowledge, JSON.stringify({assetId: asset.assetId, facts: [{id: 'jhdr1-pins', subject: 'JHDR1', predicate: 'pin_count', value: 10, status: 'verified', sourceIds: ['manual'], conditions: ['SYNTHETIC test only']}]}, null, 2) + '\n');
+  await writeFile(paths.format, JSON.stringify({tool: 'Khronos glTF Validator', errors: 0, warnings: 0, modelSha256, note: 'MOCK SYNTHETIC TEST'}, null, 2) + '\n');
   const {captures} = await partRender(job);
   const renderSha256 = Object.fromEntries(captures.map(c => [c.renderFile, c.renderSha256]));
   const verdict = what => ({status: 'pass', reason: 'SYNTHETIC ' + what + ' matches the cited photo', reviewer});
@@ -485,16 +501,16 @@ export async function reviewTieredJob(job, {reviewer = AGENT_REVIEWER, overrides
   }));
   const comparisons = [];
   for (const view of ['front', 'side', 'rear_io']) for (const mode of ['beauty', 'geometry_only']) {
-    const renderFile = 'review/appearance-' + view + '-' + mode + '.png', bytes = syntheticPng(512, 512, view + ' ' + mode);
-    await writeFile(path.join(job, renderFile), bytes);
+    const renderFile = workFile('appearance-' + view + '-' + mode + '.png'), bytes = syntheticPng(512, 512, view + ' ' + mode);
+    await writeFile(paths.file(renderFile), bytes);
     comparisons.push({view, mode, framing: 'whole_part', renderFile, renderSha256: hash(bytes), referenceSourceId: 'front', camera: {position: [60, 200, 50], target: [60, 0, 50], projection: 'perspective', fov: 40}, renderer: {viewport: [512, 512], colorSpace: 'srgb', toneMapping: 'none', exposure: 1, lighting: 'synthetic-test'}});
   }
   // Stamped like part_review's appearance verdicts and details: the tiered appearance gate checks the stamps.
   const features = Object.fromEntries(['silhouette', 'componentPlacement', 'surfaceDetail', 'materials', 'referenceLikeness'].map(f => [f, {status: 'pass', reason: 'SYNTHETIC fixture assertion', reviewer}]));
   const details = ['markings', 'surfacePattern', 'smallComponents', 'materialFinish'].map(kind => ({kind, referenceSourceId: 'front', nodeName: 'body', reason: 'SYNTHETIC ' + kind + ' detail matches the cited photo', reviewer}));
   const appearance = {modelSha256, features, comparisons, details};
-  const review = {modelSha256, assetSha256: await sha('asset.json'), inventorySha256: await sha('inventory.json'), knowledgeSha256: await sha('knowledge.json'), renderSha256, sockets, appearance};
-  await writeFile(path.join(job, 'review.json'), JSON.stringify(review, null, 2) + '\n');
+  const review = {modelSha256, assetSha256: await sha(paths.asset), inventorySha256: await sha(paths.inventory), knowledgeSha256: await sha(paths.knowledge), renderSha256, sockets, appearance};
+  await writeFile(paths.review, JSON.stringify(review, null, 2) + '\n');
   return review;
 }
 
@@ -516,15 +532,17 @@ export async function runSyntheticLoop(roots, job) {
     components.push({ref, renders: rendered.renders.length, release: await call('component_release', {component: ref})});
   }
   await call('part_init', {job, kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC test board', target: 'tiered', generator: 'motherboard'});
-  await mkdir(path.join(job, 'references'));
+  const paths = jobPaths(job);
+  await mkdir(paths.resources);
   for (const receipt of SYNTHETIC_RECEIPTS) {
-    await writeFile(path.join(job, receipt.file), receiptBytes(receipt));
+    await writeFile(paths.file(receipt.file), receiptBytes(receipt));
     await call('source_attach', {job, id: receipt.id, kind: receipt.kind, file: receipt.file, locator: receipt.locator, ...(receipt.view ? {view: receipt.view} : {})});
   }
   await next('attached');
-  await writeFile(path.join(job, 'part.json'), JSON.stringify(syntheticPart(), null, 2) + '\n');
+  await mkdir(paths.spec, {recursive: true});
+  await writeFile(paths.part, JSON.stringify(syntheticPart(), null, 2) + '\n');
   await measureFixturePlacements(job, {roots});
-  await next('part.json');
+  await next(LAYOUT.part);
   const build = await call('part_build', {job, reason: 'SYNTHETIC first build'});
   await next('built');
   await reviewTieredJob(job);

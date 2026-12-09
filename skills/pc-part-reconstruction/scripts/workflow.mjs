@@ -13,6 +13,7 @@ import {openStore} from './store.mjs';
 import {licenseIssue,restrictiveLicense,receiptLicense,librarySourceEntries,MAX_SOURCE_BYTES,SOURCE_ID,assertNewSource,fetchFollowingHttps} from './sources.mjs';
 import {tieredConfigurationIssues,tieredInit,libraryReceiptIds,tieredReviewGate,tieredAppearanceGate,blocksRelease,tieredGates,tieredUnbuilt} from './tiered-gates.mjs';
 import {escapesGate,escapeState} from './escapes.mjs';
+import {LAYOUT,resourceFile} from './paths.mjs';
 const kinds=new Set(['motherboard','memory','gpu','fan','cooler','psu','case','cable']);
 function configurationIssues(state) {
  const issues=[];
@@ -23,7 +24,6 @@ function configurationIssues(state) {
  else if(state.build!==undefined)issues.push('build is only for target tiered; a generated job cannot change its target');
  if(!Number.isInteger(state?.maxModelRevisions)||state.maxModelRevisions<1)issues.push('Positive integer revision budget required');
  if(!Array.isArray(state?.sources)||!Array.isArray(state?.revisions))issues.push('Source receipts and revisions must be arrays');
- for(const key of ['asset','inventory','model','review','knowledge'])if(typeof state?.files?.[key]!=='string'||!state.files[key])issues.push('Missing artifact path: '+key);
  return issues;
 }
 function verifiedSourceIds(value, ids=new Set()) {
@@ -36,10 +36,10 @@ export async function audit(root,state,roots=resolveRoots()){
  const config=configurationIssues(state);if(config.length)return {ready:false,status:'needs_work',gates:[{id:'configuration',status:'fail',issues:config,action:'Correct workflow.json before continuing'}],next:'Correct workflow.json before continuing',independentWork:[]};
  const tiered=state.target==='tiered';
  const gates=[],add=(id,status,issues=[],action='')=>gates.push({id,status,issues,action});
- const read=async key=>{try{const p=await confined(root,state.files[key]);const bytes=await readFile(p);return {value:JSON.parse(bytes.toString('utf8')),sha:hash(bytes)};}catch{return null;}};
+ const read=async key=>{try{const p=await confined(root,LAYOUT[key]);const bytes=await readFile(p);return {value:JSON.parse(bytes.toString('utf8')),sha:hash(bytes)};}catch{return null;}};
  const asset=await read('asset'),inventory=await read('inventory'),model=await read('model'),review=await read('review'),knowledge=await read('knowledge');
  if(!asset&&tiered)return tieredUnbuilt(root);
- if(!asset){add('identity','unknown',['Asset contract is missing'],'Identify exact model/revision and write asset.json using the contract');return {ready:false,status:'needs_evidence',gates,next:gates[0].action,independentWork:['Gather manufacturer manual/datasheet, front/rear/side references and exact connector drawings']};}
+ if(!asset){add('identity','unknown',['Asset contract is missing'],'Identify exact model/revision and write '+LAYOUT.asset+' using the contract');return {ready:false,status:'needs_evidence',gates,next:gates[0].action,independentWork:['Gather manufacturer manual/datasheet, front/rear/side references and exact connector drawings']};}
  const a=asset.value,contract=validateAsset(a);
  if(!Array.isArray(a?.interfaces)||!Array.isArray(a?.sources))return {ready:false,status:'needs_work',gates:[{id:'semantics',status:'fail',issues:contract.errors,action:'Repair the malformed asset contract'}],next:'Repair the malformed asset contract',independentWork:[]};
  const identityIssues=[];for(const key of ['manufacturer','model','revision'])if(state.part[key]!=null&&a.identity?.[key]!==state.part[key])identityIssues.push('Requested '+key+' and asset identity disagree');
@@ -81,7 +81,7 @@ export async function audit(root,state,roots=resolveRoots()){
  }
  }catch(e){modelIssues.push(e.message);}
  let formatIssues=[];try{const f=await json(await confined(root,model.value.formatReport));if(f.modelSha256!==glbHash)formatIssues.push('GLB validator report is stale');if(f.tool!=='Khronos glTF Validator'||f.errors!==0||f.warnings!==0)formatIssues.push('GLB format validator has errors/warnings or wrong tool');}catch{formatIssues.push('Matching Khronos glTF validation report required');}
- add('format',formatIssues.length?'unknown':'pass',formatIssues,'Run scripts/validate-glb.mjs against the current GLB; attach the report to model.json');
+ add('format',formatIssues.length?'unknown':'pass',formatIssues,'Run scripts/validate-glb.mjs against the current GLB, writing '+LAYOUT.format+', the report '+LAYOUT.model+' names');
  add('model',modelIssues.length?'fail':'pass',modelIssues,'Generate/revise only failing interfaces; tag actual contact meshes with interfaceId, featureType=contact and contactPosition; preserve mating nodes');
  gates.at(-1).scope='annotation_coverage_only';
  const dimensionIssues=[];
@@ -134,8 +134,8 @@ async function laterBlockers(root,state,roots,entries,head){
 // current once an open escape or an open blocking defect is recorded after it.
 export async function releaseStatus(root,state,roots=resolveRoots()){
  let receipt;
- try{receipt=await json(await confined(root,'release.json'));}
- catch(e){if(e.code==='ENOENT')return {present:false};return {present:true,current:false,changedFiles:[],problems:['release.json is unreadable: '+e.message]};}
+ try{receipt=await json(await confined(root,LAYOUT.release));}
+ catch(e){if(e.code==='ENOENT')return {present:false};return {present:true,current:false,changedFiles:[],problems:[LAYOUT.release+' is unreadable: '+e.message]};}
  const binding=await snapshot(root,state),problems=[];
  const names=new Set([...Object.keys(receipt.inputs??{}),...Object.keys(binding.files)]);
  const changedFiles=[...names].filter(f=>receipt.inputs?.[f]!==binding.files[f]).sort();
@@ -156,18 +156,19 @@ function assertNewRevision(state,modelSha256){
 // fetchImpl replaces the global fetch of the fetch command for tests; the CLI always uses the network.
 export async function runWorkflow(command,jobArg,opts={},roots=resolveRoots(),{fetchImpl=fetch}={}){
  if(!command||!jobArg)throw Error('Command and job path required');
- const root=path.resolve(jobArg),statePath=path.join(root,'workflow.json');
+ const root=path.resolve(jobArg),statePath=path.join(root,LAYOUT.workflow);
  if(command==='init'){
   if(!kinds.has(opts.kind))throw Error('Choose --kind motherboard|memory|gpu|fan|cooler|psu|case|cable');
   if(!opts.name)throw Error('--name exact model required');
+  for(const key of ['asset','inventory','model','review','knowledge'])if(opts[key]!==undefined)throw Error('The job layout is fixed (paths.mjs); --'+key+' is no longer an option');
   await mkdir(root,{recursive:true});try{await stat(statePath);throw Error('Job exists; preserve its state');}catch(e){if(e.code!=='ENOENT')throw e;}
-  const state={schemaVersion:'1.0',part:{kind:opts.kind,manufacturer:opts.manufacturer??null,model:opts.name,revision:opts.revision??null},target:opts.target??'dimensioned',maxModelRevisions:3,files:{asset:opts.asset??'asset.json',inventory:opts.inventory??'inventory.json',model:opts.model??'model.json',review:opts.review??'review.json',knowledge:opts.knowledge??'knowledge.json'},sources:[],revisions:[]};
+  const state={schemaVersion:'1.0',part:{kind:opts.kind,manufacturer:opts.manufacturer??null,model:opts.name,revision:opts.revision??null},target:opts.target??'dimensioned',maxModelRevisions:3,sources:[],revisions:[]};
   if(!['dimensioned','visual_reference','tiered'].includes(state.target))throw Error('Target must be dimensioned, visual_reference or tiered; no automatic downgrade');
   if(state.target==='tiered')await tieredInit(state,opts,roots);else if(opts.generator)throw Error('--generator is only for target tiered');
-  await save(await confined(root,'workflow.json',false),state);return {created:statePath,jobDirectory:root,files:state.files,next:'Collect exact-part documents/images/measurements; create asset contract and interface inventory'};
+  await save(await confined(root,LAYOUT.workflow,false),state);return {created:statePath,jobDirectory:root,layout:LAYOUT,next:'Collect exact-part documents/images/measurements; create asset contract and interface inventory'};
  }
- if(command==='batch'){const jobs=await json(path.resolve(jobArg));const results=[];for(const j of jobs){try{const r=path.resolve(path.dirname(path.resolve(jobArg)),j),s=await json(path.join(r,'workflow.json')),a=await audit(r,s,roots);results.push({job:j,status:a.status,ready:a.ready,next:a.next});}catch(e){results.push({job:j,status:'invalid',error:e.message});}}return results;}
- const state=await json(await confined(root,'workflow.json'));
+ if(command==='batch'){const jobs=await json(path.resolve(jobArg));const results=[];for(const j of jobs){try{const r=path.resolve(path.dirname(path.resolve(jobArg)),j),s=await json(path.join(r,LAYOUT.workflow)),a=await audit(r,s,roots);results.push({job:j,status:a.status,ready:a.ready,next:a.next});}catch(e){results.push({job:j,status:'invalid',error:e.message});}}return results;}
+ const state=await json(await confined(root,LAYOUT.workflow));
  if(command==='record-revision'&&state.build)throw Error('This job is generated; part_build records its model revisions');
  if(command==='fetch'||command==='attach-source'){
   if(!opts.id||!SOURCE_ID.test(opts.id)||!opts.kind||!opts.locator)throw Error('--id, --kind and --locator required');
@@ -175,7 +176,7 @@ export async function runWorkflow(command,jobArg,opts={},roots=resolveRoots(),{f
   const licenseProblem=licenseIssue(opts.license);
   if(licenseProblem)throw Error(licenseProblem);
   let file,bytes,url=opts.url??null;
-  if(command==='fetch'){const u=new URL(url);if(u.protocol!=='https:')throw Error('Fetch requires HTTPS');const response=await fetchFollowingHttps(u,url,fetchImpl);if(!response.ok)throw Error('Download HTTP '+response.status);const chunks=[];let total=0;for await(const chunk of response.body){total+=chunk.length;if(total>MAX_SOURCE_BYTES)throw Error('Source exceeds 100 MiB limit');chunks.push(chunk);}bytes=Buffer.concat(chunks);if(!bytes.length)throw Error('Empty source');await mkdir(path.join(root,'references'),{recursive:true});let ext=path.extname(u.pathname);if(!/^\.[a-z0-9]{1,7}$/i.test(ext))ext=bytes.subarray(0,4).toString()==='%PDF'?'.pdf':bytes.subarray(0,4).toString('hex')==='89504e47'?'.png':'.bin';if(ext.toLowerCase()==='.pdf'&&bytes.subarray(0,4).toString()!=='%PDF')throw Error('PDF URL returned non-PDF bytes');if(opts.kind==='manufacturer_photo'&&!(bytes.subarray(0,4).toString('hex')==='89504e47'||bytes.subarray(0,2).toString('hex')==='ffd8'||bytes.subarray(8,12).toString()==='WEBP'))throw Error('Photo source did not return PNG/JPEG/WebP bytes');file='references/'+opts.id+ext;}
+  if(command==='fetch'){const u=new URL(url);if(u.protocol!=='https:')throw Error('Fetch requires HTTPS');const response=await fetchFollowingHttps(u,url,fetchImpl);if(!response.ok)throw Error('Download HTTP '+response.status);const chunks=[];let total=0;for await(const chunk of response.body){total+=chunk.length;if(total>MAX_SOURCE_BYTES)throw Error('Source exceeds 100 MiB limit');chunks.push(chunk);}bytes=Buffer.concat(chunks);if(!bytes.length)throw Error('Empty source');await mkdir(path.join(root,LAYOUT.resources),{recursive:true});let ext=path.extname(u.pathname);if(!/^\.[a-z0-9]{1,7}$/i.test(ext))ext=bytes.subarray(0,4).toString()==='%PDF'?'.pdf':bytes.subarray(0,4).toString('hex')==='89504e47'?'.png':'.bin';if(ext.toLowerCase()==='.pdf'&&bytes.subarray(0,4).toString()!=='%PDF')throw Error('PDF URL returned non-PDF bytes');if(opts.kind==='manufacturer_photo'&&!(bytes.subarray(0,4).toString('hex')==='89504e47'||bytes.subarray(0,2).toString('hex')==='ffd8'||bytes.subarray(8,12).toString()==='WEBP'))throw Error('Photo source did not return PNG/JPEG/WebP bytes');file=resourceFile(opts.id,ext);}
   else{file=opts.file;bytes=await readFile(await confined(root,file));}
   const receipt={id:opts.id,kind:opts.kind,file,url,locator:opts.locator,view:opts.view??null,sha256:hash(bytes),bytes:bytes.length,retrievedAt:new Date().toISOString(),...(opts.license?{license:opts.license}:{})};
   // The download or read ran unlocked; re-check the ID against the on-disk state before saving the receipt.
@@ -188,7 +189,7 @@ export async function runWorkflow(command,jobArg,opts={},roots=resolveRoots(),{f
  }
  let beforeRelease=null;if(command==='release'){try{beforeRelease={binding:await snapshot(root,state),head:(await readLedger(root)).at(-1)?.entryHash??null};}catch(e){return {released:false,status:'needs_review',next:e.message};}}
  const report=await audit(root,state,roots);
- if(command==='check'||command==='next'){await save(await confined(root,'workflow-report.json',false),report);return command==='next'?{status:report.status,next:report.next,independentWork:report.independentWork,gates:report.gates.map(g=>({id:g.id,status:g.status,issueCount:g.issues.length,examples:g.issues.slice(0,3)}))}:report;}
+ if(command==='check'||command==='next'){await save(await confined(root,LAYOUT.report,false),report);return command==='next'?{status:report.status,next:report.next,independentWork:report.independentWork,gates:report.gates.map(g=>({id:g.id,status:g.status,issueCount:g.issues.length,examples:g.issues.slice(0,3)}))}:report;}
  if(command==='record-revision'){
   assertNewRevision(state,report.modelSha256);
   const revision={modelSha256:report.modelSha256,assetSha256:report.assetSha256,reason:opts.reason??'Model generation/revision',recordedAt:new Date().toISOString()};
@@ -200,7 +201,7 @@ export async function runWorkflow(command,jobArg,opts={},roots=resolveRoots(),{f
   });
   return {recorded:true,revision:count,modelSha256:report.modelSha256};
  }
- if(command==='release'){if(!report.ready)return {released:false,status:report.status,next:report.next};const binding=await snapshot(root,state),ledgerHead=(await readLedger(root)).at(-1)?.entryHash??null;if(binding.sha256!==beforeRelease.binding.sha256||ledgerHead!==beforeRelease.head)return {released:false,status:'needs_review',next:'Job inputs changed during release verification; retry against stable artifacts'};const releasedAsset=await json(await confined(root,state.files.asset)),libraryEntries=await librarySourceEntries(roots.libraryRoot),license=restrictiveLicense([...state.sources.map(s=>({license:receiptLicense(s,libraryEntries)})),...(releasedAsset.sources??[]).filter(s=>String(s.id).startsWith('lib:'))]);const receipt={releasedAt:new Date().toISOString(),qualityTarget:state.target,license,inputSha256:binding.sha256,inputs:binding.files,evidenceLedgerHead:ledgerHead,modelSha256:report.modelSha256,assetSha256:report.assetSha256,files:state.files,...(report.tiers?{tiers:report.tiers.tiers,tierGap:report.tiers.tierGap,requiredTiers:report.tiers.requiredTiers}:{}),note:state.target==='dimensioned'?'Declared evidence and review gates passed; no universal fit claim':state.target==='tiered'?'Achieved tiers per interface; generic component geometry is nominal, not exact-part; no fit claim below T3':'Visual reference only; estimated geometry is not assembly-ready'};await save(await confined(root,'release.json',false),receipt);return {released:true,...receipt};}
+ if(command==='release'){if(!report.ready)return {released:false,status:report.status,next:report.next};const binding=await snapshot(root,state),ledgerHead=(await readLedger(root)).at(-1)?.entryHash??null;if(binding.sha256!==beforeRelease.binding.sha256||ledgerHead!==beforeRelease.head)return {released:false,status:'needs_review',next:'Job inputs changed during release verification; retry against stable artifacts'};const releasedAsset=await json(await confined(root,LAYOUT.asset)),libraryEntries=await librarySourceEntries(roots.libraryRoot),license=restrictiveLicense([...state.sources.map(s=>({license:receiptLicense(s,libraryEntries)})),...(releasedAsset.sources??[]).filter(s=>String(s.id).startsWith('lib:'))]);const receipt={releasedAt:new Date().toISOString(),qualityTarget:state.target,license,inputSha256:binding.sha256,inputs:binding.files,evidenceLedgerHead:ledgerHead,modelSha256:report.modelSha256,assetSha256:report.assetSha256,...(report.tiers?{tiers:report.tiers.tiers,tierGap:report.tiers.tierGap,requiredTiers:report.tiers.requiredTiers}:{}),note:state.target==='dimensioned'?'Declared evidence and review gates passed; no universal fit claim':state.target==='tiered'?'Achieved tiers per interface; generic component geometry is nominal, not exact-part; no fit claim below T3':'Visual reference only; estimated geometry is not assembly-ready'};await save(await confined(root,LAYOUT.release,false),receipt);return {released:true,...receipt};}
  throw Error('Unknown command');
 }
 if(isMain(import.meta.url)){

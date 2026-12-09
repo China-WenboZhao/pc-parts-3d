@@ -11,13 +11,14 @@ import {openStore} from './store.mjs';
 import {repoRoot, resolveRoots} from './roots.mjs';
 import {importLibrarySource} from './sources.mjs';
 import {parseRef, canonicalJson, componentDigest, componentSources, validateParams, paramCombos, validateComponent, scanMatingSource, validateExpected, loadComponent, resolveComponent, goldenTest, statedKeying, MAX_PARAM_COMBOS, releaseRecordIssues, componentLandmarks, literalIssues} from './library.mjs';
-import {FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, LANDMARK_COMPONENTS, EVIDENCE_COMPONENTS, createLibrary, writeComponent} from './test-library-fixture.mjs';
+import {FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, LANDMARK_COMPONENTS, EVIDENCE_COMPONENTS, createLibrary, writeComponent, writeJobComponent} from './test-library-fixture.mjs';
 import {THREE} from '../../../library/kernel/geometry.mjs';
 import {renderGolden, effectiveVerdict, releaseComponent, deprecateComponent, libraryImpact, recordComponentVerdict, JUDGMENTS} from './library.mjs';
 import {approveComponent, releaseFixtures, syntheticMeasurementRecord, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
 import {imageInfo} from './image-info.mjs';
 import {statedKeying as sharedStatedKeying} from '../../../generators/shared/keying.mjs';
 import {loadRubric, rubricBrief} from './rubric.mjs';
+import {LAYOUT} from './paths.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -195,13 +196,13 @@ await test('Only released library components are usable; job-local components ar
   assert.deepEqual(candidate.issues, ['pin-header@1.0.0 is candidate; only released components can ship']);
   await assert.rejects(resolveComponent({libraryRoot}, 'pin-header@9.9.9'), /Unknown component pin-header@9\.9\.9/);
   const jobRoot = path.join(root, 'job');
-  await writeComponent(jobRoot, 'local-header@0.1.0', {...fixture('fan-header@1.0.0'), component: {...fixture('fan-header@1.0.0').component, id: 'local-header', version: '0.1.0'}});
+  await writeJobComponent(jobRoot, 'local-header@0.1.0',{...fixture('fan-header@1.0.0'), component: {...fixture('fan-header@1.0.0').component, id: 'local-header', version: '0.1.0'}});
   const local = await resolveComponent({libraryRoot, jobRoot}, 'local-header@0.1.0');
   assert.equal(local.origin, 'job');
   assert.equal(local.usable, false);
   assert.equal(local.mating, null);
   assert.match(local.issues.join(), /job-local component, which is always draft/);
-  await writeComponent(jobRoot, 'pin-header@1.0.0', fixture('pin-header@1.0.0'));
+  await writeJobComponent(jobRoot, 'pin-header@1.0.0', fixture('pin-header@1.0.0'));
   await assert.rejects(resolveComponent({libraryRoot, jobRoot}, 'pin-header@1.0.0'), /exists both in the library and in the job/);
 });
 
@@ -402,8 +403,8 @@ await test('Deprecating a released version makes it unusable and keeps its conte
 await test('library_impact lists jobs pinning a version and jobs on other versions', async () => {
   const {jobsRoot} = await createLibrary();
   const pin = async (job, components) => {
-    await mkdir(path.join(jobsRoot, job), {recursive: true});
-    await writeFile(path.join(jobsRoot, job, 'build-manifest.json'), JSON.stringify({components}));
+    await mkdir(path.dirname(path.join(jobsRoot, job, LAYOUT.manifest)), {recursive: true});
+    await writeFile(path.join(jobsRoot, job, LAYOUT.manifest), JSON.stringify({components}));
   };
   await pin('motherboard/board-a', [{ref: 'fan-header@1.0.0', componentSha256: 'a'.repeat(64)}, {ref: 'mount-hole@1.0.0', componentSha256: 'b'.repeat(64)}]);
   await pin('motherboard/board-b', [{ref: 'fan-header@0.9.0', componentSha256: 'c'.repeat(64)}]);

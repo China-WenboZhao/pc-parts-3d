@@ -13,6 +13,7 @@ import {GLTFLoader} from '../../../vendor/three/examples/jsm/loaders/GLTFLoader.
 import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS} from './test-library-fixture.mjs';
 import {generate} from '../../../generators/motherboard/generate.mjs';
 import {readGeometry, contactCentres} from './glb-reader.mjs';
+import {LAYOUT} from './paths.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -46,7 +47,9 @@ const withViewer = async (options, fn) => {
 };
 
 const roots = await createLibrary();
-const files = await generate({part: syntheticPart(), partSha256: 'f'.repeat(64), sources: SYNTHETIC_RECEIPTS, components: await fixtureComponents(roots)});
+const files = await generate({part: syntheticPart(), partSha256: 'f'.repeat(64), layout: LAYOUT, sources: SYNTHETIC_RECEIPTS, components: await fixtureComponents(roots)});
+// The served URL of a file in the demo job, by its job-relative path.
+const jobUrl = relative => '/demo/motherboard/synthetic-board/' + relative;
 
 // A served root with a job, a hidden directory, an in-root symlink, two symlinks that leave the root,
 // an x.html fixture for the script-capable-type test, and a g -> .git symlink for the dot-rule test.
@@ -54,15 +57,15 @@ const files = await generate({part: syntheticPart(), partSha256: 'f'.repeat(64),
 const base = await mkdtemp(path.join(tmpdir(), 'viewer-check-'));
 const root = path.join(base, 'root'), outside = path.join(base, 'outside');
 const job = path.join(root, 'demo', 'motherboard', 'synthetic-board');
-await mkdir(job, {recursive: true});
+await mkdir(path.join(job, LAYOUT.output), {recursive: true});
 await mkdir(path.join(root, '.git'));
 await mkdir(outside);
-for (const name of ['model.glb', 'model.json']) await writeFile(path.join(job, name), files[name]);
+for (const name of [LAYOUT.glb, LAYOUT.model]) await writeFile(path.join(job, name), files[name]);
 await writeFile(path.join(base, 'secret.txt'), 'SYNTHETIC secret next to the root');
 await writeFile(path.join(outside, 'secret.txt'), 'SYNTHETIC secret outside the root');
 await writeFile(path.join(root, '.git', 'config'), '[core]\n');
 await writeFile(path.join(root, 'demo', '.hidden'), 'hidden');
-await symlink(path.join(job, 'model.json'), path.join(root, 'inside-link.json'));
+await symlink(path.join(job, LAYOUT.model), path.join(root, 'inside-link.json'));
 await symlink(path.join(outside, 'secret.txt'), path.join(root, 'outside-link.txt'));
 await symlink(outside, path.join(root, 'outside-dir'));
 await writeFile(path.join(root, 'x.html'), '<p>SYNTHETIC</p>');
@@ -118,7 +121,7 @@ await test('The page, its scripts and vendored three.js are served from the repo
       assert.equal(page.headers['content-type'], 'text/html; charset=utf-8');
       assert.match(page.body.toString('utf8'), /<script type="importmap">/);
     }
-    for (const target of ['/viewer/app.js', '/viewer/model-index.js', '/vendor/three/build/three.module.js', '/vendor/three/examples/jsm/loaders/GLTFLoader.js']) {
+    for (const target of ['/viewer/app.js', '/viewer/model-index.js', '/skills/pc-part-reconstruction/scripts/paths.mjs', '/vendor/three/build/three.module.js', '/vendor/three/examples/jsm/loaders/GLTFLoader.js']) {
       const script = await request(port, target);
       assert.equal(script.status, 200, target);
       assert.equal(script.headers['content-type'], 'text/javascript; charset=utf-8');
@@ -132,16 +135,18 @@ await test('The page, its scripts and vendored three.js are served from the repo
   });
 });
 
-await test('A job model.json and GLB are served byte for byte, and so is a symlink that stays inside the root', async () => {
+await test('A job output/model.json and its GLB are served byte for byte, and so is a symlink that stays inside the root', async () => {
   await withViewer({root}, async port => {
-    const glb = await request(port, '/demo/motherboard/synthetic-board/model.glb');
+    const glb = await request(port, jobUrl(LAYOUT.glb));
     assert.equal(glb.status, 200);
     assert.equal(glb.headers['content-type'], 'model/gltf-binary');
-    assert.ok(glb.body.equals(files['model.glb']));
-    const descriptor = await request(port, '/demo/motherboard/synthetic-board/model.json');
+    assert.ok(glb.body.equals(files[LAYOUT.glb]));
+    const descriptor = await request(port, jobUrl(LAYOUT.model));
     assert.equal(descriptor.headers['content-type'], 'application/json; charset=utf-8');
-    assert.equal(JSON.parse(descriptor.body.toString('utf8')).glb, 'model.glb');
-    assert.ok((await request(port, '/inside-link.json')).body.equals(files['model.json']));
+    // The viewer loads the job's LAYOUT.glb and refuses a model.json that names another file.
+    assert.equal(JSON.parse(descriptor.body.toString('utf8')).glb, LAYOUT.glb);
+    assert.deepEqual([LAYOUT.model, LAYOUT.glb], ['output/model.json', 'output/model.glb']);
+    assert.ok((await request(port, '/inside-link.json')).body.equals(files[LAYOUT.model]));
     // Other .html files are served as text/plain to prevent same-origin script injection.
     const htm = await request(port, '/x.html');
     assert.equal(htm.status, 200);
@@ -154,7 +159,7 @@ await test('A job model.json and GLB are served byte for byte, and so is a symli
 await test('Traversal, encoded traversal, dot segments, bad escapes, directories and symlinks out of the root get 404', async () => {
   await withViewer({root}, async port => {
     const targets = ['/../secret.txt', '/demo/../../secret.txt', '/%2e%2e/secret.txt', '/demo/%2E%2E/%2e%2e/secret.txt', '/demo/..%2f..%2fsecret.txt', '/%2fsecret.txt', '/demo%5c..%5c..%5csecret.txt',
-      '/.git/config', '/demo/.hidden', '/./demo/motherboard/synthetic-board/model.json', '/outside-link.txt', '/outside-dir/secret.txt', '/demo/%E0%A4%A', '/demo/%00', '/demo/', '/demo/missing.glb',
+      '/.git/config', '/demo/.hidden', '/.' + jobUrl(LAYOUT.model), '/outside-link.txt', '/outside-dir/secret.txt', '/demo/%E0%A4%A', '/demo/%00', '/demo/', '/demo/missing.glb',
       '/demo%2f.hidden', '/demo%2f..%2f.git/config', '/g/config'];
     for (const target of targets) {
       const response = await request(port, target);
@@ -167,13 +172,13 @@ await test('Traversal, encoded traversal, dot segments, bad escapes, directories
 await test('Only GET and HEAD are allowed, and a foreign Host header is refused', async () => {
   await withViewer({root}, async port => {
     for (const method of ['POST', 'PUT', 'DELETE', 'OPTIONS']) {
-      const response = await request(port, '/demo/motherboard/synthetic-board/model.json', {method});
+      const response = await request(port, jobUrl(LAYOUT.model), {method});
       assert.equal(response.status, 405, method);
       assert.equal(response.headers.allow, 'GET, HEAD');
     }
-    assert.equal((await request(port, '/demo/motherboard/synthetic-board/model.json', {headers: {Host: 'attacker.example:' + port}})).status, 403);
-    assert.equal((await request(port, '/demo/motherboard/synthetic-board/model.json', {headers: {Host: '127.0.0.1:' + (port + 1)}})).status, 403);
-    assert.equal((await request(port, '/demo/motherboard/synthetic-board/model.json', {headers: {Host: 'localhost:' + port}})).status, 200);
+    assert.equal((await request(port, jobUrl(LAYOUT.model), {headers: {Host: 'attacker.example:' + port}})).status, 403);
+    assert.equal((await request(port, jobUrl(LAYOUT.model), {headers: {Host: '127.0.0.1:' + (port + 1)}})).status, 403);
+    assert.equal((await request(port, jobUrl(LAYOUT.model), {headers: {Host: 'localhost:' + port}})).status, 200);
   });
 });
 
@@ -197,12 +202,12 @@ await test('The import map resolves every module the page loads to a vendored fi
     for (const [, specifier] of (await readFile(file, 'utf8')).matchAll(/^\s*(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]/gm)) await visit(resolve(specifier, url));
   };
   await visit('/viewer/app.js');
-  assert.ok(['/viewer/model-index.js', '/vendor/three/examples/jsm/controls/OrbitControls.js', '/vendor/three/examples/jsm/environments/RoomEnvironment.js', '/vendor/three/examples/jsm/loaders/GLTFLoader.js', '/vendor/three/examples/jsm/utils/BufferGeometryUtils.js'].every(url => seen.has(url)));
+  assert.ok(['/viewer/model-index.js', '/skills/pc-part-reconstruction/scripts/paths.mjs', '/vendor/three/examples/jsm/controls/OrbitControls.js', '/vendor/three/examples/jsm/environments/RoomEnvironment.js', '/vendor/three/examples/jsm/loaders/GLTFLoader.js', '/vendor/three/examples/jsm/utils/BufferGeometryUtils.js'].every(url => seen.has(url)));
   assert.deepEqual([...seen].filter(url => url.endsWith('three.module.js')), [imports.three]);
 });
 
 await test('The interface panel lists each interface with its contacts, matching the GLB the gates measure', async () => {
-  const bytes = files['model.glb'];
+  const bytes = files[LAYOUT.glb];
   const gltf = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
   const interfaces = indexInterfaces(gltf.scene);
   assert.deepEqual([...interfaces.keys()], ['FAN1', 'JHDR1', 'MH1', 'MH2']);
@@ -230,7 +235,7 @@ await test('The demo command releases a synthetic job that the viewer serves, an
   assert.match(out, /^Released SYNTHETIC demo job demo\/motherboard\/synthetic-board with interfaces JHDR1, FAN1, MH1, MH2$/m);
   assert.match(out, /^View it: node viewer\/serve\.mjs 5181, then open http:\/\/127\.0\.0\.1:5181\/viewer\/\?job=demo\/motherboard\/synthetic-board$/m);
   await withViewer({root: demoRoot}, async port => {
-    const descriptor = JSON.parse((await request(port, '/demo/motherboard/synthetic-board/model.json')).body.toString('utf8'));
+    const descriptor = JSON.parse((await request(port, jobUrl(LAYOUT.model))).body.toString('utf8'));
     const glb = await request(port, href('demo/motherboard/synthetic-board/' + descriptor.glb));
     assert.equal(glb.status, 200);
     const gltf = await new GLTFLoader().parseAsync(glb.body.buffer.slice(glb.body.byteOffset, glb.body.byteOffset + glb.body.byteLength), '');

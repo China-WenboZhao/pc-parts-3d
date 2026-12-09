@@ -126,7 +126,8 @@ export function inventoryJson(part) {
   return {complete: part.inventory.complete, sourceIds: part.inventory.sources, interfaces: part.instances.map(i => ({id: i.id, component: i.component, sourceIds: i.evidence.identity.sources}))};
 }
 
-// appearance: the names of the appearance-layer nodes, the board body first.
-export function modelJson({generator, appearance = ['body']}) {
-  return {glb: 'model.glb', units: 'metres', layers: {appearance, interfaces: ['interfaces']}, formatReport: 'format.json', generator};
+// appearance: the names of the appearance-layer nodes, the board body first. layout: the job layout (paths.mjs
+// LAYOUT), which places the GLB and its validator report.
+export function modelJson({generator, layout, appearance = ['body']}) {
+  return {glb: layout.glb, units: 'metres', layers: {appearance, interfaces: ['interfaces']}, formatReport: layout.format, generator};
 }

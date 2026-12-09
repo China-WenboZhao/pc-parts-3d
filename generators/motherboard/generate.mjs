@@ -36,11 +36,13 @@ for (const m of FEATURE_MATERIALS) if (!(m in SIDE_MATERIALS)) throw Error('gene
 
 // input: {part, partSha256, sources: job receipts, components: Map ref -> resolved component,
 //         images: Map receipt ID -> {bytes, mimeType, width, height} for every appearance view source,
-//         registrations: [{id, sha256}] of the photo_register files the views cite}
-// Returns the five output files as bytes, keyed by job-relative name.
-export async function generate({part, partSha256, sources, components, images = new Map(), registrations = []}) {
+//         registrations: [{id, sha256}] of the photo_register files the views cite,
+//         layout: the job layout, LAYOUT of skills/pc-part-reconstruction/scripts/paths.mjs}
+// Returns the five output files as bytes, keyed by their job-relative paths in layout.
+export async function generate({part, partSha256, sources, components, images = new Map(), registrations = [], layout}) {
+  if (!layout?.glb) throw Error('generate needs the job layout (paths.mjs LAYOUT) to name its outputs');
   const issues = validatePart(part, {kind: 'motherboard', sources, components});
-  if (issues.length) throw Error('part.json is invalid: ' + issues.join('; '));
+  if (issues.length) throw Error(layout.part + ' is invalid: ' + issues.join('; '));
   const photo = (target, photoMaterial) => {
     const view = (part.appearance?.views ?? []).find(v => v.target === target);
     if (!view) return null;
@@ -64,11 +66,11 @@ export async function generate({part, partSha256, sources, components, images = 
   if (top && features.length) texture(featurePhoto, top.image);
   if (rear) texture(rearPhoto, rear.image);
   const files = {
-    'model.glb': textures.length ? embedImages(glb, textures) : glb,
-    'asset.json': jsonBytes(assetJson({part, sources, instances})),
-    'inventory.json': jsonBytes(inventoryJson(part)),
-    'model.json': jsonBytes(modelJson({generator, appearance: nodes.map(node => node.name)}))
+    [layout.glb]: textures.length ? embedImages(glb, textures) : glb,
+    [layout.asset]: jsonBytes(assetJson({part, sources, instances})),
+    [layout.inventory]: jsonBytes(inventoryJson(part)),
+    [layout.model]: jsonBytes(modelJson({generator, layout, appearance: nodes.map(node => node.name)}))
   };
-  files['build-manifest.json'] = jsonBytes(buildManifest({generator, partSha256, part, sources, components, files, registrations}));
+  files[layout.manifest] = jsonBytes(buildManifest({generator, partSha256, part, sources, components, files, registrations, layout}));
   return files;
 }
