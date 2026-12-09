@@ -1,0 +1,17 @@
+{
+  "id": "am5-socket",
+  "version": "1.0.0",
+  "status": "draft",
+  "family": "AMD Socket AM5 LGA",
+  "matingRole": "cpu_socket",
+  "gender": "unknown",
+  "pinoutRequired": false,
+  "contacts": {"modeled": false},
+  "keying": null,
+  "frame": {"origin": "socket centre on the board top", "insertionAxis": [0, 1, 0]},
+  "supplierParts": [],
+  "mates": [],
+  "shapeTier": "T1",
+  "sources": ["lib:e48523c-asus-build-js", "lib:e48523c-asus-registration", "lib:asus-e25799-manual", "lib:amd-computex-2022-am5", "lib:asus-b650e-max-gaming-wifi-w-front", "lib:asus-b650e-max-gaming-wifi-w-side"],
+  "provenance": "Ported from e48523c model/build.js socket() in registration pixels, scaled by 305/803 mm per px. AMD states a 1718-pin LGA design; the manual (p. 27) says the CPU fits in one orientation only. The contacts and keys are hidden under the load plate and not modelled."
+}
