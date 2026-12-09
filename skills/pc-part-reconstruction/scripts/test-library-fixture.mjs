@@ -344,8 +344,10 @@ export async function reviewTieredJob(job, {reviewer = AGENT_REVIEWER, overrides
     await writeFile(path.join(job, renderFile), bytes);
     comparisons.push({view, mode, framing: 'whole_part', renderFile, renderSha256: hash(bytes), referenceSourceId: 'front', camera: {position: [60, 200, 50], target: [60, 0, 50], projection: 'perspective', fov: 40}, renderer: {viewport: [512, 512], colorSpace: 'srgb', toneMapping: 'none', exposure: 1, lighting: 'synthetic-test'}});
   }
-  const features = Object.fromEntries(['silhouette', 'componentPlacement', 'surfaceDetail', 'materials', 'referenceLikeness'].map(f => [f, {status: 'pass', reason: 'SYNTHETIC fixture assertion'}]));
-  const appearance = {modelSha256, features, comparisons, details: ['markings', 'surfacePattern', 'smallComponents', 'materialFinish'].map(kind => ({kind, referenceSourceId: 'front', nodeName: 'body'}))};
+  // Stamped like part_review's appearance verdicts and details: the tiered appearance gate checks the stamps.
+  const features = Object.fromEntries(['silhouette', 'componentPlacement', 'surfaceDetail', 'materials', 'referenceLikeness'].map(f => [f, {status: 'pass', reason: 'SYNTHETIC fixture assertion', reviewer}]));
+  const details = ['markings', 'surfacePattern', 'smallComponents', 'materialFinish'].map(kind => ({kind, referenceSourceId: 'front', nodeName: 'body', reason: 'SYNTHETIC ' + kind + ' detail matches the cited photo', reviewer}));
+  const appearance = {modelSha256, features, comparisons, details};
   const review = {modelSha256, assetSha256: await sha('asset.json'), inventorySha256: await sha('inventory.json'), knowledgeSha256: await sha('knowledge.json'), renderSha256, sockets, appearance};
   await writeFile(path.join(job, 'review.json'), JSON.stringify(review, null, 2) + '\n');
   return review;

@@ -86,6 +86,22 @@ export async function tieredReviewGate({root, asset, assetSha, review, receiptId
   return {id: 'review', status: issues.length ? 'fail' : 'pass', issues, action: 'Run part_render, compare each interface close-up with cited sources, and record stamped type, position and orientation verdicts'};
 }
 
+// Tiered appearance verdicts come from part_review and are stamped like instance verdicts. Every recorded feature
+// verdict, its history and every implemented detail must carry a stamp, so a hand-written pass without a reviewer
+// never counts. part_review lists a detail only while its verdict passes, so a listed detail is a pass.
+export function appearanceStampIssues(appearance) {
+  const issues = [];
+  for (const [name, value] of Object.entries(appearance?.features ?? {})) if (value) issues.push(...verdictStampIssues(value, 'appearance/' + name));
+  for (const [name, value] of Object.entries(appearance?.verdicts ?? {})) issues.push(...verdictStampIssues(value, 'appearance verdicts/' + name));
+  for (const detail of appearance?.details ?? []) issues.push(...verdictStampIssues({status: 'pass', reason: detail?.reason, reviewer: detail?.reviewer}, 'appearance detail ' + detail?.kind));
+  return issues;
+}
+
+// The appearance gate of a tiered job: the fidelity checks plus the verdict stamps.
+export function tieredAppearanceGate(gate, review) {
+  const issues = [...gate.issues, ...appearanceStampIssues(review?.appearance)];
+  return {...gate, status: issues.length ? 'fail' : 'pass', issues};
+}
 
 // Judgments of a pinned component that pass or are justifiably not applicable. Only usable (released,
 // intact) versions count: their judgments were gated at release.

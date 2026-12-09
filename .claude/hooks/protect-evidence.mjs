@@ -72,6 +72,39 @@ function shellWritesReleased(command,cwd){
 
 const releasedReason=refs=>refs.join(', ')+(refs.length>1?' are':' is')+' released; released component versions never change. Copy the version to a new version directory, change that, and release it with component_release.';
 
+// A tiered job's verdict files: part_review alone writes review.json and part_render alone writes review/renders.json.
+// The job is tiered when the workflow.json beside review.json (or beside review/) says target "tiered". The verdicts
+// of other jobs stay hand-editable. A person can still change these files outside Claude Code.
+const verdictToken=/(?<![\w.-])((?:[^\s'"<>|;&()]*[\/\\])?review(?:[\/\\]renders)?\.json)(?=$|[\s'"<>|;&()])/gi;
+function tieredVerdictTool(file,cwd){
+ const resolved=path.resolve(cwd,String(file).replace(/["']/g,''));
+ const renders=/[\/\\]review[\/\\]renders\.json$/i.test(resolved);
+ if(!renders&&path.basename(resolved).toLowerCase()!=='review.json')return null;
+ const job=renders?path.dirname(path.dirname(resolved)):path.dirname(resolved);
+ let state;
+ try{
+  state=JSON.parse(readFileSync(path.join(job,'workflow.json'),'utf8'));
+ }catch{
+  return null;
+ }
+ return state?.target==='tiered'?(renders?'part_render':'part_review'):null;
+}
+const verdictReason=tool=>tool==='part_render'
+ ?'review/renders.json in a tiered job is written only by part_render. Run part_render, or ask the user to change it by hand.'
+ :'review.json in a tiered job is written only by part_review. Record the verdict with part_review, or ask the user to change it by hand.';
+
+// The tools owning the tiered verdict files that a shell command writes: through a redirect, or through a write
+// command or a command substitution in a command that names the file.
+function shellWritesVerdicts(command,cwd){
+ if(!/review/i.test(command))return [];
+ const text=command.replace(harmlessRedirects,' ');
+ const named=value=>[...String(value).matchAll(verdictToken)].map(m=>tieredVerdictTool(m[1],cwd)).filter(Boolean);
+ const tools=new Set();
+ for(const m of text.matchAll(redirectTarget))for(const tool of named(m[1]))tools.add(tool);
+ if(writeTokens.test(text)||substitutedTarget.test(text))for(const tool of named(text))tools.add(tool);
+ return [...tools].sort();
+}
+
 export function decide(event){
  const tool=event?.tool_name,input=event?.tool_input??{},cwd=typeof event?.cwd==='string'?event.cwd:process.cwd();
  if(['Edit','Write','MultiEdit','NotebookEdit'].includes(tool)){
@@ -81,10 +114,16 @@ export function decide(event){
   const resolved=path.resolve(cwd,file);
   const libraryFile=toolWrittenLibraryFiles.find(([pattern])=>pattern.test(resolved));
   if(libraryFile)return {block:true,reason:path.basename(file)+' in the library is written only by '+libraryFile[1]+'. Use the tool, or ask the user to change it by hand.'};
+  const verdictTool=tieredVerdictTool(file,cwd);
+  if(verdictTool)return {block:true,reason:verdictReason(verdictTool)};
   if(workflowFile.test(file))return workflowDecision(tool,input);
  }
  if(tool==='Bash'&&shellWritesEvidence(String(input.command??'')))return {block:true,reason:'This command appears to modify a tool-owned evidence file (release.json, evidence-ledger.jsonl, registry calibration or review policy, a library component review.json or library/sources/index.json). Use the PC-part tools instead, or ask the user to run it.'};
  if(tool==='Bash'){const refs=shellWritesReleased(String(input.command??''),cwd);if(refs.length)return {block:true,reason:releasedReason(refs)};}
+ if(tool==='Bash'){
+  const tools=shellWritesVerdicts(String(input.command??''),cwd);
+  if(tools.length)return {block:true,reason:'This command appears to modify a tiered job\'s verdict file (review.json or review/renders.json). Use '+tools.join(' or ')+' instead, or ask the user to run it.'};
+ }
  return {block:false};
 }
 

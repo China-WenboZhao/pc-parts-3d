@@ -1212,4 +1212,20 @@ await test('The ATX rule fails a citation from a board that is not ATX, a board 
   assert.equal(issuesOf(await gatesOf(missing), 'measured'), 'kind rule atx: Library source lib:atx-specification-2-2 is not in library/sources/index.json');
 });
 
+await test('A tiered appearance verdict or detail with a malformed stamp fails the appearance gate', async () => {
+  const job = await reviewedJob();
+  const appearanceGate = async () => gateOf(await audit(job, await stateOf(job), released), 'appearance');
+  assert.equal((await appearanceGate()).status, 'pass', (await appearanceGate()).issues.join('; '));
+  const file = path.join(job, 'review.json');
+  const review = JSON.parse(await readFile(file, 'utf8'));
+  // Bypass attempts: a hand-written pass without a session, and a detail claimed by an unknown reviewer type.
+  review.appearance.features.silhouette = {status: 'pass', reason: 'SYNTHETIC hand-written pass', reviewer: {type: 'human', id: 'synthetic-forger'}};
+  review.appearance.details[0].reviewer = {type: 'synthetic-robot', id: 'x', session: 'y'};
+  await writeFile(file, JSON.stringify(review, null, 2) + '\n');
+  const gate = await appearanceGate();
+  assert.equal(gate.status, 'fail');
+  assert.match(gate.issues.join('; '), /appearance\/silhouette: each verdict needs reviewer \{type: human\|agent, id, session\}/);
+  assert.match(gate.issues.join('; '), /appearance detail markings: each verdict needs reviewer \{type: human\|agent, id, session\}/);
+});
+
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

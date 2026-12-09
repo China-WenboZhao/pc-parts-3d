@@ -11,7 +11,7 @@ import {imageInfo} from './image-info.mjs';
 import {resolveRoots} from './roots.mjs';
 import {openStore} from './store.mjs';
 import {licenseIssue,restrictiveLicense} from './sources.mjs';
-import {tieredConfigurationIssues,tieredInit,libraryReceiptIds,tieredReviewGate,blocksRelease,tieredGates,tieredUnbuilt} from './tiered-gates.mjs';
+import {tieredConfigurationIssues,tieredInit,libraryReceiptIds,tieredReviewGate,tieredAppearanceGate,blocksRelease,tieredGates,tieredUnbuilt} from './tiered-gates.mjs';
 const kinds=new Set(['motherboard','memory','gpu','fan','cooler','psu','case','cable']);
 function configurationIssues(state) {
  const issues=[];
@@ -103,7 +103,8 @@ export async function audit(root,state,roots=resolveRoots()){
  for(const f of facts){if(!f.id||!f.subject||!f.predicate||!('value' in f)||!f.sourceIds?.length||f.sourceIds.some(id=>!a.sources.some(s=>s.id===id)))knowledgeIssues.push('Unsourced/malformed fact: '+(f.id??'?'));if(f.predicate==='fits'&&f.status==='verified'&&!f.assessmentId)knowledgeIssues.push('Positive fit fact lacks pair assessment: '+f.id);}
  if(knowledge?.value.assetId!==a.assetId)knowledgeIssues.push('Knowledge base belongs to a different asset');
  add('knowledge',knowledgeIssues.length?'fail':'pass',knowledgeIssues,'Extract source-backed facts such as DDR generation, lane sharing and limits; preserve conditions and unknowns; do not turn labels into fit guarantees');
- gates.push(...(await fidelityGates(root,a,model?.value,review?.value,gltf,receiptIds,glbHash,state.part.kind)).filter(g=>!tiered||g.id==='appearance'));
+ const fidelity=await fidelityGates(root,a,model?.value,review?.value,gltf,receiptIds,glbHash,state.part.kind);
+ gates.push(...(tiered?fidelity.filter(g=>g.id==='appearance').map(g=>tieredAppearanceGate(g,q)):fidelity));
  const memory=await openFindings(root,state,roots);gates.push(findingsGate(memory,tiered?blocksRelease:null));
  const tiering=tiered?await tieredGates({root,state,roots,asset:a,review:q,gltf,glbHash,assetSha:asset.sha,inventorySha:inventory?.sha,knowledgeSha:knowledge?.sha,gates,open:memory.open}):null;if(tiering)gates.push(...tiering.gates);
  // A stale tiered review needs a re-review, not another model, so it does not exhaust the revision loop.

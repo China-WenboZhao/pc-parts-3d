@@ -91,11 +91,10 @@ test('Absolute paths with /. or .. that resolve to protected library files are b
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:dotdot,content:'{}'}}).block,true);
  assert.equal(bash('echo {} > library/sources/index.json.bak'),false);
 });
-test('Writing a library component review.json is blocked; a job review.json stays editable',()=>{
+test('Writing a library component review.json is blocked',()=>{
  const result=inRepo('Write',{file_path:path.join(draft,'review.json'),content:'{}'});
  assert.equal(result,true);
  assert.match(decide({tool_name:'Edit',cwd:repo,tool_input:{file_path:'library/components/synthetic-header/1.1.0/review.json',old_string:'a',new_string:'b'}}).reason,/review\.json in the library is written only by component_review/);
- assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/jobs/motherboard/a/review.json',old_string:'a',new_string:'b'}}).block,false);
 });
 test('Writing the library sources index is blocked',()=>{
  assert.match(decide({tool_name:'Write',tool_input:{file_path:'/repo/library/sources/index.json',content:'{}'}}).reason,/index\.json in the library is written only by library_source_import/);
@@ -106,5 +105,26 @@ test('Shell writes to a component review or the sources index are blocked, reads
  assert.equal(bash('rm library/sources/index.json'),true);
  assert.equal(bash('cat library/components/synthetic-header/1.1.0/review.json'),false);
  assert.equal(bash('jq .sources library/sources/index.json 2>&1'),false);
+});
+// SYNTHETIC jobs: one tiered, whose verdict files only part_review and part_render write, and one legacy job.
+const tieredJob=path.join(repo,'jobs','motherboard','synthetic-tiered');
+const legacyJob=path.join(repo,'jobs','fan','synthetic-legacy');
+mkdirSync(path.join(tieredJob,'review'),{recursive:true});
+mkdirSync(legacyJob,{recursive:true});
+writeFileSync(path.join(tieredJob,'workflow.json'),JSON.stringify({schemaVersion:'1.0',target:'tiered'}));
+writeFileSync(path.join(legacyJob,'workflow.json'),JSON.stringify({schemaVersion:'1.0',target:'dimensioned'}));
+test('A tiered job\'s review.json and review/renders.json are blocked; a non-tiered job\'s review.json stays editable',()=>{
+ for(const file of ['review.json','review/renders.json']){
+  const target=path.join(tieredJob,file);
+  assert.equal(decide({tool_name:'Edit',tool_input:{file_path:target,old_string:'a',new_string:'b'}}).block,true,'Edit '+file);
+  assert.equal(decide({tool_name:'Write',tool_input:{file_path:target,content:'{}'}}).block,true,'Write '+file);
+  assert.equal(inRepo('Write',{file_path:'jobs/motherboard/synthetic-tiered/'+file,content:'{}'}),true,'cwd-relative Write '+file);
+  assert.equal(bashInRepo('node -e "require(\'fs\').writeFileSync(\'jobs/motherboard/synthetic-tiered/'+file+'\',\'{}\')"'),true,'node -e '+file);
+ }
+ assert.match(decide({tool_name:'Edit',tool_input:{file_path:path.join(tieredJob,'review.json'),old_string:'a',new_string:'b'}}).reason,/part_review/);
+ assert.match(decide({tool_name:'Write',tool_input:{file_path:path.join(tieredJob,'review','renders.json'),content:'{}'}}).reason,/part_render/);
+ assert.equal(bashInRepo('cat jobs/motherboard/synthetic-tiered/review.json jobs/motherboard/synthetic-tiered/review/renders.json'),false);
+ assert.equal(decide({tool_name:'Edit',tool_input:{file_path:path.join(legacyJob,'review.json'),old_string:'a',new_string:'b'}}).block,false);
+ assert.equal(bashInRepo('echo {} > jobs/fan/synthetic-legacy/review.json'),false);
 });
 console.log(passed+' evidence-protection hook tests passed');

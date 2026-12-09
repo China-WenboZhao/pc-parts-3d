@@ -22,4 +22,4 @@ After tool, library or generator changes, run:
     node skills/pc-part-reconstruction/scripts/check-build.mjs
     node skills/pc-part-reconstruction/scripts/check-viewer.mjs
 
-In Claude Code, the project hook in .claude/settings.json blocks direct writes to release.json, evidence ledgers, registry review files, library component review.json files, library/sources/index.json, the workflow.json ledger anchor and files inside released component versions. Use the tools; raise the revision budget only with budget_extend.
+In Claude Code, the project hook in .claude/settings.json blocks direct writes to release.json, evidence ledgers, registry review files, library component review.json files, library/sources/index.json, a tiered job's review.json (part_review) and review/renders.json (part_render), the workflow.json ledger anchor and files inside released component versions. Use the tools; raise the revision budget only with budget_extend.
