@@ -12,7 +12,7 @@ import {repoRoot, resolveRoots} from './roots.mjs';
 import {parseRef, canonicalJson, componentDigest, componentSources, validateParams, paramCombos, validateComponent, scanMatingSource, validateExpected, loadComponent, resolveComponent, goldenTest, MAX_PARAM_COMBOS, releaseRecordIssues} from './library.mjs';
 import {FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, createLibrary, writeComponent} from './test-library-fixture.mjs';
 import {THREE} from '../../../library/kernel/geometry.mjs';
-import {renderGolden, effectiveVerdict, releaseComponent, deprecateComponent, libraryImpact} from './library.mjs';
+import {renderGolden, effectiveVerdict, releaseComponent, deprecateComponent, libraryImpact, recordComponentVerdict, JUDGMENTS} from './library.mjs';
 import {approveComponent, releaseFixtures, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
 import {imageInfo} from './image-info.mjs';
 
@@ -535,4 +535,48 @@ await test('A segmented slot passes the golden test; only contacts.modeled false
   assert.match((await golden(libraryRoot, 'edge-slot@1.0.0')).issues.join('; '), /"population":"unknown"\}: a connector without modelled contacts must declare no layout/);
 });
 
+await test('Golden combos and golden renders record the keying each combination states', async () => {
+  const roots = await createLibrary();
+  for (const [ref, definition] of Object.entries(SEGMENTED_COMPONENTS)) await writeComponent(roots.libraryRoot, ref, structuredClone(definition));
+  const keyings = async ref => (await golden(roots.libraryRoot, ref)).combos.map(c => c.keying);
+  assert.deepEqual(await keyings('edge-slot@1.0.0'), ['synthetic-key-gap', 'synthetic-key-gap']);
+  assert.deepEqual(await keyings('fan-header@1.0.0'), ['synthetic-ramp']);
+  assert.deepEqual(await keyings('pin-header@1.0.0'), ['none', 'none']);
+  assert.deepEqual(await keyings('mount-hole@1.0.0'), [null]);
+  const {renders} = await renderGolden(roots, 'edge-slot@1.0.0');
+  assert.deepEqual(renders.map(r => r.keying), Array(6).fill('synthetic-key-gap'));
+});
+
+await test('component_review appends stamped agent verdicts on current renders, and the release accepts them', async () => {
+  const roots = await createLibrary();
+  const ref = 'fan-header@1.0.0', reviewer = {reviewer: 'synthetic-reviewer', session: 'synthetic-session-2'};
+  const review = (judgment, status, extra = {}) => recordComponentVerdict(roots, {component: ref, judgment, status, reason: 'SYNTHETIC ' + judgment + ' compared with the drawing', ...reviewer, ...extra});
+  await assert.rejects(review('cavity', 'pass'), /Golden renders are not current \(golden\/renders\.json is missing; run component_render\); run component_render first/);
+  await renderGolden(roots, ref);
+  const first = await review('polarization', 'fail');
+  assert.deepEqual(first.verdict.reviewer, {type: 'agent', id: 'synthetic-reviewer', session: 'synthetic-session-2'});
+  assert.deepEqual(first.verdict.renderFiles, ['golden/combo-0-geometry_only.png', 'golden/combo-0-mating_face.png', 'golden/combo-0-oblique.png']);
+  assert.equal(first.replacedStaleReview, false);
+  for (const judgment of JUDGMENTS) await review(judgment, ['cavity', 'retention'].includes(judgment) ? 'not_applicable' : 'pass', {sourceIds: ['lib:synthetic-header-drawing']});
+  const saved = await readJson(path.join(componentDir(roots.libraryRoot, ref), 'review.json'));
+  assert.equal(saved.judgments.polarization.length, 2);
+  assert.equal(effectiveVerdict(saved.judgments.polarization).status, 'pass');
+  await assert.rejects(review('cavity', 'pass', {renderFiles: ['golden/nope.png']}), /Cite current golden renders; not current: golden\/nope\.png/);
+  await assert.rejects(review('cavity', 'pass', {sourceIds: ['lib:synthetic-missing']}), /Library source lib:synthetic-missing is not in library\/sources\/index\.json/);
+  await assert.rejects(review('wiring', 'pass'), /judgment must be one of housingProfile/);
+  const released = await releaseComponent(roots, ref);
+  assert.equal(released.released, true, (released.issues ?? []).join('; '));
+  await assert.rejects(review('cavity', 'pass'), /fan-header@1\.0\.0 is released; released versions never change/);
+  // A review made before component.json changed is replaced, not extended.
+  const other = 'pin-header@1.0.0';
+  await renderGolden(roots, other);
+  await recordComponentVerdict(roots, {component: other, judgment: 'cavity', status: 'not_applicable', reason: 'SYNTHETIC open header', ...reviewer});
+  const file = path.join(componentDir(roots.libraryRoot, other), 'component.json');
+  await writeFile(file, JSON.stringify({...await readJson(file), supplierParts: [{part: 'SYNTHETIC-2X5', source: 'lib:synthetic-header-drawing'}]}, null, 2) + '\n');
+  await renderGolden(roots, other);
+  const replaced = await recordComponentVerdict(roots, {component: other, judgment: 'retention', status: 'not_applicable', reason: 'SYNTHETIC no latch', ...reviewer});
+  assert.equal(replaced.replacedStaleReview, true);
+  assert.deepEqual(Object.keys((await readJson(path.join(componentDir(roots.libraryRoot, other), 'review.json'))).judgments), ['retention']);
+  assert.deepEqual(replaced.pending, ['housingProfile', 'cavity', 'contactShape', 'contactLayout', 'polarization', 'matingFace']);
+});
 console.log(passed + ' store and library tests passed; all components and sources are synthetic.');

@@ -7,7 +7,7 @@ import {confined,json,save,isMain} from './job-files.mjs';
 import {findings,recordObservation,resolveObservation,recordVerification,snapshot,extendBudget} from './evidence-ledger.mjs';
 import {assessMating,validateAsset} from './asset-contract.mjs';
 import {parseGlb,contactEvidence} from './model-evidence.mjs';
-import {renderGolden,releaseComponent,deprecateComponent,libraryImpact} from './library.mjs';
+import {renderGolden,releaseComponent,deprecateComponent,libraryImpact,recordComponentVerdict,JUDGMENTS} from './library.mjs';
 import {resolveRoots} from './roots.mjs';
 import {partBuild,partRender} from './build-job.mjs';
 import {importJobSource,importLibrarySource} from './sources.mjs';
@@ -37,6 +37,7 @@ const definitions=[
  ['release_verify','Re-hash current inputs against release.json and report whether the release still describes these files',{job},['job']],
  ['handoff_export','Return a portable evidence index and investigation state; hashes are not proof of truth',{job},['job']],
  ['component_render','Render golden mating_face, oblique and geometry_only PNGs for every golden parameter combination of an unreleased library component version',{component},['component']],
+ ['component_review','Record one stamped agent verdict for one judgment of an unreleased library component version, citing its current golden renders; called by a separate reviewer agent, never the component author',{component,judgment:str(JUDGMENTS.join('|')),status:str('pass|fail|not_applicable'),reason:str('What the reviewer compared and what it saw'),reviewer:str('Reviewer agent ID'),session:str('Review session ID'),renderFiles:strings('Golden render files the verdict was made from; default every current golden render'),sourceIds:strings('lib: source IDs the renders were compared with')},['component','judgment','status','reason','reviewer','session']],
  ['component_release','Run the component gates (schema, golden, renders, judgments, sources); only when all pass, write the version release record and mark it released',{component},['component']],
  ['component_deprecate','Mark a released component version deprecated; every job pinning it then fails its library gate',{component,reason:str('Why this version must no longer be used')},['component','reason']],
  ['library_impact','List jobs whose build-manifest.json pins this component version, and jobs pinning other versions of it',{component},['component']],
@@ -86,6 +87,7 @@ async function verified(root,state,roots){const before=await snapshot(root,state
 // Library tools act on a component version, not on a job directory.
 const libraryTools = {
   component_render: (input, roots) => renderGolden(roots, input.component),
+  component_review: (input, roots) => recordComponentVerdict(roots, input),
   component_release: (input, roots) => releaseComponent(roots, input.component),
   component_deprecate: (input, roots) => deprecateComponent(roots, input.component, input.reason),
   library_impact: (input, roots) => libraryImpact(roots, input.component),

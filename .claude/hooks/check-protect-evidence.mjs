@@ -80,4 +80,20 @@ test('A released version is recognised from the hook process with the event cwd'
  const event=JSON.stringify({tool_name:'Edit',cwd:repo,tool_input:{file_path:'library/components/synthetic-header/1.0.0/mating.mjs'}});
  assert.equal(exitCode(event),2);
 });
+test('Writing a library component review.json is blocked; a job review.json stays editable',()=>{
+ const result=inRepo('Write',{file_path:path.join(draft,'review.json'),content:'{}'});
+ assert.equal(result,true);
+ assert.match(decide({tool_name:'Edit',cwd:repo,tool_input:{file_path:'library/components/synthetic-header/1.1.0/review.json',old_string:'a',new_string:'b'}}).reason,/review\.json in the library is written only by component_review/);
+ assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/jobs/motherboard/a/review.json',old_string:'a',new_string:'b'}}).block,false);
+});
+test('Writing the library sources index is blocked',()=>{
+ assert.match(decide({tool_name:'Write',tool_input:{file_path:'/repo/library/sources/index.json',content:'{}'}}).reason,/index\.json in the library is written only by library_source_import/);
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:'/repo/library/sources/notes.md',content:'x'}}).block,false);
+});
+test('Shell writes to a component review or the sources index are blocked, reads are allowed',()=>{
+ assert.equal(bash('echo {} > library/components/synthetic-header/1.1.0/review.json'),true);
+ assert.equal(bash('rm library/sources/index.json'),true);
+ assert.equal(bash('cat library/components/synthetic-header/1.1.0/review.json'),false);
+ assert.equal(bash('jq .sources library/sources/index.json 2>&1'),false);
+});
 console.log(passed+' evidence-protection hook tests passed');

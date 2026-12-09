@@ -34,7 +34,7 @@ async function writeGlb(file,g){let j=Buffer.from(JSON.stringify(g));j=Buffer.co
 const defect=job=>({job,interfaceId:'fan',feature:'pinCount',verdict:'defect',note:'Synthetic mismatch between documented and rendered pins',sourceIds:['cad'],artifactFiles:['render.png']});
 const resolve=(job,id)=>({job,findingId:id,note:'Synthetic correction checked in the section artifact',sourceIds:['cad'],artifactFiles:['section.csv']});
 let passed=0;async function test(name,fn){const f=await fixture();await fn(f);passed++;console.log('PASS '+name);}
-await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,23);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
+await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,24);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
 await test('A silent revision-budget increase fails integrity',async({job})=>{
  await executeTool('part_verify',{job});
  const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
@@ -174,7 +174,7 @@ await test('CLIs still run through a symlinked directory',async()=>{
  const linked=path.join(await mkdtemp(path.join(tmpdir(),'pc-cli-link-')),'scripts');
  await symlink(path.dirname(cli),linked,'dir');
  const run=(file,...args)=>{try{return {status:0,out:execFileSync(process.execPath,[path.join(linked,file),...args],{encoding:'utf8',stdio:'pipe'})};}catch(e){return {status:e.status,out:e.stdout+e.stderr};}};
- assert.equal(JSON.parse(run('agent-tools.mjs','list').out).tools.length,23);
+ assert.equal(JSON.parse(run('agent-tools.mjs','list').out).tools.length,24);
  assert.match(run('workflow.mjs').out,/Commands:/);
  const contract=run('asset-contract.mjs');
  assert.equal(contract.status,2);
@@ -402,4 +402,17 @@ await test('A release with only redistributable sources records license redistri
   assert.equal(released.license, 'redistributable');
 });
 
+await test('component_review records agent verdicts through the tool, and component_release accepts them', async () => {
+  const roots = await createLibrary();
+  const component = 'mount-hole@1.0.0';
+  await executeTool('component_render', {component}, {roots});
+  for (const judgment of ['housingProfile', 'cavity', 'contactShape', 'contactLayout', 'polarization', 'retention', 'matingFace']) {
+    const status = ['housingProfile', 'matingFace'].includes(judgment) ? 'pass' : 'not_applicable';
+    await executeTool('component_review', {component, judgment, status, reason: 'SYNTHETIC verdict for ' + judgment, reviewer: 'synthetic-reviewer', session: 'synthetic-session-3', sourceIds: ['lib:synthetic-header-drawing']}, {roots});
+  }
+  const released = await executeTool('component_release', {component}, {roots});
+  assert.equal(released.released, true, (released.issues ?? []).join('; '));
+  await assert.rejects(executeTool('component_review', {component, judgment: 'matingFace', status: 'pass', reason: 'x', reviewer: 'r', session: 's'}, {roots}), /mount-hole@1\.0\.0 is released; released versions never change/);
+  await assert.rejects(executeTool('component_review', {component, judgment: 'matingFace', status: 'pass', reason: 'x', reviewer: 'r'}, {roots}), /Missing required argument: session/);
+});
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

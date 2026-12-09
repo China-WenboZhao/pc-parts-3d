@@ -692,4 +692,20 @@ await test('Store receipts appear in asset.json by content address, and every jo
   assert.deepEqual([byId.manual.file, byId.manual.license], ['references/synthetic-manual.pdf', 'restricted']);
 });
 
+await test('An unmodelled connector is not credited with measured contacts and stays at T0', async () => {
+  const roots = resolveRoots(await createLibrary());
+  await writeComponent(roots.libraryRoot, 'edge-slot@1.0.0', structuredClone(SEGMENTED_COMPONENTS['edge-slot@1.0.0']));
+  await releaseFixtures(roots);
+  await releaseFixtures(roots, ['edge-slot@1.0.0']);
+  const part = syntheticPart();
+  part.instances.push({id: 'SLOT2', component: 'edge-slot@1.0.0', params: {population: 'unknown'}, placement: {positionMm: [50, 0, 60], rotationDeg: 0, side: 'top'}, evidence: structuredClone(part.instances[0].evidence)});
+  const job = await reviewedJob(roots, {part});
+  const report = await verify(job, roots);
+  assert.equal(gateOf(report, 'measured').status, 'pass');
+  assert.equal(report.tiers.tiers.interfaces.SLOT2, 'T0');
+  const missing = report.tiers.details.SLOT2.missing;
+  assert.ok(missing.T1.includes('review.pinCount not passed'), missing.T1.join('; '));
+  assert.ok(missing.T1.includes('contract.positions not verified with sources'), missing.T1.join('; '));
+  assert.ok(missing.T2.includes('measured.contacts not passed'), missing.T2.join('; '));
+});
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

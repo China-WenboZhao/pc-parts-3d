@@ -10,7 +10,13 @@ const protectedPaths=[
  /(^|[\/\\])evidence-ledger\.(jsonl|lock)$/i,
  /(^|[\/\\])registry[\/\\](calibration\.jsonl|review-policy\.json)$/i
 ];
-const protectedNames=/release\.json|evidence-ledger\.(jsonl|lock)|calibration\.jsonl|review-policy\.json/i;
+// Library files that one PC-part tool writes: component verdicts (component_review) and the sources index
+// (library_source_import). A job's own review.json is not one of them.
+const toolWrittenLibraryFiles=[
+ [/(^|[\/\\])library[\/\\]components[\/\\][^\/\\]+[\/\\][^\/\\]+[\/\\]review\.json$/i,'component_review'],
+ [/(^|[\/\\])library[\/\\]sources[\/\\]index\.json$/i,'library_source_import']
+];
+const protectedNames=/release\.json|evidence-ledger\.(jsonl|lock)|calibration\.jsonl|review-policy\.json|library[\/\\]components[\/\\][^\s'"<>|;&()]+[\/\\]review\.json|library[\/\\]sources[\/\\]index\.json/i;
 const workflowFile=/(^|[\/\\])workflow\.json$/i;
 // Shell text that contains '>' without writing a file: fd duplication (2>&1), redirects to /dev/null, and => / >= operators.
 const harmlessRedirects=/\d*>&\d+|\d*>>?\s*\/dev\/null|=>|>=/g;
@@ -72,9 +78,11 @@ export function decide(event){
   const file=String(input.file_path??input.notebook_path??'');
   if(protectedPaths.some(p=>p.test(file)))return {block:true,reason:path.basename(file)+' is written only by the PC-part tools (part_release, observation_record, observation_resolve, part_verify, budget_extend). Use the tool, or ask the user to change it by hand.'};
   const releasedFile=releasedVersions(file,cwd);if(releasedFile.length)return {block:true,reason:releasedReason(releasedFile)};
+  const libraryFile=toolWrittenLibraryFiles.find(([pattern])=>pattern.test(file));
+  if(libraryFile)return {block:true,reason:path.basename(file)+' in the library is written only by '+libraryFile[1]+'. Use the tool, or ask the user to change it by hand.'};
   if(workflowFile.test(file))return workflowDecision(tool,input);
  }
- if(tool==='Bash'&&shellWritesEvidence(String(input.command??'')))return {block:true,reason:'This command appears to modify a tool-owned evidence file (release.json, evidence-ledger.jsonl, registry calibration or review policy). Use the PC-part tools instead, or ask the user to run it.'};
+ if(tool==='Bash'&&shellWritesEvidence(String(input.command??'')))return {block:true,reason:'This command appears to modify a tool-owned evidence file (release.json, evidence-ledger.jsonl, registry calibration or review policy, a library component review.json or library/sources/index.json). Use the PC-part tools instead, or ask the user to run it.'};
  if(tool==='Bash'){const refs=shellWritesReleased(String(input.command??''),cwd);if(refs.length)return {block:true,reason:releasedReason(refs)};}
  return {block:false};
 }

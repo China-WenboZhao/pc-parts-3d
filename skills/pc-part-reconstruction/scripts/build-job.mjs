@@ -114,7 +114,8 @@ function measureInstances({resolved, glb, asset}) {
     const centres = contactCentres(geometry, instance.id).map(c => ({...c, center: c.center && c.center.map(v => v * 1000)}));
     const contacts = measureContactGrid({centres, expected, toleranceMm: contactTolerance(component.component), expectedToFrame: placementMatrix(instance.placement)});
     issues.push(...contacts.issues.map(issue => instance.id + ' contacts: ' + issue));
-    result.contacts = contacts.status;
+    // A connector with no modelled contacts has nothing to measure: its contacts are unknown, never passed.
+    result.contacts = component.component.matingRole !== 'mount' && expected.populated === 0 ? 'unknown' : contacts.status;
     const expectedFrame = interfaceFrameMatrix(instance.placement, built.frame);
     const frameIssues = [];
     const node = geometry.byName.get('interface:' + instance.id);

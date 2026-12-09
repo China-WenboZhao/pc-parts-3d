@@ -35,4 +35,13 @@ test('Electrical support needs an explicit per-pin mating map',()=>{const [a,b]=
 test('A power-to-ground mapping is rejected',()=>{const [a,b]=pair();const map=a.interfaces[0].checks.find(c=>c.domain==='electrical').pinMap;map[0].toPosition=2;map[1].toPosition=1;assert.equal(assess(a,b).domains.electrical.status,'incompatible');});
 test('Missing verified voltage blocks electrical approval',()=>{const [a,b]=pair();b.interfaces[0].electrical.voltageV={value:null,status:'unknown',sourceIds:[]};assert.equal(assess(a,b).status,'unknown');});
 test('Missing load rating blocks power approval',()=>{const [a,b]=pair();delete b.interfaces[0].electrical.demandCurrentA;assert.equal(assess(a,b).status,'unknown');});
+test('Verified segmented layouts must number their segments continuously and hold every position',()=>{
+ const [a]=pair(),c=a.interfaces[0].contacts;
+ c.layout={rows:null,columns:null,numbering:'segmented',segments:[{firstPosition:1,rows:1,columns:3,numbering:'row_major'},{firstPosition:4,rows:1,columns:1,numbering:'row_major'}],missingPositions:[],status:'verified',sourceIds:['test']};
+ assert.deepEqual(validateAsset(a).errors,[]);
+ c.layout.segments[1].firstPosition=5;
+ assert.match(validateAsset(a).errors.join('; '),/endpoint: layout segments must be numbered continuously from 1/);
+ c.layout.segments[1]={firstPosition:4,rows:1,columns:2,numbering:'row_major'};
+ assert.match(validateAsset(a).errors.join('; '),/endpoint: layout segments disagree with positions/);
+});
 console.log(passed+' connector and evidence guardrail tests passed');

@@ -33,7 +33,9 @@ export function validateAsset(a){
   if(i.matingRole==='mount'&&(c.positions?.value!==0||c.populated?.value!==0))fail(i.id+': contactless mount must declare zero positions and contacts');
   if(Number.isInteger(c.positions?.value)&&Number.isInteger(c.populated?.value)&&c.populated.value>c.positions.value)fail(i.id+': populated contacts exceed positions');
   if(!states.has(c.layout?.status))fail(i.id+': contact layout evidence required');
-  if(c.layout?.status==='verified'){refs(c.layout.sourceIds,i.id+' layout');if(c.layout.rows!==null&&c.layout.columns!==null&&c.layout.rows*c.layout.columns!==c.positions.value)fail(i.id+': grid dimensions disagree with positions');}
+  if(c.layout?.status==='verified'){refs(c.layout.sourceIds,i.id+' layout');if(c.layout.rows!==null&&c.layout.columns!==null&&c.layout.rows*c.layout.columns!==c.positions.value)fail(i.id+': grid dimensions disagree with positions');
+  // A segmented layout numbers its segments continuously from 1, and together they hold every position.
+  if(Array.isArray(c.layout.segments)){let next=1;for(const s of c.layout.segments){if(s?.firstPosition!==next||!Number.isInteger(s?.rows)||!Number.isInteger(s?.columns)||s.rows<1||s.columns<1){fail(i.id+': layout segments must be numbered continuously from 1');break;}next+=s.rows*s.columns;}if(next-1!==c.positions.value)fail(i.id+': layout segments disagree with positions');}}
   const missing=c.layout?.missingPositions??[];
   if(!Array.isArray(missing)||new Set(missing).size!==missing.length||missing.some(p=>!Number.isInteger(p)||p<1||p>c.positions?.value))fail(i.id+': invalid/duplicate missing contact position');
   if(Array.isArray(missing)&&c.layout?.status==='verified'&&Number.isInteger(c.positions?.value)&&Number.isInteger(c.populated?.value)&&c.populated.value!==c.positions.value-missing.length)fail(i.id+': populated count disagrees with missing positions');

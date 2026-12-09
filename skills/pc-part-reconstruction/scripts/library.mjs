@@ -316,6 +316,10 @@ function builtIssues(built, label) {
 
 export const contactTolerance = component => component.dimensions?.pitch?.toleranceMm ?? DEFAULT_TOLERANCE_MM;
 
+// The keying the contract states for one parameter combination; generators/shared/contract.mjs writes the same.
+// Golden combos and renders record it, so the polarization reviewer sees what each combination will claim.
+export const statedKeying = (component, expected) => (component.matingRole === 'mount' ? null : (expected.keying !== undefined ? expected.keying : component.keying) ?? 'none');
+
 // Gate 2: for every param combination, build, export, read the GLB back and measure it against expected(),
 // then build again and require identical bytes.
 export async function goldenTest(loaded) {
@@ -371,7 +375,7 @@ export async function goldenTest(loaded) {
     }
     if (!again.equals(bytes)) issues.push(label + ': building twice gave different GLB bytes; build() is not pure');
     if (canonicalJson(mating.expected(structuredClone(params))) !== canonicalJson(expected)) issues.push(label + ': expected() is not pure');
-    combos.push({params, glbSha256: hash(bytes)});
+    combos.push({params, keying: statedKeying(component, expected), glbSha256: hash(bytes)});
   }
   return {status: issues.length ? 'fail' : 'pass', issues, combos};
 }
@@ -402,12 +406,13 @@ export async function renderGolden({libraryRoot}, ref) {
   await mkdir(path.join(loaded.dir, 'golden'), {recursive: true});
   for (const [index, params] of paramCombos(loaded.component).entries()) {
     const built = loaded.mating.build(structuredClone(params));
+    const keying = statedKeying(loaded.component, loaded.mating.expected(structuredClone(params)));
     const geometry = readGeometry(await exportGlb(built.object3d));
     const triangles = geometry.nodes.flatMap(n => geometry.triangles(n)).map(t => ({...t, vertices: t.vertices.map(v => v.map(x => x * 1000))}));
     for (const view of interfaceViews({triangles, normal: rotateVector(built.frame.quaternion, [0, 0, 1]), viewport: GOLDEN_VIEWPORT})) {
       const file = 'golden/combo-' + index + '-' + view.mode + '.png';
       await writeFile(path.join(loaded.dir, file), view.png);
-      renders.push({params, mode: view.mode, file, sha256: hash(view.png), viewport: view.viewport, camera: view.camera, interfacePixels: view.interfacePixels});
+      renders.push({params, keying, mode: view.mode, file, sha256: hash(view.png), viewport: view.viewport, camera: view.camera, interfacePixels: view.interfacePixels});
     }
   }
   const record = {componentSha256: loaded.componentSha256, matingSha256: loaded.matingSha256, renders};
@@ -497,6 +502,41 @@ export async function judgmentIssues(loaded, goldenFiles) {
     if (!Array.isArray(verdict.renderFiles) || !verdict.renderFiles.length || verdict.renderFiles.some(f => !goldenFiles.has(f))) issues.push(name + ': cite the golden renders the verdict was made from');
   }
   return issues;
+}
+
+// component_review: append one stamped agent verdict for one judgment to an unreleased version's review.json.
+// The verdict cites current golden renders (all of them by default) and, optionally, the lib: sources the
+// reviewer compared them with. A review made for other content is replaced: none of its verdicts describe the
+// current component.json and mating.mjs. A separate reviewer agent records verdicts, never the component author.
+export async function recordComponentVerdict({libraryRoot, storeRoot}, input) {
+  const loaded = await editableComponent(libraryRoot, input.component);
+  if (!JUDGMENTS.includes(input.judgment)) throw Error('judgment must be one of ' + JUDGMENTS.join(', '));
+  if (!['pass', 'fail', 'not_applicable'].includes(input.status)) throw Error('status must be pass, fail or not_applicable');
+  const renders = await goldenRenderIssues(loaded);
+  if (renders.issues.length) throw Error('Golden renders are not current (' + renders.issues.join('; ') + '); run component_render first');
+  const renderFiles = input.renderFiles ?? [...renders.files].sort();
+  const unknown = renderFiles.filter(f => !renders.files.has(f));
+  if (!renderFiles.length || unknown.length) throw Error('Cite current golden renders; not current: ' + (unknown.join(', ') || 'none given'));
+  const sourceIds = input.sourceIds ?? [];
+  const sources = await librarySources({libraryRoot, storeRoot}, sourceIds);
+  if (sources.issues.length) throw Error(sources.issues.join('; '));
+  const verdict = {
+    status: input.status, reason: input.reason, reviewer: {type: 'agent', id: input.reviewer, session: input.session},
+    renderFiles, ...(sourceIds.length ? {sourceIds} : {}), recordedAt: new Date().toISOString()
+  };
+  const file = path.join(loaded.dir, 'review.json');
+  let review = null;
+  try {
+    review = await json(file);
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw Error('review.json is unreadable: ' + e.message);
+  }
+  const current = review?.componentSha256 === loaded.componentSha256 && review?.matingSha256 === loaded.matingSha256 && review?.judgments && typeof review.judgments === 'object';
+  const next = current ? review : {componentSha256: loaded.componentSha256, matingSha256: loaded.matingSha256, judgments: {}};
+  const previous = next.judgments[input.judgment];
+  next.judgments[input.judgment] = [...(Array.isArray(previous) ? previous : previous ? [previous] : []), verdict];
+  await save(file, next);
+  return {component: input.component, judgment: input.judgment, verdict, replacedStaleReview: review !== null && !current, pending: JUDGMENTS.filter(name => !next.judgments[name])};
 }
 
 // Gate 5 and the references gate: lib:<id> resolves through library/sources/index.json to store bytes with that hash.
