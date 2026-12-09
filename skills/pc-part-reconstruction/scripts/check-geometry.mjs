@@ -6,6 +6,7 @@ import path from 'node:path';
 import {repoRoot} from './roots.mjs';
 import {parseGlb, contactEvidence} from './model-evidence.mjs';
 import {THREE, material, box, cylinder, merge, mesh, group} from '../../../library/kernel/geometry.mjs';
+import {rectangle, circle, roundedRect, extrude, roundedRing, block, squarePost, rod, hexMaterial, bake, bakeScale} from '../../../library/kernel/profile.mjs';
 import {exportGlb} from '../../../generators/shared/glb-export.mjs';
 import {IDENTITY, quatFromAxisAngle, quatMultiply, rotateVector, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance} from './transform.mjs';
 import {readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb-reader.mjs';
@@ -259,6 +260,101 @@ await test('Interface views handle dense geometry without argument-spread limits
   }));
   const views = interfaceViews({triangles, normal: [0, 1, 0], viewport: [32, 32]});
   assert.equal(Object.keys(views).length, 3);
+});
+
+// Axis-aligned bounds of a geometry's vertices, read from its position attribute.
+const boundsOf = geometry => {
+  const position = geometry.attributes.position, points = [];
+  for (let i = 0; i < position.count; i++) points.push([position.getX(i), position.getY(i), position.getZ(i)]);
+  return bounds(points);
+};
+const vertexCount = geometry => (geometry.index ? geometry.index.count : geometry.attributes.position.count);
+
+await test('Profile outlines lie in the XZ plane and extrude up +Y in either winding, with holes, cap and side groups and outline UVs', async () => {
+  near(rectangle(1, 2, 4, 6).flat(), [-1, -1, 3, -1, 3, 5, -1, 5]);
+  const round32 = circle(0, 0, 2);
+  assert.equal(round32.length, 32);
+  near(round32[0], [2, 0]);
+  near(round32[8], [0, 2]);
+  const rounded = roundedRect(5, 5, 10, 6, 1);
+  assert.equal(rounded.length, 32);
+  near(boundsOf(extrude(rounded, [], 0, 1)).min, [0, 0, 2]);
+  near(boundsOf(extrude(rounded, [], 0, 1)).max, [10, 1, 8]);
+  // An asymmetric outline keeps the sign of z, and either winding gives the same solid with outward caps.
+  const triangle = [[0, 0], [3, 0], [0, 4]];
+  for (const outline of [triangle, [...triangle].reverse()]) {
+    const solid = extrude(outline, [], 1, 2);
+    near(boundsOf(solid).min, [0, 1, 0]);
+    near(boundsOf(solid).max, [3, 3, 4]);
+    assert.deepEqual(solid.groups.map(g => g.materialIndex), [0, 1]);
+    const {position, normal} = solid.attributes;
+    for (let i = 0; i < solid.groups[0].count; i++) near([normal.getX(i), normal.getY(i), normal.getZ(i)], [0, position.getY(i) > 2 ? 1 : -1, 0]);
+  }
+  // A hole leaves no cap triangle inside it.
+  const plate = extrude(rectangle(0, 0, 10, 10), [circle(0, 0, 2, 16)], 0, 1), position = plate.attributes.position;
+  for (let i = 0; i < plate.groups[0].count; i += 3) {
+    const x = (position.getX(i) + position.getX(i + 1) + position.getX(i + 2)) / 3, z = (position.getZ(i) + position.getZ(i + 1) + position.getZ(i + 2)) / 3;
+    assert.ok(Math.hypot(x, z) > 1.9, 'cap triangle inside the hole at ' + [x, z]);
+  }
+  const wall = roundedRing(0, 0, 10, 8, 2, 1, 0, 3);
+  near(boundsOf(wall).min, [-5, 0, -4]);
+  near(boundsOf(wall).max, [5, 3, 4]);
+  // uv(x, z) receives each vertex's outline point.
+  const mapped = extrude(triangle, [], 0, 1, (x, z) => [x / 10, z / 10]);
+  for (let i = 0; i < mapped.attributes.position.count; i++) near([mapped.attributes.uv.getX(i), mapped.attributes.uv.getY(i)], [mapped.attributes.position.getX(i) / 10, mapped.attributes.position.getZ(i) / 10]);
+});
+
+await test('Square posts, turned blocks and rods keep the bounds centres that contact measurement reads', async () => {
+  const post = squarePost(2, -1, 3.9, 10, 1.5);
+  assert.equal(post.index, null);
+  assert.equal(post.attributes.position.count, 60);
+  near(boundsOf(post).min, [1.25, 3.9, -1.75]);
+  near(boundsOf(post).max, [2.75, 10, -0.25]);
+  near(boundsOf(post).center, [2, 6.95, -1]);
+  for (let i = 0; i < 60; i++) if (Math.abs(post.attributes.position.getY(i) - 10) < 1e-9) assert.ok(Math.abs(post.attributes.position.getX(i) - 2) <= 0.75 * 0.49 + 1e-6);
+  const turned = block(1, 2, 3, 4, 1, 2, [0, Math.PI / 2, 0]);
+  near(boundsOf(turned).min, [0, 1.5, 1]);
+  near(boundsOf(turned).max, [2, 2.5, 5]);
+  near(boundsOf(block(0, 3, 0, 1, 6, 0.5, [0, 0, 0.16])).center, [0, 3, 0]);
+  const bar = rod([[0, 0, 0], [10, 0, 0], [10, 0, 5]], 0.5);
+  assert.equal(bar.index, null);
+  near([boundsOf(bar).min[0], boundsOf(bar).max[2]], [0, 5]);
+  const toSegment = (p, a, b) => {
+    const d = b.map((v, i) => v - a[i]), t = Math.max(0, Math.min(1, d.reduce((s, v, i) => s + v * (p[i] - a[i]), 0) / d.reduce((s, v) => s + v * v, 0)));
+    const e = p.map((v, i) => v - (a[i] + t * d[i]));
+    return Math.hypot(e[0], e[1], e[2]);
+  };
+  for (let i = 0; i < bar.attributes.position.count; i++) {
+    const p = [bar.attributes.position.getX(i), bar.attributes.position.getY(i), bar.attributes.position.getZ(i)];
+    assert.ok(Math.min(toSegment(p, [0, 0, 0], [10, 0, 0]), toSegment(p, [10, 0, 0], [10, 0, 5])) <= 0.5 + 1e-6);
+  }
+});
+
+await test('hexMaterial converts sRGB hex, bake merges one mesh per material, bakeScale scales geometry and positions only', async () => {
+  const nylon = hexMaterial('SYNTHETIC nylon', '#27282c'), tin = hexMaterial('SYNTHETIC tin', '#d4d1c6', 0.42, 0.31);
+  near(nylon.color.toArray(), new THREE.Color('#27282c').toArray());
+  assert.ok(nylon.color.r < 0.03, 'sRGB 0x27 is about 0.02 in linear space');
+  assert.deepEqual([nylon.name, nylon.metalness, nylon.roughness, tin.metalness, tin.roughness], ['SYNTHETIC nylon', 0, 0.62, 0.42, 0.31]);
+  const entries = [[block(0, 0, 0, 1, 1, 1), nylon], [extrude(rectangle(0, 0, 2, 2), [], 0, 1), tin], [squarePost(0, 0, 0, 2, 0.5), nylon], [cylinder({radius: 1, height: 1}), tin]];
+  const baked = bake(entries);
+  assert.deepEqual(baked.map(m => m.name), ['SYNTHETIC nylon', 'SYNTHETIC tin']);
+  assert.deepEqual(baked.map(m => m.geometry.attributes.position.count), [vertexCount(entries[0][0]) + vertexCount(entries[2][0]), vertexCount(entries[1][0]) + vertexCount(entries[3][0])]);
+  for (const m of baked) {
+    assert.equal(m.geometry.index, null);
+    assert.equal(m.geometry.groups.length, 0);
+    assert.ok(m.geometry.attributes.uv && m.geometry.attributes.normal);
+  }
+  // Built in SYNTHETIC registration units at 0.5 mm per unit; the shared geometry is scaled once per mesh, never twice.
+  const shared = block(0, 0, 0, 2, 2, 2);
+  const turned = group('turned', [mesh('pin1', shared, tin, {featureType: 'contact', interfaceId: 'J9', contactPosition: 1})], [10, 0, 4]);
+  turned.rotation.y = Math.PI / 2;
+  const model = bakeScale(group('SYNTHETIC units', [mesh('housing', shared, nylon), turned]), 0.5);
+  near(turned.position.toArray(), [5, 0, 2]);
+  near(turned.scale.toArray(), [1, 1, 1]);
+  near(boundsOf(model.children[0].geometry).max, [0.5, 0.5, 0.5]);
+  near(boundsOf(turned.children[0].geometry).max, [0.5, 0.5, 0.5]);
+  near(boundsOf(shared).max, [1, 1, 1]);
+  near(contactCentres(readGeometry(await exportGlb(model)), 'J9')[0].center, [0.005, 0, 0.002]);
 });
 
 console.log(passed + ' geometry, export, reader and renderer tests passed; all geometry is synthetic.');

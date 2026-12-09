@@ -257,7 +257,7 @@ await test('A candidate releases end to end on agent verdicts alone', async () =
   const dir = componentDir(libraryRoot, 'fan-header@1.0.0');
   const record = await readJson(path.join(dir, 'release.json'));
   assert.deepEqual(Object.keys(record.files).sort(), ['golden/combo-0-geometry_only.png', 'golden/combo-0-mating_face.png', 'golden/combo-0-oblique.png', 'golden/renders.json', 'mating.mjs', 'review.json']);
-  assert.deepEqual(Object.keys(record.kernel), ['geometry.mjs']);
+  assert.deepEqual(Object.keys(record.kernel), ['geometry.mjs', 'profile.mjs']);
   assert.equal(record.threeRevision, '180');
   assert.equal(record.golden.length, 1);
   assert.deepEqual(record.sources.map(s => s.id + ':' + s.license), ['lib:synthetic-header-drawing:redistributable']);
@@ -603,4 +603,29 @@ await test('A held review lock stops recording without changing review.json', as
   await unlink(lockFile);
   await recordComponentVerdict(roots, {component: ref, judgment: 'housingProfile', status: 'pass', reason: 'SYNTHETIC', ...reviewer});
 });
+
+await test('A component built in registration units with the profile kernel passes the golden test', async () => {
+  const {libraryRoot} = await createLibrary();
+  // SYNTHETIC: the fan-header fixture rebuilt the way the e48523c ports are, in invented 0.5 mm units.
+  const mating = `import {mesh, group} from '../../../kernel/geometry.mjs';
+import {roundedRect, extrude, squarePost, hexMaterial, bake, bakeScale} from '../../../kernel/profile.mjs';
+const UNIT = 0.5, STEP = 5.08, BOTTOM = -2, TOP = 12;
+const nylon = hexMaterial('SYNTHETIC nylon', '#27282c'), tin = hexMaterial('SYNTHETIC tin', '#d4d1c6', 0.42, 0.31);
+export function expected() {
+  const positions = [1, 2, 3, 4].map(p => ({position: p, mm: [(p - 1) * STEP * UNIT, ((BOTTOM + TOP) / 2) * UNIT, 0]}));
+  return {positions, populated: 4, rows: 1, cols: 4, missing: [], numbering: 'row_major', pitchMm: {row: STEP * UNIT, col: STEP * UNIT}, pin1Mm: positions[0].mm,
+    outlineMm: {min: [-2.54 * UNIT, BOTTOM * UNIT, -2.54 * UNIT], max: [17.78 * UNIT, TOP * UNIT, 2.54 * UNIT]}};
+}
+export function build() {
+  const housing = bake([[extrude(roundedRect(7.62, 0, 20.32, 5.08, 0.5), [], 0, 5), nylon]]);
+  const pins = [1, 2, 3, 4].map(p => mesh('pin' + p, squarePost((p - 1) * STEP, 0, BOTTOM, TOP, 1.28), tin, {featureType: 'contact', contactPosition: p}));
+  return {object3d: bakeScale(group('synthetic-unit-header', [...housing, ...pins]), UNIT), contacts: [1, 2, 3, 4], frame: {positionMm: [0, 0, 0], quaternion: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2]}, keepOut: []};
+}
+`;
+  await writeComponent(libraryRoot, 'fan-header@1.0.0', {component: fixture('fan-header@1.0.0').component, mating});
+  const result = await golden(libraryRoot, 'fan-header@1.0.0');
+  assert.equal(result.status, 'pass', result.issues.join('; '));
+  assert.equal(result.combos.length, 1);
+});
+
 console.log(passed + ' store and library tests passed; all components and sources are synthetic.');
