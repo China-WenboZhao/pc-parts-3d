@@ -1,16 +1,22 @@
 // Generator, build and part_build tests. Every part, component and source here is synthetic.
 import assert from 'node:assert/strict';
-import {readFile, writeFile, access, unlink, mkdir} from 'node:fs/promises';
+import {readFile, writeFile, access, unlink, mkdir, mkdtemp} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {validateAsset} from './asset-contract.mjs';
 import {contactEvidence} from './model-evidence.mjs';
-import {readGeometry, bounds} from './glb-reader.mjs';
-import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, releaseFixtures, createBuildJob, rewriteGlb, writeComponent, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
+import {readGeometry, bounds, readGlb, readAccessor} from './glb-reader.mjs';
+import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, syntheticAppearance, syntheticImages, releaseFixtures, createBuildJob, rewriteGlb, writeComponent, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
 import {validatePart} from '../../../generators/shared/part.mjs';
 import {placementQuaternion} from '../../../generators/shared/assemble.mjs';
 import {generate, generator} from '../../../generators/motherboard/generate.mjs';
+import {homography, projectPoint, viewUv} from '../../../generators/shared/appearance.mjs';
+import {embedImages} from '../../../generators/shared/glb-images.mjs';
+import {exportGlb} from '../../../generators/shared/glb-export.mjs';
+import {material, box, mesh, group} from '../../../library/kernel/geometry.mjs';
+import {syntheticPng} from './test-fidelity-fixture.mjs';
 import {resolveRoots} from './roots.mjs';
 import {deprecateComponent} from './library.mjs';
 import {BUILD_OUTPUTS, buildGates, generateJob} from './build-job.mjs';
@@ -68,7 +74,7 @@ await test('The motherboard generator writes five files, with identical bytes on
   assert.deepEqual(Object.keys(first), ['model.glb', 'asset.json', 'inventory.json', 'model.json', 'build-manifest.json']);
   const again = await build();
   for (const name of Object.keys(first)) assert.deepEqual(again[name], first[name], name + ' differs between runs');
-  assert.deepEqual(generator, {id: 'motherboard', version: '0.1.0'});
+  assert.deepEqual(generator, {id: 'motherboard', version: '0.2.0'});
 });
 
 await test('The generated contract validates and every interface has its tagged contacts', async () => {
@@ -130,7 +136,7 @@ await test('Instances sit at their placement, and bottom-side parts face down', 
 await test('The build manifest pins the generator, part, components, cited sources and every output', async () => {
   const files = await build();
   const {['build-manifest.json']: manifest, ['model.json']: model, ['inventory.json']: inventory} = parsed(files);
-  assert.deepEqual(manifest.generator, {id: 'motherboard', version: '0.1.0'});
+  assert.deepEqual(manifest.generator, {id: 'motherboard', version: '0.2.0'});
   assert.deepEqual(manifest.part, {file: 'part.json', sha256: 'f'.repeat(64)});
   assert.deepEqual(manifest.components.map(c => c.ref), ['fan-header@1.0.0', 'mount-hole@1.0.0', 'pin-header@1.0.0']);
   assert.equal(manifest.components[0].componentSha256, components.get('fan-header@1.0.0').componentSha256);
@@ -708,4 +714,110 @@ await test('An unmodelled connector is not credited with measured contacts and s
   assert.ok(missing.T1.includes('contract.positions not verified with sources'), missing.T1.join('; '));
   assert.ok(missing.T2.includes('measured.contacts not passed'), missing.T2.join('; '));
 });
+await test('part_build embeds the photo from its receipt, a job file or a store object, and stops when the file changed', async () => {
+  const part = {...syntheticPart(), appearance: syntheticAppearance()};
+  const job = await createBuildJob(released, {part});
+  const embedded = async () => {
+    const {gltf, bin} = readGlb(await readFile(path.join(job, 'model.glb')));
+    const view = gltf.bufferViews[gltf.images[0].bufferView];
+    return bin.subarray(view.byteOffset, view.byteOffset + view.byteLength);
+  };
+  assert.equal((await runBuild(job, 'SYNTHETIC textured build')).built, true);
+  assert.deepEqual(await embedded(), await readFile(path.join(job, 'references', 'synthetic-front.png')));
+  const photo = syntheticPng(16, 16, 'SYNTHETIC imported top photo'), file = path.join(await mkdtemp(path.join(tmpdir(), 'pc-photo-import-')), 'top.png');
+  await writeFile(file, photo);
+  await executeTool('source_import', {job, id: 'top-store', kind: 'manufacturer_photo', path: file, locator: 'SYNTHETIC imported top photo'}, {roots: released});
+  const fromStore = structuredClone(part);
+  fromStore.appearance.views[0].source = 'top-store';
+  await writeFile(path.join(job, 'part.json'), JSON.stringify(fromStore, null, 2) + '\n');
+  assert.equal((await runBuild(job, 'SYNTHETIC store photo')).built, true);
+  assert.deepEqual(await embedded(), photo);
+  await writeFile(path.join(job, 'part.json'), JSON.stringify(part, null, 2) + '\n');
+  await writeFile(path.join(job, 'references', 'synthetic-front.png'), syntheticPng(32, 32, 'SYNTHETIC changed front'));
+  await assert.rejects(runBuild(job, 'SYNTHETIC changed photo'), /Appearance source front is unreadable: Source front bytes changed since its receipt/);
+});
+
+await test('Generator 0.2.0 textures the board top from the registered photo and pins the photo in the manifest', async () => {
+  const part = {...syntheticPart(), appearance: syntheticAppearance()};
+  part.appearance.views[0].source = 'rear';
+  await assert.rejects(build(part), /Appearance view top-photo needs the image bytes of source rear/);
+  const textured = () => generate({part, partSha256: 'f'.repeat(64), sources: SYNTHETIC_RECEIPTS, components, images: syntheticImages('rear')});
+  const files = await textured();
+  assert.deepEqual((await textured())['model.glb'], files['model.glb']);
+  const {gltf, bin} = readGlb(files['model.glb']);
+  const view = gltf.bufferViews[gltf.images[0].bufferView];
+  assert.deepEqual(bin.subarray(view.byteOffset, view.byteOffset + view.byteLength), syntheticPng(32, 32, 'rear'));
+  const body = gltf.meshes[gltf.nodes.find(n => n.name === 'body').mesh].primitives;
+  assert.deepEqual(body.map(p => gltf.materials[p.material].name), ['pcb-solder-mask', 'board-top-photo', 'pcb-solder-mask']);
+  assert.deepEqual(gltf.materials.find(m => m.name === 'board-top-photo').pbrMetallicRoughness.baseColorTexture, {index: 0});
+  // Every top-face vertex lies at y = 0 and takes its UV from the registration: x 0..120 mm -> 2..30 px, z 0..100 mm -> 4..28 px of 32.
+  const top = body[1], positions = readAccessor(gltf, bin, top.attributes.POSITION), uvs = readAccessor(gltf, bin, top.attributes.TEXCOORD_0);
+  for (const index of readAccessor(gltf, bin, top.indices)) {
+    const [x, y, z] = positions[index].map(v => v * 1000);
+    near([y], [0], 1e-6);
+    near(uvs[index], [(2 + (28 * x) / 120) / 32, (4 + (24 * z) / 100) / 32], 1e-6);
+  }
+  const {['build-manifest.json']: manifest} = parsed(files);
+  assert.deepEqual(manifest.generator, {id: 'motherboard', version: '0.2.0'});
+  assert.deepEqual(manifest.sources.map(s => s.id), ['manual', 'front', 'rear', 'side']);
+  assert.equal(readGlb((await build())['model.glb']).gltf.images, undefined);
+});
+
+await test('Appearance views need a photo receipt, one view per target, four spread point pairs and a method', async () => {
+  const issues = edit => {
+    const part = {...syntheticPart(), appearance: syntheticAppearance()};
+    edit(part.appearance.views);
+    return validatePart(part, {kind: 'motherboard', sources: SYNTHETIC_RECEIPTS, components}).join('; ');
+  };
+  assert.equal(issues(() => {}), '');
+  assert.match(issues(v => (v[0].source = 'manual')), /appearance\.views\[0\] top-photo: source manual must be a manufacturer_photo receipt/);
+  assert.match(issues(v => (v[0].source = 'synthetic-missing')), /appearance\.views\[0\] top-photo: cites unknown source receipt synthetic-missing/);
+  assert.match(issues(v => (v[0].target = 'bottom')), /target must be one of top/);
+  assert.match(issues(v => v.push({...structuredClone(v[0]), id: 'top-photo-2'})), /appearance\.views\[1\] top-photo-2: only one view may project onto top/);
+  assert.match(issues(v => v[0].registration.imagePx.pop()), /registration needs four imagePx and four boardMm points/);
+  assert.match(issues(v => (v[0].registration.boardMm[1] = [60, 50])), /registration target points must not have three on one line/);
+  assert.match(issues(v => delete v[0].method), /method must say how the registration points were measured/);
+  assert.match(validatePart({...syntheticPart(), appearance: {}}, {kind: 'motherboard', sources: SYNTHETIC_RECEIPTS, components}).join('; '), /appearance\.views must be a list/);
+});
+
+await test('embedImages adds one image, texture and sampler per distinct image, and refuses materials it cannot texture', async () => {
+  const photoMaterial = material('SYNTHETIC photo', [1, 1, 1]), copyMaterial = material('SYNTHETIC photo copy', [1, 1, 1]), plain = material('SYNTHETIC plain', [0.2, 0.2, 0.2]);
+  const model = group('SYNTHETIC textured', [mesh('a', box([1, 1, 1]), photoMaterial), mesh('b', box([1, 1, 1], [2, 0, 0]), copyMaterial), mesh('c', box([1, 1, 1], [4, 0, 0]).deleteAttribute('uv'), plain)]);
+  const glb = await exportGlb(model), png = syntheticPng(8, 8, 'SYNTHETIC texture');
+  const both = [{material: 'SYNTHETIC photo', mimeType: 'image/png', bytes: png}, {material: 'SYNTHETIC photo copy', mimeType: 'image/png', bytes: png}];
+  const out = embedImages(glb, both);
+  assert.deepEqual(embedImages(glb, both), out);
+  const {gltf, bin} = readGlb(out);
+  assert.deepEqual([gltf.images.length, gltf.textures.length, gltf.samplers.length], [1, 1, 1]);
+  assert.deepEqual(gltf.samplers[0], {magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071});
+  assert.deepEqual(gltf.images[0].mimeType, 'image/png');
+  const view = gltf.bufferViews[gltf.images[0].bufferView];
+  assert.deepEqual(bin.subarray(view.byteOffset, view.byteOffset + view.byteLength), png);
+  for (const name of ['SYNTHETIC photo', 'SYNTHETIC photo copy']) assert.deepEqual(gltf.materials.find(m => m.name === name).pbrMetallicRoughness.baseColorTexture, {index: 0});
+  assert.equal(gltf.materials.find(m => m.name === 'SYNTHETIC plain').pbrMetallicRoughness.baseColorTexture, undefined);
+  const before = readGeometry(glb), after = readGeometry(out);
+  assert.deepEqual(after.vertices(after.byName.get('b')), before.vertices(before.byName.get('b')));
+  const one = material => [{material, mimeType: 'image/png', bytes: png}];
+  assert.throws(() => embedImages(glb, one('SYNTHETIC missing')), /exactly one material named SYNTHETIC missing, not 0/);
+  assert.throws(() => embedImages(glb, one('SYNTHETIC plain')), /Every primitive with material SYNTHETIC plain needs TEXCOORD_0/);
+  assert.throws(() => embedImages(out, one('SYNTHETIC photo')), /Material SYNTHETIC photo already has a base colour texture/);
+  assert.throws(() => embedImages(glb, [...one('SYNTHETIC photo'), ...one('SYNTHETIC photo')]), /Material SYNTHETIC photo is listed twice/);
+  assert.throws(() => embedImages(glb, [{material: 'SYNTHETIC photo', mimeType: 'image/jpeg', bytes: png}]), /the bytes are not image\/jpeg/);
+  assert.throws(() => embedImages(glb, [{material: 'SYNTHETIC photo', mimeType: 'image/webp', bytes: png}]), /only image\/png and image\/jpeg can be embedded/);
+});
+
+await test('A registration homography maps the four board points onto their photo points, and refuses three on one line', async () => {
+  // SYNTHETIC: a projective map with a perspective term, sampled at four points and recovered from them.
+  const truth = [2, 0.5, 10, -0.3, 1.5, 20, 0.001, 0.002, 1];
+  const board = [[0, 0], [100, 0], [100, 80], [0, 80]], photo = board.map(p => projectPoint(truth, p));
+  const h = homography(board, photo);
+  near(h, truth, 1e-9);
+  near(projectPoint(h, [37, 51]), projectPoint(truth, [37, 51]), 1e-9);
+  const uv = viewUv({boardMm: board, imagePx: photo}, {width: 400, height: 200});
+  near(uv(100, 80), [photo[2][0] / 400, photo[2][1] / 200], 1e-12);
+  assert.throws(() => homography([[0, 0], [50, 0], [100, 0], [0, 80]], photo), /registration target points must not have three on one line/);
+  assert.throws(() => homography(board, [photo[0], photo[0], photo[2], photo[3]]), /registration image points must not have three on one line/);
+  assert.throws(() => homography(board.slice(0, 3), photo.slice(0, 3)), /registration needs exactly four point pairs/);
+});
+
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

@@ -70,6 +70,7 @@ export function buildManifest({generator, partSha256, part, sources, components,
     }
   };
   collect(part);
+  for (const view of part.appearance?.views ?? []) cited.add(view.source);
   return {
     schemaVersion: '1.0',
     generator,

@@ -1,0 +1,82 @@
+// Inject photo bytes into an exported GLB without three.js. GLTFExporter writes the UVs; this adds the
+// images, one sampler and the textures, and points each named material's baseColorTexture at its image.
+// The bytes are embedded unchanged (no decoding or re-encoding), and the same inputs give the same output bytes.
+import {createHash} from 'node:crypto';
+
+const GLB_MAGIC = 0x46546c67, JSON_CHUNK = 0x4e4f534a, BIN_CHUNK = 0x004e4942;
+const MIME_TYPES = ['image/png', 'image/jpeg'];
+// Linear filtering with mipmaps, clamped at the edges, so a photo never repeats across the board.
+const SAMPLER = {magFilter: 9729, minFilter: 9987, wrapS: 33071, wrapT: 33071};
+
+const pad = (bytes, fill) => Buffer.concat([bytes, Buffer.alloc((4 - (bytes.length % 4)) % 4, fill)]);
+
+function splitGlb(bytes) {
+  if (bytes.length < 20 || bytes.readUInt32LE(0) !== GLB_MAGIC || bytes.readUInt32LE(4) !== 2) throw Error('Not a glTF 2.0 binary');
+  const jsonLength = bytes.readUInt32LE(12);
+  if (bytes.readUInt32LE(16) !== JSON_CHUNK) throw Error('The first GLB chunk must be JSON');
+  const gltf = JSON.parse(bytes.subarray(20, 20 + jsonLength).toString('utf8'));
+  let bin = Buffer.alloc(0);
+  const binStart = 20 + jsonLength;
+  if (binStart + 8 <= bytes.length) {
+    if (bytes.readUInt32LE(binStart + 4) !== BIN_CHUNK) throw Error('The second GLB chunk must be BIN');
+    bin = bytes.subarray(binStart + 8, binStart + 8 + bytes.readUInt32LE(binStart));
+  }
+  return {gltf, bin};
+}
+
+function joinGlb(gltf, bin) {
+  const json = pad(Buffer.from(JSON.stringify(gltf)), 0x20), data = pad(bin, 0);
+  const header = Buffer.alloc(12);
+  header.writeUInt32LE(GLB_MAGIC, 0);
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(12 + 8 + json.length + 8 + data.length, 8);
+  const chunk = (length, type) => {
+    const out = Buffer.alloc(8);
+    out.writeUInt32LE(length, 0);
+    out.writeUInt32LE(type, 4);
+    return out;
+  };
+  return Buffer.concat([header, chunk(json.length, JSON_CHUNK), json, chunk(data.length, BIN_CHUNK), data]);
+}
+
+// textures: [{material, mimeType, bytes}], one entry per material name. Materials that share identical image bytes
+// share one image and one texture. Throws for an unknown, repeated or already textured material, for a material
+// that no primitive uses or whose primitives have no TEXCOORD_0, and for anything but PNG or JPEG bytes.
+export function embedImages(glbBytes, textures) {
+  const {gltf, bin} = splitGlb(glbBytes);
+  const materials = gltf.materials ?? [];
+  const seen = new Set(), byBytes = new Map();
+  let data = pad(bin, 0);
+  gltf.images = gltf.images ?? [];
+  gltf.textures = gltf.textures ?? [];
+  gltf.samplers = gltf.samplers ?? [];
+  gltf.bufferViews = gltf.bufferViews ?? [];
+  let sampler = null;
+  for (const {material: name, mimeType, bytes} of textures) {
+    if (seen.has(name)) throw Error('Material ' + name + ' is listed twice');
+    seen.add(name);
+    if (!MIME_TYPES.includes(mimeType)) throw Error('Material ' + name + ': only image/png and image/jpeg can be embedded');
+    const png = bytes.length >= 8 && bytes.readUInt32BE(0) === 0x89504e47, jpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    if (mimeType === 'image/png' ? !png : !jpeg) throw Error('Material ' + name + ': the bytes are not ' + mimeType);
+    const matches = materials.map((m, i) => (m.name === name ? i : -1)).filter(i => i >= 0);
+    if (matches.length !== 1) throw Error('The GLB must have exactly one material named ' + name + ', not ' + matches.length);
+    const target = materials[matches[0]];
+    if (target.pbrMetallicRoughness?.baseColorTexture) throw Error('Material ' + name + ' already has a base colour texture');
+    const primitives = (gltf.meshes ?? []).flatMap(m => m.primitives).filter(p => p.material === matches[0]);
+    if (!primitives.length) throw Error('No mesh primitive uses material ' + name);
+    if (primitives.some(p => p.attributes.TEXCOORD_0 === undefined)) throw Error('Every primitive with material ' + name + ' needs TEXCOORD_0');
+    const key = createHash('sha256').update(bytes).digest('hex');
+    if (!byBytes.has(key)) {
+      if (sampler === null) sampler = gltf.samplers.push({...SAMPLER}) - 1;
+      const bufferView = gltf.bufferViews.push({buffer: 0, byteOffset: data.length, byteLength: bytes.length}) - 1;
+      data = pad(Buffer.concat([data, bytes]), 0);
+      const image = gltf.images.push({bufferView, mimeType}) - 1;
+      byBytes.set(key, gltf.textures.push({sampler, source: image}) - 1);
+    }
+    target.pbrMetallicRoughness = {...(target.pbrMetallicRoughness ?? {}), baseColorTexture: {index: byBytes.get(key)}};
+  }
+  for (const key of ['images', 'textures', 'samplers']) if (!gltf[key].length) delete gltf[key];
+  if (!gltf.buffers?.length) gltf.buffers = [{byteLength: 0}];
+  gltf.buffers[0].byteLength = data.length;
+  return joinGlb(gltf, data);
+}

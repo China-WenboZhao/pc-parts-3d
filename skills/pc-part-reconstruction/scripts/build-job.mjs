@@ -11,6 +11,8 @@ import {fromTRS, scaleMatrix, transformDirection} from './transform.mjs';
 import {DEFAULT_TOLERANCE_MM, measureContactGrid, placementMatrix, interfaceFrameMatrix, compareFrames, rebuildIssues} from './measured-checks.mjs';
 import {interfaceViews} from './render.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
+import {receiptBytes} from './sources.mjs';
+import {imageInfo} from './image-info.mjs';
 
 export const PART_FILE = 'part.json';
 export const BUILD_OUTPUTS = ['model.glb', 'asset.json', 'inventory.json', 'model.json', 'build-manifest.json'];
@@ -64,13 +66,29 @@ export async function resolveBuild(root, state, roots) {
     if (resolved) paramIssues.push(...validateParams(resolved.component, instance.params ?? {}).map(issue => instance.id + ': ' + issue));
   }
   if (paramIssues.length) throw Error('part.json params are invalid: ' + paramIssues.join('; '));
-  return {generator, part, partSha256: hash(partBytes), sources: state.sources ?? [], components, libraryIssues};
+  // Appearance views project photo receipts; the generator embeds their bytes. An unknown source is left for
+  // the generator's part.json validation to report.
+  const sources = state.sources ?? [], images = new Map();
+  for (const view of Array.isArray(part?.appearance?.views) ? part.appearance.views : []) {
+    const receipt = sources.find(s => s.id === view?.source);
+    if (!receipt || images.has(receipt.id)) continue;
+    let bytes;
+    try {
+      bytes = await receiptBytes(root, receipt, roots);
+    } catch (e) {
+      throw Error('Appearance source ' + receipt.id + ' is unreadable: ' + e.message);
+    }
+    const info = imageInfo(bytes);
+    if (!info) throw Error('Appearance source ' + receipt.id + ' is not a PNG or JPEG image');
+    images.set(receipt.id, {bytes, mimeType: 'image/' + info.format, width: info.width, height: info.height});
+  }
+  return {generator, part, partSha256: hash(partBytes), sources, components, libraryIssues, images};
 }
 
 // Run the generator. Returns the output bytes by name, and the resolution they came from.
 export async function generateJob(root, state, roots) {
   const resolved = await resolveBuild(root, state, roots);
-  const files = await resolved.generator.generate({part: resolved.part, partSha256: resolved.partSha256, sources: resolved.sources, components: resolved.components});
+  const files = await resolved.generator.generate({part: resolved.part, partSha256: resolved.partSha256, sources: resolved.sources, components: resolved.components, images: resolved.images});
   const names = Object.keys(files ?? {}).sort();
   if (JSON.stringify(names) !== JSON.stringify([...BUILD_OUTPUTS].sort())) throw Error('Generator ' + resolved.generator.generator.id + ' must return exactly ' + BUILD_OUTPUTS.join(', '));
   return {files, resolved};

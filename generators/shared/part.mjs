@@ -1,11 +1,46 @@
 // part.json structure shared by every generator. Parameter values are checked against each component's
 // declared params by part_build (library.mjs validateParams) before the generator runs.
+import {APPEARANCE_TARGETS, homography} from './appearance.mjs';
+
 export const SIDES = ['top', 'bottom'];
 const TIERS = ['T0', 'T1', 'T2', 'T3'];
 const INSTANCE_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
 const finite3 = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 const positive = v => Number.isFinite(v) && v > 0;
+const point2 = v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
+
+// appearance.views: [{id, source, target, registration: {imagePx: 4 x [x, y], boardMm: 4 x [x, z]}, method}].
+// Each view projects one photo receipt onto one target surface; method says how the points were measured.
+function appearanceIssues(appearance, sources) {
+  if (appearance === undefined) return [];
+  if (!Array.isArray(appearance?.views)) return ['appearance.views must be a list'];
+  const issues = [], ids = new Set(), targets = new Set();
+  for (const [index, view] of appearance.views.entries()) {
+    const where = 'appearance.views[' + index + ']' + (typeof view?.id === 'string' ? ' ' + view.id : '');
+    if (typeof view?.id !== 'string' || !INSTANCE_ID.test(view.id)) issues.push(where + ': id must match ' + INSTANCE_ID);
+    else if (ids.has(view.id)) issues.push(where + ': duplicate view id');
+    ids.add(view?.id);
+    if (!APPEARANCE_TARGETS.includes(view?.target)) issues.push(where + ': target must be one of ' + APPEARANCE_TARGETS.join(', '));
+    else if (targets.has(view.target)) issues.push(where + ': only one view may project onto ' + view.target);
+    targets.add(view?.target);
+    const receipt = sources.find(s => s.id === view?.source);
+    if (!receipt) issues.push(where + ': cites unknown source receipt ' + view?.source);
+    else if (receipt.kind !== 'manufacturer_photo') issues.push(where + ': source ' + receipt.id + ' must be a manufacturer_photo receipt');
+    if (typeof view?.method !== 'string' || !view.method.trim()) issues.push(where + ': method must say how the registration points were measured');
+    const {imagePx, boardMm} = view?.registration ?? {};
+    if (![imagePx, boardMm].every(list => Array.isArray(list) && list.length === 4 && list.every(point2))) {
+      issues.push(where + ': registration needs four imagePx and four boardMm points');
+      continue;
+    }
+    try {
+      homography(boardMm, imagePx);
+    } catch (e) {
+      issues.push(where + ': ' + e.message);
+    }
+  }
+  return issues;
+}
 
 // sources: job receipts [{id, ...}]. components: Map ref -> resolved component ({component, mating, ...}).
 export function validatePart(part, {kind, sources, components}) {
@@ -31,6 +66,7 @@ export function validatePart(part, {kind, sources, components}) {
   evidence(part.body?.thicknessMm, 'body.thicknessMm');
   if (typeof part.inventory?.complete !== 'boolean') issues.push('inventory.complete must be true or false');
   cited(part.inventory?.sources, 'inventory.sources');
+  issues.push(...appearanceIssues(part.appearance, sources));
   if (!Array.isArray(part.instances) || !part.instances.length) return [...issues, 'instances must list at least one placed component'];
   const ids = new Set();
   for (const [index, instance] of part.instances.entries()) {

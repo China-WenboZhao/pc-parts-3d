@@ -1,0 +1,62 @@
+// Photo appearance: a registered photo is projected onto a model surface through UVs, never warped.
+// Registration is four point pairs, each a point on the target plane in millimetres and the same point in the
+// photo in pixels. The homography between them generalises e48523c scripts/register.py, whose photos were
+// registered by a scale and an offset. No three.js: this is plain arithmetic, so the same inputs give the same UVs.
+
+// The surfaces a view may project onto: 'top' is the board top face, in board (x, z) millimetres.
+export const APPEARANCE_TARGETS = ['top'];
+
+// Twice the signed area of triangle a, b, c.
+const area2 = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+
+// Refuse four points with three on one line: no homography maps them, or the mapping would be singular.
+function checkSpread(points, label) {
+  let extent = 0;
+  for (const p of points) for (const q of points) extent = Math.max(extent, Math.hypot(p[0] - q[0], p[1] - q[1]));
+  for (const [i, j, k] of [[0, 1, 2], [0, 1, 3], [0, 2, 3], [1, 2, 3]]) {
+    if (Math.abs(area2(points[i], points[j], points[k])) <= 1e-9 * extent * extent) throw Error('registration ' + label + ' points must not have three on one line');
+  }
+}
+
+// The 3x3 homography H, row-major with H[8] = 1, that maps each from[i] = [x, y] onto to[i] = [u, v]:
+// u = (H0 x + H1 y + H2) / (H6 x + H7 y + 1), v = (H3 x + H4 y + H5) / (H6 x + H7 y + 1).
+export function homography(from, to) {
+  if (from?.length !== 4 || to?.length !== 4) throw Error('registration needs exactly four point pairs');
+  checkSpread(from, 'target');
+  checkSpread(to, 'image');
+  const rows = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = from[i], [u, v] = to[i];
+    rows.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u]);
+    rows.push([0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+  }
+  // Gaussian elimination with partial pivoting on the 8 x 9 augmented matrix.
+  for (let col = 0; col < 8; col++) {
+    let pivot = col;
+    for (let r = col + 1; r < 8; r++) if (Math.abs(rows[r][col]) > Math.abs(rows[pivot][col])) pivot = r;
+    if (Math.abs(rows[pivot][col]) < 1e-12) throw Error('registration points give a singular homography');
+    [rows[col], rows[pivot]] = [rows[pivot], rows[col]];
+    for (let r = 0; r < 8; r++) {
+      if (r === col) continue;
+      const factor = rows[r][col] / rows[col][col];
+      for (let c = col; c < 9; c++) rows[r][c] -= factor * rows[col][c];
+    }
+  }
+  return [...rows.map((row, i) => row[8] / row[i]), 1];
+}
+
+// Apply a homography to one point [x, y].
+export function projectPoint(h, [x, y]) {
+  const w = h[6] * x + h[7] * y + h[8];
+  return [(h[0] * x + h[1] * y + h[2]) / w, (h[3] * x + h[4] * y + h[5]) / w];
+}
+
+// UVs for one registered view: (x, z) on the target plane in mm -> [u, v] in glTF convention (origin at the
+// image's top-left corner, v down). image is {width, height} in pixels.
+export function viewUv(registration, image) {
+  const h = homography(registration.boardMm, registration.imagePx);
+  return (x, z) => {
+    const [px, py] = projectPoint(h, [x, z]);
+    return [px / image.width, py / image.height];
+  };
+}

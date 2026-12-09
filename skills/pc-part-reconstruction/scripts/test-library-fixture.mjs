@@ -260,6 +260,17 @@ export function syntheticPart() {
   };
 }
 
+// A SYNTHETIC top view: the 120 x 100 mm synthetic board registered onto the 32 x 32 px synthetic front photo.
+export const syntheticAppearance = () => ({
+  views: [{
+    id: 'top-photo', source: 'front', target: 'top', method: 'SYNTHETIC: board corners picked in the synthetic front photo',
+    registration: {imagePx: [[2, 4], [30, 4], [30, 28], [2, 28]], boardMm: [[0, 0], [120, 0], [120, 100], [0, 100]]}
+  }]
+});
+
+// The image input part_build passes to a generator for that view: the bytes createBuildJob writes for 'front'.
+export const syntheticImages = (id = 'front') => new Map([[id, {bytes: syntheticPng(32, 32, id), mimeType: 'image/png', width: 32, height: 32}]]);
+
 // Load fixture components the way part_build resolves them, for generator unit tests.
 export async function fixtureComponents({libraryRoot, storeRoot}, refs = Object.keys(FIXTURE_COMPONENTS)) {
   const components = new Map();

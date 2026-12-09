@@ -7,7 +7,7 @@ import path from 'node:path';
 import {confined, hash, json, save} from './job-files.mjs';
 import {openStore} from './store.mjs';
 import {imageInfo} from './image-info.mjs';
-import {updateWorkflow} from './evidence-ledger.mjs';
+import {updateWorkflow, isStoreReceipt} from './evidence-ledger.mjs';
 
 export const LICENSES = ['restricted', 'redistributable'];
 
@@ -19,6 +19,15 @@ export const restrictiveLicense = sources => (sources.every(s => licenseOf(s) ==
 
 export function licenseIssue(license) {
   return license === undefined || LICENSES.includes(license) ? null : 'license must be restricted or redistributable';
+}
+
+// The bytes a job receipt names: the store object for a store receipt, else the job file, which must still
+// match the receipt's hash. The store verifies its objects' hashes on every read.
+export async function receiptBytes(root, receipt, {storeRoot}) {
+  if (isStoreReceipt(receipt)) return openStore(storeRoot).get(receipt.sha256);
+  const bytes = await readFile(await confined(root, receipt.file));
+  if (hash(bytes) !== receipt.sha256) throw Error('Source ' + receipt.id + ' bytes changed since its receipt');
+  return bytes;
 }
 
 // Bytes of a local file to import, checked against the expected hash when one is given.
