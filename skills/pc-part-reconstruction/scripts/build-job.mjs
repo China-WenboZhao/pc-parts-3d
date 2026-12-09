@@ -15,6 +15,7 @@ import {receiptBytes} from './sources.mjs';
 import {imageInfo} from './image-info.mjs';
 import {reconstructionIssues} from './policies.mjs';
 import {readRegistration, registrationQuad} from './registration.mjs';
+import {placementIssues} from './placements.mjs';
 import {wholePartViews} from './review-vocabulary.mjs';
 
 export const PART_FILE = 'part.json';
@@ -275,14 +276,22 @@ export async function buildGates(root, state, roots) {
     if (built && built.sha256 !== sha256) rebuild.issues.unshift('registrations/' + id + '.json changed after the last part_build; run part_build');
   }
   const measured = bytes['model.glb'] ? measureInstances({resolved, glb: bytes['model.glb'], asset: parseJson(bytes['asset.json'])}) : {issues: ['model.glb is missing; run part_build'], byInterface: {}};
+  let kindRuled = new Set();
   if (measured.geometry) {
     const kind = await measureKindRules({resolved, geometry: measured.geometry, roots});
     measured.issues.push(...kind.issues);
     for (const [id, status] of Object.entries(kind.placement)) measured.byInterface[id].placement = status;
+    kindRuled = new Set(Object.keys(kind.placement));
   }
   const policy = placementPolicy(resolved);
   measured.issues.push(...policy.issues);
   for (const id of policy.failed) if (measured.byInterface[id]) measured.byInterface[id].placement = 'fail';
+  // Every other position cites a placement measurement (spec §5), and a measured position is T0 (D9).
+  if (measured.geometry) {
+    const placements = await placementIssues({root, state, resolved, geometry: measured.geometry, kindRuled});
+    measured.issues.push(...placements.issues);
+    for (const id of placements.failed) if (measured.byInterface[id]) measured.byInterface[id].placement = 'fail';
+  }
   const gate = (id, issues, extra = {}) => ({id, status: issues.length ? 'fail' : 'pass', issues, ...extra});
   return {
     gates: [

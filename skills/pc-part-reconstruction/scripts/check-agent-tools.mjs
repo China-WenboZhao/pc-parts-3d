@@ -11,7 +11,7 @@ import {prepareFidelity,syntheticPng,drawnPng} from './test-fidelity-fixture.mjs
 import {validateAsset} from './asset-contract.mjs';
 import {hash} from './job-files.mjs';
 import {findings,readLedger,recordVerification} from './evidence-ledger.mjs';
-import {createLibrary,approveComponent} from './test-library-fixture.mjs';
+import {createLibrary,approveComponent,registerFixturePhoto,SYNTHETIC_TOP,FIXTURE_AUTHOR,FIXTURE_OBSERVER} from './test-library-fixture.mjs';
 import {openStore} from './store.mjs';
 import {resolveRoots} from './roots.mjs';
 import {librarySources} from './library.mjs';
@@ -35,7 +35,7 @@ async function writeGlb(file,g){let j=Buffer.from(JSON.stringify(g));j=Buffer.co
 const defect=job=>({job,interfaceId:'fan',feature:'pinCount',verdict:'defect',note:'Synthetic mismatch between documented and rendered pins',sourceIds:['cad'],artifactFiles:['render.png']});
 const resolve=(job,id)=>({job,findingId:id,note:'Synthetic correction checked in the section artifact',sourceIds:['cad'],artifactFiles:['section.csv']});
 let passed=0;async function test(name,fn){const f=await fixture();await fn(f);passed++;console.log('PASS '+name);}
-await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,29);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
+await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,30);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
 await test('A silent revision-budget increase fails integrity',async({job})=>{
  await executeTool('part_verify',{job});
  const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
@@ -609,5 +609,29 @@ await test('photo_register fits the board corners, accepts the registration only
   await assert.rejects(register({}), /Registration top-board already exists; registrations never change, so register under a new id/);
   // Once the job has an author, that agent can no longer observe.
   await assert.rejects(executeTool('photo_observe', {job, sourceId: 'board', subject: 'mounting-hole', imagePx: [40, 35], crop: crop.file, observer: 'synthetic-author', session: 'synthetic-observe-2'}), /The observer shares id synthetic-author with the author stamp in registrations\/top-board\.json/);
+});
+await test('placement_measure maps housing corners through the registration to a centre, a long axis, a size and an uncertainty', async ({job}) => {
+  await writeFile(path.join(job, 'manual.txt'), 'SYNTHETIC board drawing for software tests');
+  await executeTool('source_attach', {job, id: 'manual', kind: 'manufacturer_manual', file: 'manual.txt', locator: 'SYNTHETIC board drawing'});
+  await registerFixturePhoto(job);
+  const corners = ([x0, y0, x1, y1]) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const measure = extra => executeTool('placement_measure', {job, interfaceId: 'JHDR1', registrationId: 'top-board', cornersPx: corners(SYNTHETIC_TOP.boxes.JHDR1), ...FIXTURE_AUTHOR, ...extra});
+  const header = await measure({heightMm: 8.5});
+  assert.deepEqual([header.id, header.cornersMm, header.centreMm, header.axisDeg, header.lengthMm, header.widthMm, header.mmPerPx, header.uncertaintyMm, header.axisUncertaintyDeg, header.heightMm, header.target], ['pm-1', [[17.5, 8.5], [22.5, 8.5], [22.5, 21.5], [17.5, 21.5]], [20, 15], 90, 13, 5, 0.5, 0.5, 4.3987, 8.5, 'top']);
+  assert.equal(header.registrationSha256, hash(await readFile(path.join(job, 'registrations/top-board.json'))));
+  assert.deepEqual(header.author, {type: 'agent', id: 'synthetic-author', session: 'synthetic-author-1', role: 'author'});
+  const fan = await measure({interfaceId: 'FAN1', cornersPx: corners(SYNTHETIC_TOP.boxes.FAN1)});
+  assert.deepEqual([fan.id, fan.centreMm, fan.axisDeg, fan.lengthMm, fan.widthMm], ['pm-2', [60, 20], 0, 10, 6]);
+  // A round hole has no long axis, and a housing turned 45° has its axis at 135°: (cos 135°, -sin 135°) runs along +x +z.
+  const hole = await measure({interfaceId: 'MH1', cornersPx: corners(SYNTHETIC_TOP.boxes.MH1)});
+  assert.deepEqual([hole.centreMm, hole.axisDeg, hole.axisUncertaintyDeg, hole.lengthMm], [[5, 5], null, null, 3]);
+  const tilted = await measure({interfaceId: 'TILT1', cornersPx: [[100, 100], [110, 90], [130, 110], [120, 120]]});
+  assert.deepEqual([tilted.centreMm, tilted.axisDeg], [[52.5, 47.5], 135]);
+  await assert.rejects(measure({cornersPx: [[45, 27], [55, 53], [55, 27], [45, 53]]}), /cornersPx must be the four housing corners in order around the housing, with no three on one line/);
+  await assert.rejects(measure({cornersPx: [[-1, 27], [55, 27], [55, 53], [45, 53]]}), /cornersPx \[-1, 27\] lies outside the 260 x 220 px photo/);
+  await assert.rejects(measure({cornersPx: corners(SYNTHETIC_TOP.boxes.JHDR1).slice(0, 3)}), /cornersPx must have 4 items/);
+  await assert.rejects(measure({registrationId: 'elsewhere'}), /Registration elsewhere is not in registrations\//);
+  await assert.rejects(measure({author: FIXTURE_OBSERVER.observer}), /The author shares id synthetic-observer with the observer stamp in review\/observations\.json/);
+  assert.deepEqual(JSON.parse(await readFile(path.join(job, 'measurements/placements.json'), 'utf8')).placements.map(p => [p.id, p.interfaceId]), [['pm-1', 'JHDR1'], ['pm-2', 'FAN1'], ['pm-3', 'MH1'], ['pm-4', 'TILT1']]);
 });
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

@@ -205,4 +205,12 @@ test('A tiered job\'s registrations/*.json are written only by photo_register; o
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(tieredJob,'registrations','notes.md'),content:'x'}}).block,false);
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(legacyJob,'registrations','front-top.json'),content:'{}'}}).block,false);
 });
+test('A tiered job\'s measurements/placements.json is written only by placement_measure',()=>{
+ const target=path.join(tieredJob,'measurements','placements.json');
+ assert.match(decide({tool_name:'Write',tool_input:{file_path:target,content:'{}'}}).reason,/written only by placement_measure/);
+ assert.equal(inRepo('Edit',{file_path:'jobs/motherboard/synthetic-tiered/measurements/placements.json',old_string:'a',new_string:'b'}),true);
+ assert.match(decide({tool_name:'Bash',tool_input:{command:'echo {} > jobs/motherboard/synthetic-tiered/measurements/placements.json'},cwd:repo}).reason,/Use placement_measure instead/);
+ assert.equal(bashInRepo('cat jobs/motherboard/synthetic-tiered/measurements/placements.json'),false);
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(legacyJob,'measurements','placements.json'),content:'{}'}}).block,false);
+});
 console.log(passed+' evidence-protection hook tests passed');

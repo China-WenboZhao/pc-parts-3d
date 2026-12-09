@@ -11,6 +11,7 @@ import {runWorkflow} from './workflow.mjs';
 import {partRender} from './build-job.mjs';
 import {executeTool} from './agent-tools.mjs';
 import {syntheticPng, drawnPng} from './test-fidelity-fixture.mjs';
+import {projectPoint} from '../../../generators/shared/appearance.mjs';
 
 export const SYNTHETIC_SOURCE = {id: 'synthetic-header-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC header drawing (test fixture, not real hardware)', locator: 'Synthetic sheet 1', license: 'redistributable'};
 const lib = 'lib:' + SYNTHETIC_SOURCE.id;
@@ -288,7 +289,7 @@ const receiptBytes = receipt => (receipt.kind === 'manufacturer_photo' ? synthet
 
 // A SYNTHETIC tiered build job under jobsRoot/motherboard/: initialised with the motherboard generator, its
 // receipts attached through the workflow, and part.json written. Nothing is built yet.
-export async function createBuildJob(roots, {part = syntheticPart()} = {}) {
+export async function createBuildJob(roots, {part = syntheticPart(), measure = true} = {}) {
   const {jobsRoot} = roots;
   await mkdir(path.join(jobsRoot, 'motherboard'), {recursive: true});
   const job = await mkdtemp(path.join(jobsRoot, 'motherboard', 'synthetic-board-'));
@@ -299,6 +300,7 @@ export async function createBuildJob(roots, {part = syntheticPart()} = {}) {
     await runWorkflow('attach-source', job, {id: receipt.id, kind: receipt.kind, file: receipt.file, locator: receipt.locator, view: receipt.view ?? undefined});
   }
   await writeFile(path.join(job, 'part.json'), JSON.stringify(part, null, 2) + '\n');
+  if (measure) await measureFixturePlacements(job, {roots});
   return job;
 }
 
@@ -331,6 +333,32 @@ export async function registerFixturePhoto(job, {roots, id = 'top-board'} = {}) 
     points: [corner('A', [0, 0], [10, 10]), corner('B', [120, 0], [250, 10]), corner('C', [120, 100], [250, 210]), corner('D', [0, 100], [10, 210])],
     checkPoints: [drawing('MH1', [5, 5], 'mounting holes'), drawing('MH2', [115, 95], 'mounting holes')]
   });
+}
+
+// Measure every part.json position on the SYNTHETIC top photo through the tools, as the author: register the photo,
+// then one placement_measure for each instance, which then cites its measurement at T0 (D9). An instance drawn in the
+// photo is measured on its housing; any other is marked as a 4 x 4 mm square centred on its position, which has no
+// long axis, so its rotation is not checked. An instance whose position cites a standard is left to its kind rule.
+// Returns {registration, placements: {interfaceId: measurement}}.
+export async function measureFixturePlacements(job, {roots} = {}) {
+  const registration = await registerFixturePhoto(job, {roots});
+  const state = JSON.parse(await readFile(path.join(job, 'workflow.json'), 'utf8'));
+  const standards = new Set((state.sources ?? []).filter(s => s.kind === 'standard').map(s => s.id));
+  const file = path.join(job, 'part.json'), part = JSON.parse(await readFile(file, 'utf8')), placements = {};
+  const toPx = ([x, z]) => projectPoint(registration.homography, [x, z]);
+  for (const instance of part.instances) {
+    if ((instance.evidence?.position?.sources ?? []).some(id => standards.has(id))) continue;
+    const [x, , z] = instance.placement.positionMm;
+    const drawn = instance.id !== 'board' && SYNTHETIC_TOP.boxes[instance.id];
+    const cornersPx = drawn
+      ? [[drawn[0], drawn[1]], [drawn[2], drawn[1]], [drawn[2], drawn[3]], [drawn[0], drawn[3]]]
+      : [[x - 2, z - 2], [x + 2, z - 2], [x + 2, z + 2], [x - 2, z + 2]].map(toPx);
+    const measured = await executeTool('placement_measure', {job, interfaceId: instance.id, registrationId: registration.id, cornersPx, ...FIXTURE_AUTHOR}, {roots});
+    placements[instance.id] = measured;
+    instance.evidence.position = {tier: 'T0', sources: ['top'], locator: 'SYNTHETIC top photo, placement_measure ' + measured.id, measurementId: measured.id};
+  }
+  await writeFile(file, JSON.stringify(part, null, 2) + '\n');
+  return {registration, placements};
 }
 
 // Replace the JSON chunk of a GLB and keep its BIN chunk, for tamper tests.
@@ -409,6 +437,7 @@ export async function runSyntheticLoop(roots, job) {
   }
   await next('attached');
   await writeFile(path.join(job, 'part.json'), JSON.stringify(syntheticPart(), null, 2) + '\n');
+  await measureFixturePlacements(job, {roots});
   await next('part.json');
   const build = await call('part_build', {job, reason: 'SYNTHETIC first build'});
   await next('built');
