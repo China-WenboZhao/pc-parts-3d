@@ -16,6 +16,7 @@ import {imageInfo} from './image-info.mjs';
 import {reconstructionIssues} from './policies.mjs';
 import {readRegistration, registrationQuad} from './registration.mjs';
 import {placementIssues} from './placements.mjs';
+import {landmarkGate} from './landmarks.mjs';
 import {wholePartViews} from './review-vocabulary.mjs';
 
 export const PART_FILE = 'part.json';
@@ -292,11 +293,16 @@ export async function buildGates(root, state, roots) {
     measured.issues.push(...placements.issues);
     for (const id of placements.failed) if (measured.byInterface[id]) measured.byInterface[id].placement = 'fail';
   }
+  // The landmark gate (spec §6.3): a miss fails the measured gate. A landmark not observed or hidden is listed in its
+  // unknowns without failing it, and the interface then lacks measured.landmarks for T0 (decision D6).
+  const landmarks = await landmarkGate({root, state, resolved});
+  measured.issues.push(...landmarks.issues);
+  for (const [id, status] of Object.entries(landmarks.byInterface)) if (measured.byInterface[id]) measured.byInterface[id].landmarks = status;
   const gate = (id, issues, extra = {}) => ({id, status: issues.length ? 'fail' : 'pass', issues, ...extra});
   return {
     gates: [
       gate('library', resolved.libraryIssues),
-      gate('measured', measured.issues),
+      gate('measured', measured.issues, landmarks.unknowns.length ? {unknowns: landmarks.unknowns} : {}),
       gate('rebuild', rebuild.issues, rebuild.tampered ? {integrityError: true} : {})
     ],
     measured: measured.byInterface,

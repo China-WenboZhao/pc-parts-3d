@@ -33,6 +33,8 @@ export const FEATURE_TIERS = {
 // Checks each tier needs, by name. The caller reports passed check names in a Set.
 export const REQUIRED_CHECKS = {
   T0: ['annotation', 'appearance', 'socket.housingProfile', 'socket.matingFace', 'socket.orientation', 'review.type', 'review.position', 'review.orientation'],
+  // Spec §6.4: when the component has landmarks, orientation also needs the landmark gate to pass.
+  T0landmarks: ['measured.landmarks'],
   T1: ['review.contactGender', 'review.pinCount', 'review.pinLayout', 'review.keying', 'socket.contactShape', 'socket.contactLayout', 'socket.polarization'],
   T1mount: [],
   T2: ['measured.contacts', 'measured.frames', 'measured.rebuild'],
@@ -55,7 +57,8 @@ function contractGaps(contract, pinoutRequired) {
   return Object.entries(fields).filter(([, field]) => !verified(field)).map(([name]) => 'contract.' + name + ' not verified with sources');
 }
 
-// input: {matingRole, pinoutRequired, shapeTier, placementTier, contract (asset.json interface), passed: Set<string>, findings: [{id, feature}]}
+// input: {matingRole, pinoutRequired, shapeTier, placementTier, landmarks (the component has landmarks), contract
+// (asset.json interface), passed: Set<string>, findings: [{id, feature}]}
 // Returns {tier, missing: {T0: [...], T1: [...], T2: [...], T3: [...]}, cappedBy: [finding ids]}.
 export function interfaceTier(input) {
   const mount = input.matingRole === 'mount';
@@ -63,7 +66,7 @@ export function interfaceTier(input) {
   const lacking = names => names.filter(name => !passed.has(name)).map(name => name + ' not passed');
   const placementGeometry = instanceTier(input.shapeTier, input.placementTier);
   const frameStatus = input.contract?.frame?.status;
-  const missing = {T0: lacking(REQUIRED_CHECKS.T0), T1: [], T2: [], T3: []};
+  const missing = {T0: lacking([...REQUIRED_CHECKS.T0, ...(input.landmarks ? REQUIRED_CHECKS.T0landmarks : [])]), T1: [], T2: [], T3: []};
   if (mount) {
     // Contactless mounts: T1 is identity plus position.
     if (input.contract?.identityStatus !== 'verified') missing.T1.push('identity not verified');

@@ -166,6 +166,35 @@ export function build() {
   }
 };
 
+// A SYNTHETIC header with a landmark: the 2 x 5 grid of pin-header@1.0.0 with position 10 left out, so library.mjs
+// derives the landmark missing_contact:10 at that cell.
+export const LANDMARK_COMPONENTS = {
+  'gap-header@1.0.0': {
+    component: {
+      id: 'gap-header', version: '1.0.0', status: 'candidate', family: 'synthetic-gap-header', matingRole: 'board_header', gender: 'male_pin', pinoutRequired: false,
+      keying: null,
+      dimensions: {pitch: {value: 2.54, toleranceMm: 0.01, tier: 'T2', source: lib}},
+      frame: {origin: 'pin 1 base', insertionAxis: [0, 1, 0]},
+      supplierParts: [], mates: [], shapeTier: 'T2'
+    },
+    mating: header + `
+export function expected() {
+  const positions = [];
+  for (let p = 1; p <= 9; p++) positions.push({position: p, mm: [Math.floor((p - 1) / 2) * PITCH, 3, ((p - 1) % 2) * PITCH]});
+  return {positions, populated: 9, rows: 2, cols: 5, missing: [10], numbering: 'column_major', pitchMm: {row: PITCH, col: PITCH}, pin1Mm: [0, 3, 0],
+    outlineMm: {min: [-PITCH / 2, 0, -PITCH / 2], max: [4.5 * PITCH, 6, 1.5 * PITCH]}};
+}
+
+export function build() {
+  const e = expected();
+  const housing = mesh('housing', box([5 * PITCH, 2.5, 2 * PITCH], [2 * PITCH, 1.25, PITCH / 2]), housingMaterial);
+  const pins = e.positions.map(p => mesh('pin' + p.position, box([0.64, 6, 0.64], p.mm), pinMaterial, {featureType: 'contact', contactPosition: p.position}));
+  return {object3d: group('gap-header', [housing, ...pins]), contacts: e.positions.map(p => p.position), frame: {positionMm: [0, 0, 0], quaternion: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2]}, keepOut: []};
+}
+`
+  }
+};
+
 export async function writeComponent(libraryRoot, ref, {component, mating}) {
   const [id, version] = ref.split('@');
   const dir = path.join(libraryRoot, 'components', id, version);

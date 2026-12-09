@@ -14,7 +14,7 @@ import {statedKeying} from '../../../generators/shared/keying.mjs';
 import {genders, roles} from './asset-contract.mjs';
 import {TIERS, isTier, tierIndex} from './tiers.mjs';
 import {readGeometry, contactCentres} from './glb-reader.mjs';
-import {DEFAULT_TOLERANCE_MM, contactCell, contactTotal, measureContactGrid, measureOutline} from './measured-checks.mjs';
+import {DEFAULT_TOLERANCE_MM, contactCell, contactSegments, contactTotal, measureContactGrid, measureOutline} from './measured-checks.mjs';
 
 // glb-export.mjs loads three.js. It is imported on first use, so importing this module (and, through it,
 // workflow.mjs and agent-tools.mjs) never loads three.js for jobs that do not build or release components.
@@ -318,6 +318,60 @@ function builtIssues(built, label) {
 
 export const contactTolerance = component => component.dimensions?.pitch?.toleranceMm ?? DEFAULT_TOLERANCE_MM;
 
+// Landmarks (spec §6.1): visibly asymmetric points, each {id, kind, localMm: [x, y, z], view, toleranceMm} in the
+// component frame. An id is its kind, or its kind and a colon and a name, such as missing_contact:14 or latch:left.
+export const LANDMARK_KINDS = ['missing_contact', 'contact', 'key', 'latch', 'polarizing_wall', 'notch'];
+export const LANDMARK_VIEWS = ['top', 'rear'];
+export const DEFAULT_LANDMARK_TOLERANCE_MM = 1;
+
+// The landmarks of one parameter combination: those mating.mjs declares with landmarks(params), plus a
+// missing_contact landmark at the cell of every gap in the modelled contacts of a component inserted from the top,
+// so the released 1.0.0 pin headers have theirs without a change to their files. toleranceMm defaults to half the
+// contact pitch, or 1 mm when there is no pitch. Returns {landmarks, issues}; a symmetric component has none.
+export function componentLandmarks(loaded, params) {
+  const {component, mating} = loaded;
+  const expected = mating.expected(structuredClone(params));
+  const segments = contactSegments(expected);
+  const halfPitch = list => {
+    const steps = list.flatMap(s => [s.colStepMm, s.rowStepMm]).map(step => Math.hypot(...step)).filter(v => v > 0);
+    return steps.length ? steps.reduce((a, b) => Math.min(a, b)) / 2 : DEFAULT_LANDMARK_TOLERANCE_MM;
+  };
+  let declared = [];
+  if (typeof mating.landmarks === 'function') {
+    try {
+      declared = mating.landmarks(structuredClone(params));
+    } catch (e) {
+      return {landmarks: [], issues: ['landmarks() failed: ' + e.message]};
+    }
+    if (!Array.isArray(declared)) return {landmarks: [], issues: ['landmarks() must return an array']};
+  }
+  const issues = [], landmarks = [], ids = new Set();
+  declared.forEach((landmark, index) => {
+    const name = 'landmark ' + (typeof landmark?.id === 'string' ? landmark.id : index + 1);
+    const problems = [];
+    if (!LANDMARK_KINDS.includes(landmark?.kind)) problems.push(name + ' kind must be one of ' + LANDMARK_KINDS.join(', '));
+    else if (typeof landmark.id !== 'string' || !/^\S+$/.test(landmark.id) || !(landmark.id === landmark.kind || landmark.id.startsWith(landmark.kind + ':'))) problems.push(name + ' id must be ' + landmark.kind + ' or start with "' + landmark.kind + ':", with no spaces');
+    if (!finite3(landmark?.localMm)) problems.push(name + ' localMm must be [x, y, z] in mm');
+    if (!LANDMARK_VIEWS.includes(landmark?.view)) problems.push(name + ' view must be ' + LANDMARK_VIEWS.join(' or '));
+    if (landmark?.toleranceMm !== undefined && !(Number.isFinite(landmark.toleranceMm) && landmark.toleranceMm > 0)) problems.push(name + ' toleranceMm must be a positive number');
+    if (!problems.length && ids.has(landmark.id)) problems.push(name + ' is declared twice');
+    issues.push(...problems);
+    if (problems.length) return;
+    ids.add(landmark.id);
+    landmarks.push({id: landmark.id, kind: landmark.kind, localMm: [...landmark.localMm], view: landmark.view, toleranceMm: landmark.toleranceMm ?? halfPitch(segments)});
+  });
+  const axis = component.frame?.insertionAxis;
+  if (expected.populated > 0 && Array.isArray(axis) && axis[0] === 0 && axis[1] === 1 && axis[2] === 0) {
+    for (const position of expected.missing ?? []) {
+      const id = 'missing_contact:' + position, cell = contactCell(expected, position);
+      if (ids.has(id) || !cell) continue;
+      const segment = segments.find(s => position >= s.firstPosition && position < s.firstPosition + s.rows * s.cols);
+      landmarks.push({id, kind: 'missing_contact', localMm: cell, view: 'top', toleranceMm: halfPitch([segment])});
+    }
+  }
+  return {landmarks, issues};
+}
+
 // The keying the contract states for one parameter combination: one rule, shared with generators/shared/contract.mjs.
 export {statedKeying};
 
@@ -368,6 +422,7 @@ export async function goldenTest(loaded) {
     issues.push(...grid.issues.map(i => label + ': ' + i));
     const outline = measureOutline({points: geometry.nodes.flatMap(n => geometry.vertices(n)).map(mm), expected, toleranceMm: contactTolerance(component)});
     issues.push(...outline.issues.map(i => label + ': ' + i));
+    issues.push(...componentLandmarks(loaded, params).issues.map(i => label + ': ' + i));
     try {
       again = await exportGlb(mating.build(structuredClone(params)).object3d);
     } catch (e) {

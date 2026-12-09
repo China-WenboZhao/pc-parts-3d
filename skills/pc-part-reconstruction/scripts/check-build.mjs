@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {validateAsset} from './asset-contract.mjs';
 import {contactEvidence} from './model-evidence.mjs';
 import {readGeometry, bounds, readGlb, readAccessor} from './glb-reader.mjs';
-import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, syntheticAppearance, syntheticImages, releaseFixtures, createBuildJob, rewriteGlb, writeComponent, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER, registerFixturePhoto, measureFixturePlacements} from './test-library-fixture.mjs';
+import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, syntheticAppearance, syntheticImages, releaseFixtures, createBuildJob, rewriteGlb, writeComponent, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER, registerFixturePhoto, measureFixturePlacements, LANDMARK_COMPONENTS, FIXTURE_OBSERVER} from './test-library-fixture.mjs';
 import {validatePart} from '../../../generators/shared/part.mjs';
 import {placementQuaternion} from '../../../generators/shared/assemble.mjs';
 import {generate, generator, SIDE_MATERIALS} from '../../../generators/motherboard/generate.mjs';
@@ -30,6 +30,7 @@ import {executeTool} from './agent-tools.mjs';
 import {hash} from './job-files.mjs';
 import {registrationQuad} from './registration.mjs';
 import {placementIssues} from './placements.mjs';
+import {landmarkGate} from './landmarks.mjs';
 import {imageInfo} from './image-info.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
 import {audit, runWorkflow} from './workflow.mjs';
@@ -1379,4 +1380,79 @@ await test('part_build checks each position against its placement measurement, a
   assert.equal(issuesOf(gates, 'measured'), 'JHDR1 position is measured on a photo, so its tier is T0, not T2');
   assert.equal(gates.measured.JHDR1.placement, 'fail');
 });
+// syntheticPart() with GAP1, a gap-header at an empty spot of the SYNTHETIC top photo. Its landmark missing_contact:10
+// sits at local [10.16, 3, 2.54], which is board (90.16, 72.54) mm and photo px (190.32, 155.08) at 0.5 mm per px.
+const gapPart = () => {
+  const part = syntheticPart();
+  part.instances.push({id: 'GAP1', component: 'gap-header@1.0.0', params: {}, placement: {positionMm: [80, 0, 70], rotationDeg: 0, side: 'top'}, evidence: structuredClone(part.instances[0].evidence)});
+  return part;
+};
+const gapRoots = async () => {
+  const roots = resolveRoots(await createLibrary());
+  await writeComponent(roots.libraryRoot, 'gap-header@1.0.0', structuredClone(LANDMARK_COMPONENTS['gap-header@1.0.0']));
+  return roots;
+};
+const observeGap = (job, roots, extra) => executeTool('photo_observe', {job, sourceId: 'top', subject: 'GAP1 missing_contact:10', crop: 'review/crops/top-0-0-260-220.png', ...FIXTURE_OBSERVER, ...extra}, {roots});
+
+await test('The landmark gate compares each landmark with the blind observation, and names a 180° turn or mirrored numbering that matches', async () => {
+  const roots = await gapRoots();
+  const job = await createBuildJob(roots, {part: gapPart()});
+  assert.equal((await runBuild(job, 'SYNTHETIC landmark build', roots)).built, true);
+  const landmarks = async () => {
+    const result = await gatesOf(job, roots);
+    const gate = result.gates.find(g => g.id === 'measured');
+    return {status: gate.status, issues: gate.issues, unknowns: gate.unknowns, GAP1: result.measured.GAP1.landmarks, JHDR1: result.measured.JHDR1.landmarks};
+  };
+  // Not observed yet: unknown, listed without failing the gate (D6). Only GAP1's component has a landmark.
+  assert.deepEqual(await landmarks(), {status: 'pass', issues: [], unknowns: ['GAP1 landmark missing_contact:10 not observed'], GAP1: 'unknown', JHDR1: undefined});
+  await observeGap(job, roots, {imagePx: [190, 155]});
+  assert.deepEqual(await landmarks(), {status: 'pass', issues: [], unknowns: undefined, GAP1: 'pass', JHDR1: undefined});
+  // A model turned 180° misses the observed gap, and the gate names the turn.
+  const {resolved} = await gatesOf(job, roots);
+  const turned = structuredClone(resolved.part);
+  turned.instances.find(i => i.id === 'GAP1').placement.rotationDeg = 180;
+  const turnedMiss = 'GAP1 missing_contact:10 lands 41.6 px from the observed gap on top (limit 3.0 px); a 180° turn matches the photo';
+  assert.deepEqual(await landmarkGate({root: job, state: await stateOf(job), resolved: {...resolved, part: turned}}), {issues: [turnedMiss], unknowns: [], byInterface: {GAP1: 'fail'}});
+  // The latest observation counts. The gap at the turned place, then in the other row (the numbering mirrored
+  // across the outline's long axis, local z = 1.27 mm), then somewhere else.
+  await observeGap(job, roots, {imagePx: [150, 145]});
+  assert.deepEqual(await landmarks(), {status: 'fail', issues: [turnedMiss], unknowns: undefined, GAP1: 'fail', JHDR1: undefined});
+  await observeGap(job, roots, {imagePx: [190, 150]});
+  assert.deepEqual((await landmarks()).issues, ['GAP1 missing_contact:10 lands 5.1 px from the observed gap on top (limit 3.0 px); mirrored numbering matches the photo']);
+  await observeGap(job, roots, {imagePx: [100, 100]});
+  assert.deepEqual((await landmarks()).issues, ['GAP1 missing_contact:10 lands 105.8 px from the observed gap on top (limit 3.0 px); neither a 180° turn nor mirrored numbering matches the photo']);
+  // A hidden landmark is unknown with the observer's reason, never passed.
+  await observeGap(job, roots, {hidden: 'SYNTHETIC cable over the header'});
+  assert.deepEqual(await landmarks(), {status: 'pass', issues: [], unknowns: ['GAP1 landmark missing_contact:10 is hidden on top: SYNTHETIC cable over the header'], GAP1: 'unknown', JHDR1: undefined});
+  // A job with no registered top photo cannot place the landmark at all.
+  const bare = await createBuildJob(roots, {part: gapPart(), measure: false});
+  const bareState = await stateOf(bare);
+  assert.deepEqual(await landmarkGate({root: bare, state: bareState, resolved: (await generateJob(bare, bareState, roots)).resolved}), {issues: [], unknowns: ['GAP1 landmark missing_contact:10 has no registered top photo; register one with photo_register'], byInterface: {GAP1: 'unknown'}});
+  // A malformed observations file is a gate issue, never a throw.
+  await writeFile(path.join(job, 'review', 'observations.json'), '{SYNTHETIC not json');
+  const broken = await landmarks();
+  assert.match(broken.issues[0], /^review\/observations\.json cannot be read: /);
+  assert.deepEqual([broken.status, broken.unknowns, broken.GAP1], ['fail', ['GAP1 landmark missing_contact:10 not observed'], 'unknown']);
+});
+
+await test('An interface whose component has landmarks reaches T0 only while its landmark gate passes', async () => {
+  const roots = await gapRoots();
+  await releaseFixtures(roots);
+  await releaseFixtures(roots, ['gap-header@1.0.0']);
+  const job = await reviewedJob(roots, {part: gapPart()});
+  let report = await verify(job, roots);
+  assert.equal(report.tiers.tiers.interfaces.GAP1, null);
+  assert.deepEqual(report.tiers.details.GAP1.missing.T0, ['measured.landmarks not passed']);
+  assert.equal(report.ready, false);
+  await observeGap(job, roots, {imagePx: [190, 155]});
+  report = await verify(job, roots);
+  assert.equal(report.tiers.tiers.interfaces.GAP1, 'T1');
+  assert.equal(report.ready, true, JSON.stringify(report.gates.filter(g => g.status !== 'pass')));
+  await observeGap(job, roots, {imagePx: [150, 145]});
+  report = await verify(job, roots);
+  assert.equal(report.tiers.tiers.interfaces.GAP1, null);
+  assert.equal(gateOf(report, 'measured').status, 'fail');
+  assert.equal(report.ready, false);
+});
+
 console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');

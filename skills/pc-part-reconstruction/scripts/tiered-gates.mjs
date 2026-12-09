@@ -130,6 +130,7 @@ function passedChecks({contract, gltf, appearancePassed, judged, socket, reviewF
   for (const name of ['housingProfile', 'matingFace', 'contactShape', 'contactLayout', 'polarization']) if (judged.has(name)) passed.add('socket.' + name);
   for (const feature of INSTANCE_REVIEW_FEATURES) if (reviewFresh && effectiveVerdict(socket?.features?.[feature])?.status === 'pass' && !verdictStampIssues(socket.features[feature], feature).length) passed.add('review.' + feature);
   if (passed.has('review.orientation')) passed.add('socket.orientation');
+  if (measured?.landmarks === 'pass') passed.add('measured.landmarks');
   if (measured?.contacts === 'pass') {
     passed.add('measured.contacts');
     passed.add('review.pinCount');
@@ -174,7 +175,7 @@ export async function tieredGates({root, state, roots, asset, review, gltf, glbH
     // A position citing a kind rule's standard counts only when the rule verifies it; a failed claim counts as T0.
     const placementTier = build.measured[contract.id]?.placement === 'fail' ? 'T0' : instance?.evidence.position.tier;
     details[contract.id] = resolved
-      ? interfaceTier({matingRole: resolved.component.matingRole, pinoutRequired: resolved.component.pinoutRequired, shapeTier: resolved.component.shapeTier, placementTier, contract, passed, findings: open.filter(f => f.interfaceId === contract.id)})
+      ? interfaceTier({matingRole: resolved.component.matingRole, pinoutRequired: resolved.component.pinoutRequired, shapeTier: resolved.component.shapeTier, placementTier, landmarks: build.measured[contract.id]?.landmarks !== undefined, contract, passed, findings: open.filter(f => f.interfaceId === contract.id)})
       : {tier: null, missing: {T0: ['interface is not a part.json instance that part_build can resolve'], T1: [], T2: [], T3: []}, cappedBy: []};
   }
   const requiredTiers = effectiveRequiredTiers(state.requiredTiers);

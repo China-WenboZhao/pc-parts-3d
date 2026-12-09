@@ -9,8 +9,8 @@ import {fileURLToPath} from 'node:url';
 import {hash} from './job-files.mjs';
 import {openStore} from './store.mjs';
 import {repoRoot, resolveRoots} from './roots.mjs';
-import {parseRef, canonicalJson, componentDigest, componentSources, validateParams, paramCombos, validateComponent, scanMatingSource, validateExpected, loadComponent, resolveComponent, goldenTest, statedKeying, MAX_PARAM_COMBOS, releaseRecordIssues} from './library.mjs';
-import {FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, createLibrary, writeComponent} from './test-library-fixture.mjs';
+import {parseRef, canonicalJson, componentDigest, componentSources, validateParams, paramCombos, validateComponent, scanMatingSource, validateExpected, loadComponent, resolveComponent, goldenTest, statedKeying, MAX_PARAM_COMBOS, releaseRecordIssues, componentLandmarks} from './library.mjs';
+import {FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, LANDMARK_COMPONENTS, createLibrary, writeComponent} from './test-library-fixture.mjs';
 import {THREE} from '../../../library/kernel/geometry.mjs';
 import {renderGolden, effectiveVerdict, releaseComponent, deprecateComponent, libraryImpact, recordComponentVerdict, JUDGMENTS} from './library.mjs';
 import {approveComponent, releaseFixtures, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
@@ -670,6 +670,46 @@ await test('contactShape and contactLayout cannot pass while the contacts are no
   const release = await releaseComponent(roots, 'bare-socket@1.0.0');
   assert.equal(release.released, false);
   assert.deepEqual(release.gates.find(g => g.id === 'judgments').issues, [refused('contactShape'), refused('contactLayout')]);
+});
+
+await test('Landmarks are derived from the gaps in expected(), and declared landmarks are checked', async () => {
+  const {libraryRoot} = await createLibrary();
+  await writeComponent(libraryRoot, 'gap-header@1.0.0', structuredClone(LANDMARK_COMPONENTS['gap-header@1.0.0']));
+  const load = ref => loadComponent(componentDir(libraryRoot, ref));
+  // Position 10 is column 4, row 1 of the column-major grid; the tolerance is half the 2.54 mm pitch.
+  assert.deepEqual(componentLandmarks(await load('gap-header@1.0.0'), {}), {landmarks: [{id: 'missing_contact:10', kind: 'missing_contact', localMm: [10.16, 3, 2.54], view: 'top', toleranceMm: 1.27}], issues: []});
+  assert.equal((await golden(libraryRoot, 'gap-header@1.0.0')).status, 'pass');
+  // A full grid is symmetric: no landmarks.
+  assert.deepEqual(componentLandmarks(await load('pin-header@1.0.0'), {rows: 2, cols: 5}), {landmarks: [], issues: []});
+  // Declared landmarks: the fan header's ramp, with the default tolerance.
+  const declare = async body => {
+    const definition = fixture('fan-header@1.0.0');
+    await writeComponent(libraryRoot, 'fan-header@1.0.0', {...definition, mating: definition.mating + '\nexport function landmarks() {\n' + body + '\n}\n'});
+    return load('fan-header@1.0.0');
+  };
+  assert.deepEqual(componentLandmarks(await declare("  return [{id: 'polarizing_wall', kind: 'polarizing_wall', localMm: [3.81, 2, 1.77], view: 'top'}];"), {}), {landmarks: [{id: 'polarizing_wall', kind: 'polarizing_wall', localMm: [3.81, 2, 1.77], view: 'top', toleranceMm: 1.27}], issues: []});
+  const broken = await declare(`  return [
+    {id: 'key', kind: 'bump', localMm: [0, 0, 0], view: 'top'},
+    {id: 'latch left', kind: 'latch', localMm: [0, 0, 0], view: 'top'},
+    {id: 'key', kind: 'key', localMm: [0, 0], view: 'side', toleranceMm: 0},
+    {id: 'notch', kind: 'notch', localMm: [0, 0, 0], view: 'top'},
+    {id: 'notch', kind: 'notch', localMm: [1, 0, 0], view: 'top'}
+  ];`);
+  const found = componentLandmarks(broken, {});
+  assert.deepEqual(found.landmarks.map(l => l.id), ['notch']);
+  assert.deepEqual(found.issues, [
+    'landmark key kind must be one of missing_contact, contact, key, latch, polarizing_wall, notch',
+    'landmark latch left id must be latch or start with "latch:", with no spaces',
+    'landmark key localMm must be [x, y, z] in mm',
+    'landmark key view must be top or rear',
+    'landmark key toleranceMm must be a positive number',
+    'landmark notch is declared twice'
+  ]);
+  // The golden test checks the landmarks of every combination, so a component with broken landmarks never releases.
+  const result = await golden(libraryRoot, 'fan-header@1.0.0');
+  assert.equal(result.status, 'fail');
+  assert.ok(result.issues.includes('fan-header@1.0.0 {}: landmark notch is declared twice'), result.issues.join('; '));
+  assert.deepEqual(componentLandmarks(await declare("  throw Error('SYNTHETIC landmark failure');"), {}), {landmarks: [], issues: ['landmarks() failed: SYNTHETIC landmark failure']});
 });
 
 console.log(passed + ' store and library tests passed; all components and sources are synthetic.');

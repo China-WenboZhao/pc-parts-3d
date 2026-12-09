@@ -247,4 +247,14 @@ await test('A reconstruction source is refused as evidence, dimension sources gi
   assert.deepEqual(['1.0.0', '1.9.9', '2.0.0', '10.1.0'].map(evidenceRulesApply), [false, false, true, true]);
 });
 
+await test('A component with landmarks reaches T0 only when the landmark gate passes too (spec §6.4)', async () => {
+  assert.deepEqual(REQUIRED_CHECKS.T0landmarks, ['measured.landmarks']);
+  const keyed = interfaceTier(header({landmarks: true}));
+  assert.equal(keyed.tier, null);
+  assert.deepEqual(keyed.missing.T0, ['measured.landmarks not passed']);
+  assert.equal(interfaceTier(header({landmarks: true, passed: allChecks('T0', 'T0landmarks', 'T1', 'T2')})).tier, 'T2');
+  // A component without landmarks is judged as before.
+  assert.equal(interfaceTier(header()).tier, 'T2');
+});
+
 console.log(passed + ' tier and measured-check tests passed; all fixtures are synthetic.');
