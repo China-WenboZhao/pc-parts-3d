@@ -1,0 +1,17 @@
+{
+  "id": "m2-key-m-socket",
+  "version": "1.0.0",
+  "status": "draft",
+  "family": "M.2 Key M socket",
+  "matingRole": "edge_card_receptacle",
+  "gender": "unknown",
+  "pinoutRequired": false,
+  "contacts": {"modeled": false},
+  "keying": null,
+  "frame": {"origin": "socket centre on the board top", "insertionAxis": [-1, 0, 0]},
+  "supplierParts": [],
+  "mates": [],
+  "shapeTier": "T1",
+  "sources": ["lib:e48523c-asus-build-js", "lib:e48523c-asus-registration", "lib:asus-e25799-manual", "lib:asus-b650e-max-gaming-wifi-w-front"],
+  "provenance": "Ported from the m2 branch of e48523c model/build.js misc() in registration pixels, scaled by 305/803 mm per px. The manual lists M.2_1, M.2_2 and M.2_3 as Key M slots. The contacts are hidden in the photos and not modelled."
+}
