@@ -78,9 +78,13 @@ async function importBytes(input) {
   return {bytes, sha256};
 }
 
-const duplicate = (state, id) => {
+// A job source ID: letters, digits, underscores and dashes, starting with a letter or digit.
+export const SOURCE_ID = /^[a-z0-9][a-z0-9_-]*$/i;
+
+// Source IDs are permanent receipts: a new source never replaces an existing one.
+export function assertNewSource(state, id) {
   if (state.sources.some(s => s.id === id)) throw Error('Source ID already exists; preserve provenance instead of overwriting');
-};
+}
 
 // Refuse when the same bytes are already recorded with a more restrictive license.
 function licenseLoosen(existingId, existingLicense, newLicense) {
@@ -90,10 +94,10 @@ function licenseLoosen(existingId, existingLicense, newLicense) {
 
 // Copy a local file into the store and record a store-backed receipt in the job's workflow.json.
 export async function importJobSource(root, input, {storeRoot, libraryRoot}) {
-  if (!input.id || !/^[a-z0-9][a-z0-9_-]*$/i.test(input.id) || !input.kind || !input.locator) throw Error('id, kind and locator required');
+  if (!input.id || !SOURCE_ID.test(input.id) || !input.kind || !input.locator) throw Error('id, kind and locator required');
   const problem = licenseIssue(input.license);
   if (problem) throw Error(problem);
-  duplicate(await json(await confined(root, 'workflow.json')), input.id);
+  assertNewSource(await json(await confined(root, 'workflow.json')), input.id);
   const {bytes, sha256} = await importBytes(input);
   if (input.kind === 'manufacturer_photo' && !imageInfo(bytes)) throw Error('Photo sources must be PNG or JPEG bytes');
   // Check library index for sha256 collision with a more restrictive license.
@@ -108,7 +112,7 @@ export async function importJobSource(root, input, {storeRoot, libraryRoot}) {
   };
   // The file was read unlocked; re-check the ID and sha256 against the on-disk state before saving the receipt.
   await updateWorkflow(root, current => {
-    duplicate(current, input.id);
+    assertNewSource(current, input.id);
     const existing = current.sources.find(s => s.sha256 === sha256);
     if (existing) licenseLoosen(existing.id, existing.license, input.license);
     current.sources.push(receipt);

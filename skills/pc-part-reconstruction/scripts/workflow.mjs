@@ -10,7 +10,7 @@ import {fidelityGates} from './fidelity-gates.mjs';
 import {imageInfo} from './image-info.mjs';
 import {resolveRoots} from './roots.mjs';
 import {openStore} from './store.mjs';
-import {licenseIssue,restrictiveLicense,receiptLicense,librarySourceEntries,MAX_SOURCE_BYTES} from './sources.mjs';
+import {licenseIssue,restrictiveLicense,receiptLicense,librarySourceEntries,MAX_SOURCE_BYTES,SOURCE_ID,assertNewSource} from './sources.mjs';
 import {tieredConfigurationIssues,tieredInit,libraryReceiptIds,tieredReviewGate,tieredAppearanceGate,blocksRelease,tieredGates,tieredUnbuilt} from './tiered-gates.mjs';
 const kinds=new Set(['motherboard','memory','gpu','fan','cooler','psu','case','cable']);
 function configurationIssues(state) {
@@ -127,10 +127,6 @@ export async function releaseStatus(root,state,roots=resolveRoots()){
  for(const r of state.sources??[]){if(isStoreReceipt(r)){try{await openStore(roots.storeRoot).get(r.sha256);}catch(e){problems.push('Source '+r.id+' store object '+r.sha256+' is missing or corrupt: '+e.message);}}}
  return {present:true,current:problems.length===0,releasedAt:receipt.releasedAt,qualityTarget:receipt.qualityTarget,changedFiles,problems};
 }
-// Source IDs are permanent receipts: a new source never replaces an existing one.
-function assertNewSource(state,id){
- if(state.sources.some(s=>s.id===id))throw Error('Source ID already exists; preserve provenance instead of overwriting');
-}
 // A model revision must fit the budget and change the GLB.
 function assertNewRevision(state,modelSha256){
  if(state.revisions.length>=state.maxModelRevisions)throw Error('Revision budget exhausted; acquire evidence or request review');
@@ -153,7 +149,7 @@ export async function runWorkflow(command,jobArg,opts={},roots=resolveRoots()){
  const state=await json(await confined(root,'workflow.json'));
  if(command==='record-revision'&&state.build)throw Error('This job is generated; part_build records its model revisions');
  if(command==='fetch'||command==='attach-source'){
-  if(!opts.id||!/^[a-z0-9][a-z0-9_-]*$/i.test(opts.id)||!opts.kind||!opts.locator)throw Error('--id, --kind and --locator required');
+  if(!opts.id||!SOURCE_ID.test(opts.id)||!opts.kind||!opts.locator)throw Error('--id, --kind and --locator required');
   assertNewSource(state,opts.id);
   const licenseProblem=licenseIssue(opts.license);
   if(licenseProblem)throw Error(licenseProblem);
