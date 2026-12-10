@@ -1,7 +1,9 @@
-// part.json structure shared by every generator. Each instance pins a job model by name; the standard's params live
-// in the model's component.json, so one model is one variant, checked by part_build (job-models.mjs).
+// part.json structure shared by every generator. Each instance pins a job model by name, and may give params: the
+// standard's params for that instance, over the ones the model's component.json gives, so one job model serves
+// several variants. part_build checks each against the standard (job-models.mjs effectiveParams).
 import {APPEARANCE_TARGETS, homography, checkPointOrientation} from './appearance.mjs';
 import {TIERS} from './tiers.mjs';
+import {variantKey} from './variants.mjs';
 
 export const SIDES = ['top', 'bottom'];
 // The side materials a body feature may name; the generator maps each to its e48523c build.js colour.
@@ -182,9 +184,8 @@ export function validatePart(part, {kind, sources, components}) {
     if (typeof instance?.id !== 'string' || !INSTANCE_ID.test(instance.id)) issues.push(where + ': id must match ' + INSTANCE_ID);
     else if (ids.has(instance.id)) issues.push(where + ': duplicate instance id');
     ids.add(instance?.id);
-    const resolved = components.get(instance?.component);
+    const resolved = components.get(variantKey(instance));
     if (!resolved) issues.push(where + ': job model ' + instance?.component + ' was not resolved');
-    if (instance?.params !== undefined) issues.push(where + ': params belong in the job model\'s component.json, not in the instance; write a second job model for another variant');
     const placement = instance?.placement;
     if (!finite3(placement?.positionMm) || !Number.isFinite(placement?.rotationDeg) || !SIDES.includes(placement?.side)) issues.push(where + ': placement needs positionMm [x, y, z], rotationDeg and side top|bottom');
     evidence(instance?.evidence?.position, where + ' evidence.position');

@@ -17,6 +17,7 @@ import {findings, readLedger} from './evidence-ledger.mjs';
 import {loadRubric, rubricBrief} from './rubric.mjs';
 import {APPEARANCE_FEATURES, DETAIL_KINDS, SEEN_AS, wholePartViews} from './review-vocabulary.mjs';
 import {INSTANCE_REVIEW_FEATURES} from './tiered-gates.mjs';
+import {variantKey} from '../generators/shared/variants.mjs';
 import {LAYOUT, componentFile} from './paths.mjs';
 
 export const BRIEF_ROLES = ['observer', 'reviewer'];
@@ -47,7 +48,7 @@ async function observerBrief(root, state, roots) {
   const checkPoints = tasks.checkPoints.map(s => ({subject: s.subject, photoView: PHOTO_VIEW[s.view], what: s.what, count: s.count ?? null, bound: s.bound ?? null, accounted: s.accounted, pending: s.pending}));
   const interfaces = [];
   for (const instance of ctx.instances) {
-    const model = ctx.models.get(instance.component);
+    const model = ctx.variants.get(variantKey(instance));
     const landmarks = tasks.landmarks.filter(l => l.interfaceId === instance.id).map(l => ({subject: l.subject, kind: l.kind, photoView: PHOTO_VIEW[l.view], pending: l.pending}));
     if (!model?.landmarks) interfaces.push({interfaceId: instance.id, ready: false, landmarks: []});
     else if (landmarks.length) interfaces.push({interfaceId: instance.id, ready: true, standard: model.standard.ref, title: model.standard.standard.title ?? null, landmarks});

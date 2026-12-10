@@ -6,7 +6,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {validateAsset} from './asset-contract.mjs';
 import {contactEvidence} from './model-evidence.mjs';
-import {readGeometry, bounds, readGlb, readAccessor} from './glb-reader.mjs';
+import {readGeometry, bounds, readGlb, readAccessor, contactCentres} from './glb-reader.mjs';
 import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_MODELS, LANDMARK_MODELS, SEGMENTED_MODELS, syntheticAppearance, syntheticImages, releaseStandards, createBuildJob, rewriteGlb, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER, registerFixturePhoto, measureFixturePlacements, FIXTURE_OBSERVER, FIXTURE_AUTHOR, writeLibrarySourceBytes, tempRoot} from './test-library-fixture.mjs';
 import {validatePart} from '../generators/shared/part.mjs';
 import {placementQuaternion} from '../generators/shared/assemble.mjs';
@@ -78,16 +78,6 @@ await test('Malformed part.json files are refused before anything is built', asy
   await assert.rejects(build({...syntheticPart(), schemaVersion: '2.0'}), /part\.json is invalid: part\.json schemaVersion must be 1\.0/);
 });
 
-await test('Instance params are refused: the standard\'s params live in the job model\'s component.json', async () => {
-  const part = syntheticPart();
-  part.instances[0].params = {rows: 2, cols: 5};
-  const refusal = 'instances[0] JHDR1: params belong in the job model\'s component.json, not in the instance; write a second job model for another variant';
-  assert.deepEqual(validatePart(part, {kind: 'motherboard', sources: SYNTHETIC_RECEIPTS, components}), [refusal]);
-  // Even params the standard accepts, and even empty ones.
-  part.instances[0].params = {};
-  assert.deepEqual(validatePart(part, {kind: 'motherboard', sources: SYNTHETIC_RECEIPTS, components}), [refusal]);
-  await assert.rejects(build(part), {message: L.part + ' is invalid: ' + refusal});
-});
 
 await test('The motherboard generator writes five files, with identical bytes on every run', async () => {
   const first = await build();
@@ -451,6 +441,73 @@ await test('A job model whose contacts sit beyond the standard\'s tolerance buil
   const release = await executeTool('part_release', {job}, {roots: released});
   assert.equal(release.released, false, JSON.stringify(release));
   await assert.rejects(access(path.join(job, L.release)));
+});
+
+// syntheticPart() with JHDR2, a second placement of the 2 x 5 header's job model that gives params of its own, at an
+// invented free spot of the board. A 2 x 7 header: pin-header@1 declares cols an integer from 1 to 20.
+const variantPart = params => {
+  const part = syntheticPart(), header = part.instances[0];
+  part.instances.push({id: 'JHDR2', component: 'pin-header-2x5', params, placement: {positionMm: [90, 0, 60], rotationDeg: 0, side: 'top'}, evidence: structuredClone(header.evidence), pinout: Array.from({length: 14}, (_, i) => ({pos: i + 1, function: i % 2 ? 'synthetic_signal_' + (i + 1) : 'ground', direction: i % 2 ? 'bidirectional' : 'reference'}))});
+  return part;
+};
+
+await test('An instance may give params the standard declares: one job model builds a 2 x 5 and a 2 x 7 header, each conforming with its own params', async () => {
+  const job = await createBuildJob(released, {part: variantPart({cols: 7}), measure: false});
+  const built = await runBuild(job, 'SYNTHETIC 2 x 5 and 2 x 7 headers from one job model');
+  assert.deepEqual([built.written, built.standardIssues, built.conformanceIssues], [BUILD_OUTPUTS, [], []]);
+  // The core built each placement with its params: 10 contacts in JHDR1, 14 in JHDR2, each where its standard puts it.
+  const geometry = readGeometry(await readFile(path.join(job, L.glb)));
+  assert.deepEqual(['JHDR1', 'JHDR2'].map(id => contactCentres(geometry, id).length), [10, 14]);
+  const asset = await readJson(path.join(job, L.asset));
+  assert.equal(validateAsset(asset).valid, true, validateAsset(asset).errors.join('; '));
+  assert.deepEqual(['JHDR1', 'JHDR2'].map(id => asset.interfaces.find(i => i.id === id).contacts.positions.value), [10, 14]);
+  const gates = await gatesOf(job);
+  assert.deepEqual(statuses(gates).slice(0, 2), ['standards:pass', 'conformance:pass']);
+  assert.deepEqual([gates.measured.JHDR1.contacts, gates.measured.JHDR2.contacts], ['pass', 'pass']);
+  // The model is listed once in the build manifest, whatever params its placements give.
+  assert.deepEqual((await readJson(path.join(job, L.manifest))).components.map(c => c.name), ['fan-4pin', 'mount-pad', 'pin-header-2x5']);
+});
+
+await test('part_build refuses an instance param the standard does not declare, and writes nothing', async () => {
+  const job = await createBuildJob(released, {part: variantPart({cols: 7, pitch: 2}), measure: false});
+  await assert.rejects(runBuild(job), {message: 'JHDR2 params {"cols":7,"pitch":2} are invalid for pin-header@1: Unknown param pitch'});
+  for (const name of BUILD_OUTPUTS) await assert.rejects(access(path.join(job, name)));
+});
+
+await test('part_build refuses an instance param outside the standard\'s enum, and part_next names it at step 3', async () => {
+  const job = await createBuildJob(released, {part: variantPart({rows: 3}), measure: false});
+  const refusal = 'JHDR2 params {"rows":3} are invalid for pin-header@1: Param rows must be one of 1, 2';
+  await assert.rejects(runBuild(job), {message: refusal});
+  for (const name of BUILD_OUTPUTS) await assert.rejects(access(path.join(job, name)));
+  const next = await executeTool('part_next', {job}, {roots: released});
+  assert.equal(next.stage, 3);
+  assert.ok(next.reason.includes(refusal), next.reason);
+});
+
+// A SYNTHETIC job model of the 2 x 5 header that ignores its params: it always draws the 2 x 5 grid.
+const FIXED_HEADER = `import {box, mesh, group} from '#shapes/geometry.mjs';
+import {hexMaterial} from '#shapes/profile.mjs';
+// SYNTHETIC job model that ignores its params and draws the 2 x 5 grid of pin-header@1 whatever they are.
+export function build({dims, core, colors}) {
+  const params = {rows: 2, cols: 2 * 2 + 1}, face = core.matingFace(dims, params);
+  const size = [face.max[0] - face.min[0], face.max[1], face.max[2] - face.min[2]], centre = [(face.min[0] + face.max[0]) / 2, face.max[1] / 2, (face.min[2] + face.max[2]) / 2];
+  return group('pin-header', [mesh('mating-face', box(size, centre), hexMaterial('pin-header-housing', colors.housing)), core.buildCore(dims, params)]);
+}
+`;
+
+await test('A job model that ignores its params conforms with component.json\'s, and fails conformance by name for an instance whose params differ', async () => {
+  const models = {...FIXTURE_MODELS, 'pin-header-2x5': {...FIXTURE_MODELS['pin-header-2x5'], model: FIXED_HEADER}};
+  const alone = await runBuild(await createBuildJob(released, {models, measure: false}));
+  assert.deepEqual([alone.standardIssues, alone.conformanceIssues], [[], []]);
+  const job = await createBuildJob(released, {part: variantPart({cols: 7}), models, measure: false});
+  const built = await runBuild(job, 'SYNTHETIC 2 x 7 header from a model that ignores its params');
+  const variant = 'pin-header-2x5 {"cols":7}: ';
+  assert.equal(built.conformanceIssues[0], variant + 'contacts: Measured 10 contacts, expected 14');
+  // Every issue is the 2 x 7 variant's; the 2 x 5 placement of the same model still conforms.
+  assert.deepEqual(built.conformanceIssues.filter(issue => !issue.startsWith(variant)), [], built.conformanceIssues.join('; '));
+  const gates = await gatesOf(job);
+  assert.equal(gateOf(gates, 'conformance').status, 'fail');
+  assert.deepEqual([gates.measured.JHDR1.contacts, gates.measured.JHDR2.contacts], ['pass', 'fail']);
 });
 
 await test('part_render writes three deterministic close-ups per interface with renderer metadata', async () => {

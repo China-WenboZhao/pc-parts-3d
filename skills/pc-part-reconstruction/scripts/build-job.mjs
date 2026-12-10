@@ -20,6 +20,7 @@ import {placementIssues} from './placements.mjs';
 import {LANDMARK_LIMIT_MIN_PX, landmarkGate, landmarkPoints, readRegistrations} from './landmarks.mjs';
 import {MARK_COLORS, MIN_CROP_PX, decodePng, drawMarks, gridStep, griddedCrop, photoReceipt} from './photo.mjs';
 import {onPlane, projectPoint} from '../generators/shared/appearance.mjs';
+import {variantKey} from '../generators/shared/variants.mjs';
 import {wholePartViews} from './review-vocabulary.mjs';
 import {BUILD_OUTPUTS, LAYOUT, closeupFile, overlayFile, registrationFile, viewFile} from './paths.mjs';
 import {registerResolveHooks} from './resolve-hooks.mjs';
@@ -60,15 +61,19 @@ export async function resolveBuild(root, state, roots) {
   } catch (e) {
     throw Error(LAYOUT.part + ' is not valid JSON: ' + e.message);
   }
+  // One resolution per job model and the params its instances give (part.mjs variantKey), keyed by variantKey:
+  // instances that give the same params share it. A model's own issues are listed once, whatever its variants.
   const instances = Array.isArray(part?.instances) ? part.instances : [];
-  const names = [...new Set(instances.map(i => i?.component).filter(name => typeof name === 'string'))].sort();
-  const components = new Map(), standardIssues = [], conformanceIssues = [];
-  for (const name of names) {
-    const resolved = await resolveModel(root, name, roots, state);
+  const variants = new Map();
+  for (const instance of instances) if (typeof instance?.component === 'string' && !variants.has(variantKey(instance))) variants.set(variantKey(instance), instance);
+  const components = new Map(), standardIssues = new Set(), conformanceIssues = new Set();
+  for (const key of [...variants.keys()].sort()) {
+    const instance = variants.get(key);
+    const resolved = await resolveModel(root, instance.component, roots, state, instance);
     resolved.conformance = await conformance(resolved);
-    standardIssues.push(...resolved.standardIssues.map(issue => name + ': ' + issue));
-    conformanceIssues.push(...resolved.conformance);
-    components.set(name, resolved);
+    for (const issue of resolved.standardIssues) standardIssues.add(instance.component + ': ' + issue);
+    for (const issue of resolved.conformance) conformanceIssues.add(issue);
+    components.set(key, resolved);
   }
   // Appearance views project photo receipts; the generator embeds their bytes. An unknown source is left for
   // the generator's part.json validation to report.
@@ -108,7 +113,7 @@ export async function resolveBuild(root, state, roots) {
     }
     part = {...part, appearance: {...part.appearance, views}};
   }
-  return {generator, part, partSha256: hash(partBytes), sources, components, standardIssues, conformanceIssues, images, registrations};
+  return {generator, part, partSha256: hash(partBytes), sources, components, standardIssues: [...standardIssues], conformanceIssues: [...conformanceIssues], images, registrations};
 }
 
 // Run the generator, which names its files by the job layout it is given. Returns the output bytes by job-relative
@@ -149,7 +154,7 @@ function measureInstances({resolved, glb, asset}) {
   }
   const contract = new Map((asset?.interfaces ?? []).map(i => [i.id, i]));
   for (const instance of resolved.part.instances) {
-    const component = resolved.components.get(instance.component);
+    const component = resolved.components.get(variantKey(instance));
     const expected = component.mating.expected();
     const result = {contacts: 'fail', frames: 'fail'};
     byInterface[instance.id] = result;
@@ -465,7 +470,7 @@ async function renderOverlays(root, state, roots, ids) {
     const toPx = point => projectPoint(registration.homography, plane(point));
     for (const instance of instances) {
       if (ids && !ids.includes(instance.id)) continue;
-      const component = resolved.components.get(instance.component);
+      const component = resolved.components.get(variantKey(instance));
       const upright = component.component.frame?.insertionAxis?.[1] === 1;
       if (registration.target === 'top' ? instance.placement.side !== 'top' : upright) continue;
       const expected = component.mating.expected();

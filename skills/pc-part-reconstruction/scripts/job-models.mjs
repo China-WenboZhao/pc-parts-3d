@@ -5,13 +5,15 @@
 // draws the housing with '#shapes/...' only; it is passed the standard's core (contacts, mating face, envelope,
 // landmarks and optionally buildCore) and dimensions, so it never imports the standard by path. The conformance gate
 // compares every built model with its standard (standards.mjs conformanceIssues). part.json instances pin a model by
-// name, and one model is placed as many times as the board has that part.
+// name, and one model is placed as many times as the board has that part. An instance may give params of its own
+// (effectiveParams), so one model serves several variants: it is resolved, built and checked once per variant.
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {confined, hash, json} from './job-files.mjs';
 import {librarySources} from './sources.mjs';
 import {readGeometry} from './glb-reader.mjs';
 import {statedKeying} from '../generators/shared/keying.mjs';
+import {variantKey} from '../generators/shared/variants.mjs';
 import {DIMENSION_SOURCE_TIERS, dimensionSourceIssue, lowestTier, photoMeasureRecord} from './policies.mjs';
 import {codeIssues, conformanceIssues, exportGlb, forbiddenImports, frameQuaternion, jsonDigest, resolveStandard, standardInterface, validateParams} from './standards.mjs';
 import {LAYOUT, MODEL_LAYOUT, componentFile, dimensionFile} from './paths.mjs';
@@ -90,6 +92,21 @@ function modelSchemaIssues(model, state) {
   return issues;
 }
 
+// The params a job model builds with for one instance: its component.json params, which the standard must accept on
+// their own, then the params the instance gives in part.json, if any, each of which the standard must declare with a
+// value of its type or enum. Returns {params} or {issue}, why they are refused.
+export function effectiveParams(name, model, standard, instance) {
+  const declared = standard.standard.params, own = model.params ?? {};
+  const modelIssues = validateParams(declared, own);
+  if (modelIssues.length) return {issue: componentFile(name, 'component') + ' params are invalid for ' + standard.ref + ': ' + modelIssues.join('; ')};
+  const given = instance?.params;
+  if (given === undefined) return {params: own};
+  const where = instance.id + ' params ' + JSON.stringify(given);
+  if (!given || typeof given !== 'object' || Array.isArray(given)) return {issue: where + ' must be an object of ' + standard.ref + ' params'};
+  const params = {...own, ...given}, issues = validateParams(declared, params);
+  return issues.length ? {issue: where + ' are invalid for ' + standard.ref + ': ' + issues.join('; ')} : {params};
+}
+
 // A job model resolved for the build, in the shape the generator, the contract and the gates read:
 //   component: the interface (family, matingRole, gender, pinoutRequired, contacts.pinout and keying, from the
 //              standard), shapeTier (the lower of the standard's tier and the look dimensions' tiers), interfaceTier
@@ -98,9 +115,11 @@ function modelSchemaIssues(model, state) {
 //              onto the insertion axis;
 //   landmarks: the standard's, {landmarks, issues};
 //   standardIssues: why the standard cannot ship (the standards gate); modelIssues: the component.json and model.mjs
-//              rules (the conformance gate, with the measured conformance).
+//              rules (the conformance gate, with the measured conformance);
+//   label:     the name the conformance issues of the built geometry give, the instance's variantKey.
+// instance: the part.json instance whose params the model builds with, or none for component.json's params alone.
 // Throws when the model cannot be built: an unknown name or standard, invalid params, a forbidden import.
-export async function resolveModel(root, name, {libraryRoot}, state) {
+export async function resolveModel(root, name, {libraryRoot}, state, instance = null) {
   if (typeof name !== 'string' || !MODEL_NAME.test(name)) throw Error('An instance component names a job model, a directory under ' + LAYOUT.components + '/ of lowercase letters, digits and dashes: ' + name);
   let model, source;
   try {
@@ -111,9 +130,8 @@ export async function resolveModel(root, name, {libraryRoot}, state) {
   }
   if (!model || typeof model !== 'object' || Array.isArray(model)) throw Error(componentFile(name, 'component') + ' must be a JSON object');
   const standard = await resolveStandard({libraryRoot}, model.implements);
-  const params = model.params ?? {};
-  const paramIssues = validateParams(standard.standard.params, params);
-  if (paramIssues.length) throw Error(componentFile(name, 'component') + ' params are invalid for ' + standard.ref + ': ' + paramIssues.join('; '));
+  const {params, issue} = effectiveParams(name, model, standard, instance);
+  if (issue) throw Error(issue);
   const iface = standardInterface(standard, params);
   if (iface.issues.length) throw Error(standard.ref + ' ' + JSON.stringify(params) + ' breaks its own interface: ' + iface.issues.join('; '));
   const text = source.toString('utf8'), modelSha256 = hash(source);
@@ -133,7 +151,7 @@ export async function resolveModel(root, name, {libraryRoot}, state) {
   });
   const frame = {positionMm: [0, 0, 0], quaternion: frameQuaternion(axis)};
   return {
-    name, model, params, iface, landmarks: iface.landmarks, standard,
+    name, label: instance?.params === undefined ? name : variantKey(instance), model, params, iface, landmarks: iface.landmarks, standard,
     component: {
       family: s.family, matingRole: s.matingRole, gender: s.gender, pinoutRequired: s.pinoutRequired, contacts: s.pinout ? {pinout: s.pinout} : {}, keying: s.keying ?? null,
       shapeTier: lowestTier([standard.tier, ...Object.values(look.tiers)]), interfaceTier: standard.tier, implements: standard.ref,
@@ -156,24 +174,25 @@ export async function resolveModel(root, name, {libraryRoot}, state) {
   };
 }
 
-// The conformance gate of one resolved model: its component.json and model.mjs rules, then the model built twice,
-// exported and read back, which must give the same bytes and conform to its standard within the standard's
-// tolerance, with a node for every modelled housing feature. Each issue names the model.
+// The conformance gate of one resolved model: its component.json and model.mjs rules, then the model built twice with
+// its params, exported and read back, which must give the same bytes and conform to its standard with those params
+// within the standard's tolerance, with a node for every modelled housing feature. The rules' issues name the model,
+// the built geometry's its label, so each variant of a model is checked and named on its own.
 export async function conformance(resolved) {
-  const issues = [...resolved.modelIssues];
+  const rules = resolved.modelIssues.map(i => resolved.name + ': ' + i), issues = [];
   let bytes;
   try {
     bytes = await exportGlb(resolved.mating.build().object3d);
     if (!(await exportGlb(resolved.mating.build().object3d)).equals(bytes)) issues.push('building twice gave different GLB bytes; build() is not pure');
   } catch (e) {
-    return [...issues, 'build() failed: ' + e.message].map(i => resolved.name + ': ' + i);
+    return [...rules, resolved.label + ': build() failed: ' + e.message];
   }
   const geometry = readGeometry(bytes), {standard} = resolved;
   issues.push(...conformanceIssues({geometry, iface: resolved.iface, toleranceMm: standard.toleranceMm, axis: standard.standard.insertionAxis}));
   for (const f of resolved.model.housingProfile?.features ?? []) {
     if (typeof f?.modelledAs === 'string' && !geometry.byName.has(f.modelledAs)) issues.push('housing feature ' + f.name + ': node ' + f.modelledAs + ' is not in the model');
   }
-  return issues.map(i => resolved.name + ': ' + i);
+  return [...rules, ...issues.map(i => resolved.label + ': ' + i)];
 }
 
 // Whether a model is keyed for the review rubric and one part per verdict: its standard states a keying or has

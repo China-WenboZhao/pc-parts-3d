@@ -542,7 +542,7 @@ const repoRelative = file => path.relative(repoRoot, file).split(path.sep).join(
 
 await test('Importing the tools, the gates or paths.mjs does not load three.js', async () => {
   // The generator rules shared with the tools: pure modules that import nothing, so they cannot reach three.js.
-  const pureGeneratorModules = ['appearance', 'keying', 'layout', 'receipts', 'tiers'].map(name => 'skills/pc-part-reconstruction/generators/shared/' + name + '.mjs');
+  const pureGeneratorModules = ['appearance', 'keying', 'layout', 'receipts', 'tiers', 'variants'].map(name => 'skills/pc-part-reconstruction/generators/shared/' + name + '.mjs');
   for (const file of pureGeneratorModules) {
     const {seen, bare} = staticImports(path.join(repoRoot, file));
     assert.deepEqual([[...seen].map(repoRelative), [...bare]], [[file], []]);

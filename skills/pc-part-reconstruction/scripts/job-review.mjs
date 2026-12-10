@@ -81,7 +81,7 @@ export async function asymmetricInterfaces(root, roots, state, asset, ids) {
     else if (typeof instance?.component !== 'string') what.push('a job model that cannot be resolved (no instance or component in part.json)');
     else {
       try {
-        const {landmarks} = await resolveModel(root, instance.component, roots, state);
+        const {landmarks} = await resolveModel(root, instance.component, roots, state, instance);
         if (landmarks.landmarks.length) what.push('landmarks ' + landmarks.landmarks.map(l => l.id).join(', '));
         if (landmarks.issues.length) what.push('landmarks that cannot be read (' + landmarks.issues.join('; ') + ')');
       } catch (e) {

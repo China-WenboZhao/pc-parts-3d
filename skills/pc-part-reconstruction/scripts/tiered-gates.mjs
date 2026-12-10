@@ -8,6 +8,7 @@ import {effectiveVerdict, verdictStampIssues} from './verdicts.mjs';
 import {librarySources} from './sources.mjs';
 import {buildGates, loadGenerator, GENERATOR_ID} from './build-job.mjs';
 import {FEATURE_TIERS, RELEASE_FLOOR, effectiveRequiredTiers, interfaceTier, partTiers, requiredTiersIssues, tierIndex} from './tiers.mjs';
+import {variantKey} from '../generators/shared/variants.mjs';
 import {LAYOUT} from './paths.mjs';
 
 export const INSTANCE_REVIEW_FEATURES = ['type', 'position', 'orientation'];
@@ -165,7 +166,7 @@ export async function tieredGates({root, state, roots, asset, review, gltf, glbH
   const details = {};
   for (const contract of asset.interfaces) {
     const instance = instances.get(contract.id);
-    const resolved = build.resolved?.components.get(instance?.component);
+    const resolved = instance ? build.resolved?.components.get(variantKey(instance)) : undefined;
     const judged = modelJudgments(resolved, review, reviewFresh);
     const passed = passedChecks({contract, gltf, appearancePassed, judged, socket: review?.sockets?.find(s => s.interfaceId === contract.id), reviewFresh, measured: build.measured[contract.id], rebuildPassed});
     // A position citing a kind rule's standard counts only when the rule verifies it; a failed claim counts as T0.

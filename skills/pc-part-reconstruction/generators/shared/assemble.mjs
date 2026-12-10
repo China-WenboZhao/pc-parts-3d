@@ -3,6 +3,7 @@
 import {THREE, group} from '#shapes/geometry.mjs';
 import {createHash} from 'node:crypto';
 import {citedSourceIds} from './part.mjs';
+import {variantKey} from './variants.mjs';
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -26,14 +27,15 @@ function tagInstance(object, id) {
   });
 }
 
-// Build every instance. Each becomes a group 'instance:<id>' at its placement, holding its job model's geometry
-// and an empty node 'interface:<id>' at the standard's mating frame. Returns the 'interfaces' layer node
-// and, per instance, what the contract needs: the expected layout and the world mating frame in mm.
+// Build every instance. Each becomes a group 'instance:<id>' at its placement, holding its job model's geometry,
+// built with the instance's params, and an empty node 'interface:<id>' at the standard's mating frame. Returns the
+// 'interfaces' layer node and, per instance, what the contract needs: the expected layout and the world mating frame
+// in mm.
 export function assembleInstances({part, components}) {
   const layer = group('interfaces');
   const instances = [];
   for (const instance of part.instances) {
-    const resolved = components.get(instance.component);
+    const resolved = components.get(variantKey(instance));
     const built = resolved.mating.build();
     const expected = resolved.mating.expected();
     tagInstance(built.object3d, instance.id);
@@ -60,7 +62,8 @@ export function assembleInstances({part, components}) {
 export const jsonBytes = value => Buffer.from(JSON.stringify(value, null, 2) + '\n');
 
 // build-manifest.json: generator, part hash, job models with the standards they implement, cited source hashes and
-// every output hash. layout: the job layout (paths.mjs LAYOUT); files are keyed by its job-relative paths.
+// every output hash. layout: the job layout (paths.mjs LAYOUT); files are keyed by its job-relative paths. A job model
+// is listed once, whatever params its instances give: its files and its standard are the same for each.
 export function buildManifest({generator, partSha256, part, sources, components, files, registrations = [], layout}) {
   const cited = citedSourceIds(part);
   return {
@@ -68,7 +71,7 @@ export function buildManifest({generator, partSha256, part, sources, components,
     generator,
     part: {file: layout.part, sha256: partSha256},
     components: [...new Set(part.instances.map(i => i.component))].sort().map(name => {
-      const c = components.get(name);
+      const c = components.get(variantKey(part.instances.find(i => i.component === name)));
       return {name, implements: c.component.implements, componentSha256: c.componentSha256, modelSha256: c.modelSha256, standardReleaseSha256: c.releaseSha256};
     }),
     sources: sources.filter(s => cited.has(s.id)).map(s => ({id: s.id, sha256: s.sha256})),

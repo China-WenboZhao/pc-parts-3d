@@ -10,6 +10,7 @@ import {transformPoint} from './transform.mjs';
 import {OBSERVATIONS_FILE, observationsOf, readObservations} from './observations.mjs';
 import {REGISTRATION_DIR, mmPerPx, readRegistration} from './registration.mjs';
 import {APPEARANCE_TARGETS, onPlane, projectPoint} from '../generators/shared/appearance.mjs';
+import {variantKey} from '../generators/shared/variants.mjs';
 import {SEEN_AS} from './review-vocabulary.mjs';
 
 export const LANDMARK_LIMIT_MIN_PX = 3;
@@ -111,7 +112,7 @@ export async function readRegistrations(root, state, issues) {
 export async function landmarkGate({root, state, resolved}) {
   const issues = [], unknowns = [], byInterface = {}, keyed = [];
   for (const instance of resolved.part.instances) {
-    const component = resolved.components.get(instance.component);
+    const component = resolved.components.get(variantKey(instance));
     if (!component) continue;
     // The standard's landmarks, resolved with the job model (job-models.mjs).
     const found = component.landmarks;

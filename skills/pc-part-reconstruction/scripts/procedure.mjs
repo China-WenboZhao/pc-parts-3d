@@ -16,7 +16,9 @@ import {readPlacements} from './placements.mjs';
 import {currentRenders, loadGenerator} from './build-job.mjs';
 import {missingRegenerable} from './regenerate.mjs';
 import {INSTANCE_REVIEW_FEATURES, modelReview, tieredReviewFreshness} from './tiered-gates.mjs';
-import {renderIssues, resolveStandard, standardInterface, standardJudgments, validateParams} from './standards.mjs';
+import {renderIssues, resolveStandard, standardInterface, standardJudgments} from './standards.mjs';
+import {effectiveParams} from './job-models.mjs';
+import {variantKey} from '../generators/shared/variants.mjs';
 import {effectiveVerdict} from './verdicts.mjs';
 import {releaseStatus} from './workflow.mjs';
 import {APPEARANCE_FEATURES, CLOSEUP_MODES, DETAIL_KINDS, VIEW_MODES, wholePartViews} from './review-vocabulary.mjs';
@@ -48,8 +50,9 @@ const step = (stage, role, reason, tools, files = []) => ({stage, stageName: STA
 // Step 1 for a directory with no workflow.json.
 export const requestStep = root => step(1, 'author', 'No ' + LAYOUT.workflow + ' in ' + root + ': start the job with part_init, giving the part\'s kind, manufacturer and full name and its generator', ['part_init']);
 
-// The standard a job model implements, read from component.json without model.mjs, and the landmarks its params give.
-async function modelStandard(root, name, roots) {
+// The standard a job model implements, read from component.json without model.mjs, and the landmarks its params give,
+// with the params of instance, when given, over component.json's (job-models.mjs effectiveParams).
+async function modelStandard(root, name, roots, instance = null) {
   const where = componentFile(name, 'component');
   const hasModel = await confined(root, componentFile(name, 'model')).then(() => true, () => false);
   let component;
@@ -64,9 +67,8 @@ async function modelStandard(root, name, roots) {
   } catch (e) {
     return {hasModel, component, issue: where + ': ' + e.message + '; author it as a new version in the library'};
   }
-  const params = component.params ?? {};
-  const paramIssues = validateParams(standard.standard.params, params);
-  if (paramIssues.length) return {hasModel, component, standard, issue: where + ' params are invalid for ' + standard.ref + ': ' + paramIssues.join('; ')};
+  const {params, issue} = effectiveParams(name, component, standard, instance);
+  if (issue) return {hasModel, component, standard, issue};
   const iface = standardInterface(standard, params);
   if (iface.issues.length) return {hasModel, component, standard, issue: standard.ref + ' breaks its own interface: ' + iface.issues.join('; ')};
   return {hasModel, component, standard, landmarks: iface.landmarks.landmarks};
@@ -83,10 +85,11 @@ async function pngPhotos(root, state) {
   return photos;
 }
 
-// What the steps read, once: the generator, part.json and its instances, each job model's standard and landmarks, the
-// PNG photos, the observations and the accepted registrations.
+// What the steps read, once: the generator, part.json and its instances, each job model's standard and landmarks by
+// model name (models), the same for each variant the instances place by part.mjs variantKey (variants), the PNG
+// photos, the observations and the accepted registrations.
 export async function jobContext(root, state, roots) {
-  const ctx = {root, state, roots, issues: [], generator: null, part: null, partError: null, instances: [], models: new Map(), photos: [], observations: [], registrations: []};
+  const ctx = {root, state, roots, issues: [], generator: null, part: null, partError: null, instances: [], models: new Map(), variants: new Map(), photos: [], observations: [], registrations: []};
   try {
     ctx.generator = await loadGenerator(roots.generatorsRoot, state.build?.generator);
   } catch (e) {
@@ -99,6 +102,10 @@ export async function jobContext(root, state, roots) {
   }
   ctx.instances = Array.isArray(ctx.part?.instances) ? ctx.part.instances.filter(i => i && typeof i === 'object') : [];
   for (const name of new Set(ctx.instances.map(i => i.component).filter(n => typeof n === 'string'))) ctx.models.set(name, await modelStandard(root, name, roots));
+  for (const instance of ctx.instances) {
+    if (typeof instance.component !== 'string' || ctx.variants.has(variantKey(instance))) continue;
+    ctx.variants.set(variantKey(instance), instance.params === undefined ? ctx.models.get(instance.component) : await modelStandard(root, instance.component, roots, instance));
+  }
   ctx.photos = await pngPhotos(root, state);
   try {
     const observations = await readObservations(root);
@@ -138,7 +145,7 @@ export function observationTasks(ctx) {
   });
   const landmarks = [];
   for (const instance of ctx.instances) {
-    const model = ctx.models.get(instance.component);
+    const model = ctx.variants.get(variantKey(instance));
     for (const landmark of model?.landmarks ?? []) {
       const subject = instance.id + ' ' + landmark.id;
       landmarks.push({interfaceId: instance.id, subject, id: landmark.id, kind: landmark.kind, view: landmark.view, standard: model.standard.ref, pending: !photosOf(ctx, landmark.view).some(photo => marksOn(ctx, subject, photo).length)});
@@ -194,7 +201,7 @@ async function specStep(ctx) {
     if (part?.inventory?.complete !== true) issues.push(LAYOUT.part + ' inventory.complete is not true: list every connector, header, slot and mount, then set it');
     if (!ctx.instances.length) issues.push(LAYOUT.part + ' lists no instances');
     for (const i of ctx.instances) if (typeof i.id !== 'string' || typeof i.component !== 'string') issues.push('instance ' + (i.id ?? '?') + ' needs an id and a component, the job model it places');
-    for (const model of ctx.models.values()) if (model.issue) issues.push(model.issue);
+    for (const issue of new Set([...ctx.models.values(), ...ctx.variants.values()].map(m => m.issue).filter(Boolean))) issues.push(issue);
   }
   return issues.length ? step(3, 'author', 'Write the facts and the inventory: ' + list(issues), [], [LAYOUT.knowledge, LAYOUT.part, componentFile('<name>', 'component')]) : null;
 }
