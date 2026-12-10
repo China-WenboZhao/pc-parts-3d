@@ -1,0 +1,28 @@
+{
+  "id": "audio-jack-3p5",
+  "version": "1",
+  "title": "3.5 mm audio jack, right angle SMT, 3 terminals (Same Sky SJ-3523-SMT)",
+  "author": {"id": "author", "session": "plan5-author-1"},
+  "family": "audio-jack-3p5",
+  "matingRole": "receptacle",
+  "gender": "female_contact",
+  "pinoutRequired": false,
+  "keying": null,
+  "sources": ["lib:same-sky-sj-352x-smt"],
+  "dimensions": {
+    "terminalSpan": {"valueMm": 9, "toleranceMm": 0.3, "source": "lib:same-sky-sj-352x-smt", "locator": "SJ-352X-SMT datasheet page 2, mechanical drawing, bottom view, 9 +/-0.3 across the terminal tabs (the widest part; the housing is 6 wide)", "tier": "T2"},
+    "bodyHeight": {"valueMm": 5, "toleranceMm": 0.5, "source": "lib:same-sky-sj-352x-smt", "locator": "SJ-352X-SMT datasheet page 2, side view, 5 from the seating plane to the top; tolerance X. +/-0.5; the pegs below the seating plane are left out", "tier": "T2"},
+    "bodyDepth": {"valueMm": 14.5, "toleranceMm": 0.3, "source": "lib:same-sky-sj-352x-smt", "locator": "SJ-352X-SMT datasheet page 2, side view, 14.5 from the front face of the housing to its rear face; tolerance X.X +/-0.3; the 2 +/-0.2 behind the rear face is left out", "tier": "T2"},
+    "collarLength": {"valueMm": 2.5, "toleranceMm": 0.1, "source": "lib:same-sky-sj-352x-smt", "locator": "SJ-352X-SMT datasheet page 2, side view, 2.5 +/-0.1 from the front face of the housing to the front of the round collar", "tier": "T2"},
+    "boreDiameter": {"valueMm": 3.6, "toleranceMm": 0.2, "source": "lib:same-sky-sj-352x-smt", "locator": "SJ-352X-SMT datasheet page 2, front view, bore 3.60; tolerance X.XX +/-0.20 (collar 5.00)", "tier": "T2"},
+    "boreFromTop": {"valueMm": 2.5, "toleranceMm": 0.3, "source": "lib:same-sky-sj-352x-smt", "locator": "SJ-352X-SMT datasheet page 2, front view, 2.5 from the top of the housing to the bore centre; tolerance X.X +/-0.3", "tier": "T2"},
+    "padInner": {"valueMm": 2.3, "toleranceMm": 0.05, "source": "lib:same-sky-sj-352x-smt", "locator": "SJ-352X-SMT datasheet page 2, recommended PCB layout (top view), 2.3 from the centreline to the inner edge of the side pads (terminals 1, 2, 3); tolerance PCB +/-0.05", "tier": "T2"},
+    "padOuter": {"valueMm": 5.1, "toleranceMm": 0.05, "source": "lib:same-sky-sj-352x-smt", "locator": "SJ-352X-SMT datasheet page 2, recommended PCB layout (top view), 5.1 from the centreline to the outer edge of the side pads; tolerance PCB +/-0.05", "tier": "T2"},
+    "sleeveFromFront": {"valueMm": 2.4, "toleranceMm": 0.05, "source": "lib:same-sky-sj-352x-smt", "locator": "SJ-352X-SMT datasheet page 2, recommended PCB layout (top view), 2.4 from the front face of the housing to the centreline of terminal 1 (sleeve), on the right; also 2.4 +/-0.2 in the bottom view", "tier": "T2"},
+    "tipFromFront": {"valueMm": 11.8, "toleranceMm": 0.05, "source": "lib:same-sky-sj-352x-smt", "locator": "SJ-352X-SMT datasheet page 2, recommended PCB layout (top view), 11.8 from the front face of the housing to the centreline of terminal 2 (tip), on the right; also 11.8 +/-0.2 in the bottom view", "tier": "T2"},
+    "ringFromFront": {"valueMm": 4.4, "toleranceMm": 0.05, "source": "lib:same-sky-sj-352x-smt", "locator": "SJ-352X-SMT datasheet page 2, recommended PCB layout (top view), 4.4 from the front face of the housing to the centreline of terminal 3 (ring), on the left; also 4.4 +/-0.2 in the bottom view", "tier": "T2"}
+  },
+  "params": {"contacts": {"enum": [3]}},
+  "insertionAxis": [0, 0, 1],
+  "toleranceMm": 0.1
+}

@@ -1,0 +1,28 @@
+{
+  "id": "rj45-jack",
+  "version": "1",
+  "title": "RJ45 modular jack, single port, 8 positions, shielded, right angle (TE 5406298)",
+  "author": {"id": "author", "session": "plan5-author-1"},
+  "family": "rj45-jack",
+  "matingRole": "receptacle",
+  "gender": "female_contact",
+  "pinoutRequired": false,
+  "keying": "latch-slot",
+  "sources": ["lib:te-5406298"],
+  "dimensions": {
+    "envelopeWidth": {"valueMm": 17.78, "toleranceMm": 0.25, "source": "lib:te-5406298", "locator": "C-5406298 sheet 1, front view, 17.78 [.70] across the front shield; general tolerance 2 places +/-0.25", "tier": "T2"},
+    "envelopeHeight": {"valueMm": 14.48, "toleranceMm": 0.25, "source": "lib:te-5406298", "locator": "C-5406298 sheet 1, side view, 14.48 [.57] from the seating plane to the top of the shield", "tier": "T2"},
+    "envelopeDepth": {"valueMm": 21.34, "toleranceMm": 0.25, "source": "lib:te-5406298", "locator": "C-5406298 sheet 1, side view, 21.34 [.84] from the front face to the rear shield; the pegs and terminal tails below the seating plane are left out", "tier": "T2"},
+    "faceHeight": {"valueMm": 13.72, "toleranceMm": 0.25, "source": "lib:te-5406298", "locator": "C-5406298 sheet 1, side view, 13.72 [.54] from the seating plane to the top of the housing front", "tier": "T2"},
+    "pegFromFront": {"valueMm": 10.92, "toleranceMm": 0.25, "source": "lib:te-5406298", "locator": "C-5406298 sheet 1, side view, 10.92 [.43] from the front face to the centreline of the board-lock pegs", "tier": "T2"},
+    "pegToFrontRow": {"valueMm": 6.35, "toleranceMm": 0.05, "source": "lib:te-5406298", "locator": "C-5406298 sheet 1, suggested PC board layout (component side), 6.35 +/-0.05 from the centreline of the two 3.25 peg holes to the terminal row nearer them (positions 1, 3, 5, 7); also in the side view", "tier": "T2"},
+    "rowSpacing": {"valueMm": 2.54, "toleranceMm": 0.05, "source": "lib:te-5406298", "locator": "C-5406298 sheet 1, suggested PC board layout, 2.54 +/-0.05 between the two terminal rows; also in the side view", "tier": "T2"},
+    "terminalPitch": {"valueMm": 2.54, "toleranceMm": 0.05, "source": "lib:te-5406298", "locator": "C-5406298 sheet 1, suggested PC board layout, 2.54 +/-0.05 typical between the terminals of one row", "tier": "T2"},
+    "terminalStagger": {"valueMm": 1.27, "toleranceMm": 0.05, "source": "lib:te-5406298", "locator": "C-5406298 sheet 1, suggested PC board layout, 1.27 +/-0.05 typical between the rows' terminals across the jack; the front view's 1.27 NOMINAL", "tier": "T2"},
+    "pegSpacing": {"valueMm": 11.43, "toleranceMm": 0.05, "source": "lib:te-5406298", "locator": "C-5406298 sheet 1, suggested PC board layout, 11.43 +/-0.05 between the two 3.25 peg holes; the front view's 11.43 NOMINAL", "tier": "T2"},
+    "lastTerminalFromPeg": {"valueMm": 10.16, "toleranceMm": 0.05, "source": "lib:te-5406298", "locator": "C-5406298 sheet 1, suggested PC board layout, 10.16 +/-0.05 from the left peg hole (component side, front of the jack at the bottom) to the last terminal of the far row (position 8)", "tier": "T2"}
+  },
+  "params": {"contacts": {"enum": [8]}},
+  "insertionAxis": [0, 0, 1],
+  "toleranceMm": 0.1
+}

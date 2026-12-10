@@ -1,0 +1,26 @@
+{
+  "id": "displayport-receptacle",
+  "version": "1",
+  "title": "DisplayPort receptacle, right angle, 20 contacts (Molex SD-47272-001)",
+  "author": {"id": "author", "session": "plan5-author-1"},
+  "family": "displayport-receptacle",
+  "matingRole": "receptacle",
+  "gender": "female_contact",
+  "pinoutRequired": false,
+  "keying": "chamfered-corner",
+  "sources": ["lib:molex-sd-47272-001"],
+  "dimensions": {
+    "envelopeWidth": {"valueMm": 17.79, "toleranceMm": 0.25, "source": "lib:molex-sd-47272-001", "locator": "SD-47272-001 sheet 1, top view, 17.79 across the front flange (the widest part); general tolerance 2 places +/-0.25", "tier": "T2"},
+    "envelopeHeight": {"valueMm": 6.65, "toleranceMm": 0.25, "source": "lib:molex-sd-47272-001", "locator": "SD-47272-001 sheet 1, side view, 6.65 from the seating plane to the top of the front flange; the 2.10 pegs below the seating plane are left out", "tier": "T2"},
+    "envelopeDepth": {"valueMm": 14.39, "toleranceMm": 0.25, "source": "lib:molex-sd-47272-001", "locator": "SD-47272-001 sheet 1, top view, 14.39 from the rear edge to the front face; the 0.50 REF solder tails behind the rear edge are left out", "tier": "T2"},
+    "openingWidth": {"valueMm": 16.1, "toleranceMm": 0.25, "source": "lib:molex-sd-47272-001", "locator": "SD-47272-001 sheet 1, front view, 16.10 across the shell opening", "tier": "T2"},
+    "openingHeight": {"valueMm": 4.76, "toleranceMm": 0.25, "source": "lib:molex-sd-47272-001", "locator": "SD-47272-001 sheet 1, front view, 4.76 shell opening height, centred on the tongue centreline", "tier": "T2"},
+    "chamferLeg": {"valueMm": 1.64, "toleranceMm": 0.1, "source": "lib:molex-sd-47272-001", "locator": "SD-47272-001 sheet 1, front view, the chamfered lower left corner of the opening, 1.64 (+0/-0.10) on each leg", "tier": "T2"},
+    "contactHeight": {"valueMm": 3.4, "toleranceMm": 0.25, "source": "lib:molex-sd-47272-001", "locator": "SD-47272-001 sheet 1, front view, 3.40 REF from the tongue centreline (the centre of the opening) to the seating plane", "tier": "T2"},
+    "contactPitch": {"valueMm": 0.5, "toleranceMm": 0.06, "source": "lib:molex-sd-47272-001", "locator": "SD-47272-001 sheet 1, top view, boxed 0.50 PITCH (basic; position tolerance 0.06 in the PCB layout); front view, PIN 1 to PIN 19 and PIN 2 to PIN 20 each 9.00, the two rows 0.50 apart", "tier": "T2"},
+    "contactOffset": {"valueMm": 0.5, "toleranceMm": 0.25, "source": "lib:molex-sd-47272-001", "locator": "SD-47272-001 sheet 1, front view, 0.50 from the shell centreline (8.25 REF from the left of the 16.50 overall width) to the contact of pin 11, on the pin 1 side", "tier": "T2"}
+  },
+  "params": {"contacts": {"enum": [20]}},
+  "insertionAxis": [0, 0, 1],
+  "toleranceMm": 0.1
+}
