@@ -268,7 +268,7 @@ test('Paths to job evidence are normalised before matching',()=>{
  assert.equal(exitCode(JSON.stringify({tool_name:'Write',cwd:repo,tool_input:{file_path:'jobs/fan/synthetic-legacy/evidence/review.json',content:'{}'}})),2);
 });
 test('A job\'s spec/, work/, scripts/ and generated outputs stay editable, and so do evidence/ and resources/ folders outside a job',()=>{
- for(const job of [tieredJob,legacyJob])for(const file of ['spec/part.json','spec/knowledge.json','spec/components/local-fan/component.json','spec/components/local-fan/model.mjs','work/closeups/J1-oblique.png','work/crops/top-0-0-260-220.png','work/staged-manual.pdf','scripts/check-regression.mjs','output/model.glb','output/model.json']){
+ for(const job of [tieredJob,legacyJob])for(const file of ['spec/part.json','spec/knowledge.json','spec/components/local-fan/component.json','spec/components/local-fan/model.mjs','work/closeups/J1-oblique.png','work/crops/top-0-0-260-220.png','work/staged-manual.pdf','scripts/check-fit.mjs','output/model.glb','output/model.json']){
   const target=path.join(job,file),rel=path.relative(repo,target);
   assert.equal(decide({tool_name:'Write',tool_input:{file_path:target,content:'{}'}}).block,false,'Write '+rel);
   assert.equal(bashInRepo('echo {} > '+rel),false,'redirect '+rel);

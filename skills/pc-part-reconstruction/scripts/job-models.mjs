@@ -94,7 +94,8 @@ function modelSchemaIssues(model, state) {
 //   component: the interface (family, matingRole, gender, pinoutRequired, contacts.pinout and keying, from the
 //              standard), shapeTier (the lower of the standard's tier and the look dimensions' tiers), interfaceTier
 //              (the standard's), the standard's dimension table and its insertion axis;
-//   mating:    build() and expected(), in the standard frame; the mating frame turns +Z onto the insertion axis;
+//   mating:    build() {object3d, frame}, frame() and expected(), in the standard frame; the mating frame turns +Z
+//              onto the insertion axis;
 //   landmarks: the standard's, {landmarks, issues};
 //   standardIssues: why the standard cannot ship (the standards gate); modelIssues: the component.json and model.mjs
 //              rules (the conformance gate, with the measured conformance).
@@ -131,9 +132,8 @@ export async function resolveModel(root, name, {libraryRoot}, state) {
     colors: Object.freeze(Object.fromEntries(entries(model.colors).map(([k, c]) => [k, c?.hex])))
   });
   const frame = {positionMm: [0, 0, 0], quaternion: frameQuaternion(axis)};
-  const positions = iface.expected.positions.map(p => p.position);
   return {
-    name, ref: name, model, module, params, iface, landmarks: iface.landmarks, standard,
+    name, model, params, iface, landmarks: iface.landmarks, standard,
     component: {
       family: s.family, matingRole: s.matingRole, gender: s.gender, pinoutRequired: s.pinoutRequired, contacts: s.pinout ? {pinout: s.pinout} : {}, keying: s.keying ?? null,
       shapeTier: lowestTier([standard.tier, ...Object.values(look.tiers)]), interfaceTier: standard.tier, implements: standard.ref,
@@ -144,8 +144,9 @@ export async function resolveModel(root, name, {libraryRoot}, state) {
       build() {
         const object3d = module.build(input);
         if (!object3d?.isObject3D) throw Error(componentFile(name, 'model') + ' build() must return a three.js object, the model\'s group');
-        return {object3d, contacts: [...positions], frame: structuredClone(frame), keepOut: []};
+        return {object3d, frame: structuredClone(frame)};
       },
+      frame: () => structuredClone(frame),
       expected: () => structuredClone(iface.expected)
     },
     sources: [...sources.entries].map(([id, entry]) => ({...entry, id})),

@@ -1,4 +1,4 @@
-// Measured checks (design spec section 7): computed from exported GLB bytes and declared inputs, with no reviewer.
+// Measured checks (the measured gate): computed from exported GLB bytes and declared inputs, with no reviewer.
 import {IDENTITY, distance, fromTRS, multiply, quatFromAxisAngle, quatMultiply, transformPoint} from './transform.mjs';
 // The contact layout rules live in one pure module shared with the generated contract.
 import {gridIndex, contactSegments, contactTotal, contactCell} from '../generators/shared/layout.mjs';
@@ -6,12 +6,6 @@ import {gridIndex, contactSegments, contactTotal, contactCell} from '../generato
 export {gridIndex, contactSegments, contactTotal, contactCell};
 
 export const DEFAULT_TOLERANCE_MM = 0.01;
-
-// Grid cell centre in the component frame: columns advance along +X, rows along +Z, from pin 1.
-export function gridCell(expected, position) {
-  const {row, col} = gridIndex(expected, position);
-  return [expected.pin1Mm[0] + col * expected.pitchMm.col, expected.pin1Mm[1], expected.pin1Mm[2] + row * expected.pitchMm.row];
-}
 
 const median = values => {
   const sorted = [...values].sort((a, b) => a - b);
@@ -39,7 +33,7 @@ function measuredPitch(byPosition, segment) {
   return {row: along(1, 0), col: along(0, 1)};
 }
 
-// centres: [{position, center: [x,y,z] mm}] in the frame named by expectedToFrame (identity: component frame).
+// centres: [{position, center: [x,y,z] mm}] in the frame named by expectedToFrame (identity: the standard frame).
 // Checks count, numbering, each contact against its cell, pin 1, uniqueness and the pitch of every segment.
 export function measureContactGrid({centres, expected, toleranceMm, expectedToFrame = IDENTITY}) {
   const issues = [];
@@ -91,26 +85,6 @@ export function measureContactGrid({centres, expected, toleranceMm, expectedToFr
   return {status: issues.length ? 'fail' : 'pass', issues, count: centres.length, pitchMm: segments[0]?.pitchMm ?? {row: null, col: null}, segments};
 }
 
-// Bounds of the exported vertices against the declared outline.
-export function measureOutline({points, expected, toleranceMm}) {
-  if (!points.length) return {status: 'fail', issues: ['No vertices to measure']};
-  // Loops, not Math.min(...points): dense components exceed the engine's argument limit.
-  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-  for (const p of points) {
-    for (let axis = 0; axis < 3; axis++) {
-      min[axis] = Math.min(min[axis], p[axis]);
-      max[axis] = Math.max(max[axis], p[axis]);
-    }
-  }
-  const issues = [];
-  for (let axis = 0; axis < 3; axis++) {
-    if (Math.abs(min[axis] - expected.outlineMm.min[axis]) > toleranceMm || Math.abs(max[axis] - expected.outlineMm.max[axis]) > toleranceMm) {
-      issues.push('Outline axis ' + 'xyz'[axis] + ' is ' + min[axis].toFixed(4) + '..' + max[axis].toFixed(4) + ' mm, expected ' + expected.outlineMm.min[axis] + '..' + expected.outlineMm.max[axis] + ' mm');
-    }
-  }
-  return {status: issues.length ? 'fail' : 'pass', issues};
-}
-
 // Rotation tolerance for frame checks: the largest allowed difference between unit axis vectors
 // (about 0.0006 degrees), above the float32 rounding of GLB transforms.
 export const AXIS_TOLERANCE = 1e-5;
@@ -123,7 +97,7 @@ export function placementMatrix(placement) {
   return fromTRS(placement.positionMm, rotation);
 }
 
-// Expected board-frame transform of an interface node: the placement, then the component's mating frame.
+// Expected board-frame transform of an interface node: the placement, then the job model's mating frame.
 export function interfaceFrameMatrix(placement, frame) {
   return multiply(placementMatrix(placement), fromTRS(frame.positionMm, frame.quaternion));
 }

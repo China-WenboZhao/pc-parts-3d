@@ -1,4 +1,4 @@
-// Quality tiers (design spec section 3). Pure functions: the caller supplies which checks passed.
+// Quality tiers (the tiers gate; references/agent-loop.md). Pure functions: the caller supplies which checks passed.
 export const TIERS = ['T0', 'T1', 'T2', 'T3'];
 export const RELEASE_FLOOR = {appearance: 'T0', interfaces: 'T1'};
 
@@ -33,23 +33,22 @@ export const FEATURE_TIERS = {
 // Checks each tier needs, by name. The caller reports passed check names in a Set.
 export const REQUIRED_CHECKS = {
   T0: ['annotation', 'appearance', 'socket.housingProfile', 'socket.matingFace', 'socket.orientation', 'review.type', 'review.position', 'review.orientation'],
-  // Spec §6.4: when the component has landmarks, orientation also needs the landmark gate to pass.
+  // When the standard has landmarks, orientation also needs the landmark gate to pass.
   T0landmarks: ['measured.landmarks'],
   T1: ['review.contactGender', 'review.pinCount', 'review.pinLayout', 'review.keying', 'socket.contactShape', 'socket.contactLayout', 'socket.polarization'],
-  T1mount: [],
   T2: ['measured.contacts', 'measured.frames', 'measured.rebuild'],
   T2mount: ['measured.frames', 'measured.rebuild'],
   T3: ['exact.dimensions', 'exact.envelope', 'exact.keepOut']
 };
 
-// The lower of the component's shape tier and the placement evidence tier.
+// The lower of the job model's shape tier and the placement evidence tier.
 export function instanceTier(shapeTier, placementTier) {
   return tierName(Math.min(tierIndex(shapeTier), tierIndex(placementTier)));
 }
 
 const verified = field => field?.status === 'verified' && Array.isArray(field.sourceIds) && field.sourceIds.length > 0;
 
-// Contract fields T1 needs verified with sources. pinout only when the component declares pinoutRequired.
+// Contract fields T1 needs verified with sources. pinout only when the standard declares pinoutRequired.
 function contractGaps(contract, pinoutRequired) {
   const c = contract?.contacts ?? {};
   const fields = {gender: c.gender, positions: c.positions, populated: c.populated, layout: c.layout, pin1: c.pin1, polarization: contract?.polarization};
@@ -57,7 +56,7 @@ function contractGaps(contract, pinoutRequired) {
   return Object.entries(fields).filter(([, field]) => !verified(field)).map(([name]) => 'contract.' + name + ' not verified with sources');
 }
 
-// input: {matingRole, pinoutRequired, shapeTier, placementTier, landmarks (the component has landmarks), contract
+// input: {matingRole, pinoutRequired, shapeTier, placementTier, landmarks (the standard has landmarks), contract
 // (asset.json interface), passed: Set<string>, findings: [{id, feature}]}
 // Returns {tier, missing: {T0: [...], T1: [...], T2: [...], T3: [...]}, cappedBy: [finding ids]}.
 export function interfaceTier(input) {

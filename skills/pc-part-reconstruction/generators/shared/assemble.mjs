@@ -28,13 +28,12 @@ function tagInstance(object, id) {
 
 // Build every instance. Each becomes a group 'instance:<id>' at its placement, holding its job model's geometry
 // and an empty node 'interface:<id>' at the standard's mating frame. Returns the 'interfaces' layer node
-// and, per instance, what the contract needs: expected grid, built frame and the world mating frame in mm.
+// and, per instance, what the contract needs: the expected layout and the world mating frame in mm.
 export function assembleInstances({part, components}) {
   const layer = group('interfaces');
   const instances = [];
   for (const instance of part.instances) {
     const resolved = components.get(instance.component);
-    const params = resolved.params;
     const built = resolved.mating.build();
     const expected = resolved.mating.expected();
     tagInstance(built.object3d, instance.id);
@@ -53,7 +52,7 @@ export function assembleInstances({part, components}) {
     const position = new THREE.Vector3(), quaternion = new THREE.Quaternion(), scale = new THREE.Vector3();
     frame.matrixWorld.decompose(position, quaternion, scale);
     const outwardNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(quaternion).normalize();
-    instances.push({instance, resolved, params, built, expected, worldFrame: {positionMm: position.toArray(), quaternion: quaternion.toArray(), outwardNormal: outwardNormal.toArray()}});
+    instances.push({instance, resolved, expected, worldFrame: {positionMm: position.toArray(), quaternion: quaternion.toArray(), outwardNormal: outwardNormal.toArray()}});
   }
   return {layer, instances};
 }

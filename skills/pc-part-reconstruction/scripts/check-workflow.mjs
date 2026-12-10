@@ -94,9 +94,9 @@ await test('The job layout puts every file in its folder, and jobPaths places it
 // the kernel, the viewer and the hook (the check-*.mjs suites assert the layout and the messages, and docs are exempt) and
 // flags each string literal without spaces that names a job path, by the layout paths.mjs gives: a LAYOUT path
 // with its folder (output/asset.json), a LAYOUT file name as a path segment (asset.json), or a LAYOUT folder name
-// followed by a slash (registrations/). A name a library component, the library sources or the skill shares
-// (review.json, review.lock, release.json, golden/renders.json, library/sources/index.json, library/components/,
-// skills/pc-part-reconstruction/scripts/) counts only with its job folder.
+// followed by a slash (registrations/). A name a library standard, the library sources or the skill shares
+// (review.json, review.lock, release.json, renders/renders.json, library/sources/index.json, a job's spec/components/
+// beside the old library/components/, skills/pc-part-reconstruction/scripts/) counts only with its job folder.
 const repo=fileURLToPath(new URL('../../../',import.meta.url));
 const SHARED_NAMES=new Set(['review.json','review.lock','release.json','renders.json','index.json','components','scripts']);
 const layoutPaths=Object.values(L).filter(p=>p.includes('/'));
@@ -140,7 +140,7 @@ await test('No module but paths.mjs names a job file; check-*.mjs suites and doc
  assert.deepEqual(offenders,[],'Take these paths from paths.mjs:\n'+offenders.join('\n'));
  // The check itself: each kind of name is caught, prose and library files are not.
  for(const literal of ['output/asset.json','asset.json','x/evidence-ledger.jsonl','model.glb','spec/part.json','registrations/','evidence/measurements','work/crops/','evidence/review.json','evidence/release.json'])assert.ok(namesJobFile(literal),literal);
- for(const literal of ['part.json is missing','review.json','release.json','golden/renders.json','sources/index.json','dimensions','registrations','skills/pc-part-reconstruction/scripts','asset.json.bak'])assert.equal(namesJobFile(literal),null,literal);
+ for(const literal of ['part.json is missing','review.json','release.json','renders/renders.json','sources/index.json','dimensions','registrations','skills/pc-part-reconstruction/scripts','asset.json.bak'])assert.equal(namesJobFile(literal),null,literal);
  assert.deepEqual(stringLiterals("const a='x'; // 'asset.json'\nconst r=/model\\.glb'/; const t=`a${'b'}c`; x=a/2/'d';"),['x','a','b','c','d']);
 });
 console.log(passed+' workflow tests passed; all fixtures synthetic, no real fit approval. Temp evidence: '+root);

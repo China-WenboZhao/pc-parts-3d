@@ -1,4 +1,4 @@
-// The landmark gate (spec §6.3). A landmark is a visibly asymmetric point of a component, such as a missing contact
+// The landmark gate (spec §6.3). A landmark is a visibly asymmetric point of a standard, such as a missing contact
 // or a key. The gate places each landmark on the board with the instance placement, maps it into every registered
 // photo of its view, and compares it with the latest blind observation of it there. When the observation misses, it
 // tries the 180° turn about the instance's vertical axis and the mirrored contact numbering, and names whichever
@@ -19,7 +19,7 @@ const SEEN_AS = {missing_contact: 'gap', contact: 'contact', key: 'key', latch: 
 export const onPlane = (target, [x, y, z]) => (target === 'rear' ? [z, -y] : [x, z]);
 
 // The board points of one landmark: as modelled, turned 180° about the instance's vertical axis, and with the contact
-// numbering mirrored, which reflects the landmark across the long axis of the component outline (local x or z,
+// numbering mirrored, which reflects the landmark across the long axis of the standard's outline (local x or z,
 // whichever is longer) through the outline centre.
 export function landmarkPoints(placement, landmark, outlineMm) {
   const place = (point, rotationDeg = placement.rotationDeg) => transformPoint(placementMatrix({...placement, rotationDeg}), point);
@@ -108,7 +108,7 @@ export async function readRegistrations(root, state, issues) {
   return registrations;
 }
 
-// The landmark gate for buildGates, over every instance whose component has landmarks. Returns
+// The landmark gate for buildGates, over every instance whose standard has landmarks. Returns
 // {issues, unknowns, byInterface: {id: 'pass' | 'fail' | 'unknown'}}: an instance fails when a landmark fails or its
 // landmarks are malformed, and is unknown when a landmark is not observed or hidden (decision D6).
 export async function landmarkGate({root, state, resolved}) {

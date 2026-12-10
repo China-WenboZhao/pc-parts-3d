@@ -1,5 +1,6 @@
-// The only browser polyfill the exporter needs in Node: GLTFExporter reads its merged Blob through FileReader.
-// Installed once, only when the host has no FileReader of its own.
+// The only browser polyfill the exporter needs in Node: GLTFExporter reads its merged Blob through FileReader, with
+// readAsArrayBuffer for binary export, the only kind exportGlb does. Installed once, only when the host has no
+// FileReader of its own.
 class NodeFileReader {
   constructor() {
     this.result = null;
@@ -10,17 +11,9 @@ class NodeFileReader {
   }
 
   readAsArrayBuffer(blob) {
-    this.#read(blob, buffer => buffer);
-  }
-
-  readAsDataURL(blob) {
-    this.#read(blob, buffer => 'data:' + (blob.type || 'application/octet-stream') + ';base64,' + Buffer.from(buffer).toString('base64'));
-  }
-
-  #read(blob, convert) {
     blob.arrayBuffer().then(
       buffer => {
-        this.result = convert(buffer);
+        this.result = buffer;
         this.onload?.({target: this});
         this.onloadend?.({target: this});
       },

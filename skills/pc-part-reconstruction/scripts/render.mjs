@@ -1,4 +1,4 @@
-// Deterministic software renderer for review and golden images: orthographic or perspective camera,
+// Deterministic software renderer for job review captures and standard renders: orthographic or perspective camera,
 // z-buffered triangles, flat Lambert shading from the material base colour, PNG output.
 // Bytes are identical for identical input on every Node build: the PNG data is compressed by zlibDeflate below, not
 // by node:zlib, whose output changes with the zlib library a Node build links (1.3.1 in Node 22, the system 1.2.12 in
@@ -202,7 +202,6 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
 // x = 0), set up like the usual product photos. 'front' looks straight down on the top face with the top edge at the
 // top of the image; 'side' is a perspective three-quarter view from above the rear edge; 'rear_io' looks at the rear
 // edge from outside. Each view has a 'beauty' pass in material colours and a colourless 'geometry_only' pass.
-export {PART_VIEWS};
 export function partViews({triangles, views, viewport = [1024, 1024]}) {
   if (!triangles.length) throw Error('Nothing to render');
   for (const view of views) if (!PART_VIEWS.includes(view)) throw Error('Unknown whole-part view ' + view + '; use ' + PART_VIEWS.join(', '));

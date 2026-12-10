@@ -1,4 +1,4 @@
-// Rigid-transform math for measured checks, the GLB reader and the renderer. Independent of three.js on purpose:
+// Rigid-transform math for measured checks, the GLB reader, placements and landmarks. Independent of three.js on purpose:
 // measured checks must not reuse the code that produced the geometry.
 // Matrices are 16 numbers in column-major order (glTF convention). Quaternions are [x, y, z, w].
 
@@ -17,19 +17,6 @@ export function quatMultiply(a, b) {
     a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
     a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
     a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]
-  ];
-}
-
-export function rotateVector(q, v) {
-  const [x, y, z, w] = q;
-  const ix = w * v[0] + y * v[2] - z * v[1];
-  const iy = w * v[1] + z * v[0] - x * v[2];
-  const iz = w * v[2] + x * v[1] - y * v[0];
-  const iw = -x * v[0] - y * v[1] - z * v[2];
-  return [
-    ix * w + iw * -x + iy * -z - iz * -y,
-    iy * w + iw * -y + iz * -x - ix * -z,
-    iz * w + iw * -z + ix * -y - iy * -x
   ];
 }
 

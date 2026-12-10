@@ -59,7 +59,7 @@ export async function escapeCounts(root) {
 const words = value => typeof value === 'string' && value.trim() !== '';
 
 // escape_record: one escape entry, then one linked observation defect per covered interface, appended together.
-// interfaceId names one interface; componentRef covers every interface of the job whose contract pins that component.
+// interfaceId names one interface; componentRef covers every interface of the job placed by that job model.
 export async function escapeRecord(root, input) {
   const state = await json(await confined(root, LAYOUT.workflow));
   const asset = await json(await confined(root, LAYOUT.asset));

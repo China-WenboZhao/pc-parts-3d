@@ -1,8 +1,8 @@
-// Geometry kernel 1 for component mating.mjs files and generators: thin wrappers over three.js 0.180.0 (r180), the
-// npm package pinned in package-lock.json. Components import it as '#kernel/1/geometry.mjs' (package.json imports).
-// Authoring units are millimetres in a right-handed, Y-up frame. Export converts to metres.
-// Once any component is released, kernel/1 is frozen: release.json records the hash of every kernel/1 file, and a
-// change makes those components unusable. Put new or changed helpers in a new kernel version, kernel/2/.
+// Geometry kernel 1 for standards' core.mjs, job models' model.mjs and the generators: thin wrappers over three.js
+// 0.180.0 (r180), the npm package pinned in package-lock.json. Standards and job models import it as
+// '#kernel/1/geometry.mjs' (package.json imports). Authoring units are millimetres in a right-handed, Y-up frame.
+// Export converts to metres. Once a standard version is released, kernel/1 is frozen: release.json records the hash
+// of every kernel/1 file, and a change makes that version unusable. Put new or changed helpers in kernel/2/.
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 

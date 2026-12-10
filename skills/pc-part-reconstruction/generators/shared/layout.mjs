@@ -1,4 +1,4 @@
-// Contact layouts of a component's expected(): the cells, counts and numbering shared by the generated contract
+// Contact layouts of a standard's interface layout (a job model's expected()): the cells, counts and numbering shared by the generated contract
 // (contract.mjs) and the measured checks (skills/.../measured-checks.mjs). Pure, with no imports, so the measured
 // checks stay free of three.js.
 
@@ -40,7 +40,7 @@ function locate(expected, position) {
   return null;
 }
 
-// Cell centre of a position in the component frame, or null when no segment holds the position.
+// Cell centre of a position in the standard frame, or null when no segment holds the position.
 export function contactCell(expected, position) {
   const found = locate(expected, position);
   if (!found) return null;

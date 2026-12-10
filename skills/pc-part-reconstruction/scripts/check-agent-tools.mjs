@@ -282,8 +282,8 @@ await test('A refused standard release returns released false, and the CLI repor
   assert.deepEqual(malformed, {status: 1, out: {ok: false, error: 'A standard reference must look like id@1, such as sata-7pin@1: pin-header'}});
   const unknown = call('standard_release', {standard: 'synthetic-missing@1'});
   assert.deepEqual(unknown, {status: 1, out: {ok: false, error: 'Unknown standard synthetic-missing@1'}});
-  const removed = call('component_render', {component: 'pin-header@1.0.0'});
-  assert.deepEqual(removed, {status: 1, out: {ok: false, error: 'Unknown tool: component_render'}});
+  const missing = call('no_such_tool', {});
+  assert.deepEqual(missing, {status: 1, out: {ok: false, error: 'Unknown tool: no_such_tool'}});
   // A successful call exits 0 with {ok, tool, result}.
   const resumed = call('part_next', {job});
   assert.deepEqual([resumed.status, Object.keys(resumed.out), resumed.out.ok, resumed.out.tool, resumed.out.result.jobDirectory], [0, ['ok', 'tool', 'result'], true, 'part_next', path.resolve(job)]);
@@ -304,7 +304,7 @@ await test('source_import copies the bytes to resources/<id>.<ext>, records a re
   const photo = syntheticPng(32, 32, 'SYNTHETIC imported photo'), file = path.join(await importDir(), 'photo.png');
   await writeFile(file, photo);
   const receipt = await executeTool('source_import', {job, id: 'old-photo', kind: 'manufacturer_photo', path: file, locator: 'SYNTHETIC photo from an old commit', title: 'SYNTHETIC old photo', view: 'front', sha256: hash(photo), origin: 'SYNTHETIC git abc1234 photo.png'}, {roots});
-  assert.deepEqual([receipt.file, 'store' in receipt, receipt.title, receipt.sha256, receipt.license, receipt.origin, receipt.view], [resourceFile('old-photo', '.png'), false, 'SYNTHETIC old photo', hash(photo), 'restricted', 'SYNTHETIC git abc1234 photo.png', 'front']);
+  assert.deepEqual([receipt.file, receipt.title, receipt.sha256, receipt.license, receipt.origin, receipt.view], [resourceFile('old-photo', '.png'), 'SYNTHETIC old photo', hash(photo), 'restricted', 'SYNTHETIC git abc1234 photo.png', 'front']);
   assert.deepEqual(await readFile(path.join(job, receipt.file)), photo);
   assert.deepEqual((await stateOf(job)).sources.at(-1), receipt);
   const references = async () => (await audit(job, await stateOf(job), resolveRoots(roots))).gates.find(g => g.id === 'references');

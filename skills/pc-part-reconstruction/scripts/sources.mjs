@@ -17,9 +17,6 @@ export const LICENSES = ['restricted', 'redistributable'];
 // The largest source source_fetch downloads and source_import or library_source_import copies.
 export const MAX_SOURCE_BYTES = 100 * 1024 * 1024;
 
-// A missing or unrecognised license counts as restricted.
-export {licenseOf};
-
 // The most restrictive license among the inputs: redistributable only when every input is.
 export const restrictiveLicense = sources => (sources.every(s => licenseOf(s) === 'redistributable') ? 'redistributable' : 'restricted');
 

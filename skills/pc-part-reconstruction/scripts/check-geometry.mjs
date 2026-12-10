@@ -6,9 +6,9 @@ import path from 'node:path';
 import {repoRoot} from './roots.mjs';
 import {parseGlb, contactEvidence} from './model-evidence.mjs';
 import {THREE, material, box, cylinder, merge, mesh, group} from '#kernel/1/geometry.mjs';
-import {rectangle, circle, roundedRect, extrude, roundedRing, block, squarePost, rod, hexMaterial, bake, bakeScale} from '#kernel/1/profile.mjs';
+import {rectangle, circle, roundedRect, extrude, roundedRing, block, squarePost, rod, hexMaterial, bake} from '#kernel/1/profile.mjs';
 import {exportGlb} from '../generators/shared/glb-export.mjs';
-import {IDENTITY, quatFromAxisAngle, quatMultiply, rotateVector, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance} from './transform.mjs';
+import {IDENTITY, quatFromAxisAngle, quatMultiply, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance} from './transform.mjs';
 import {readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb-reader.mjs';
 import {encodePng, renderTriangles, interfaceViews, zlibDeflate} from './render.mjs';
 import {imageInfo} from './image-info.mjs';
@@ -131,12 +131,13 @@ function rewriteJson(bytes, edit) {
 
 await test('Rigid transforms compose, invert and rotate consistently', async () => {
   const q = quatFromAxisAngle([0, 1, 0], 90);
-  near(rotateVector(q, [1, 0, 0]), [0, 0, -1]);
+  near(transformDirection(fromTRS([0, 0, 0], q), [1, 0, 0]), [0, 0, -1]);
   near(quatMultiply(q, q), quatFromAxisAngle([0, 1, 0], 180));
   const m = fromTRS([1, 2, 3], quatMultiply(q, quatFromAxisAngle([1, 0, 0], 30)));
   near(multiply(invertRigid(m), m), IDENTITY);
   near(transformPoint(m, [0, 0, 0]), [1, 2, 3]);
-  near(transformDirection(m, [0, 0, 1]), rotateVector(quatMultiply(q, quatFromAxisAngle([1, 0, 0], 30)), [0, 0, 1]));
+  // 30 degrees about +X turns +Z to [0, -1/2, sqrt(3)/2]; 90 degrees about +Y then turns that to [sqrt(3)/2, -1/2, 0].
+  near(transformDirection(m, [0, 0, 1]), [Math.sqrt(3) / 2, -0.5, 0]);
   near(scaleMatrix(fromTRS([1000, 0, 0]), 0.001), fromTRS([1, 0, 0]));
   assert.equal(distance([0, 0, 0], [3, 4, 0]), 5);
 });
@@ -363,7 +364,7 @@ await test('Square posts, turned blocks and rods keep the bounds centres that co
   }
 });
 
-await test('hexMaterial converts sRGB hex, bake merges one mesh per material, bakeScale scales geometry and child positions only', async () => {
+await test('hexMaterial converts sRGB hex, and bake merges one mesh per material', async () => {
   const nylon = hexMaterial('SYNTHETIC nylon', '#27282c'), tin = hexMaterial('SYNTHETIC tin', '#d4d1c6', 0.42, 0.31);
   near(nylon.color.toArray(), new THREE.Color('#27282c').toArray());
   assert.ok(nylon.color.r < 0.03, 'sRGB 0x27 is about 0.02 in linear space');
@@ -377,29 +378,6 @@ await test('hexMaterial converts sRGB hex, bake merges one mesh per material, ba
     assert.equal(m.geometry.groups.length, 0);
     assert.ok(m.geometry.attributes.uv && m.geometry.attributes.normal);
   }
-  // Built in SYNTHETIC registration units at 0.5 mm per unit; the shared geometry is scaled once per mesh, never twice.
-  const shared = block(0, 0, 0, 2, 2, 2);
-  const turned = group('turned', [mesh('pin1', shared, tin, {featureType: 'contact', interfaceId: 'J9', contactPosition: 1})], [10, 0, 4]);
-  turned.rotation.y = Math.PI / 2;
-  const model = bakeScale(group('SYNTHETIC units', [mesh('housing', shared, nylon), turned]), 0.5);
-  near(model.position.toArray(), [0, 0, 0]);
-  near(turned.position.toArray(), [5, 0, 2]);
-  near(turned.scale.toArray(), [1, 1, 1]);
-  near(boundsOf(model.children[0].geometry).max, [0.5, 0.5, 0.5]);
-  near(boundsOf(turned.children[0].geometry).max, [0.5, 0.5, 0.5]);
-  near(boundsOf(shared).max, [1, 1, 1]);
-  near(contactCentres(readGeometry(await exportGlb(model)), 'J9')[0].center, [0.005, 0, 0.002]);
-  // The root's position places it in its parent, whose units it already uses (millimetres), so it is not scaled.
-  // A root mesh keeps its position too, while its own geometry is scaled.
-  const placed = bakeScale(group('SYNTHETIC placed', [group('child', [], [10, 20, 30])], [7, 8, 9]), 0.5);
-  near(placed.position.toArray(), [7, 8, 9]);
-  near(placed.children[0].position.toArray(), [5, 10, 15]);
-  const rootMesh = mesh('SYNTHETIC root mesh', block(0, 0, 0, 2, 2, 2), nylon);
-  rootMesh.position.set(3, 4, 5);
-  bakeScale(rootMesh, 0.5);
-  near(rootMesh.position.toArray(), [3, 4, 5]);
-  near(boundsOf(rootMesh.geometry).max, [0.5, 0.5, 0.5]);
-  near(contactCentres(readGeometry(await exportGlb(group('board', [bakeScale(group('SYNTHETIC offset part', [mesh('pin1', block(0, 0, 0, 2, 2, 2), tin, {featureType: 'contact', interfaceId: 'J8', contactPosition: 1})], [10, 0, 4]), 0.5)]))), 'J8')[0].center, [0.01, 0, 0.004]);
 });
 
 // A SYNTHETIC PNG written byte by byte: one filter byte per row, then the row's samples.

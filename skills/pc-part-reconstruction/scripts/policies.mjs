@@ -25,9 +25,6 @@ export function stampIssues(stamp, role) {
   return issues;
 }
 
-// The job files that carry tool stamps, relative to the job root (paths.mjs). A directory entry covers its *.json files.
-export {STAMP_FILES};
-
 // Every stamp held anywhere in a JSON value, as {type, id, session, role}.
 function stampsIn(value, found = []) {
   if (Array.isArray(value)) value.forEach(v => stampsIn(v, found));

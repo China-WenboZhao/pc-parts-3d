@@ -103,7 +103,8 @@ export async function placementMeasure(root, {interfaceId, registrationId, corne
 
 // Photo measurement (spec §7.3): one distance between two points of a registered photo, each read off a photo_crop
 // crop. Each end carries the marking uncertainty combined with the registration RMS, so the distance carries √2 times
-// that. A component cites the record after library_source_import as kind physical_measurement, at T1.
+// that. A job model cites the record as look.<name>.measurement; a standard cites it as a physical_measurement
+// library source after library_source_import, at T1.
 export const DIMENSIONS_DIR = LAYOUT.dimensions;
 const MEASUREMENT_NAME = /^[a-z0-9][a-z0-9-]*$/;
 
@@ -148,7 +149,7 @@ export async function photoMeasure(root, {registrationId, aPx, bPx, name, note, 
 }
 
 // The long axis of a built instance in its own frame, 'x' or 'z', whichever its vertices extend further along. It is
-// read from the instance node of model.glb, so it is the component's footprint whatever part.json now says.
+// read from the instance node of model.glb, so it is the job model's footprint whatever part.json now says.
 function footprintAxis(geometry, id) {
   const node = geometry.byName.get('instance:' + id);
   const points = node ? geometry.subtree(node).flatMap(n => geometry.vertices(n)) : [];

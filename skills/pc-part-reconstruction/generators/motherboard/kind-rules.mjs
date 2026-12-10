@@ -1,4 +1,4 @@
-// Motherboard kind rules (design spec §5 "Kind rules" and §7 "Measured checks"). Form-factor numbers come only from
+// Motherboard kind rules, run by the measured gate. Form-factor numbers come only from
 // a cited standard in library/sources, never from memory. part_build's measured gate runs every rule that applies
 // to a part against model.glb (build-job.mjs measureKindRules).
 //

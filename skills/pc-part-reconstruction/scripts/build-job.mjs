@@ -151,7 +151,6 @@ function measureInstances({resolved, glb, asset}) {
   for (const instance of resolved.part.instances) {
     const component = resolved.components.get(instance.component);
     const expected = component.mating.expected();
-    const built = component.mating.build();
     const result = {contacts: 'fail', frames: 'fail'};
     byInterface[instance.id] = result;
     if (!geometry) continue;
@@ -159,7 +158,7 @@ function measureInstances({resolved, glb, asset}) {
     const contacts = measureContactGrid({centres, expected, toleranceMm: component.standard.toleranceMm, expectedToFrame: placementMatrix(instance.placement)});
     issues.push(...contacts.issues.map(issue => instance.id + ' contacts: ' + issue));
     result.contacts = contacts.status;
-    const expectedFrame = interfaceFrameMatrix(instance.placement, built.frame);
+    const expectedFrame = interfaceFrameMatrix(instance.placement, component.mating.frame());
     const frameIssues = [];
     const node = geometry.byName.get('interface:' + instance.id);
     if (!node) frameIssues.push(LAYOUT.glb + ' has no node interface:' + instance.id);

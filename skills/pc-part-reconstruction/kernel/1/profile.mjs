@@ -1,10 +1,9 @@
-// Outline and extrusion helpers for component mating.mjs files and generators, ported from the e48523c
-// model/build.js builders. Every helper is unit-agnostic: e48523c ports author in registration pixels and call
-// bakeScale(object, PX) once, so the numbers in a component match build.js line for line.
-// Outlines are [x, z] point lists in the XZ plane; extrusions rise along +Y from `base`.
-// Components import it as '#kernel/1/profile.mjs'. Once any component is released, kernel/1 is frozen: release.json
-// records the hash of every kernel/1 file. Put new or changed helpers in a new kernel version, kernel/2/.
-import {THREE, material} from './geometry.mjs';
+// Outline and extrusion helpers for standards' core.mjs and job models' model.mjs, in millimetres. The "build.js"
+// names are the builders of the earlier hand-built model (e48523c, poc/ASUS_B650E_Max_Gaming_Wifi_W/model/build.js)
+// they were ported from. Outlines are [x, z] point lists in the XZ plane; extrusions rise along +Y from `base`.
+// Standards and job models import it as '#kernel/1/profile.mjs'. Once a standard version is released, kernel/1 is
+// frozen: release.json records the hash of every kernel/1 file. Put new or changed helpers in kernel/2/.
+import {THREE, material, merge} from './geometry.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 // build.js rect: an axis-aligned rectangle of size w x d centred on (x, z).
@@ -105,7 +104,7 @@ export function rod(points, r) {
     piece.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
     pieces.push(piece.toNonIndexed());
   }
-  return mergeGeometries(pieces, false);
+  return merge(pieces);
 }
 
 // build.js mat: a material from an sRGB hex colour, converted to the linear base colour the kernel stores.
@@ -133,15 +132,4 @@ export function bake(entries) {
     node.name = meshMaterial.name;
     return node;
   });
-}
-
-// Scale an object built in other units (e48523c registration pixels) into millimetres: every mesh geometry and the
-// position of every node below object are multiplied by factor, so node scales stay 1 and the export stays rigid.
-// The root's own position places object in its parent, in the parent's units, so it is left as it is. Returns object.
-export function bakeScale(object, factor) {
-  object.traverse(node => {
-    if (node !== object) node.position.multiplyScalar(factor);
-    if (node.isMesh) node.geometry = node.geometry.clone().scale(factor, factor, factor);
-  });
-  return object;
 }

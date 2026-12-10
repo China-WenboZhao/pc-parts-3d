@@ -1,7 +1,7 @@
 // Tier rule and measured-check tests. Every contract, grid and finding here is synthetic.
 import assert from 'node:assert/strict';
 import {TIERS, RELEASE_FLOOR, REQUIRED_CHECKS, instanceTier, interfaceTier, partTiers, requiredTiersIssues, effectiveRequiredTiers} from './tiers.mjs';
-import {gridIndex, gridCell, contactSegments, contactCell, contactTotal, measureContactGrid, measureOutline} from './measured-checks.mjs';
+import {gridIndex, contactSegments, contactCell, contactTotal, measureContactGrid} from './measured-checks.mjs';
 import {fromTRS, quatFromAxisAngle, transformPoint} from './transform.mjs';
 import {mkdtemp, mkdir, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -111,14 +111,14 @@ const grid = {
   positions: Array.from({length: 10}, (_, i) => ({position: i + 1})), populated: 10, rows: 2, cols: 5, missing: [],
   numbering: 'column_major', pitchMm: {row: 2.54, col: 2.54}, pin1Mm: [0, 3, 0], outlineMm: {min: [-1.27, 0, -1.27], max: [11.43, 6, 3.81]}
 };
-const centresOf = expected => expected.positions.map(p => ({position: p.position, center: gridCell(expected, p.position)}));
+const centresOf = expected => expected.positions.map(p => ({position: p.position, center: contactCell(expected, p.position)}));
 
 await test('Grid numbering maps positions to rows and columns', async () => {
   assert.deepEqual(gridIndex(grid, 2), {row: 1, col: 0});
   assert.deepEqual(gridIndex(grid, 3), {row: 0, col: 1});
   assert.deepEqual(gridIndex({...grid, numbering: 'row_major'}, 7), {row: 1, col: 1});
   assert.deepEqual(gridIndex({...grid, numbering: 'zigzag'}, 7), {row: 1, col: 3});
-  assert.deepEqual(gridCell(grid, 4), [2.54, 3, 2.54]);
+  assert.deepEqual(contactCell(grid, 4), [2.54, 3, 2.54]);
   assert.throws(() => gridIndex({...grid, numbering: 'spiral'}, 1), /Unknown numbering/);
 });
 
@@ -155,17 +155,6 @@ await test('Contacts measured in another frame pass only with the right frame tr
   assert.equal(measureContactGrid({centres, expected: grid, toleranceMm: 0.01}).status, 'fail');
 });
 
-await test('Outline bounds are compared with the declared outline', async () => {
-  const points = [[-1.27, 0, -1.27], [11.43, 6, 3.81]];
-  assert.equal(measureOutline({points, expected: grid, toleranceMm: 0.01}).status, 'pass');
-  const result = measureOutline({points: [[-1.27, 0, -1.27], [11.43, 7, 3.81]], expected: grid, toleranceMm: 0.01});
-  assert.deepEqual(result.issues, ['Outline axis y is 0.0000..7.0000 mm, expected 0..6 mm']);
-  assert.deepEqual(measureOutline({points: [], expected: grid, toleranceMm: 0.01}).issues, ['No vertices to measure']);
-  // SYNTHETIC: 200,000 points, more than a spread call can pass as arguments.
-  const dense = Array.from({length: 200000}, (_, i) => [-1.27 + (i % 2) * 12.7, (i % 3) * 3, -1.27 + (i % 2) * 5.08]);
-  assert.equal(measureOutline({points: dense, expected: grid, toleranceMm: 0.01}).status, 'pass');
-});
-
 // A SYNTHETIC two-sided edge slot with a key gap: four segments numbered 1..14 on an invented 1 mm pitch.
 const slot = {
   missing: [], outlineMm: {min: [-1, 0, -2], max: [8.5, 4, 2]},
@@ -188,7 +177,6 @@ await test('Segmented layouts number positions continuously, each segment on its
   assert.equal(contactCell(slot, 15), null);
   // The single-grid form is one segment: columns along +X, rows along +Z.
   assert.deepEqual(contactSegments(grid), [{firstPosition: 1, rows: 2, cols: 5, numbering: 'column_major', pin1Mm: [0, 3, 0], colStepMm: [2.54, 0, 0], rowStepMm: [0, 0, 2.54]}]);
-  for (let p = 1; p <= 10; p++) assert.deepEqual(contactCell(grid, p), gridCell(grid, p));
   assert.deepEqual(contactSegments({rows: 0, cols: 0, numbering: 'row_major', pitchMm: {row: 0, col: 0}, pin1Mm: null}), []);
   // A half-pitch stagger onto a second side is a row step with two non-zero axes.
   const staggered = {segments: [{firstPosition: 1, rows: 2, cols: 3, numbering: 'column_major', pin1Mm: [0, 0, 0], colStepMm: [1, 0, 0], rowStepMm: [0.5, -0.8, 0]}]};
