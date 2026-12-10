@@ -2,8 +2,13 @@
 // z-buffered triangles, flat Lambert shading from the material base colour, PNG output.
 // Bytes are identical for identical input on every Node build: the PNG data is compressed by zlibDeflate below, not
 // by node:zlib, whose output changes with the zlib library a Node build links (1.3.1 in Node 22, the system 1.2.12 in
-// a Homebrew Node 26 give different bytes for the same pixels). part_regenerate depends on it.
-import {CLOSEUP_MODES, PART_VIEWS, VIEW_MODES} from './review-vocabulary.mjs';
+// a Homebrew Node 26 give different bytes for the same pixels). Recreated crops and renders depend on it.
+
+// The close-up modes of an interface, the modes of a whole-part view, and the whole-part views of a part kind.
+export const CLOSEUP_MODES = ['mating_face', 'oblique', 'geometry_only'];
+export const VIEW_MODES = ['beauty', 'geometry_only'];
+export const PART_VIEWS = ['front', 'side', 'rear_io'];
+export const wholePartViews = kind => (kind === 'motherboard' ? [...PART_VIEWS] : ['front', 'side']);
 
 // A zlib stream (RFC 1950) of one fixed-Huffman deflate block (RFC 1951), by a greedy LZ77 whose candidates are the
 // previous pixel (distance 3), the pixel above (distance stride, when given) and the last place the next three bytes

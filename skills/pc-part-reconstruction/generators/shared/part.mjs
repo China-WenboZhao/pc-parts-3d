@@ -1,8 +1,7 @@
 // part.json structure shared by every generator. Each instance pins a job model by name, and may give params: the
 // standard's params for that instance, over the ones the model's component.json gives, so one job model serves
-// several variants. part_build checks each against the standard (job-models.mjs effectiveParams).
+// several variants. part_build checks each against the standard (build.mjs effectiveParams).
 import {APPEARANCE_TARGETS, homography, checkPointOrientation} from './appearance.mjs';
-import {TIERS} from './tiers.mjs';
 import {variantKey} from './variants.mjs';
 
 export const SIDES = ['top', 'bottom'];
@@ -159,20 +158,22 @@ export function validatePart(part, {kind, sources, components}) {
     if (!Array.isArray(list) || !list.length) issues.push(where + ' needs at least one source receipt ID');
     else for (const id of list) if (!receiptIds.has(id)) issues.push(where + ' cites unknown source receipt ' + id);
   };
+  // Sources a lib: ID may also give, such as the ATX specification for a kind rule's position.
   const evidence = (value, where) => {
-    if (!TIERS.includes(value?.tier)) issues.push(where + '.tier must be one of ' + TIERS.join(', '));
-    cited(value?.sources, where + '.sources');
+    if (!Array.isArray(value?.sources) || !value.sources.length) issues.push(where + '.sources needs at least one source ID');
+    else for (const id of value.sources) if (!receiptIds.has(id) && !String(id).startsWith('lib:')) issues.push(where + ' cites unknown source ' + id);
   };
   if (!part || typeof part !== 'object') return ['part.json must be an object'];
   if (part.schemaVersion !== '1.0') issues.push('part.json schemaVersion must be 1.0');
   if (part.identity?.kind !== kind) issues.push('identity.kind must be ' + kind);
   for (const key of ['manufacturer', 'model']) if (typeof part.identity?.[key] !== 'string' || !part.identity[key].trim()) issues.push('identity.' + key + ' is required');
   if (part.extends != null) issues.push('extends is not supported yet; it must be null');
+  // The outline and thickness cite their sources when they have them; part_build labels an uncited one estimated.
   const bodyOutline = part.body?.outlineMm;
   if (!positive(bodyOutline?.width) || !positive(bodyOutline?.depth)) issues.push('body.outlineMm needs positive width and depth');
-  evidence(bodyOutline, 'body.outlineMm');
+  if (bodyOutline?.sources !== undefined) evidence(bodyOutline, 'body.outlineMm');
   if (!positive(part.body?.thicknessMm?.value)) issues.push('body.thicknessMm.value must be positive');
-  evidence(part.body?.thicknessMm, 'body.thicknessMm');
+  if (part.body?.thicknessMm?.sources !== undefined) evidence(part.body.thicknessMm, 'body.thicknessMm');
   if (typeof part.inventory?.complete !== 'boolean') issues.push('inventory.complete must be true or false');
   cited(part.inventory?.sources, 'inventory.sources');
   issues.push(...bodyIssues(part.body, part.instances, cited));
@@ -186,12 +187,14 @@ export function validatePart(part, {kind, sources, components}) {
     ids.add(instance?.id);
     const resolved = components.get(variantKey(instance));
     if (!resolved) issues.push(where + ': job model ' + instance?.component + ' was not resolved');
+    // placement is optional until the instance is placed; part_build builds only placed instances. Its position
+    // evidence, when given, cites sources (a drawing, or a kind rule's standard); a placement mark needs no citation.
     const placement = instance?.placement;
-    if (!finite3(placement?.positionMm) || !Number.isFinite(placement?.rotationDeg) || !SIDES.includes(placement?.side)) issues.push(where + ': placement needs positionMm [x, y, z], rotationDeg and side top|bottom');
-    evidence(instance?.evidence?.position, where + ' evidence.position');
+    if (placement !== undefined && (!finite3(placement?.positionMm) || !Number.isFinite(placement?.rotationDeg) || !SIDES.includes(placement?.side))) issues.push(where + ': placement needs positionMm [x, y, z], rotationDeg and side top|bottom');
+    if (instance?.evidence?.position?.sources !== undefined) evidence(instance.evidence.position, where + ' evidence.position');
     evidence(instance?.evidence?.identity, where + ' evidence.identity');
-    for (const key of ['position', 'identity']) if (typeof instance?.evidence?.[key]?.locator !== 'string' || !instance.evidence[key].locator.trim()) issues.push(where + ' evidence.' + key + '.locator is required');
-    // hidden: what covers the part in every photo, such as its heatsink; the observer then looks for its housing on
+    if (typeof instance?.evidence?.identity?.locator !== 'string' || !instance.evidence.identity.locator.trim()) issues.push(where + ' evidence.identity.locator is required');
+    // hidden: what covers the part in every photo, such as its heatsink; the reviewer then looks for its housing on
     // every photo, and only if every photo hides it is it placed from a lower-grade source, the layout drawing.
     if (instance?.hidden !== undefined && (typeof instance.hidden !== 'string' || !instance.hidden.trim())) issues.push(where + ': hidden must say what covers the part in every photo');
     if (instance?.pinout !== undefined) {
@@ -201,9 +204,9 @@ export function validatePart(part, {kind, sources, components}) {
       if (new Set(pins.map(p => p?.pos)).size !== pins.length) issues.push(where + ': pinout positions must be unique');
     }
   }
-  // unplaced: the inventoried instances every photo hides that no lower-grade source places. Each is listed in the
-  // inventory, never modelled, needs no job model, and is released with no tier, listed under unknowns:
-  // {id, component, hidden: "<what covers it>", evidence: {identity: {tier, sources, locator}}}.
+  // unplaced: the inventoried instances every photo hides that no other source places. Each is listed in the
+  // inventory, never modelled, needs no job model, and the report lists it as unknown:
+  // {id, component, hidden: "<what covers it>", evidence: {identity: {sources, locator}}}.
   if (part.unplaced !== undefined && !Array.isArray(part.unplaced)) issues.push('unplaced must be a list of the instances every photo hides that are not placed');
   for (const [index, entry] of (Array.isArray(part.unplaced) ? part.unplaced : []).entries()) {
     const where = 'unplaced[' + index + ']' + (entry?.id ? ' ' + entry.id : '');

@@ -1,7 +1,7 @@
 // Motherboard generator: the PCB body (outline, corners and drilled holes), raised board features, the rear I/O
 // shield and the placed instances of the job models. A registered 'top' photo textures the board top and the feature
 // tops, a registered 'rear' photo textures the shield's outer face, and the photo bytes are embedded in the GLB
-// unchanged. Pure: same inputs give the same bytes. part_build resolves the job models, source receipts and image
+// unchanged. Pure: same inputs give the same bytes. part_build resolves the job models, the sources and the image
 // bytes beforehand.
 import {material, group} from '#shapes/geometry.mjs';
 import {hexMaterial} from '#shapes/profile.mjs';
@@ -15,8 +15,8 @@ import {assetId, assetJson, inventoryJson, modelJson} from '../shared/contract.m
 
 // 0.4.0: the outputs moved to the fixed job layout (output/, and model.json names output/model.glb).
 export const generator = {id: 'motherboard', version: '0.4.0'};
-// The motherboard kind rules, which part_build's measured gate runs against model.glb, and the check points the
-// observer marks, with where the kind rule's standard puts them for the author. They change no output.
+// The motherboard kind rules, which part_build runs against model.glb, and the check points the reviewer marks
+// blind, with where the kind rule's standard puts them for the author. They change no output.
 export {kindRules, checkPoints, checkPointPositions} from './kind-rules.mjs';
 
 const solderMask = material('pcb-solder-mask', [0.05, 0.22, 0.12], 0, 0.6);
@@ -37,9 +37,9 @@ export const SIDE_MATERIALS = {
 // Guard: every validated material must have a side material defined here.
 for (const m of FEATURE_MATERIALS) if (!(m in SIDE_MATERIALS)) throw Error('generate.mjs: no side material for FEATURE_MATERIALS entry "' + m + '"; add it to SIDE_MATERIALS');
 
-// input: {part, partSha256, sources: job receipts, components: Map name -> resolved job model (job-models.mjs),
-//         images: Map receipt ID -> {bytes, mimeType, width, height} for every appearance view source,
-//         registrations: [{id, sha256}] of the photo_register files the views cite,
+// input: {part, partSha256, sources: the job.json sources, components: Map variant -> resolved job model (build.mjs),
+//         images: Map source ID -> {bytes, mimeType, width, height} for every appearance view source,
+//         registrations: [{id, sha256}] of the registrations the views cite,
 //         layout: the job layout, LAYOUT of skills/pc-part-reconstruction/scripts/paths.mjs}
 // Returns the five output files as bytes, keyed by their job-relative paths in layout.
 export async function generate({part, partSha256, sources, components, images = new Map(), registrations = [], layout}) {

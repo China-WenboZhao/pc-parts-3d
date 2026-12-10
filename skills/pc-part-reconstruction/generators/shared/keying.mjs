@@ -1,6 +1,6 @@
 // The keying a connector's contract states for one parameter combination. contract.mjs writes it into asset.json
 // as the polarization code, and standards.mjs records it in the self-test combos, so the polarization reviewer
-// sees what each combination will claim. Pure, with no imports: standards.mjs and workflow.mjs stay free of three.js.
+// sees what each combination will claim. Pure, with no imports: standards.mjs and the tools stay free of three.js.
 //   - A mount states no keying: null.
 //   - A stated keying, from expected() or else from the standard, is that string.
 //   - A connector with contacts and no keying states 'none'.

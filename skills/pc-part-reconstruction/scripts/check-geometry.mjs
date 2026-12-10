@@ -3,20 +3,15 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {inflateSync} from 'node:zlib';
 import path from 'node:path';
-import {repoRoot} from './roots.mjs';
-import {parseGlb, contactEvidence} from './model-evidence.mjs';
+import {repoRoot, imageInfo, hash} from './files.mjs';
 import {THREE, material, box, cylinder, merge, mesh, group} from '#shapes/geometry.mjs';
 import {rectangle, circle, roundedRect, extrude, roundedRing, block, squarePost, rod, hexMaterial, bake} from '#shapes/profile.mjs';
 import {exportGlb} from '../generators/shared/glb-export.mjs';
-import {IDENTITY, quatFromAxisAngle, quatMultiply, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance} from './transform.mjs';
-import {readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb-reader.mjs';
+import {IDENTITY, quatFromAxisAngle, quatMultiply, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance, readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb.mjs';
 import {encodePng, renderTriangles, interfaceViews, zlibDeflate} from './render.mjs';
-import {imageInfo} from './image-info.mjs';
 import {deflateSync} from 'node:zlib';
-import {decodePng as decodePhoto, gridStep, gridLines, griddedCrop, LABEL_MARGIN} from './photo.mjs';
-import {hash} from './job-files.mjs';
+import {decodePng as decodePhoto, gridStep, gridLines, griddedCrop, LABEL_MARGIN, fitHomography, mmPerPx, quadInterpolationError, crossCheck} from './photo.mjs';
 import {homography, projectPoint} from '../generators/shared/appearance.mjs';
-import {fitHomography, mmPerPx, quadInterpolationError, crossCheck} from './registration.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -85,7 +80,7 @@ await test('Shape helpers build boxes, axis cylinders, merged geometry and named
 
 await test('Exported GLBs are in metres and keep names, extras and materials', async () => {
   const bytes = await exportGlb(syntheticHeader());
-  const gltf = parseGlb(bytes);
+  const {gltf} = readGlb(bytes);
   const header = gltf.nodes.find(n => n.name === 'interface:J1');
   near(header.translation, [0.01, 0.0016, 0.02]);
   near(header.rotation, [0, Math.SQRT1_2, 0, Math.SQRT1_2]);
@@ -98,8 +93,6 @@ await test('Exported GLBs are in metres and keep names, extras and materials', a
   const goldMaterial = gltf.materials.find(m => m.name === 'synthetic-gold');
   near(goldMaterial.pbrMetallicRoughness.baseColorFactor, [0.8, 0.6, 0.2, 1]);
   assert.equal(goldMaterial.pbrMetallicRoughness.metallicFactor, 1);
-  const evidence = contactEvidence(gltf, {id: 'J1', contacts: {positions: {value: 2}, populated: {value: 2, status: 'verified'}}});
-  assert.equal(evidence.annotationCoverage, 'pass');
 });
 
 await test('Exporting the same model twice gives identical bytes and leaves the model in millimetres', async () => {
@@ -473,9 +466,9 @@ await test('fitHomography fits four or more point pairs, mmPerPx reads the scale
   assert.equal(crossCheck({h: affine, checkPoints, observations, limitPx: 1.2}).passed, false);
   assert.equal(crossCheck({h: affine, checkPoints: checkPoints.slice(0, 1), observations, limitPx: 2}).passed, false, 'one check point is not enough');
   assert.equal(crossCheck({h: affine, checkPoints, observations: [], limitPx: 2}).passed, false);
-  // Controller amendment: two check points may not share one observation.
+  // Two check points may not share one observation.
   assert.equal(crossCheck({h: affine, checkPoints: [{name: 'P', boardMm: [20, 20]}, {name: 'P2', boardMm: [21, 20]}], observations, limitPx: 2}).passed, false, 'two check points may not share one observation');
-  assert.deepEqual(crossCheck({h: affine, checkPoints, observations, limitPx: 2}).shared, []);
+  assert.equal(crossCheck({h: affine, checkPoints, observations, limitPx: 2}).shared, false);
 });
 
 console.log(passed + ' geometry, export, reader and renderer tests passed; all geometry is synthetic.');

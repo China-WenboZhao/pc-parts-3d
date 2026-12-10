@@ -1,7 +1,7 @@
 // Exports a three.js object authored in millimetres as a GLB in metres, with GLTFExporter running in Node.
 // The 0.001 scale is baked into vertex positions and node translations, so every node transform stays rigid
 // (rotation + translation, unit scale) and interface node world transforms are directly comparable to
-// asset.json frames. Measured checks read the exported bytes with glb-reader.mjs, not with three.js.
+// asset.json frames. Measured checks read the exported bytes with scripts/glb.mjs, not with three.js.
 import './three-node.mjs';
 import {THREE} from '#shapes/geometry.mjs';
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';

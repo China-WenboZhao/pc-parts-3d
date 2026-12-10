@@ -1,16 +1,19 @@
 // Generated contract files: asset.json, inventory.json and model.json, from part.json, the job models and the
-// assembled instances. Evidence tiers map to contract states deliberately:
-//   identity evidence T1 or above (with job sources)  -> verified; T0 -> estimated
-//   geometry at T2+ in both the model and its placement -> nominal, never verified: a standard is not exact-part
-//   geometry. Below T2 -> estimated. The housing takes the model's shape tier (the lower of its standard's and its
-//   look dimensions' tiers); the frame, insertion and critical dimensions are the standard's, so they take its tier.
+// assembled instances. part_build's confidence labels map to contract states:
+//   identity citing job sources -> verified
+//   geometry: the lower of the instance's shape and position labels; measured or drawn -> nominal, never verified
+//   (a standard is not exact-part geometry); estimated -> estimated; unknown -> unknown. The frame, insertion and
+//   critical dimensions are the standard's, so they take its label with the position.
 import {citedSourceIds} from './part.mjs';
 import {statedKeying} from './keying.mjs';
 import {contactCell, contactTotal} from './layout.mjs';
-import {licenseOf} from './receipts.mjs';
-import {tierIndex} from './tiers.mjs';
-const identityState = tier => (tierIndex(tier) >= 1 ? 'verified' : 'estimated');
-const geometryState = (shapeTier, placementTier) => (Math.min(tierIndex(shapeTier), tierIndex(placementTier)) >= 2 ? 'nominal' : 'estimated');
+const licenseOf = source => (source?.license === 'redistributable' ? 'redistributable' : 'restricted');
+export const LABELS = ['drawn', 'measured', 'estimated', 'unknown'];
+// The lower of labels, in the order drawn > measured > estimated > unknown.
+export const lowestLabel = labels => LABELS[Math.max(0, ...labels.map(l => LABELS.indexOf(l ?? 'unknown')).map(i => (i < 0 ? 3 : i)))];
+const STATE = {drawn: 'nominal', measured: 'nominal', estimated: 'estimated', unknown: 'unknown'};
+const identityState = sources => (sources?.length ? 'verified' : 'estimated');
+const geometryState = (...labels) => STATE[lowestLabel(labels)];
 
 export function assetId(part) {
   return (part.identity.manufacturer + '-' + part.identity.model).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -49,10 +52,10 @@ function interfaceContract(placed) {
   const mount = component.matingRole === 'mount';
   const libIds = resolved.sources.map(s => s.id);
   const identitySources = instance.evidence.identity.sources;
-  const positionSources = instance.evidence.position.sources;
-  const identity = identityState(instance.evidence.identity.tier);
-  const geometry = geometryState(component.shapeTier, instance.evidence.position.tier);
-  const iface = geometryState(component.interfaceTier, instance.evidence.position.tier);
+  const positionSources = instance.evidence.position?.sources ?? [];
+  const identity = identityState(identitySources);
+  const geometry = geometryState(instance.labels?.shape, instance.labels?.position);
+  const iface = geometryState(component.interfaceLabel, instance.labels?.position);
   const withLib = [...identitySources, ...libIds];
   const sourcesFor = state => (state === 'nominal' ? [...positionSources, ...libIds] : positionSources);
   const counted = value => ({value, status: identity, sourceIds: withLib});
@@ -108,7 +111,7 @@ export function assetJson({part, sources, instances}) {
   const libSources = new Map();
   for (const placed of instances) for (const entry of placed.resolved.sources) libSources.set(entry.id, librarySource(entry));
   const body = part.body;
-  const bodyState = tier => (tierIndex(tier) >= 2 ? 'nominal' : 'estimated');
+  const bodyState = label => STATE[label ?? 'estimated'];
   return {
     schemaVersion: '1.0',
     assetId: assetId(part),
@@ -116,9 +119,9 @@ export function assetJson({part, sources, instances}) {
     coordinateFrame: {units: 'mm', handedness: 'right', up: '+Y board normal', origin: 'board corner, top surface'},
     sources: [...jobSources, ...[...libSources.values()].sort((a, b) => a.id.localeCompare(b.id))],
     dimensions: {
-      width: {value: body.outlineMm.width, unit: 'mm', status: bodyState(body.outlineMm.tier), sourceIds: body.outlineMm.sources},
-      depth: {value: body.outlineMm.depth, unit: 'mm', status: bodyState(body.outlineMm.tier), sourceIds: body.outlineMm.sources},
-      thickness: {value: body.thicknessMm.value, unit: 'mm', status: bodyState(body.thicknessMm.tier), sourceIds: body.thicknessMm.sources}
+      width: {value: body.outlineMm.width, unit: 'mm', status: bodyState(body.outlineMm.label), sourceIds: body.outlineMm.sources ?? []},
+      depth: {value: body.outlineMm.depth, unit: 'mm', status: bodyState(body.outlineMm.label), sourceIds: body.outlineMm.sources ?? []},
+      thickness: {value: body.thicknessMm.value, unit: 'mm', status: bodyState(body.thicknessMm.label), sourceIds: body.thicknessMm.sources ?? []}
     },
     interfaces: instances.map(interfaceContract),
     claims: {mechanicalFit: 'unknown', assemblyReady: false}
@@ -132,7 +135,7 @@ export function inventoryJson(part) {
 }
 
 // appearance: the names of the appearance-layer nodes, the board body first. layout: the job layout (paths.mjs
-// LAYOUT), which places the GLB and its validator report.
+// LAYOUT), which places the GLB and part_build's report.
 export function modelJson({generator, layout, appearance = ['body']}) {
-  return {glb: layout.glb, units: 'metres', layers: {appearance, interfaces: ['interfaces']}, formatReport: layout.format, generator};
+  return {glb: layout.glb, units: 'metres', layers: {appearance, interfaces: ['interfaces']}, report: layout.report, generator};
 }

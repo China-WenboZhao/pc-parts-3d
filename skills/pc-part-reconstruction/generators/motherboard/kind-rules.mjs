@@ -1,6 +1,5 @@
-// Motherboard kind rules, run by the measured gate. Form-factor numbers come only from
-// a cited standard in library/sources, never from memory. part_build's measured gate runs every rule that applies
-// to a part against model.glb (build-job.mjs measureKindRules).
+// Motherboard kind rules. Form-factor numbers come only from a cited standard in library/sources, never from
+// memory. part_build's kind-rules check runs every rule that applies to a part against model.glb (build.mjs).
 //
 // The ATX rule, from lib:atx-specification-2-2, ATX Specification Version 2.2 (Intel, 2003-2004):
 //   - 3.1 Board Size, p. 9: "12" wide by 9.6" deep (305mm x 244mm)"; Figure 3, p. 12: 12.000 and 9.600 in.
@@ -100,16 +99,15 @@ export function atxApertureCorners({slotEdgeMm}) {
   return {'slot-end bottom': [r(near), r(bottom)], 'rear-end bottom': [r(far), r(bottom)], 'rear-end top': [r(far), r(top)], 'slot-end top': [r(near), r(top)]};
 }
 
-// The check points a blind observer marks before any model exists, which photo_register cross-checks each
-// registration with: on a top photo the board's mounting holes, and on a rear photo of an ATX board the four corners
-// of the I/O aperture, where the I/O shield or cover that fills it meets its edge. [{subject, view, what, count,
-// bound}]: count is how many the observer accounts for on one photo, each marked or recorded hidden.
+// The check points the reviewer marks blind, which photo_register cross-checks each registration with: on a top
+// photo the board's mounting holes, and on a rear photo of an ATX board the four corners of the I/O aperture, where
+// the I/O shield or cover that fills it meets its edge. [{subject, view, what, count, bound}]: count is how many the
+// reviewer accounts for on one photo, each marked or recorded hidden.
 // An ATX board has one hole at each ATX hole location; another board one per mount of its inventory, mounts, the
-// number of part.json instances whose job model implements a mount standard, which part_next counts. count is null
-// when neither gives a number; bound says where it comes from. A view with no set here, such as the rear of a board
-// that is not ATX, is registered without the blind cross-check, and what is measured through it is capped one tier
-// lower. A count is not a position: the observer is told how many, never where. role_brief, part_next, photo_observe
-// and photo_register read these; they change no output.
+// number of part.json instances whose job model implements a mount standard. count is null when neither gives a
+// number; bound says where it comes from. A view with no set here, such as the rear of a board that is not ATX, is
+// registered unchecked, and what is measured through it is labelled estimated. A count is not a position: the
+// reviewer is told how many, never where. part_status and photo_register read these; they change no output.
 export function checkPoints(part, {mounts = 0} = {}) {
   const atx = kindRules[0].applies(part);
   const count = atx ? Object.keys(ATX.holesIn).length : mounts > 0 ? mounts : null;
@@ -121,7 +119,7 @@ export function checkPoints(part, {mounts = 0} = {}) {
 
 // Where the kind rule's standard puts each check point, for the author's photo_register checkPoints:
 // [{subject, view, points: [{name, boardMm, sourceId, locator}]}], board (x, z) on the top and rear (z, -y). Only the
-// author reads these; the observer is never given a position. Only an ATX board has them.
+// author reads these; the reviewer is never given a position. Only an ATX board has them.
 export function checkPointPositions(part) {
   if (!kindRules[0].applies(part)) return [];
   const width = part?.body?.outlineMm?.width, depth = part?.body?.outlineMm?.depth;

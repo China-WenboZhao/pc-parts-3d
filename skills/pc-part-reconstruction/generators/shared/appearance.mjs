@@ -40,7 +40,7 @@ export function homography(from, to) {
 }
 
 // The eight unknowns h0..h7 of a homography from an 8 x 9 augmented matrix, by Gauss-Jordan elimination with partial
-// pivoting, in place. homography solves the four-point system and registration.mjs fitHomography its normal equations.
+// pivoting, in place. homography solves the four-point system and photo.mjs fitHomography its normal equations.
 export function solve8(rows) {
   for (let col = 0; col < 8; col++) {
     let pivot = col;

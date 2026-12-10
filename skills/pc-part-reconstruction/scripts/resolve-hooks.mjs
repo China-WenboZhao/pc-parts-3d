@@ -9,7 +9,7 @@
 // Where Node has module.registerHooks (22.15 and later), the hook runs in-thread through it; module.register, which
 // Node 26 deprecates, is the fallback for Node 20.6 and later. Either way the same resolve rule applies.
 //
-// The code that loads standards, job models and generators (standards.mjs, job-models.mjs, build-job.mjs) calls
+// The code that loads standards, job models and generators (standards.mjs, build.mjs) calls
 // registerResolveHooks() before its first dynamic import; the CLI and the check scripts load code only through it.
 // With module.register, Node loads this file a second time, on its hooks thread, for resolve(); importing it loads
 // nothing else.

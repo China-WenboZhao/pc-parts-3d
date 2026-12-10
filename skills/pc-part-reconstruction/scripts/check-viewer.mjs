@@ -10,9 +10,8 @@ import {fileURLToPath} from 'node:url';
 import {HOST, DEFAULT_PORT, startViewer} from '../../../viewer/serve.mjs';
 import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from '../../../viewer/model-index.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS} from './test-library-fixture.mjs';
-import {generate} from '../generators/motherboard/generate.mjs';
-import {readGeometry, contactCentres} from './glb-reader.mjs';
+import {createLibrary, createJob, markBlind, place, call, editJson} from './test-fixture.mjs';
+import {readGeometry, contactCentres} from './glb.mjs';
 import {LAYOUT} from './paths.mjs';
 
 let passed = 0;
@@ -46,8 +45,15 @@ const withViewer = async (options, fn) => {
   }
 };
 
-const roots = await createLibrary();
-const files = await generate({part: syntheticPart(), partSha256: 'f'.repeat(64), layout: LAYOUT, sources: SYNTHETIC_RECEIPTS, components: await fixtureComponents(roots)});
+// The synthetic board, built by part_build in the OS temp folder: its model.glb and model.json. Without its photo
+// texture: GLTFLoader in Node cannot decode an embedded image.
+const roots = await createLibrary(), built = await createJob(roots);
+await place(roots.roots, built, await markBlind(roots.roots, built));
+await editJson(path.join(built, LAYOUT.part), part => {
+  delete part.appearance;
+});
+await call(roots.roots, 'part_build', {job: built});
+const files = Object.fromEntries(await Promise.all([LAYOUT.glb, LAYOUT.model].map(async name => [name, await readFile(path.join(built, name))])));
 // The served URL of a file in the synthetic job, by its job-relative path.
 const JOB = 'jobs/motherboard/synthetic-board';
 const jobUrl = relative => '/' + JOB + '/' + relative;
@@ -256,14 +262,14 @@ await test('The interface panel lists each interface with its contacts, matching
   const bytes = files[LAYOUT.glb];
   const gltf = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
   const interfaces = indexInterfaces(gltf.scene);
-  assert.deepEqual([...interfaces.keys()], ['FAN1', 'JHDR1', 'MH1', 'MH2']);
+  assert.deepEqual([...interfaces.keys()].sort(), ['FAN1', 'JHDR1', 'MH_A', 'MH_C', 'SOC1', 'TPM1']);
   const header = describeInterface('JHDR1', interfaces.get('JHDR1'));
   assert.deepEqual({...header, contacts: undefined}, {id: 'JHDR1', component: 'pin-header-2x5', matingRole: 'board_header', contactCount: 10, contacts: undefined});
   const measured = contactCentres(readGeometry(bytes), 'JHDR1').sort((a, b) => a.position - b.position);
   assert.deepEqual(header.contacts.map(c => c.position), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   header.contacts.forEach((c, i) => c.centreMm.forEach((v, axis) => assert.ok(Math.abs(v - measured[i].center[axis] * 1000) < 1e-6, 'JHDR1 contact ' + c.position)));
   assert.equal(describeInterface('FAN1', interfaces.get('FAN1')).contactCount, 4);
-  assert.deepEqual(describeInterface('MH1', interfaces.get('MH1')), {id: 'MH1', component: 'mount-pad', matingRole: 'mount', contactCount: 0, contacts: []});
+  assert.deepEqual(describeInterface('MH_A', interfaces.get('MH_A')), {id: 'MH_A', component: 'mount-pad', matingRole: 'mount', contactCount: 0, contacts: []});
   assert.equal(interfaceAt(interfaces.get('JHDR1').contacts[3], interfaces), 'JHDR1');
   assert.equal(interfaceAt(gltf.scene, interfaces), null);
 });

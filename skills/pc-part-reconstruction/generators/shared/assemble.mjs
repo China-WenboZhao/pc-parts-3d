@@ -72,7 +72,7 @@ export function buildManifest({generator, partSha256, part, sources, components,
     part: {file: layout.part, sha256: partSha256},
     components: [...new Set(part.instances.map(i => i.component))].sort().map(name => {
       const c = components.get(variantKey(part.instances.find(i => i.component === name)));
-      return {name, implements: c.component.implements, componentSha256: c.componentSha256, modelSha256: c.modelSha256, standardReleaseSha256: c.releaseSha256};
+      return {name, implements: c.component.implements, componentSha256: c.componentSha256, modelSha256: c.modelSha256, standardFilesSha256: c.standardFilesSha256, frozen: c.frozen};
     }),
     sources: sources.filter(s => cited.has(s.id)).map(s => ({id: s.id, sha256: s.sha256})),
     // Only a build whose views cite photo_register files has this key, so earlier manifests keep their bytes.
