@@ -18,8 +18,9 @@ After tool, library, kernel or generator changes, run the nine checks:
     node skills/pc-part-reconstruction/scripts/check-viewer.mjs
 
 In Claude Code, the project hook in .claude/settings.json blocks direct writes to the files the tools write. It covers:
-- in a job: everything under resources/ and evidence/, the release record evidence/release.json among it; and, in workflow.json, the ledger anchor, the source receipts' license, sha256 and file fields, and a tiered job's target;
-- in the library: a standard version's evidence/, every file of a released version, and library/sources/.
+- in a job: everything under resources/ and evidence/, the release record evidence/release.json among it; and, in workflow.json, a whole-file Write, the ledger anchor, the source receipts' license, sha256 and file fields, and a tiered job's target;
+- in the library: a standard version's evidence/, every file of a released version, and library/sources/;
+- anywhere: a file named release.json, evidence-ledger.jsonl or evidence-ledger.lock.
 
 Each refusal names the tool that writes the file; use that tool. The hook fails closed. Raise the revision budget only with budget_extend.
 
