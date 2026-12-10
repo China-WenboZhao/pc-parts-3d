@@ -1,0 +1,21 @@
+{
+  "id": "led-indicator",
+  "version": "1",
+  "title": "Board-mounted indicator LED seen through the rear panel, outline only: part not identified, no drawing",
+  "author": {"id": "author", "session": "plan5-author-1"},
+  "family": "led-indicator",
+  "matingRole": "mount",
+  "gender": "unknown",
+  "pinoutRequired": false,
+  "keying": null,
+  "sources": [],
+  "outlineOnly": {
+    "drawingSearch": [
+      {"maker": "any (DuckDuckGo web search)", "partNumber": null, "query": "right angle LED indicator through hole drawing pdf", "url": "https://html.duckduckgo.com/html/?q=right+angle+LED+indicator+through+hole+drawing+pdf", "failed": "HTTP 202, a bot-challenge page with no results"},
+      {"maker": "any (Bing web search)", "partNumber": null, "query": "right angle LED indicator through hole drawing pdf", "url": "https://www.bing.com/search?q=right+angle+LED+indicator+through+hole+drawing+pdf", "failed": "results for the word right only (dictionary pages), no drawing"},
+      {"maker": "ASUS (the board's maker)", "partNumber": null, "url": "https://dlcdnets.asus.com/pub/ASUS/mb/SocketAM5/B650E_MAX_GAMING_WIFI_W/E25799_B650E_MAX_GAMING_WIFI_W_EM_WEB.pdf", "failed": "manual E25799 names the FlashBack LED but gives no part number or drawing, so no maker's drawing URL can be built"}
+    ]
+  },
+  "insertionAxis": [0, 0, 1],
+  "toleranceMm": 0.1
+}

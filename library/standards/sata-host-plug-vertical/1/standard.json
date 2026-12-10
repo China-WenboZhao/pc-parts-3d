@@ -1,0 +1,32 @@
+{
+  "id": "sata-host-plug-vertical",
+  "version": "1",
+  "title": "SATA host signal plug, 7 positions, vertical (180 degree), outline only: no public drawing of the vertical style",
+  "author": {"id": "author", "session": "plan5-author-1"},
+  "family": "sata-signal",
+  "matingRole": "board_header",
+  "gender": "edge_pad",
+  "pinoutRequired": false,
+  "keying": null,
+  "sources": ["lib:asus-manual-e25799"],
+  "outlineOnly": {
+    "contactCount": 7,
+    "source": "lib:asus-manual-e25799",
+    "locator": "manual E25799 p. 20, 1.2.1 item 7, SATA 6Gb/s connector diagram (SATA6G_1 to SATA6G_4): seven signals, GND, RSATA_TXP, RSATA_TXN, GND, RSATA_RXN, RSATA_RXP, GND",
+    "drawingSearch": [
+      {"maker": "Molex", "partNumber": "47154-0001", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/471/47154/471540001_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "47155-0001", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/471/47155/471550001_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "67491-0020", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/674/67491/674910020_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "67491-0031", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/674/67491/674910031_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "67501-0001", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/675/67501/675010001_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "67490-0001", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/674/67490/674900001_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "47081-4001", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/470/47081/470814001_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "47080-7001", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/470/47080/470807001_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "47080-4001", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/470/47080/470804001_sd.pdf", "failed": "SD-47080-001, imported as lib:molex-sd-47080-001, draws only the right-angle plug, not this vertical one"},
+      {"maker": "any (DuckDuckGo web search)", "partNumber": null, "query": "SATA 7 position vertical plug 180 degree drawing pdf", "url": "https://html.duckduckgo.com/html/?q=SATA+7+position+vertical+plug+180+degree+drawing+pdf", "failed": "HTTP 202, a bot-challenge page with no results"},
+      {"maker": "any (Bing web search)", "partNumber": null, "query": "SATA 7 position vertical plug 180 degree drawing pdf", "url": "https://www.bing.com/search?q=SATA+7+position+vertical+plug+180+degree+drawing+pdf", "failed": "results for the word SATA only (encyclopedia, spray gun, airline and stock pages), no drawing"}
+    ]
+  },
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.1
+}

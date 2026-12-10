@@ -1,0 +1,29 @@
+{
+  "id": "usb-c-internal-header",
+  "version": "1",
+  "title": "USB Type-C front panel internal connector (Key-A), 20 positions, vertical, outline only: no public drawing",
+  "author": {"id": "author", "session": "plan5-author-1"},
+  "family": "usb-c-internal",
+  "matingRole": "receptacle",
+  "gender": "female_contact",
+  "pinoutRequired": false,
+  "keying": null,
+  "sources": ["lib:asus-manual-e25799"],
+  "outlineOnly": {
+    "contactCount": 20,
+    "source": "lib:asus-manual-e25799",
+    "locator": "manual E25799 p. 20, 1.2.1 item 8, USB 5Gbps Type-C Front Panel connector (U5G_C7) diagram: two columns of ten signals, SBU2, SBU1, CC1, VBUS, RX1-, RX1+, GND, TX1-, TX1+, VBUS and VBUS, TX2+, TX2-, GND, RX2+, RX2-, GND, D-, D+, CC2",
+    "drawingSearch": [
+      {"maker": "Intel", "partNumber": null, "url": "https://www.intel.com/content/dam/www/public/us/en/documents/guides/usb-3-2-gen2x2-internal-connector-spec.pdf", "failed": "404"},
+      {"maker": "Intel", "partNumber": null, "url": "https://www.intel.com/content/dam/support/us/en/documents/motherboards/desktop/sb/usb3_internal_connector_cable_spec.pdf", "failed": "404"},
+      {"maker": "USB-IF", "partNumber": "USB 3.2 Revision 1.1", "url": "https://www.usb.org/sites/default/files/usb_32_202206_1.zip", "failed": "the USB 3.2 specification and its ECNs only; no internal connector, and the USB 3.2 text points to the Type-C and Legacy Cable and Connector specifications"},
+      {"maker": "USB-IF", "partNumber": "USB 3.1 Legacy Cable and Connector Revision 1.0", "url": "https://www.usb.org/sites/default/files/USB%203.1%20Legacy%20Cable%20and%20Connector%20Revision%201.0.pdf", "failed": "404"},
+      {"maker": "USB-IF", "partNumber": "USB 2.0", "url": "https://www.usb.org/sites/default/files/usb_20_20211008.zip", "failed": "no internal connector"},
+      {"maker": "USB-IF", "partNumber": "USB Type-C Release 2.0", "url": "https://www.usb.org/sites/default/files/USB%20Type-C%20Spec%20R2.0%20-%20August%202019.pdf", "failed": "imported as lib:usb-type-c-spec-r2-0; it defines the external Type-C receptacle and plug, not the internal front panel connector"},
+      {"maker": "any (DuckDuckGo web search)", "partNumber": null, "query": "USB 3.2 Type-C front panel internal connector Key-A 20 pin drawing pdf", "url": "https://html.duckduckgo.com/html/?q=USB+3.2+Type-C+front+panel+internal+connector+Key-A+20+pin+drawing+pdf", "failed": "HTTP 202, a bot-challenge page with no results"},
+      {"maker": "any (Bing web search)", "partNumber": null, "query": "USB 3.2 Type-C front panel internal connector Key-A 20 pin drawing pdf", "url": "https://www.bing.com/search?q=USB+3.2+Type-C+front+panel+internal+connector+Key-A+20+pin+drawing+pdf", "failed": "results for the word USB only (encyclopedia, shop and bank pages), no drawing"}
+    ]
+  },
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.1
+}

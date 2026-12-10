@@ -1,0 +1,22 @@
+{
+  "id": "m2-socket-wifi",
+  "version": "1",
+  "title": "M.2 socket for a wireless module, key unknown, outline only: its key, and so its contact count and drawing, are unknown",
+  "author": {"id": "author", "session": "plan5-author-1"},
+  "family": "m2",
+  "matingRole": "mount",
+  "gender": "unknown",
+  "pinoutRequired": false,
+  "keying": null,
+  "sources": [],
+  "outlineOnly": {
+    "drawingSearch": [
+      {"maker": "TE Connectivity", "partNumber": "2199230", "url": "https://www.te.com/commerce/DocumentDelivery/DDEController?Action=srchrtrv&DocNm=2199230&DocType=Customer+Drawing&DocLang=English", "failed": "the M.2 socket drawing (lib:te-2199230, written as m2-socket@1) gives each KEY ID as a separate part; the socket's key is not known, so no KEY ID, and no drawing, can be chosen"},
+      {"maker": "ASUS (the board's maker)", "partNumber": null, "url": "https://dlcdnets.asus.com/pub/ASUS/mb/SocketAM5/B650E_MAX_GAMING_WIFI_W/E25799_B650E_MAX_GAMING_WIFI_W_EM_WEB.pdf", "failed": "manual E25799 p. 15 labels the socket M.2(WIFI) and p. 25 says the Wi-Fi module is pre-installed; neither states the key, and the socket is under the rear I/O cover in every photo"},
+      {"maker": "any (DuckDuckGo web search)", "partNumber": null, "query": "M.2 key E socket 2230 drawing pdf", "url": "https://html.duckduckgo.com/html/?q=M.2+key+E+socket+2230+drawing+pdf", "failed": "HTTP 202, a bot-challenge page with no results; a key E drawing would not settle this socket's key either"},
+      {"maker": "any (Bing web search)", "partNumber": null, "query": "M.2 key E socket 2230 drawing pdf", "url": "https://www.bing.com/search?q=M.2+key+E+socket+2230+drawing+pdf", "failed": "results for the letter M only (encyclopedia and alphabet pages), no drawing"}
+    ]
+  },
+  "insertionAxis": [0, 0, 1],
+  "toleranceMm": 0.1
+}

@@ -1,0 +1,21 @@
+{
+  "id": "usb-a-quad-stack-housing",
+  "version": "1",
+  "title": "Housing of a four-high stack of USB Type-A receptacles, right angle, outline only: part not identified, no drawing",
+  "author": {"id": "author", "session": "plan5-author-1"},
+  "family": "rear-stack-housing",
+  "matingRole": "mount",
+  "gender": "unknown",
+  "pinoutRequired": false,
+  "keying": null,
+  "sources": [],
+  "outlineOnly": {
+    "drawingSearch": [
+      {"maker": "Molex", "partNumber": "48406-0003", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/484/48406/484060003_sd.pdf", "failed": "SD-48406-001 (lib:molex-sd-48406-001) is a two-port USB 3.0 Type-A stack, not a four-high one"},
+      {"maker": "any (DuckDuckGo web search)", "partNumber": null, "query": "4 port stacked USB Type-A connector drawing pdf", "url": "https://html.duckduckgo.com/html/?q=4+port+stacked+USB+Type-A+connector+drawing+pdf", "failed": "HTTP 202, a bot-challenge page with no results"},
+      {"maker": "any (Bing web search)", "partNumber": null, "query": "4 port stacked USB Type-A connector drawing pdf", "url": "https://www.bing.com/search?q=4+port+stacked+USB+Type-A+connector+drawing+pdf", "failed": "results for the number 4 only (encyclopedia and video pages), no drawing"}
+    ]
+  },
+  "insertionAxis": [0, 0, 1],
+  "toleranceMm": 0.1
+}

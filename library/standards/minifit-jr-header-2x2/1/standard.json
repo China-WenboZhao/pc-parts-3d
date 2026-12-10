@@ -1,0 +1,34 @@
+{
+  "id": "minifit-jr-header-2x2",
+  "version": "1",
+  "title": "Mini-Fit Jr. style vertical power header, 4 circuits (2 x 2), outline only: no public drawing of the 4-circuit header",
+  "author": {"id": "author", "session": "plan5-author-1"},
+  "family": "minifit-jr",
+  "matingRole": "board_header",
+  "gender": "male_pin",
+  "pinoutRequired": false,
+  "keying": null,
+  "sources": ["lib:asus-manual-e25799"],
+  "outlineOnly": {
+    "contactCount": 4,
+    "source": "lib:asus-manual-e25799",
+    "locator": "manual E25799 p. 18, 1.2.1 item 5, Power connectors: the CPU_12V_2 diagram, two columns of two, +12V DC and +12V DC, GND and GND",
+    "drawingSearch": [
+      {"maker": "Molex", "partNumber": "39-29-9042", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/003/00392/0039299042_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "39-29-9042", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/039/03929/039299042_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "39-29-9042", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/392/39299/39299042_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "39-29-9043", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/003/00392/0039299043_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "39-28-1043", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/039/03928/0039281043_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "39-30-1040", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/393/39301/39301040_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "39-30-1040", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/003/00393/0039301040_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "39-29-1047", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/392/39291/39291047_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "39-29-1047", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/003/00392/0039291047_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "44206-0001", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/442/44206/442060001_sd.pdf", "failed": "returns SDA-44206-001 (imported as lib:molex-sda-44206-001), whose circuit table covers 8 and 24 circuits only"},
+      {"maker": "Molex", "partNumber": "44206-0005", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/442/44206/442060005_sd.pdf", "failed": "the same SDA-44206-001 drawing, 8 and 24 circuits only"},
+      {"maker": "any (DuckDuckGo web search)", "partNumber": null, "query": "Mini-Fit Jr 4 circuit vertical header 2x2 drawing pdf", "url": "https://html.duckduckgo.com/html/?q=Mini-Fit+Jr+4+circuit+vertical+header+2x2+drawing+pdf", "failed": "HTTP 202, a bot-challenge page with no results"},
+      {"maker": "any (Bing web search)", "partNumber": null, "query": "Mini-Fit Jr 4 circuit vertical header 2x2 drawing pdf", "url": "https://www.bing.com/search?q=Mini-Fit+Jr+4+circuit+vertical+header+2x2+drawing+pdf", "failed": "results for the word Mini only (car maker and crossword pages), no drawing"}
+    ]
+  },
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.1
+}

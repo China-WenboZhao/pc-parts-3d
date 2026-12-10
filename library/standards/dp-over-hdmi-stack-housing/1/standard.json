@@ -1,0 +1,22 @@
+{
+  "id": "dp-over-hdmi-stack-housing",
+  "version": "1",
+  "title": "Housing of a DisplayPort receptacle stacked over an HDMI Type A receptacle, right angle, outline only: part not identified, no drawing",
+  "author": {"id": "author", "session": "plan5-author-1"},
+  "family": "rear-stack-housing",
+  "matingRole": "mount",
+  "gender": "unknown",
+  "pinoutRequired": false,
+  "keying": null,
+  "sources": [],
+  "outlineOnly": {
+    "drawingSearch": [
+      {"maker": "Molex", "partNumber": "47272-0001", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/472/47272/472720001_sd.pdf", "failed": "SD-47272-001 (lib:molex-sd-47272-001) is a single DisplayPort receptacle, not a DisplayPort and HDMI stack"},
+      {"maker": "TE Connectivity", "partNumber": "1747981", "url": "https://www.te.com/commerce/DocumentDelivery/DDEController?Action=srchrtrv&DocNm=1747981&DocType=Customer+Drawing&DocLang=English", "failed": "C-1747981 (lib:te-1747981) is a single HDMI receptacle, not a stack"},
+      {"maker": "any (DuckDuckGo web search)", "partNumber": null, "query": "DisplayPort over HDMI stacked connector drawing pdf", "url": "https://html.duckduckgo.com/html/?q=DisplayPort+over+HDMI+stacked+connector+drawing+pdf", "failed": "HTTP 202, a bot-challenge page with no results"},
+      {"maker": "any (Bing web search)", "partNumber": null, "query": "DisplayPort over HDMI stacked connector drawing pdf", "url": "https://www.bing.com/search?q=DisplayPort+over+HDMI+stacked+connector+drawing+pdf", "failed": "results for the word DisplayPort only (encyclopedia, explainer and shop pages), no drawing"}
+    ]
+  },
+  "insertionAxis": [0, 0, 1],
+  "toleranceMm": 0.1
+}

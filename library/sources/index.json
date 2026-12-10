@@ -227,6 +227,18 @@
       "url": "https://www.govinfo.gov/content/pkg/CFR-2000-title47-vol3/pdf/CFR-2000-title47-vol3-sec68-500.pdf",
       "file": "cfr-47-68-500-2000.pdf",
       "importedAt": "2026-12-10T20:19:17.350Z"
+    },
+    {
+      "id": "asus-manual-e25799",
+      "kind": "manufacturer_manual",
+      "title": "ASUS B650E MAX GAMING WIFI W user manual E25799",
+      "locator": "User manual E25799 (English, web edition), 53 pp.; p. 15 motherboard layout (DIMM slots labelled 288-pin module), p. 18 CPU_12V_2 diagram, p. 20 SATA 6Gb/s and U5G_C7 diagrams",
+      "license": "restricted",
+      "sha256": "2bfc03aebbb9e259aa79748e19777f80830dc54574078bcef9ac08a94527446c",
+      "bytes": 2522889,
+      "url": "https://dlcdnets.asus.com/pub/ASUS/mb/SocketAM5/B650E_MAX_GAMING_WIFI_W/E25799_B650E_MAX_GAMING_WIFI_W_EM_WEB.pdf",
+      "file": "asus-manual-e25799.pdf",
+      "importedAt": "2026-12-10T20:41:42.162Z"
     }
   ]
 }
