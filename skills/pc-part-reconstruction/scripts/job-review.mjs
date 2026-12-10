@@ -7,7 +7,8 @@
 //   place it: every housing feature seen in the photos, where it was seen and the model node that draws it.
 // A review records the model, contract, inventory and knowledge hashes it was made against. A verdict for files
 // that have changed since starts a new review: no verdict carries over to inputs it did not judge.
-// A separate reviewer agent records verdicts, never the agent that wrote part.json.
+// A separate reviewer agent records verdicts, never the agent that wrote part.json: a reviewer who shares an id or a
+// session with an author stamp (registrations, placements, photo measurements) is refused.
 // Instance and model verdicts answer the review rubric items of their feature (references/review-rubric.json), and
 // an interface with landmarks or a stated keying is judged in a verdict of its own (spec §8.3 and §8.4).
 import {readFile, mkdir} from 'node:fs/promises';
@@ -19,6 +20,7 @@ import {INSTANCE_REVIEW_FEATURES, MODEL_REVIEW_FEATURES, modelReview} from './ti
 import {currentRenders} from './build-job.mjs';
 import {APPEARANCE_FEATURES, CLOSEUP_MODES, DETAIL_KINDS, VIEW_MODES, wholePartViews} from './review-vocabulary.mjs';
 import {loadRubric, rubricIssues} from './rubric.mjs';
+import {jobStamps} from './policies.mjs';
 import {resolveRoots} from './roots.mjs';
 import {LAYOUT, closeupFile, viewFile} from './paths.mjs';
 
@@ -64,8 +66,8 @@ async function partInstances(root) {
 
 // The interfaces among ids that are not symmetric, each {id, what}: the contract states a keying (polarization.code
 // other than null or 'none'), or the standard of the instance's job model has landmarks. An instance whose model
-// cannot be resolved, or whose landmarks are malformed, counts too, so it is judged alone.
-async function asymmetricInterfaces(root, roots, state, asset, ids) {
+// cannot be resolved, or whose landmarks are malformed, counts too, so it is judged alone. role_brief lists them.
+export async function asymmetricInterfaces(root, roots, state, asset, ids) {
   const instances = await partInstances(root);
   const found = [];
   for (const id of ids) {
@@ -146,6 +148,9 @@ export async function recordPartVerdict(root, input, roots = resolveRoots()) {
   if (!REVIEW_TARGETS.includes(input.target)) throw Error('target must be one of ' + REVIEW_TARGETS.join(', '));
   if (!['pass', 'fail'].includes(input.status)) throw Error('status must be pass or fail');
   if (input.features !== undefined && input.target !== 'model') throw Error('features belong to a model housing verdict only');
+  // Independence: a reviewer who shares an id or a session with an author stamp of the job is refused.
+  const author = (await jobStamps(root)).find(s => s.role === 'author' && (s.id === input.reviewer || s.session === input.session));
+  if (author) throw Error('The reviewer shares ' + (author.id === input.reviewer ? 'id ' + input.reviewer : 'session ' + input.session) + ' with the author stamp in ' + author.file + '; a reviewer must be a separate agent with its own session');
   const {glb, hashes} = await reviewedHashes(root);
   const receipts = new Map((state.sources ?? []).map(s => [s.id, s]));
   const cited = input.referenceSourceIds ?? [];

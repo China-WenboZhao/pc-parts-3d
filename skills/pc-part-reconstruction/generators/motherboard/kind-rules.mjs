@@ -77,3 +77,12 @@ export function measureAtx({outline, claims}) {
 export const kindRules = [
   {id: 'atx', source: ATX.source, scope: 'boards with identity.formFactor "ATX"', applies: part => part?.identity?.formFactor === 'ATX', measure: measureAtx}
 ];
+
+// The check points a blind observer marks on a top photo before any model exists, which photo_register cross-checks
+// each registration with: the board's mounting holes. An ATX board has one at each ATX hole location, so at most that
+// many are seen. [{subject, view, what, max, bound}]: max is null when no rule bounds the count. role_brief and
+// part_next read these; they change no output.
+export function checkPoints(part) {
+  const atx = kindRules[0].applies(part);
+  return [{subject: 'mounting-hole', view: 'top', what: 'the centre of a plated mounting hole of the board', max: atx ? Object.keys(ATX.holesIn).length : null, bound: atx ? 'one per ATX hole location' : null}];
+}

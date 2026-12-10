@@ -17,6 +17,8 @@ import {photoCrop} from './photo.mjs';
 import {photoObserve} from './observations.mjs';
 import {photoRegister} from './registration.mjs';
 import {photoMeasure,placementMeasure} from './placements.mjs';
+import {procedureStep,requestStep} from './procedure.mjs';
+import {roleBrief} from './role-brief.mjs';
 import {LAYOUT} from './paths.mjs';
 const str=description=>({type:'string',description,minLength:1});
 const strings=description=>({type:'array',description,items:{type:'string'}});
@@ -33,7 +35,8 @@ const definitions=[
  ['source_fetch','Download an HTTPS source into '+LAYOUT.resources+'/<id>.<ext>, the extension from the URL\'s file name, else the content type, else the bytes, else .bin, and record a content-hashed receipt in '+LAYOUT.workflow,{job,id:str('Stable source ID'),kind:str('manufacturer_manual|manufacturer_drawing|manufacturer_cad|manufacturer_photo|physical_measurement'),url:str('HTTPS URL'),locator:str('Page, figure or drawing revision'),title:str('Document title'),view:str('For photos: front|rear_io|side'),license},['job','id','kind','url','locator']],
  ['source_attach','Copy a file already inside this job, such as a page rendered into '+LAYOUT.work+'/, into '+LAYOUT.resources+'/<id>.<ext>, the extension from its name, else the bytes, else .bin, and record a content-hashed receipt; a file that is already '+LAYOUT.resources+'/<id>.<ext> is hashed in place',{job,id:str('Source ID'),kind:str('Source category'),file:str('Job-relative existing file'),locator:str('Page, figure or drawing revision'),title:str('Document title'),url:str('Original source URL if available'),view:str('Photo view'),license},['job','id','kind','file','locator']],
  ['source_import','Copy a local file into '+LAYOUT.resources+'/<id>.<ext>, the extension from its name, else the bytes, else .bin, and record a content-hashed receipt; with sha256, changed bytes are refused',{job,id:str('Stable source ID'),kind:str('Source category'),path:localPath,locator:str('Page, figure or drawing revision'),title:str('Document title'),sha256:str('Expected sha256 of the file'),url:str('Original source URL if known'),view:str('For photos: front|rear_io|side'),license,origin:str('Where the bytes came from, such as a git commit and path')},['job','id','kind','path','locator']],
- ['part_next','Resume from files and investigation memory; return a bounded repair/evidence queue',{job,limit:{type:'integer',minimum:1,maximum:50}},['job']],
+ ['part_next','Resume from files and investigation memory: the procedure step (stage 1-9), the role that acts next (author, observer or reviewer), the reason and the tools to run, derived from the job\'s files and gates, with the bounded repair/evidence queue as the detail; a directory with no workflow.json is at stage 1',{job,limit:{type:'integer',minimum:1,maximum:50}},['job']],
+ ['role_brief','The brief for a separate observer or reviewer agent, generated from the job\'s state into agents/<role>.md: for the observer, the photos, the check points and every landmark subject, with no position, model, placement or render; for the reviewer, the pending standard and job verdicts, their rubric items, the renders and overlays, the parts judged alone and the escapes to close',{job,role:str('observer|reviewer')},['job','role']],
  ['interface_inspect','Inspect one socket, its evidence obligations, actual tagged contact nodes and saved findings',{job,interfaceId:str('Stable interface ID')},['job','interfaceId']],
  ['knowledge_query','Query source-backed facts; returns conditions and uncertainty, never infers fit from names',{job,query:str('Case-insensitive text to search'),limit:{type:'integer',minimum:1,maximum:50}},['job','query']],
  ['mating_assess','Run the deterministic mechanical/electrical/firmware/clearance pair assessor',{job,interfaceId:str('First interface ID'),otherJob:str('Second job directory'),otherInterfaceId:str('Second interface ID')},['job','interfaceId','otherJob','otherInterfaceId']],
@@ -132,7 +135,10 @@ export async function executeTool(name,input,context={}){
  if(libraryTools[name])return libraryTools[name](input,roots,context);
  const {job:jobArg,...args}=input,root=path.resolve(jobArg);
  if(name==='part_init')return runWorkflow('init',root,args,roots);
- const state=await json(await confined(root,LAYOUT.workflow));
+ let state;
+ try{state=await json(await confined(root,LAYOUT.workflow));}
+ catch(e){if(name==='part_next'&&e.code==='ENOENT'){const step=requestStep(root);return {jobDirectory:root,artifactPaths:LAYOUT,...step,status:'needs_evidence',ready:false,next:step.reason};}throw e;}
+ if(name==='role_brief')return roleBrief(root,state,args.role,roots);
  if(name==='source_fetch')return runWorkflow('fetch',root,args,roots,{fetchImpl:context.fetch});
  if(name==='source_attach')return runWorkflow('attach-source',root,args);
  if(name==='source_import')return importJobSource(root,args,roots);
@@ -166,8 +172,10 @@ export async function executeTool(name,input,context={}){
  const limit=args.limit??3;
  const queue=report.gates.filter(g=>g.status!=='pass').map(g=>({gate:g.id,status:g.status,issueCount:g.issues.length,examples:g.issues.slice(0,limit),action:g.action}));
  const open=memory.items.filter(f=>f.blocking),unverified=asset.interfaces.flatMap(obligations).filter(c=>!['verified','not_applicable'].includes(c.evidenceStatus));
+ // The procedure step first; the gates and the repair queue below are the detail within it.
+ const step=await procedureStep({root,state,roots,report,memory});
  return {
-  jobDirectory:root,artifactPaths:LAYOUT,part:state.part,target:state.target,status:report.status,ready:report.ready,next:report.next,
+  jobDirectory:root,artifactPaths:LAYOUT,...step,part:state.part,target:state.target,status:report.status,ready:report.ready,next:report.next,
   stopModelGeneration:(report.status==='needs_review'&&report.gates.find(g=>g.integrityError)?.id!=='rebuild')||!!memory.error,historyError:memory.error??null,
   independentWork:report.independentWork,repairQueue:queue,totalOpenFindings:open.length,
   openFindings:open.slice(0,limit).map(f=>({id:f.id,interfaceId:f.interfaceId,feature:f.feature,note:f.note,resolutionStale:!!f.resolution})),

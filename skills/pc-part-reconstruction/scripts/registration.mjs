@@ -17,6 +17,8 @@ import {LAYOUT, registrationFile, registrationLock} from './paths.mjs';
 export const REGISTRATION_DIR = LAYOUT.registrations;
 export const INTERPOLATION_LIMIT_PX = 1;
 export const CHECK_LIMIT_MM = 0.25, CHECK_LIMIT_MIN_PX = 2;
+// A registration is cross-checked against at least this many of the observer's check-point marks.
+export const MIN_CHECK_POINTS = 2;
 
 const mul3 = (a, b) => [0, 1, 2].flatMap(r => [0, 1, 2].map(c => a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c]));
 
@@ -102,7 +104,7 @@ export function crossCheck({h, checkPoints, observations, limitPx}) {
   const matched = points.filter(p => p.errorPx !== null);
   const worst = matched.reduce((a, b) => (!a || b.errorPx > a.errorPx ? b : a), null);
   const rmsPx = matched.length ? round(Math.sqrt(matched.reduce((s, p) => s + p.errorPx ** 2, 0) / matched.length)) : null;
-  const passed = checkPoints.length >= 2 && matched.length === points.length && !shared.length && rmsPx <= limitPx && worst.errorPx <= limitPx;
+  const passed = checkPoints.length >= MIN_CHECK_POINTS && matched.length === points.length && !shared.length && rmsPx <= limitPx && worst.errorPx <= limitPx;
   return {points, shared, rmsPx, maxPx: worst?.errorPx ?? null, maxAt: worst?.name ?? null, limitPx: round(limitPx), passed};
 }
 
@@ -162,7 +164,7 @@ export async function photoRegister(root, {id, sourceId, target, points, checkPo
   if (!SOURCE_ID.test(id)) throw Error('Registration ID ' + id + ' must match ' + SOURCE_ID);
   if (!APPEARANCE_TARGETS.includes(target)) throw Error('target must be ' + APPEARANCE_TARGETS.join(' or '));
   if (points.length < 4) throw Error('Registration ' + id + ' needs at least four points');
-  if (checkPoints.length < 2) throw Error('Registration ' + id + ' needs at least two check points');
+  if (checkPoints.length < MIN_CHECK_POINTS) throw Error('Registration ' + id + ' needs at least two check points');
   const stamp = stampOf({agent: author, session}, 'author');
   const {state, receipt, bytes} = await photoReceipt(root, sourceId);
   const ids = [...new Set([...points, ...checkPoints].map(p => p?.sourceId).filter(text))];
