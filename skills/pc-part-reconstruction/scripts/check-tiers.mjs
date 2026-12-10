@@ -6,7 +6,7 @@ import {fromTRS, quatFromAxisAngle, transformPoint} from './transform.mjs';
 import {mkdtemp, mkdir, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {stampOf, stampIssues, independenceIssues, jobStamps, reconstructionIssues, DIMENSION_SOURCE_TIERS, derivedShapeTier, evidenceRulesApply} from './policies.mjs';
+import {stampOf, stampIssues, independenceIssues, jobStamps, reconstructionIssues, DIMENSION_SOURCE_TIERS, dimensionSourceIssue, lowestTier} from './policies.mjs';
 import {LAYOUT, registrationFile} from './paths.mjs';
 
 let passed = 0;
@@ -234,17 +234,17 @@ await test('Stamps record a role, and an observer who shares an id or a session 
   await assert.rejects(jobStamps(root), /observations\.json is not valid JSON/);
 });
 
-await test('A reconstruction source is refused as evidence, dimension sources give tiers, and the evidence rules start at 2.0.0', async () => {
+await test('A reconstruction source is refused as evidence, dimension sources give tiers, and the lowest tier wins', async () => {
   const receipts = [{id: 'front', kind: 'manufacturer_photo'}, {id: 'old-model', kind: 'reconstruction'}];
   assert.deepEqual(reconstructionIssues(['front', 'old-model'], receipts, 'TPM position'), ['TPM position cites old-model, a reconstruction; no earlier model counts as evidence for a position, an orientation or a dimension']);
   assert.deepEqual(reconstructionIssues(['front'], receipts, 'TPM position'), []);
   assert.deepEqual(reconstructionIssues(undefined, receipts, 'TPM position'), []);
   assert.deepEqual(DIMENSION_SOURCE_TIERS, {manufacturer_drawing: 'T2', manufacturer_cad: 'T2', standard: 'T2', physical_measurement: 'T1'});
-  assert.deepEqual(derivedShapeTier(['manufacturer_drawing', 'standard']), {tier: 'T2', issues: []});
-  assert.deepEqual(derivedShapeTier(['manufacturer_drawing', 'physical_measurement']), {tier: 'T1', issues: []});
-  assert.deepEqual(derivedShapeTier(['reconstruction']).issues, ['a reconstruction source gives no dimension tier; use manufacturer_drawing, manufacturer_cad, standard, physical_measurement']);
-  assert.equal(derivedShapeTier([]).tier, null);
-  assert.deepEqual(['1.0.0', '1.9.9', '2.0.0', '10.1.0'].map(evidenceRulesApply), [false, false, true, true]);
+  assert.equal(dimensionSourceIssue('manufacturer_drawing', 'lib:drawing', 'dimension pitch'), null);
+  assert.equal(dimensionSourceIssue('reconstruction', 'lib:old-model', 'dimension pitch'), 'dimension pitch cites lib:old-model, a reconstruction; no earlier model counts as evidence for a position, an orientation or a dimension');
+  assert.equal(dimensionSourceIssue('manufacturer_photo', 'front', 'look rampDepth'), 'look rampDepth cites front, a manufacturer_photo, which gives no dimension tier; cite a manufacturer_drawing, manufacturer_cad, standard, physical_measurement or a photo_measure record');
+  assert.equal(lowestTier(['T2', 'T1', 'T3']), 'T1');
+  assert.equal(lowestTier([]), null);
 });
 
 await test('A component with landmarks reaches T0 only when the landmark gate passes too (spec §6.4)', async () => {

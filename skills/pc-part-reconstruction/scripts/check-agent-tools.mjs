@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,readFile,unlink,access,symlink,mkdir,open} from 'node:fs/promises';
+import {mkdtemp,writeFile,readFile,readdir,unlink,access,symlink,mkdir,open} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -11,11 +11,10 @@ import {prepareFidelity,syntheticPng,drawnPng} from './test-fidelity-fixture.mjs
 import {validateAsset} from './asset-contract.mjs';
 import {hash} from './job-files.mjs';
 import {findings,readLedger,recordVerification,appendLocked} from './evidence-ledger.mjs';
-import {createLibrary,approveComponent,registerFixturePhoto,syntheticMeasurementRecord,SYNTHETIC_TOP,FIXTURE_AUTHOR,FIXTURE_OBSERVER} from './test-library-fixture.mjs';
+import {createLibrary,releaseStandards,reviewStandard,rubricAnswers,createBuildJob,syntheticPart,registerFixturePhoto,syntheticMeasurementRecord,SYNTHETIC_TOP,FIXTURE_AUTHOR,FIXTURE_OBSERVER,FIXTURE_MODELS,FIXTURE_STANDARDS,LANDMARK_MODELS,LANDMARK_STANDARDS,STANDARD_AUTHOR,AGENT_REVIEWER} from './test-library-fixture.mjs';
 import {resolveRoots} from './roots.mjs';
-import {librarySources} from './library.mjs';
-import {restrictiveLicense,receiptLicense,MAX_SOURCE_BYTES} from './sources.mjs';
-import {LAYOUT,libraryPaths,resourceFile,workFile} from './paths.mjs';
+import {restrictiveLicense,receiptLicense,MAX_SOURCE_BYTES,librarySources} from './sources.mjs';
+import {LAYOUT,STANDARD_LAYOUT,closeupFile,jobPaths,libraryPaths,resourceFile,workFile} from './paths.mjs';
 const L=LAYOUT,SOURCE=resourceFile('cad','.step'),RENDER=workFile('render.png'),SECTION=workFile('section.csv');
 const cli=fileURLToPath(new URL('./agent-tools.mjs',import.meta.url)),oldCli=fileURLToPath(new URL('./workflow.mjs',import.meta.url));
 // Writes a job file, creating its folder first.
@@ -38,7 +37,16 @@ async function writeGlb(file,g){let j=Buffer.from(JSON.stringify(g));j=Buffer.co
 const defect=job=>({job,interfaceId:'fan',feature:'pinCount',verdict:'defect',note:'Synthetic mismatch between documented and rendered pins',sourceIds:['cad'],artifactFiles:[RENDER]});
 const resolve=(job,id)=>({job,findingId:id,note:'Synthetic correction checked in the section artifact',sourceIds:['cad'],artifactFiles:[SECTION]});
 let passed=0;async function test(name,fn){const f=await fixture();await fn(f);passed++;console.log('PASS '+name);}
-await test('Tool catalog exposes JSON schemas with no release override',async()=>{assert.equal(toolDefinitions.length,33);assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);});
+// The library-component tools the standards replaced; none is in the catalog, and executeTool refuses each.
+const REMOVED_TOOLS=['component_render','component_review','component_release','component_deprecate','library_impact'];
+await test('Tool catalog exposes JSON schemas with no release override',async()=>{
+ assert.equal(toolDefinitions.length,32);
+ assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);
+ assert.equal(new Set(toolDefinitions.map(t=>t.name)).size,32);
+ assert.deepEqual(toolDefinitions.map(t=>t.name).filter(name=>name.startsWith('standard_')),['standard_render','standard_review','standard_release','standard_deprecate']);
+ assert.deepEqual(toolDefinitions.map(t=>t.name).filter(name=>REMOVED_TOOLS.includes(name)||name.startsWith('component_')),[]);
+ for(const name of REMOVED_TOOLS)await assert.rejects(executeTool(name,{component:'pin-header@1.0.0'}),{message:'Unknown tool: '+name});
+});
 await test('A silent revision-budget increase fails integrity',async({job})=>{
  await executeTool('part_verify',{job});
  const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
@@ -243,25 +251,27 @@ await test('A same-length replacement ledger does not match its anchor',async({j
  assert.equal(gate.integrityError,true);
  assert.match(gate.issues.join(' '),/does not match its anchor/);
 });
-await test('Component tools render, release, deprecate and report impact with agent verdicts only', async () => {
+await test('Standard tools render, review, release and deprecate a fixture standard with agent verdicts only', async () => {
   const roots = await createLibrary();
-  const component = 'fan-header@1.0.0';
-  const rendered = await executeTool('component_render', {component}, {roots});
-  assert.equal(rendered.renders.length, 3);
-  await approveComponent(roots.libraryRoot, component);
-  const released = await executeTool('component_release', {component}, {roots});
+  const standard = 'fan-4pin@1', call = (tool, input) => executeTool(tool, input, {roots});
+  const rendered = await call('standard_render', {standard});
+  assert.deepEqual(rendered.renders.map(r => r.file), ['mating_face', 'oblique', 'geometry_only'].map(mode => STANDARD_LAYOUT.renders + '/combo-0-' + mode + '.png'));
+  const verdicts = await reviewStandard(roots.libraryRoot, standard, {record: input => call('standard_review', input)});
+  assert.deepEqual(verdicts.map(v => v.judgment), ['dimension:pitch', 'dimension:pinLength', 'dimension:pinWidth', 'dimension:housingHeight', 'dimension:housingDepth', 'dimension:rampDepth', 'contactLayout', 'polarization']);
+  assert.deepEqual(verdicts.at(-1).pending, []);
+  const released = await call('standard_release', {standard});
   assert.equal(released.released, true, (released.issues ?? []).join('; '));
-  assert.deepEqual(released.gates.map(g => g.status), ['pass', 'pass', 'pass', 'pass', 'pass']);
-  assert.deepEqual(await executeTool('library_impact', {component}, {roots}), {component, pinned: [], otherVersions: []});
-  assert.equal((await executeTool('component_deprecate', {component, reason: 'SYNTHETIC superseded'}, {roots})).deprecated, true);
+  assert.deepEqual(released.gates.map(g => [g.id, g.status]), [['schema', 'pass'], ['selfTest', 'pass'], ['renders', 'pass'], ['review', 'pass'], ['sources', 'pass']]);
+  assert.equal((await call('standard_deprecate', {standard, reason: 'SYNTHETIC superseded'})).deprecated, true);
 });
 
-await test('A refused component release returns released false, and the CLI reports tool errors with exit 1', async () => {
+await test('A refused standard release returns released false, and the CLI reports tool errors with exit 1', async ({job}) => {
   const roots = await createLibrary();
-  await executeTool('component_render', {component: 'pin-header@1.0.0'}, {roots});
-  const refused = await executeTool('component_release', {component: 'pin-header@1.0.0'}, {roots});
+  await executeTool('standard_render', {standard: 'pin-header@1'}, {roots});
+  const refused = await executeTool('standard_release', {standard: 'pin-header@1'}, {roots});
   assert.equal(refused.released, false);
-  assert.equal(refused.gates.find(g => g.id === 'judgments').status, 'fail');
+  assert.deepEqual(refused.gates.find(g => g.id === 'review'), {id: 'review', status: 'fail', issues: [STANDARD_LAYOUT.review + ' is missing; a separate reviewer records a verdict for every judgment with standard_review']});
+  await assert.rejects(access(path.join(libraryPaths(roots.libraryRoot).standardDir('pin-header', '1'), STANDARD_LAYOUT.release)));
   const call = (tool, input) => {
     try {
       return {status: 0, out: JSON.parse(execFileSync(process.execPath, [cli, 'call', tool, '--input', '-'], {input: JSON.stringify(input), encoding: 'utf8', stdio: 'pipe'}))};
@@ -269,18 +279,22 @@ await test('A refused component release returns released false, and the CLI repo
       return {status: e.status, out: JSON.parse(e.stdout)};
     }
   };
-  const malformed = call('component_render', {component: 'pin-header'});
-  assert.equal(malformed.status, 1);
-  assert.match(malformed.out.error, /id@1\.2\.3/);
-  const unknown = call('component_release', {component: 'synthetic-missing@1.0.0'});
-  assert.equal(unknown.status, 1);
-  assert.match(unknown.out.error, /Unknown library component synthetic-missing@1\.0\.0/);
+  const malformed = call('standard_render', {standard: 'pin-header'});
+  assert.deepEqual(malformed, {status: 1, out: {ok: false, error: 'A standard reference must look like id@1, such as sata-7pin@1: pin-header'}});
+  const unknown = call('standard_release', {standard: 'synthetic-missing@1'});
+  assert.deepEqual(unknown, {status: 1, out: {ok: false, error: 'Unknown standard synthetic-missing@1'}});
+  const removed = call('component_render', {component: 'pin-header@1.0.0'});
+  assert.deepEqual(removed, {status: 1, out: {ok: false, error: 'Unknown tool: component_render'}});
+  // A successful call exits 0 with {ok, tool, result}.
+  const resumed = call('part_next', {job});
+  assert.deepEqual([resumed.status, Object.keys(resumed.out), resumed.out.ok, resumed.out.tool, resumed.out.result.jobDirectory], [0, ['ok', 'tool', 'result'], true, 'part_next', path.resolve(job)]);
 });
 
 await test('Library tools take no job or root arguments', async () => {
-  await assert.rejects(executeTool('library_impact', {component: 'fan-header@1.0.0', job: '/tmp'}), /Unknown argument: job/);
-  await assert.rejects(executeTool('component_release', {component: 'fan-header@1.0.0', libraryRoot: '/tmp'}), /Unknown argument: libraryRoot/);
-  await assert.rejects(executeTool('component_deprecate', {component: 'fan-header@1.0.0'}), /Missing required argument: reason/);
+  await assert.rejects(executeTool('standard_release', {standard: 'pin-header@1', job: '/tmp'}), /Unknown argument: job/);
+  await assert.rejects(executeTool('standard_render', {standard: 'pin-header@1', libraryRoot: '/tmp'}), /Unknown argument: libraryRoot/);
+  await assert.rejects(executeTool('standard_deprecate', {standard: 'pin-header@1'}), /Missing required argument: reason/);
+  await assert.rejects(executeTool('standard_review', {standard: 'pin-header@1', judgment: 'contactLayout', status: 'pass', reason: 'SYNTHETIC', reviewer: 'synthetic-reviewer', session: 'synthetic-session-1', job: '/tmp'}), /Unknown argument: job/);
 });
 
 const importDir = async () => mkdtemp(path.join(tmpdir(), 'pc-import-test-'));
@@ -413,18 +427,22 @@ await test('A release with only redistributable sources records license redistri
   assert.equal(released.license, 'redistributable');
 });
 
-await test('component_review records agent verdicts through the tool, and component_release accepts them', async () => {
+await test('standard_review records agent verdicts through the tool, and standard_release accepts them', async () => {
   const roots = await createLibrary();
-  const component = 'mount-hole@1.0.0';
-  await executeTool('component_render', {component}, {roots});
-  for (const judgment of ['housingProfile', 'cavity', 'contactShape', 'contactLayout', 'polarization', 'retention', 'matingFace']) {
-    const status = ['housingProfile', 'matingFace'].includes(judgment) ? 'pass' : 'not_applicable';
-    await executeTool('component_review', {component, judgment, status, reason: 'SYNTHETIC verdict for ' + judgment, reviewer: 'synthetic-reviewer', session: 'synthetic-session-3', sourceIds: ['lib:synthetic-header-drawing']}, {roots});
+  const standard = 'mount-pad@1';
+  await executeTool('standard_render', {standard}, {roots});
+  // A contactless mount: its dimensions pass against their source, and its contact layout and polarization do not apply.
+  for (const judgment of ['dimension:padDiameter', 'dimension:padThickness', 'contactLayout', 'polarization']) {
+    const status = judgment.startsWith('dimension:') ? 'pass' : 'not_applicable', feature = judgment.startsWith('dimension:') ? 'dimension' : judgment;
+    await executeTool('standard_review', {standard, judgment, status, reason: 'SYNTHETIC verdict for ' + judgment, reviewer: 'synthetic-reviewer', session: 'synthetic-session-3', sourceIds: ['lib:synthetic-header-drawing'], rubric: await rubricAnswers('standard', feature, false)}, {roots});
   }
-  const released = await executeTool('component_release', {component}, {roots});
+  const released = await executeTool('standard_release', {standard}, {roots});
   assert.equal(released.released, true, (released.issues ?? []).join('; '));
-  await assert.rejects(executeTool('component_review', {component, judgment: 'matingFace', status: 'pass', reason: 'x', reviewer: 'r', session: 's'}, {roots}), /mount-hole@1\.0\.0 is released; released versions never change/);
-  await assert.rejects(executeTool('component_review', {component, judgment: 'matingFace', status: 'pass', reason: 'x', reviewer: 'r'}, {roots}), /Missing required argument: session/);
+  await assert.rejects(executeTool('standard_review', {standard, judgment: 'dimension:padDiameter', status: 'pass', reason: 'x', reviewer: 'r', session: 's'}, {roots}), {message: 'mount-pad@1 is released; released versions never change, so create a new version'});
+  await assert.rejects(executeTool('standard_review', {standard, judgment: 'dimension:padDiameter', status: 'pass', reason: 'x', reviewer: 'r'}, {roots}), /Missing required argument: session/);
+  // A connector's contact layout always applies.
+  await executeTool('standard_render', {standard: 'pin-header@1'}, {roots});
+  await assert.rejects(executeTool('standard_review', {standard: 'pin-header@1', judgment: 'contactLayout', status: 'not_applicable', reason: 'SYNTHETIC', reviewer: 'synthetic-reviewer', session: 'synthetic-session-3', rubric: await rubricAnswers('standard', 'contactLayout', false)}, {roots}), {message: 'contactLayout cannot be not_applicable for pin-header@1'});
 });
 await test('acceptance_record keeps a script report by hash as a verification entry, and refuses a report without a status', async ({job}) => {
   await writeFile(path.join(job, 'check.mjs'), '// SYNTHETIC acceptance script for software tests\n');
@@ -441,20 +459,6 @@ await test('acceptance_record keeps a script report by hash as a verification en
   await assert.rejects(executeTool('acceptance_record', {job, id: 'synthetic-regression-2', scriptFile: 'check.mjs', reportFile: 'acceptance.json', sourceIds: ['cad']}), /The acceptance report needs status pass or fail and a summary/);
   await assert.rejects(executeTool('acceptance_record', {job, id: 'Synthetic Regression', scriptFile: 'check.mjs', reportFile: 'acceptance.json', sourceIds: ['cad']}), /Acceptance id must be lowercase letters, digits and hyphens/);
   await assert.rejects(executeTool('acceptance_record', {job, id: 'synthetic-regression-3', scriptFile: 'check.mjs', reportFile: 'missing.json', sourceIds: ['cad']}), /Acceptance report missing\.json is missing or not JSON/);
-});
-await test('Every agent tool is named in references/agent-loop.md, and no instruction file names a removed ASUS job', async () => {
-  const repo = fileURLToPath(new URL('../../../', import.meta.url));
-  const read = file => readFile(path.join(repo, file), 'utf8');
-  const loop = await read('skills/pc-part-reconstruction/references/agent-loop.md');
-  assert.deepEqual(toolDefinitions.map(t => t.name).filter(name => !new RegExp('\\b' + name + '\\b').test(loop)), []);
-  const references = ['agent-loop', 'workflow', 'asset-contract', 'appearance-and-interfaces', 'connector-semantics', 'assembly'].map(name => 'skills/pc-part-reconstruction/references/' + name + '.md');
-  const stale = [];
-  for (const file of ['AGENTS.md', 'CLAUDE.md', 'PC_ASSET_WORKFLOW.md', 'skills/pc-part-reconstruction/SKILL.md', ...references]) {
-    const text = await read(file);
-    // The poc job, and the jobs/ job and its hand-built predecessor (e48523c), both removed with the job layout.
-    for (const name of ['poc/ASUS_B650E_Max_Gaming_Wifi_W', 'asus-b650e-max-gaming-wifi-w', 'e48523c']) if (text.includes(name)) stale.push(file + ': ' + name);
-  }
-  assert.deepEqual(stale, []);
 });
 await test('A receipt stated redistributable whose bytes are a restricted library source releases as restricted', async ({job}) => {
   const roots = await createLibrary();
@@ -646,7 +650,7 @@ await test('placement_measure maps housing corners through the registration to a
   await assert.rejects(measure({author: FIXTURE_OBSERVER.observer}), /The author shares id synthetic-observer with the observer stamp in evidence\/observations\.json/);
   assert.deepEqual(JSON.parse(await readFile(path.join(job, L.placements), 'utf8')).placements.map(p => [p.id, p.interfaceId]), [['pm-1', 'JHDR1'], ['pm-2', 'FAN1'], ['pm-3', 'MH1'], ['pm-4', 'TILT1']]);
 });
-await test('photo_measure measures one distance on a registered photo once, and a component cites it through library_source_import', async ({job}) => {
+await test('photo_measure measures one distance on a registered photo once, and a standard dimension cites it through library_source_import', async ({job}) => {
   await writeFile(path.join(job, 'manual.txt'), 'SYNTHETIC board drawing for software tests');
   await executeTool('source_attach', {job, id: 'manual', kind: 'manufacturer_manual', file: 'manual.txt', locator: 'SYNTHETIC board drawing'});
   await registerFixturePhoto(job);
@@ -664,7 +668,7 @@ await test('photo_measure measures one distance on a registered photo once, and 
   await assert.rejects(measure({name: 'outside', bPx: [45, 400]}), /bPx \[45, 400\] lies outside the 260 x 220 px photo/);
   await assert.rejects(measure({name: 'unregistered', registrationId: 'elsewhere'}), /Registration elsewhere is not in evidence\/registrations\//);
   await assert.rejects(measure({name: 'observed', author: FIXTURE_OBSERVER.observer}), /The author shares id synthetic-observer with the observer stamp in evidence\/observations\.json/);
-  // A component dimension cites the record as a library source of kind physical_measurement.
+  // A standard dimension cites the record as a library source of kind physical_measurement.
   const roots = resolveRoots(await createLibrary());
   const entry = await executeTool('library_source_import', {id: 'synthetic-jhdr1-housing-length', kind: 'physical_measurement', title: 'SYNTHETIC JHDR1 housing length measured on top-board', locator: 'distanceMm', license: 'redistributable', path: path.join(job, file)}, {roots});
   assert.deepEqual([entry.id, entry.kind, entry.sha256], ['lib:synthetic-jhdr1-housing-length', 'physical_measurement', hash(await readFile(path.join(job, file)))]);
@@ -736,21 +740,21 @@ await test('escape_record keeps a defect found after the workflow passed it, wit
  const before=(await readLedger(job)).length;
  const {interfaceId,...unplaced}=escape;
  const refused=(input,message)=>assert.rejects(executeTool('escape_record',input),{message});
- await refused({...escape,componentRef:'synthetic-header@1.0.0'},'Give interfaceId, the interface with the defect, or componentRef, the component whose interfaces in this job all have it; not both');
+ await refused({...escape,componentRef:'synthetic-header'},'Give interfaceId, the interface with the defect, or componentRef, the component whose interfaces in this job all have it; not both');
  await refused(unplaced,'Give interfaceId, the interface with the defect, or componentRef, the component whose interfaces in this job all have it; not both');
  await refused({...escape,interfaceId:'synthetic-missing'},'Unknown interface ID: synthetic-missing');
- await refused({...unplaced,componentRef:'synthetic-header@1.0.0'},'No interface of this job uses synthetic-header@1.0.0');
+ await refused({...unplaced,componentRef:'synthetic-header'},'No interface of this job uses synthetic-header');
  await refused({...escape,feature:'shape'},'Choose a socket feature: type, contactGender, pinCount, pinLayout, keying, opening, position, orientation, pinout, dimensions, electrical, clearance, retention');
  await refused({...escape,foundBy:{type:'user',id:'synthetic-user'}},'foundBy must be {type: human|agent|gate, id}');
  await refused({...escape,foundBy:'synthetic-user'},'foundBy must be a JSON object');
  await refused({...escape,rootCause:{step:'luck',explanation:'SYNTHETIC'}},'rootCause must be {step, explanation}, with step one of registration, placement, landmark, component-shape, component-dimensions, inventory, knowledge, review, other');
  await refused({...escape,sourceIds:['invented']},'Unknown source ID: invented');
  assert.equal((await readLedger(job)).length,before);
- // componentRef covers every interface whose contract pins that component.
- await put(L.asset,{...asset,interfaces:asset.interfaces.map(i=>({...i,component:'synthetic-header@1.0.0'}))});
- const byComponent=await executeTool('escape_record',{...unplaced,componentRef:'synthetic-header@1.0.0',feature:'keying'});
- assert.deepEqual([byComponent.escape.id,byComponent.escape.componentRef,byComponent.escape.interfaceIds,byComponent.findings],['escape-2','synthetic-header@1.0.0',['fan'],['finding-'+(before+2)]]);
- assert.deepEqual((await gates()).escapes.issues.at(-1),'escape-2: synthetic-header@1.0.0/keying found by human synthetic-user — SYNTHETIC the real header has its key on the other side');
+ // componentRef covers every interface whose contract places that job model.
+ await put(L.asset,{...asset,interfaces:asset.interfaces.map(i=>({...i,component:'synthetic-header'}))});
+ const byComponent=await executeTool('escape_record',{...unplaced,componentRef:'synthetic-header',feature:'keying'});
+ assert.deepEqual([byComponent.escape.id,byComponent.escape.componentRef,byComponent.escape.interfaceIds,byComponent.findings],['escape-2','synthetic-header',['fan'],['finding-'+(before+2)]]);
+ assert.deepEqual((await gates()).escapes.issues.at(-1),'escape-2: synthetic-header/keying found by human synthetic-user — SYNTHETIC the real header has its key on the other side');
  // A chain-valid escape entry without foundBy makes the gate fail rather than throwing.
  await appendLocked(job,()=>({type:'escape',data:{action:'record',id:'escape-malformed',interfaceIds:['fan'],feature:'type'}}));
  gate=await gates();
@@ -883,5 +887,250 @@ await test('A refused placement_measure or photo_measure leaves no measurements 
  await assert.rejects(executeTool('placement_measure',{job,interfaceId:'JHDR1',registrationId:'top-board',cornersPx:[[45,27],[55,27],[55,53],[45,53]],...observerAsAuthor}),/The author shares id synthetic-observer with the observer stamp/);
  await assert.rejects(executeTool('photo_measure',{job,registrationId:'top-board',aPx:[45,27],bPx:[45,53],name:'jhdr1-housing-length',note:'SYNTHETIC JHDR1 housing length',...observerAsAuthor}),/The author shares id synthetic-observer with the observer stamp/);
  await assert.rejects(access(path.join(job,L.measurements)),{code:'ENOENT'});
+});
+
+// ---- Library standards, job models and their reviews ----
+
+// A file's bytes, or null when it does not exist: a refusal must leave them as they were.
+const bytesOrNull=file=>readFile(file).catch(e=>{if(e.code==='ENOENT')return null;throw e;});
+const CLOSEUPS=['mating_face','oblique','geometry_only'];
+const closeupsOf=(...ids)=>ids.flatMap(id=>CLOSEUPS.map(mode=>closeupFile(id,mode))).sort();
+
+// A built and rendered SYNTHETIC tiered job, ready for part_review: the fixture standards released by a separate
+// reviewer, the job models and part.json written, part_build and part_render run, and knowledge.json written. It lives
+// under the repository's tmp/ (createLibrary's jobsRoot), since its job models import '#kernel/1/...'.
+async function builtJob({part,models,standards}={}){
+ const roots=await createLibrary();
+ await releaseStandards(roots,standards);
+ const job=await createBuildJob(roots,{part,models}),paths=jobPaths(job);
+ const call=(tool,input)=>executeTool(tool,{job,...input},{roots});
+ const built=await call('part_build',{reason:'SYNTHETIC first build'});
+ assert.deepEqual([built.standardIssues,built.conformanceIssues],[[],[]]);
+ await call('part_render',{});
+ const asset=JSON.parse(await readFile(paths.asset,'utf8'));
+ await writeFile(paths.knowledge,JSON.stringify({assetId:asset.assetId,facts:[]},null,2)+'\n');
+ return {roots,job,paths,call};
+}
+
+await test('standard_render, standard_review and standard_release release the SYNTHETIC 2 x 5 header with a missing contact through the tools, reviewed by an agent that is not its author',async()=>{
+ const roots=await createLibrary(),standard='gap-header@1',call=(tool,input)=>executeTool(tool,input,{roots});
+ const dir=libraryPaths(roots.libraryRoot).standardDir('gap-header','1');
+ const rendered=await call('standard_render',{standard});
+ const renders=CLOSEUPS.map(mode=>STANDARD_LAYOUT.renders+'/combo-0-'+mode+'.png');
+ assert.deepEqual([rendered.standard,rendered.file,rendered.renders.map(r=>r.file)],[standard,STANDARD_LAYOUT.renderIndex,renders]);
+ for(const r of rendered.renders)assert.equal(hash(await readFile(path.join(dir,r.file))),r.sha256);
+ const review=async extra=>call('standard_review',{standard,judgment:'dimension:pitch',status:'pass',reason:'SYNTHETIC 2.54 mm pitch read off sheet 1',reviewer:AGENT_REVIEWER.id,session:AGENT_REVIEWER.session,rubric:await rubricAnswers('standard','dimension',true),...extra});
+ const refused=async(extra,message)=>assert.rejects(review(extra),{message});
+ // The author may not review its own standard, by agent ID or by session.
+ const separate='; a standard is reviewed by a separate agent with its own session';
+ await refused({reviewer:STANDARD_AUTHOR.id},'The reviewer shares id '+STANDARD_AUTHOR.id+' with the author of gap-header@1'+separate);
+ await refused({session:STANDARD_AUTHOR.session},'The reviewer shares session '+STANDARD_AUTHOR.session+' with the author of gap-header@1'+separate);
+ await refused({judgment:'contactLayout',reviewer:STANDARD_AUTHOR.id,rubric:await rubricAnswers('standard','contactLayout',true)},'The reviewer shares id '+STANDARD_AUTHOR.id+' with the author of gap-header@1'+separate);
+ // A dimension is read from the source it cites, never from a render.
+ await refused({renderFiles:[renders[0]]},'A dimension verdict is read from its source; it cites no renders');
+ await refused({sourceIds:['lib:synthetic-other-drawing']},'A dimension:pitch verdict cites lib:synthetic-header-drawing, the source the dimension gives, at SYNTHETIC sheet 1, pitch');
+ // The keyed header's polarization applies, and every verdict answers the rubric.
+ await refused({judgment:'polarization',status:'not_applicable'},'polarization cannot be not_applicable for gap-header@1');
+ await assert.rejects(review({rubric:{}}),/^Error: Answer rubric item R-DIM-1: /);
+ await assert.rejects(access(path.join(dir,STANDARD_LAYOUT.review)),{code:'ENOENT'});
+ // Unreviewed, the release stops at the review gate.
+ const early=await call('standard_release',{standard});
+ assert.deepEqual([early.released,early.gates.filter(g=>g.status==='fail').map(g=>g.id)],[false,['review']]);
+ // A separate agent records every judgment: each dimension from its source, the contact layout and polarization on the renders.
+ const first=await review({});
+ assert.deepEqual([first.verdict.status,first.verdict.reviewer,first.verdict.sourceIds,'renderFiles' in first.verdict],['pass',AGENT_REVIEWER,['lib:synthetic-header-drawing'],false]);
+ const verdicts=await reviewStandard(roots.libraryRoot,standard,{record:input=>call('standard_review',input)});
+ assert.deepEqual(verdicts.map(v=>[v.judgment,v.verdict.status]),[...['pitch','pinLength','pinWidth','housingHeight','keyHeight'].map(name=>['dimension:'+name,'pass']),['contactLayout','pass'],['polarization','pass']]);
+ assert.deepEqual([verdicts.at(-1).verdict.renderFiles,verdicts.at(-1).pending],[[...renders].sort(),[]]);
+ const released=await call('standard_release',{standard});
+ assert.equal(released.released,true,(released.issues??[]).join('; '));
+ assert.deepEqual(released.gates.map(g=>[g.id,g.status]),[['schema','pass'],['selfTest','pass'],['renders','pass'],['review','pass'],['sources','pass']]);
+ assert.deepEqual(JSON.parse(await readFile(path.join(dir,STANDARD_LAYOUT.release),'utf8')),released.release);
+ // The release pins every file of the version outside evidence/, the review, the kernel, three.js and the library source.
+ const record=released.release;
+ assert.deepEqual(Object.keys(record.files).sort(),[STANDARD_LAYOUT.core,STANDARD_LAYOUT.note,STANDARD_LAYOUT.standard,STANDARD_LAYOUT.renderIndex,...renders].sort());
+ assert.equal(record.reviewSha256,hash(await readFile(path.join(dir,STANDARD_LAYOUT.review))));
+ assert.ok(Object.keys(record.kernel).length&&Object.keys(record.kernel).every(file=>file.startsWith('1/')),JSON.stringify(record.kernel));
+ assert.ok(record.three.version&&record.three.integrity,JSON.stringify(record.three));
+ assert.deepEqual([record.tier,record.sources.map(s=>[s.id,s.license]),record.combos.map(c=>c.landmarks)],['T2',[['lib:synthetic-header-drawing','redistributable']],[['key','missing_contact:10']]]);
+ // A released version never changes.
+ const frozen='gap-header@1 is released; released versions never change, so create a new version';
+ await refused({},frozen);
+ await assert.rejects(call('standard_render',{standard}),{message:frozen});
+ await assert.rejects(call('standard_release',{standard}),{message:frozen});
+});
+
+await test('standard_deprecate refuses an unreleased version and deprecates a released one, after which a job model implementing it fails the standards gate',async()=>{
+ const roots=await createLibrary(),call=(tool,input)=>executeTool(tool,input,{roots});
+ await assert.rejects(call('standard_deprecate',{standard:'pin-header@1',reason:'SYNTHETIC pitch found wrong'}),{message:'Only a released version can be deprecated; pin-header@1 is not released'});
+ await releaseStandards(roots);
+ const job=await createBuildJob(roots),built=await call('part_build',{job,reason:'SYNTHETIC first build'});
+ assert.deepEqual([built.standardIssues,built.conformanceIssues],[[],[]]);
+ const standardsGate=async()=>(await call('part_verify',{job})).gates.find(g=>g.id==='standards');
+ assert.deepEqual([(await standardsGate()).status,(await standardsGate()).issues],['pass',[]]);
+ assert.deepEqual(await call('standard_deprecate',{standard:'pin-header@1',reason:'SYNTHETIC pitch found wrong'}),{deprecated:true,standard:'pin-header@1',reason:'SYNTHETIC pitch found wrong'});
+ await assert.rejects(call('standard_deprecate',{standard:'pin-header@1',reason:'SYNTHETIC again'}),{message:'pin-header@1 is already deprecated'});
+ // pin-header-2x5 implements pin-header@1; the other job models' standards stay usable.
+ const blocked=['pin-header-2x5: pin-header@1 is deprecated: SYNTHETIC pitch found wrong; implement a newer version'];
+ const gate=await standardsGate();
+ assert.deepEqual([gate.status,gate.issues],['fail',blocked]);
+ // part_build still builds the model for inspection and says why release stays blocked; part_release refuses.
+ const rebuilt=await call('part_build',{job,reason:'SYNTHETIC rebuild after the deprecation'});
+ assert.deepEqual([rebuilt.built,rebuilt.revision,rebuilt.standardIssues],[true,null,blocked]);
+ assert.equal((await call('part_release',{job})).released,false);
+});
+
+// A housing verdict on fan-4pin, the fixture's fan header with a polarizing ramp, by the fixture's separate reviewer.
+const FAN_FEATURES=[{name:'housing block',seenIn:['front'],modelledAs:'mating-face'},{name:'polarizing ramp',seenIn:['front'],modelledAs:'polarizing-ramp'}];
+const housingVerdict=async(extra={})=>({target:'model',component:'fan-4pin',feature:'housing',status:'pass',reason:'SYNTHETIC the housing block and the ramp match the front photo',reviewer:AGENT_REVIEWER.id,session:AGENT_REVIEWER.session,referenceSourceIds:['front'],features:structuredClone(FAN_FEATURES),rubric:await rubricAnswers('model','housing',true),...extra});
+// A part_review refusal names its cause and leaves review.json as it was.
+const refusesReview=async({paths,call},input,message)=>{
+ const before=await bytesOrNull(paths.review);
+ await assert.rejects(call('part_review',input),{message});
+ assert.deepEqual(await bytesOrNull(paths.review),before);
+};
+
+await test('part_review target model stores a passing housing verdict, with every feature seen modelled, in review.json models',async()=>{
+ const built=await builtJob(),{paths,call}=built;
+ assert.deepEqual(FIXTURE_MODELS['fan-4pin'].component.housingProfile.features,FAN_FEATURES);
+ const recorded=await call('part_review',await housingVerdict());
+ assert.deepEqual([recorded.target,recorded.feature,recorded.verdict.status,recorded.verdict.reviewer,recorded.replacedStaleReview],['model','housing','pass',AGENT_REVIEWER,false]);
+ assert.deepEqual(recorded.pending.models,['mount-pad/housing','pin-header-2x5/housing']);
+ const manifest=JSON.parse(await readFile(paths.manifest,'utf8')),pinned=name=>manifest.components.find(c=>c.name===name);
+ let review=JSON.parse(await readFile(paths.review,'utf8'));
+ assert.deepEqual(review.models,[{component:'fan-4pin',componentSha256:pinned('fan-4pin').componentSha256,modelSha256:pinned('fan-4pin').modelSha256,features:{housing:[{...recorded.verdict,features:FAN_FEATURES}]},renderFiles:closeupsOf('FAN1'),referenceSourceIds:['front']}]);
+ for(const file of closeupsOf('FAN1'))assert.equal(review.renderSha256[file],hash(await readFile(paths.file(file))));
+ // A model placed twice cites the close-ups of both placements; renderFiles applies only to a model placed once.
+ const pad={component:'mount-pad',reason:'SYNTHETIC the plated pad matches the front photo',features:[{name:'plated pad',seenIn:['front'],modelledAs:'mating-face'}]};
+ await refusesReview(built,await housingVerdict({...pad,renderFiles:[closeupFile('MH1','oblique')]}),'renderFiles applies to a model placed once; leave it out to cite the close-ups of every instance of mount-pad');
+ assert.deepEqual((await call('part_review',await housingVerdict(pad))).pending.models,['pin-header-2x5/housing']);
+ review=JSON.parse(await readFile(paths.review,'utf8'));
+ assert.deepEqual(review.models.map(m=>[m.component,m.renderFiles,m.features.housing.map(v=>v.features)]),[['fan-4pin',closeupsOf('FAN1'),[FAN_FEATURES]],['mount-pad',closeupsOf('MH1','MH2'),[pad.features]]]);
+});
+
+await test('part_review target model refuses a missing or malformed features list',async()=>{
+ const built=await builtJob(),[block,ramp]=FAN_FEATURES;
+ const {features,...withoutFeatures}=await housingVerdict();
+ const needed='A housing verdict needs features [{name, seenIn, modelledAs}], one for every housing feature seen in the photos';
+ const malformed=n=>'housing feature '+n+' needs name, seenIn [job source receipt IDs] and modelledAs, a node of the model or null';
+ const missing=name=>'housing feature '+name+', which component.json lists, is missing from features';
+ await refusesReview(built,withoutFeatures,needed);
+ await refusesReview(built,await housingVerdict({features:[]}),needed);
+ await refusesReview(built,await housingVerdict({features:{housing:FAN_FEATURES}}),'features must be an array');
+ await refusesReview(built,await housingVerdict({features:['housing block','polarizing ramp']}),'features[0] must be a JSON object');
+ await refusesReview(built,await housingVerdict({features:[{name:block.name,seenIn:block.seenIn},ramp]}),malformed(1)+'; '+missing('housing block'));
+ await refusesReview(built,await housingVerdict({features:[block,{...ramp,seenIn:[]}]}),malformed(2)+'; '+missing('polarizing ramp'));
+ await refusesReview(built,await housingVerdict({features:[block,{...ramp,seenIn:['synthetic-unknown-photo']}]}),malformed(2)+'; '+missing('polarizing ramp'));
+ await refusesReview(built,await housingVerdict({features:[{...block,name:' '},ramp]}),malformed(1)+'; '+missing('housing block'));
+ await refusesReview(built,await housingVerdict({features:[block,block,ramp]}),'housing feature housing block is listed twice');
+ await assert.rejects(access(built.paths.review),{code:'ENOENT'});
+});
+
+await test('part_review target model refuses a pass with a housing feature unmodelled, and records the fail',async()=>{
+ const built=await builtJob(),{paths,call}=built,[block,ramp]=FAN_FEATURES;
+ const unmodelled=name=>'housing cannot pass: '+name+' is not modelled (modelledAs null); record fail, or model it and run part_build again';
+ await refusesReview(built,await housingVerdict({features:[block,{...ramp,modelledAs:null}]}),unmodelled('polarizing ramp'));
+ // A feature the reviewer sees that component.json does not list counts too.
+ const latch={name:'latch',seenIn:['front','side'],modelledAs:null};
+ await refusesReview(built,await housingVerdict({features:[...FAN_FEATURES,latch]}),unmodelled('latch'));
+ const failed=await call('part_review',await housingVerdict({status:'fail',reason:'SYNTHETIC the front photo shows a latch the model does not draw',features:[...FAN_FEATURES,latch]}));
+ assert.equal(failed.verdict.status,'fail');
+ assert.ok(failed.pending.models.includes('fan-4pin/housing'),failed.pending.models.join(', '));
+ const [model]=JSON.parse(await readFile(paths.review,'utf8')).models;
+ assert.deepEqual([model.component,model.features.housing.map(v=>[v.status,v.features])],['fan-4pin',[['fail',[...FAN_FEATURES,latch]]]]);
+});
+
+await test('part_review target model refuses a modelledAs node that model.glb lacks under an instance of the model',async()=>{
+ const built=await builtJob(),[block,ramp]=FAN_FEATURES;
+ const absent=(feature,node,id)=>'housing feature '+feature+' names node '+node+', which model.glb does not contain under '+id;
+ await refusesReview(built,await housingVerdict({features:[block,{...ramp,modelledAs:'latch-left'}]}),absent('polarizing ramp','latch-left','FAN1'));
+ // A node of another model does not count: FAN1/polarizing-ramp is in model.glb, JHDR1/polarizing-ramp is not.
+ await refusesReview(built,await housingVerdict({component:'pin-header-2x5',features:[{name:'housing block',seenIn:['front'],modelledAs:'polarizing-ramp'}]}),absent('housing block','polarizing-ramp','JHDR1'));
+ // Every placement of the model must contain the node.
+ await refusesReview(built,await housingVerdict({component:'mount-pad',features:[{name:'plated pad',seenIn:['front'],modelledAs:'pad-rim'}]}),absent('plated pad','pad-rim','MH1')+'; '+absent('plated pad','pad-rim','MH2'));
+ await assert.rejects(access(built.paths.review),{code:'ENOENT'});
+});
+
+await test('part_review target model refuses a verdict that leaves out a housing feature component.json lists',async()=>{
+ const built=await builtJob(),[block]=FAN_FEATURES;
+ const missing='housing feature polarizing ramp, which component.json lists, is missing from features';
+ await refusesReview(built,await housingVerdict({features:[block]}),missing);
+ await refusesReview(built,await housingVerdict({status:'fail',reason:'SYNTHETIC',features:[block]}),missing);
+ await refusesReview(built,await housingVerdict({features:[block,{name:'ramp',seenIn:['front'],modelledAs:'polarizing-ramp'}]}),missing);
+ await assert.rejects(access(built.paths.review),{code:'ENOENT'});
+});
+
+await test('part_review refuses features on any target but model, a model part.json does not place, and a model verdict without rubric answers',async()=>{
+ const built=await builtJob();
+ const onlyModel='features belong to a model housing verdict only';
+ const {component,rubric,...other}=await housingVerdict();
+ await refusesReview(built,{...other,target:'instance',feature:'type',interfaceIds:['FAN1'],rubric:await rubricAnswers('instance','type',true)},onlyModel);
+ await refusesReview(built,{...other,target:'appearance',feature:'silhouette',referenceSourceIds:['front','side','rear']},onlyModel);
+ await refusesReview(built,{...other,target:'detail',feature:'markings',implementedBy:'body'},onlyModel);
+ const unplaced=name=>'component must name a job model that part.json instances place; '+name+' is not one';
+ await refusesReview(built,await housingVerdict({component:'gap-header'}),unplaced('gap-header'));
+ await refusesReview(built,await housingVerdict({component:'fan-4pin@1'}),unplaced('fan-4pin@1'));
+ const {component:unnamed,...noComponent}=await housingVerdict();
+ await refusesReview(built,noComponent,unplaced('none given'));
+ await refusesReview(built,await housingVerdict({feature:'type'}),'A model feature is one of housing');
+ await refusesReview(built,await housingVerdict({renderFiles:[closeupFile('JHDR1','oblique')]}),closeupFile('JHDR1','oblique')+' is a close-up of JHDR1, not FAN1');
+ await assert.rejects(built.call('part_review',await housingVerdict({rubric:{}})),/^Error: Answer rubric item R-HOUSING-1: .*; Answer rubric item R-VARIANT-1: /);
+ await assert.rejects(access(built.paths.review),{code:'ENOENT'});
+});
+
+await test('An instance verdict judges a part with a keying or landmarks alone, reading the landmarks from its job model\'s standard',async()=>{
+ // The SYNTHETIC board with a keyed 2 x 5 header added at an invented position.
+ const part=syntheticPart();
+ part.instances.push({id:'TPM1',component:'gap-header',placement:{positionMm:[90,0,60],rotationDeg:0,side:'top'},evidence:structuredClone(part.instances[0].evidence)});
+ const built=await builtJob({part,models:{...FIXTURE_MODELS,...LANDMARK_MODELS},standards:[...Object.keys(FIXTURE_STANDARDS),...Object.keys(LANDMARK_STANDARDS)]});
+ const verdict=async(interfaceIds,keyed)=>({target:'instance',feature:'type',status:'pass',reason:'SYNTHETIC type matches the front photo',reviewer:AGENT_REVIEWER.id,session:AGENT_REVIEWER.session,referenceSourceIds:['front'],interfaceIds,rubric:await rubricAnswers('instance','type',keyed)});
+ const alone=what=>'One part per verdict: '+what+'. Judge each of them in a part_review verdict of its own; only symmetric parts may share one';
+ await refusesReview(built,await verdict(['JHDR1','TPM1'],true),alone('TPM1 has landmarks key, missing_contact:10'));
+ await refusesReview(built,await verdict(['JHDR1','FAN1'],true),alone('FAN1 has keying "synthetic-ramp"'));
+ // The two placements of one symmetric job model share a verdict; the keyed header is judged alone.
+ const typePending=result=>result.pending.instances.filter(p=>p.endsWith('/type'));
+ assert.deepEqual(typePending(await built.call('part_review',await verdict(['MH1','MH2'],false))),['JHDR1/type','FAN1/type','TPM1/type']);
+ assert.deepEqual(typePending(await built.call('part_review',await verdict(['TPM1'],true))),['JHDR1/type','FAN1/type']);
+});
+
+await test('escape_record with componentRef naming a job model covers every interface that places it',async()=>{
+ const {job,call}=await builtJob();
+ const escape={feature:'opening',foundBy:{type:'human',id:'synthetic-user'},description:'SYNTHETIC the photo shows a plated ring the pad model lacks',rootCause:{step:'component-shape',explanation:'SYNTHETIC the housing review did not compare the pad with the photo'},sourceIds:['front']};
+ const before=(await readLedger(job)).length;
+ const recorded=await call('escape_record',{...escape,componentRef:'mount-pad'});
+ const findingIds=['finding-'+(before+2),'finding-'+(before+3)];
+ assert.deepEqual([recorded.escape.id,recorded.escape.componentRef,recorded.escape.interfaceIds,'interfaceId' in recorded.escape,recorded.findings],['escape-1','mount-pad',['MH1','MH2'],false,findingIds]);
+ assert.deepEqual((await readLedger(job)).slice(before).map(e=>[e.type,e.payload.interfaceId??null,e.payload.escapeId??null]),[['escape',null,null],['observation','MH1','escape-1'],['observation','MH2','escape-1']]);
+ const gates=Object.fromEntries((await call('part_verify',{})).gates.map(g=>[g.id,g]));
+ assert.deepEqual(gates.escapes.issues,['escape-1: mount-pad/opening found by human synthetic-user — '+escape.description]);
+ assert.deepEqual(gates.findings.issues,findingIds.map((id,k)=>id+': '+['MH1','MH2'][k]+'/opening defect — escape-1: '+escape.description));
+ // A model placed once covers its one interface; a model the job does not place, or a standard reference, is refused and writes nothing.
+ const fan=await call('escape_record',{...escape,componentRef:'fan-4pin',feature:'keying'});
+ assert.deepEqual([fan.escape.id,fan.escape.interfaceIds,fan.findings.length],['escape-2',['FAN1'],1]);
+ const count=(await readLedger(job)).length;
+ await assert.rejects(call('escape_record',{...escape,componentRef:'gap-header'}),{message:'No interface of this job uses gap-header'});
+ await assert.rejects(call('escape_record',{...escape,componentRef:'mount-pad@1'}),{message:'No interface of this job uses mount-pad@1'});
+ assert.equal((await readLedger(job)).length,count);
+ assert.deepEqual((await call('part_next',{})).escapes,{open:2,closed:0});
+ assert.equal((await call('part_release',{})).released,false);
+});
+
+// Last, so a stale instruction file is reported after every code test has run.
+await test('Every agent tool is named in references/agent-loop.md, and no instruction file names a removed ASUS job or a removed library-component tool', async () => {
+  const repo = fileURLToPath(new URL('../../../', import.meta.url));
+  const read = file => readFile(path.join(repo, file), 'utf8');
+  const loop = await read('skills/pc-part-reconstruction/references/agent-loop.md');
+  assert.deepEqual(toolDefinitions.map(t => t.name).filter(name => !new RegExp('\\b' + name + '\\b').test(loop)), []);
+  const referenceDir = 'skills/pc-part-reconstruction/references';
+  const references = (await readdir(path.join(repo, referenceDir))).filter(name => name.endsWith('.md')).sort().map(name => referenceDir + '/' + name);
+  const stale = [];
+  for (const file of ['AGENTS.md', 'CLAUDE.md', 'PC_ASSET_WORKFLOW.md', 'skills/pc-part-reconstruction/SKILL.md', ...references]) {
+    const text = await read(file);
+    // The poc job, and the jobs/ job and its hand-built predecessor (e48523c), both removed with the job layout.
+    for (const name of ['poc/ASUS_B650E_Max_Gaming_Wifi_W', 'asus-b650e-max-gaming-wifi-w', 'e48523c']) if (text.includes(name)) stale.push(file + ': ' + name);
+    // The library-component tools, removed with library/components/ when the standards replaced them.
+    for (const name of REMOVED_TOOLS) if (new RegExp('\\b' + name + '\\b').test(text)) stale.push(file + ': ' + name);
+  }
+  assert.deepEqual(stale, []);
 });
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

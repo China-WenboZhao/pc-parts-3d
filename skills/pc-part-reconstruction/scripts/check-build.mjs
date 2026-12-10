@@ -1,4 +1,4 @@
-// Generator, build and part_build tests. Every part, component and source here is synthetic.
+// Generator, build and part_build tests. Every part, standard, job model and source here is synthetic.
 import assert from 'node:assert/strict';
 import {readFile, writeFile, access, unlink, mkdir, mkdtemp} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {validateAsset} from './asset-contract.mjs';
 import {contactEvidence} from './model-evidence.mjs';
 import {readGeometry, bounds, readGlb, readAccessor} from './glb-reader.mjs';
-import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, syntheticAppearance, syntheticImages, releaseFixtures, createBuildJob, rewriteGlb, writeComponent, writeJobComponent, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER, registerFixturePhoto, measureFixturePlacements, LANDMARK_COMPONENTS, FIXTURE_OBSERVER, writeLibrarySourceBytes, tempRoot} from './test-library-fixture.mjs';
+import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_MODELS, LANDMARK_MODELS, SEGMENTED_MODELS, syntheticAppearance, syntheticImages, releaseStandards, createBuildJob, rewriteGlb, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER, registerFixturePhoto, measureFixturePlacements, FIXTURE_OBSERVER, FIXTURE_AUTHOR, writeLibrarySourceBytes, tempRoot} from './test-library-fixture.mjs';
 import {validatePart} from '../generators/shared/part.mjs';
 import {placementQuaternion} from '../generators/shared/assemble.mjs';
 import {generate, generator, SIDE_MATERIALS} from '../generators/motherboard/generate.mjs';
@@ -22,7 +22,7 @@ import {exportGlb} from '../generators/shared/glb-export.mjs';
 import {material, box, mesh, group} from '#kernel/1/geometry.mjs';
 import {syntheticPng} from './test-fidelity-fixture.mjs';
 import {resolveRoots} from './roots.mjs';
-import {deprecateComponent} from './library.mjs';
+import {deprecateStandard, jsonDigest} from './standards.mjs';
 import {BUILD_OUTPUTS, buildGates, generateJob} from './build-job.mjs';
 import {placementMatrix} from './measured-checks.mjs';
 import {fromTRS, quatFromAxisAngle, quatMultiply} from './transform.mjs';
@@ -36,7 +36,7 @@ import {imageInfo} from './image-info.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
 import {audit, runWorkflow} from './workflow.mjs';
 import {loadRubric} from './rubric.mjs';
-import {LAYOUT as L, libraryPaths, resourceFile, closeupFile} from './paths.mjs';
+import {LAYOUT as L, STANDARD_LAYOUT, componentFile, libraryPaths, resourceFile, closeupFile} from './paths.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -52,6 +52,7 @@ const parsed = files => Object.fromEntries(Object.entries(files).filter(([name])
 const roots = await createLibrary();
 const components = await fixtureComponents(roots);
 const build = (part = syntheticPart()) => generate({part, partSha256: 'f'.repeat(64), layout: L, sources: SYNTHETIC_RECEIPTS, components});
+const NOT_RELEASED = ref => ref + ' is not released; only released standards can ship (standard_render, standard_review by a separate reviewer, standard_release)';
 
 await test('A valid synthetic part passes validation', async () => {
   assert.deepEqual(validatePart(syntheticPart(), {kind: 'motherboard', sources: SYNTHETIC_RECEIPTS, components}), []);
@@ -70,12 +71,23 @@ await test('Malformed part.json files are refused before anything is built', asy
   assert.match(issues(p => delete p.inventory), /inventory\.complete must be true or false/);
   assert.match(issues(p => (p.instances[1].id = 'JHDR1')), /duplicate instance id/);
   assert.match(issues(p => (p.instances[1].id = '../x')), /id must match/);
-  assert.match(issues(p => (p.instances[1].component = 'fan-header@2.0.0')), /component fan-header@2\.0\.0 was not resolved/);
+  assert.match(issues(p => (p.instances[1].component = 'synthetic-missing')), /instances\[1\] FAN1: job model synthetic-missing was not resolved/);
   assert.match(issues(p => (p.instances[1].placement.side = 'left')), /side top\|bottom/);
   assert.match(issues(p => (p.instances[1].evidence.position.tier = 'T5')), /evidence\.position\.tier must be one of/);
-  assert.match(issues(p => (p.instances[1].pinout = [{pos: 1, function: 'ground', direction: 'reference'}])), /pinout override is only for pinoutRequired components without a static pinout/);
+  assert.match(issues(p => (p.instances[1].pinout = [{pos: 1, function: 'ground', direction: 'reference'}])), /a pinout override is only for pinoutRequired standards without a static pinout/);
   assert.equal(syntheticPart().instances.length, 4);
   await assert.rejects(build({...syntheticPart(), schemaVersion: '2.0'}), /part\.json is invalid: part\.json schemaVersion must be 1\.0/);
+});
+
+await test('Instance params are refused: the standard\'s params live in the job model\'s component.json', async () => {
+  const part = syntheticPart();
+  part.instances[0].params = {rows: 2, cols: 5};
+  const refusal = 'instances[0] JHDR1: params belong in the job model\'s component.json, not in the instance; write a second job model for another variant';
+  assert.deepEqual(validatePart(part, {kind: 'motherboard', sources: SYNTHETIC_RECEIPTS, components}), [refusal]);
+  // Even params the standard accepts, and even empty ones.
+  part.instances[0].params = {};
+  assert.deepEqual(validatePart(part, {kind: 'motherboard', sources: SYNTHETIC_RECEIPTS, components}), [refusal]);
+  await assert.rejects(build(part), {message: L.part + ' is invalid: ' + refusal});
 });
 
 await test('The motherboard generator writes five files, with identical bytes on every run', async () => {
@@ -97,12 +109,12 @@ await test('The generated contract validates and every interface has its tagged 
     const evidence = contactEvidence(geometry.gltf, i);
     assert.deepEqual(evidence.issues, [], i.id);
   }
-  assert.deepEqual(asset.interfaces.map(i => i.id + ':' + i.contacts.populated.value), ['JHDR1:10', 'FAN1:4', 'MH1:0', 'MH2:0']);
+  assert.deepEqual(asset.interfaces.map(i => i.id + ':' + i.component + ':' + i.contacts.populated.value), ['JHDR1:pin-header-2x5:10', 'FAN1:fan-4pin:4', 'MH1:mount-pad:0', 'MH2:mount-pad:0']);
   const nodeNames = (geometry.gltf.nodes ?? []).map(n => n.name);
   assert.equal(new Set(nodeNames).size, nodeNames.length, 'Generated GLB has duplicate node names: ' + nodeNames.filter((n, i) => nodeNames.indexOf(n) !== i).join(', '));
 });
 
-await test('Evidence tiers map to contract states, and generic component geometry is never verified', async () => {
+await test('Evidence tiers map to contract states, and standard geometry is never verified', async () => {
   const {[L.asset]: asset} = parsed(await build());
   const byId = Object.fromEntries(asset.interfaces.map(i => [i.id, i]));
   assert.equal(byId.JHDR1.identityStatus, 'verified');
@@ -142,13 +154,17 @@ await test('Instances sit at their placement, and bottom-side parts face down', 
   near([...body.min, ...body.max], [0, -0.0016, 0, 0.12, 0, 0.1], 1e-7);
 });
 
-await test('The build manifest pins the generator, part, components, cited sources and every output', async () => {
+await test('The build manifest pins the generator, part, job models, cited sources and every output', async () => {
   const files = await build();
   const {[L.manifest]: manifest, [L.model]: model, [L.inventory]: inventory} = parsed(files);
   assert.deepEqual(manifest.generator, {id: 'motherboard', version: '0.4.0'});
   assert.deepEqual(manifest.part, {file: L.part, sha256: 'f'.repeat(64)});
-  assert.deepEqual(manifest.components.map(c => c.ref), ['fan-header@1.0.0', 'mount-hole@1.0.0', 'pin-header@1.0.0']);
-  assert.equal(manifest.components[0].componentSha256, components.get('fan-header@1.0.0').componentSha256);
+  // One entry per job model the instances place, by name; MH1 and MH2 place one model. The standards are unreleased here.
+  assert.deepEqual(manifest.components, ['fan-4pin', 'mount-pad', 'pin-header-2x5'].map(name => {
+    const c = components.get(name);
+    return {name, implements: c.component.implements, componentSha256: c.componentSha256, modelSha256: c.modelSha256, standardReleaseSha256: null};
+  }));
+  assert.deepEqual(manifest.components.map(c => c.implements), ['fan-4pin@1', 'mount-pad@1', 'pin-header@1']);
   assert.deepEqual(manifest.sources.map(s => s.id), ['manual', 'front', 'side']);
   assert.deepEqual(Object.keys(manifest.outputs), [L.glb, L.asset, L.inventory, L.model]);
   assert.equal(manifest.threeRevision, '180');
@@ -165,7 +181,7 @@ await test('A pinout override must cover exactly the populated positions', async
 });
 
 const released = resolveRoots(await createLibrary());
-await releaseFixtures(released);
+await releaseStandards(released);
 const stateOf = async job => JSON.parse(await readFile(path.join(job, 'workflow.json'), 'utf8'));
 const writeOutputs = async (job, files) => {
   for (const [name, bytes] of Object.entries(files)) {
@@ -176,7 +192,7 @@ const writeOutputs = async (job, files) => {
 const gatesOf = async (job, roots = released) => buildGates(job, await stateOf(job), roots);
 const statuses = result => result.gates.map(g => g.id + ':' + g.status);
 const issuesOf = (result, id) => result.gates.find(g => g.id === id).issues.join('; ');
-// A job built and written the way part_build will write it (Task 11).
+// A job built and written the way part_build writes it.
 const builtJob = async (roots = released, options) => {
   const job = await createBuildJob(roots, options);
   await writeOutputs(job, (await generateJob(job, await stateOf(job), roots)).files);
@@ -186,6 +202,8 @@ const editGlb = async (job, edit) => {
   const file = path.join(job, L.glb);
   await writeFile(file, rewriteGlb(await readFile(file), edit));
 };
+const readJson = async file => JSON.parse(await readFile(file, 'utf8'));
+const writeJson = (file, value) => writeFile(file, JSON.stringify(value, null, 2) + '\n');
 
 await test('The measured placement agrees with the generator placement for every side and rotation', async () => {
   for (const side of ['top', 'bottom']) for (const rotationDeg of [0, 33, 90, 180, 270]) {
@@ -194,47 +212,67 @@ await test('The measured placement agrees with the generator placement for every
   }
 });
 
-await test('A built job with released components passes its library, measured and rebuild gates', async () => {
+await test('A built job whose models implement released standards passes its standards, conformance, measured and rebuild gates', async () => {
   const job = await createBuildJob(released);
   const {files} = await generateJob(job, await stateOf(job), released);
   assert.deepEqual(Object.keys(files), BUILD_OUTPUTS);
   await writeOutputs(job, files);
   const result = await gatesOf(job);
-  assert.deepEqual(statuses(result), ['library:pass', 'measured:pass', 'rebuild:pass'], JSON.stringify(result.gates));
+  assert.deepEqual(statuses(result), ['standards:pass', 'conformance:pass', 'measured:pass', 'rebuild:pass'], JSON.stringify(result.gates));
   const both = {contacts: 'pass', frames: 'pass'};
   assert.deepEqual(result.measured, {JHDR1: both, FAN1: both, MH1: both, MH2: both});
   const manifest = JSON.parse(files[L.manifest]);
-  assert.ok(manifest.components.every(c => /^[0-9a-f]{64}$/.test(c.releaseSha256)));
+  assert.ok(manifest.components.every(c => /^[0-9a-f]{64}$/.test(c.standardReleaseSha256)));
   assert.deepEqual(manifest.sources.map(s => s.id), ['manual', 'side', 'top']);
 });
 
-await test('A part may pin a candidate component: it builds and writes outputs, and only the library gate fails', async () => {
-  const partial = resolveRoots(await createLibrary());
-  await releaseFixtures(partial, ['fan-header@1.0.0', 'mount-hole@1.0.0']);
-  const job = await builtJob(partial);
-  for (const name of BUILD_OUTPUTS) await access(path.join(job, name));
-  const manifest = JSON.parse(await readFile(path.join(job, L.manifest), 'utf8'));
-  assert.equal(manifest.components.find(c => c.ref === 'pin-header@1.0.0').releaseSha256, null);
-  const result = await gatesOf(job, partial);
-  assert.deepEqual(statuses(result), ['library:fail', 'measured:pass', 'rebuild:pass']);
-  assert.equal(issuesOf(result, 'library'), 'pin-header@1.0.0 is candidate; only released components can ship');
-  await deprecateComponent(partial, 'fan-header@1.0.0', 'SYNTHETIC superseded');
-  const deprecated = await gatesOf(job, partial);
-  assert.deepEqual(statuses(deprecated), ['library:fail', 'measured:pass', 'rebuild:pass']);
-  assert.match(issuesOf(deprecated, 'library'), /fan-header@1\.0\.0 is deprecated; only released components can ship/);
+await test('The build manifest pins each job model by its component.json, its model.mjs and the release of its standard', async () => {
+  const job = await builtJob();
+  const manifest = await readJson(path.join(job, L.manifest));
+  const expected = [];
+  for (const name of ['fan-4pin', 'mount-pad', 'pin-header-2x5']) {
+    const component = await readJson(path.join(job, componentFile(name, 'component')));
+    const [id, version] = component.implements.split('@');
+    expected.push({
+      name, implements: component.implements, componentSha256: jsonDigest(component),
+      modelSha256: hash(await readFile(path.join(job, componentFile(name, 'model')))),
+      standardReleaseSha256: hash(await readFile(path.join(libraryPaths(released.libraryRoot).standardDir(id, version), STANDARD_LAYOUT.release)))
+    });
+  }
+  assert.deepEqual(manifest.components, expected);
+  assert.deepEqual(Object.keys(manifest.components[0]), ['name', 'implements', 'componentSha256', 'modelSha256', 'standardReleaseSha256']);
+  // component.json is bound by its hash: a new title changes no geometry, but the manifest is stale.
+  const file = path.join(job, componentFile('fan-4pin', 'component'));
+  await writeJson(file, {...await readJson(file), title: 'SYNTHETIC retitled fan header model'});
+  const result = await gatesOf(job);
+  assert.deepEqual(statuses(result), ['standards:pass', 'conformance:pass', 'measured:pass', 'rebuild:fail']);
+  assert.deepEqual(result.gates[3].issues, ['Regenerating ' + L.manifest + ' gives different bytes than the current file; run part_build']);
 });
 
-await test('A job-local component is refused by name, and every build gate reports why', async () => {
+await test('A model implementing an unreleased or a deprecated standard builds and writes outputs, and only the standards gate fails', async () => {
+  const partial = resolveRoots(await createLibrary());
+  await releaseStandards(partial, ['fan-4pin@1', 'mount-pad@1']);
+  const job = await builtJob(partial);
+  for (const name of BUILD_OUTPUTS) await access(path.join(job, name));
+  const manifest = await readJson(path.join(job, L.manifest));
+  assert.equal(manifest.components.find(c => c.name === 'pin-header-2x5').standardReleaseSha256, null);
+  const result = await gatesOf(job, partial);
+  assert.deepEqual(statuses(result), ['standards:fail', 'conformance:pass', 'measured:pass', 'rebuild:pass']);
+  assert.equal(issuesOf(result, 'standards'), 'pin-header-2x5: ' + NOT_RELEASED('pin-header@1'));
+  await deprecateStandard(partial, 'fan-4pin@1', 'SYNTHETIC superseded');
+  const deprecated = await gatesOf(job, partial);
+  assert.deepEqual(statuses(deprecated), ['standards:fail', 'conformance:pass', 'measured:pass', 'rebuild:pass']);
+  assert.deepEqual(deprecated.gates[0].issues, ['fan-4pin: fan-4pin@1 is deprecated: SYNTHETIC superseded; implement a newer version', 'pin-header-2x5: ' + NOT_RELEASED('pin-header@1')]);
+});
+
+await test('An instance naming a job model that is not in spec/components/ is refused by name, and every build gate reports why', async () => {
   const part = syntheticPart();
-  part.instances[1].component = 'local-fan@1.0.0';
+  part.instances[1].component = 'fan-4pin-missing';
   const job = await createBuildJob(released, {part});
-  const local = structuredClone(FIXTURE_COMPONENTS['fan-header@1.0.0']);
-  local.component = {...local.component, id: 'local-fan', status: 'draft'};
-  await writeJobComponent(job, 'local-fan@1.0.0', local);
-  const refusal = /Cannot build local-fan@1\.0\.0: it is a job-local component in spec\/components\/; promote it to library\/components to build/;
+  const refusal = /Unknown job model fan-4pin-missing: write spec\/components\/fan-4pin-missing\/component\.json and spec\/components\/fan-4pin-missing\/model\.mjs/;
   await assert.rejects(generateJob(job, await stateOf(job), released), refusal);
   const result = await gatesOf(job);
-  assert.deepEqual(statuses(result), ['library:fail', 'measured:fail', 'rebuild:fail']);
+  assert.deepEqual(statuses(result), ['standards:fail', 'conformance:fail', 'measured:fail', 'rebuild:fail']);
   for (const gate of result.gates) assert.match(gate.issues[0], refusal);
 });
 
@@ -245,10 +283,10 @@ await test('Moving a contact in model.glb fails the measured gate and is an inte
     pin.translation = (pin.translation ?? [0, 0, 0]).map((v, axis) => (axis === 0 ? v + 0.0005 : v));
   });
   const result = await gatesOf(job);
-  assert.deepEqual(statuses(result), ['library:pass', 'measured:fail', 'rebuild:fail']);
+  assert.deepEqual(statuses(result), ['standards:pass', 'conformance:pass', 'measured:fail', 'rebuild:fail']);
   assert.match(issuesOf(result, 'measured'), /JHDR1 contacts: Contact 3 is 0\.5000 mm from its grid cell/);
   assert.deepEqual(result.measured.JHDR1, {contacts: 'fail', frames: 'pass'});
-  assert.equal(result.gates[2].integrityError, true);
+  assert.equal(result.gates[3].integrityError, true);
   assert.match(issuesOf(result, 'rebuild'), /model\.glb does not match its hash in output\/build-manifest\.json; it was changed outside part_build/);
 });
 
@@ -263,29 +301,29 @@ await test('A rotated interface node or a moved asset.json frame fails the frame
   assert.match(issuesOf(result, 'measured'), /FAN1 frame: interface:FAN1 is rotated away from its expected orientation/);
   assert.deepEqual(result.measured.FAN1, {contacts: 'pass', frames: 'fail'});
   await writeFile(path.join(job, L.glb), glb);
-  const asset = JSON.parse(await readFile(path.join(job, L.asset), 'utf8'));
+  const asset = await readJson(path.join(job, L.asset));
   asset.interfaces.find(i => i.id === 'FAN1').frame.positionMm[0] += 1;
-  await writeFile(path.join(job, L.asset), JSON.stringify(asset, null, 2) + '\n');
+  await writeJson(path.join(job, L.asset), asset);
   result = await gatesOf(job);
   assert.equal(issuesOf(result, 'measured'), 'FAN1 frame: ' + L.asset + ' frame is 1.0000 mm from its expected position (tolerance 0.01 mm)');
-  assert.equal(result.gates[2].integrityError, true);
+  assert.equal(result.gates[3].integrityError, true);
   assert.match(issuesOf(result, 'rebuild'), /asset\.json does not match its hash in output\/build-manifest\.json/);
 });
 
 await test('Editing part.json without part_build fails only the rebuild gate, as stale rather than tampered', async () => {
   const job = await builtJob();
-  const part = JSON.parse(await readFile(path.join(job, L.part), 'utf8'));
+  const part = await readJson(path.join(job, L.part));
   part.instances[1].label = 'SYNTHETIC relabelled fan header';
-  await writeFile(path.join(job, L.part), JSON.stringify(part, null, 2) + '\n');
+  await writeJson(path.join(job, L.part), part);
   const result = await gatesOf(job);
-  assert.deepEqual(statuses(result), ['library:pass', 'measured:pass', 'rebuild:fail']);
-  assert.equal(result.gates[2].integrityError, undefined);
-  const issues = result.gates[2].issues;
+  assert.deepEqual(statuses(result), ['standards:pass', 'conformance:pass', 'measured:pass', 'rebuild:fail']);
+  assert.equal(result.gates[3].integrityError, undefined);
+  const issues = result.gates[3].issues;
   assert.equal(issues[0], L.part + ' changed after the last part_build; run part_build');
   assert.ok(issues.includes('Regenerating ' + L.asset + ' gives different bytes than the current file; run part_build'), issues.join('; '));
 });
 
-await test('Missing outputs, a bad generator name and invalid params are reported by the gates, never thrown', async () => {
+await test('Missing outputs, a bad generator name and invalid model params are reported by the gates, never thrown', async () => {
   const job = await builtJob();
   await unlink(path.join(job, L.glb));
   let result = await gatesOf(job);
@@ -293,20 +331,20 @@ await test('Missing outputs, a bad generator name and invalid params are reporte
   assert.match(issuesOf(result, 'rebuild'), /model\.glb is missing; run part_build/);
   const state = await stateOf(job);
   result = await buildGates(job, {...state, build: {generator: '../motherboard'}}, released);
-  assert.deepEqual(result.gates.map(g => g.issues[0]), Array(3).fill('workflow.json build.generator must name a generator directory'));
-  const part = JSON.parse(await readFile(path.join(job, L.part), 'utf8'));
-  part.instances[0].params = {rows: 3, cols: 5};
-  await writeFile(path.join(job, L.part), JSON.stringify(part, null, 2) + '\n');
-  await assert.rejects(generateJob(job, state, released), /part\.json params are invalid: JHDR1: Param rows must be one of 1, 2/);
-  assert.match(issuesOf(await gatesOf(job), 'library'), /part\.json params are invalid/);
+  assert.deepEqual(result.gates.map(g => g.issues[0]), Array(4).fill('workflow.json build.generator must name a generator directory'));
+  const file = path.join(job, componentFile('pin-header-2x5', 'component'));
+  await writeJson(file, {...await readJson(file), params: {rows: 3, cols: 5}});
+  const refusal = 'spec/components/pin-header-2x5/component.json params are invalid for pin-header@1: Param rows must be one of 1, 2';
+  await assert.rejects(generateJob(job, state, released), {message: refusal});
+  assert.deepEqual((await gatesOf(job)).gates.map(g => g.issues.join('; ')), Array(4).fill(refusal));
 });
 
 const runBuild = (job, reason = 'SYNTHETIC build', roots = released) => executeTool('part_build', {job, reason}, {roots});
 const hashOf = async (job, name) => hash(await readFile(path.join(job, name)));
 const movePart = async (job, id, dx) => {
-  const part = JSON.parse(await readFile(path.join(job, L.part), 'utf8'));
+  const part = await readJson(path.join(job, L.part));
   part.instances.find(i => i.id === id).placement.positionMm[0] += dx;
-  await writeFile(path.join(job, L.part), JSON.stringify(part, null, 2) + '\n');
+  await writeJson(path.join(job, L.part), part);
 };
 
 await test('part_build writes the outputs and records one model revision; an identical rebuild records none', async () => {
@@ -315,7 +353,7 @@ await test('part_build writes the outputs and records one model revision; an ide
   assert.equal(first.built, true);
   assert.deepEqual(first.written, BUILD_OUTPUTS);
   assert.equal(first.revision, 1);
-  assert.deepEqual(first.libraryIssues, []);
+  assert.deepEqual([first.standardIssues, first.conformanceIssues], [[], []]);
   const [revision] = (await stateOf(job)).revisions;
   assert.equal(revision.modelSha256, await hashOf(job, L.glb));
   assert.equal(revision.buildManifestSha256, await hashOf(job, L.manifest));
@@ -323,19 +361,19 @@ await test('part_build writes the outputs and records one model revision; an ide
   const again = await runBuild(job);
   assert.deepEqual([again.written, again.revision], [[], null]);
   assert.equal((await stateOf(job)).revisions.length, 1);
-  assert.deepEqual(statuses(await gatesOf(job)), ['library:pass', 'measured:pass', 'rebuild:pass']);
+  assert.deepEqual(statuses(await gatesOf(job)), ['standards:pass', 'conformance:pass', 'measured:pass', 'rebuild:pass']);
 });
 
 await test('A part.json change that leaves the GLB unchanged writes outputs without a revision', async () => {
   const job = await createBuildJob(released);
   await runBuild(job);
-  const part = JSON.parse(await readFile(path.join(job, L.part), 'utf8'));
+  const part = await readJson(path.join(job, L.part));
   part.instances[1].label = 'SYNTHETIC relabelled fan header';
-  await writeFile(path.join(job, L.part), JSON.stringify(part, null, 2) + '\n');
+  await writeJson(path.join(job, L.part), part);
   const result = await runBuild(job);
   assert.deepEqual(result.written, [L.asset, L.manifest]);
   assert.equal(result.revision, null);
-  assert.deepEqual(statuses(await gatesOf(job)), ['library:pass', 'measured:pass', 'rebuild:pass']);
+  assert.deepEqual(statuses(await gatesOf(job)), ['standards:pass', 'conformance:pass', 'measured:pass', 'rebuild:pass']);
 });
 
 await test('A new GLB needs revision budget; when it is exhausted nothing is written until budget_extend', async () => {
@@ -357,14 +395,62 @@ await test('A new GLB needs revision budget; when it is exhausted nothing is wri
   assert.notEqual(await hashOf(job, L.glb), before);
 });
 
-await test('part_build builds a candidate pin for inspection and says why release stays blocked', async () => {
+await test('part_build builds a model of an unreleased standard for inspection and says why release stays blocked', async () => {
   const partial = resolveRoots(await createLibrary());
-  await releaseFixtures(partial, ['fan-header@1.0.0', 'mount-hole@1.0.0']);
+  await releaseStandards(partial, ['fan-4pin@1', 'mount-pad@1']);
   const job = await createBuildJob(partial);
-  const result = await runBuild(job, 'SYNTHETIC inspect a candidate', partial);
+  const result = await runBuild(job, 'SYNTHETIC inspect an unreleased standard', partial);
   assert.deepEqual(result.written, BUILD_OUTPUTS);
-  assert.deepEqual(result.libraryIssues, ['pin-header@1.0.0 is candidate; only released components can ship']);
+  assert.deepEqual([result.standardIssues, result.conformanceIssues], [['pin-header-2x5: ' + NOT_RELEASED('pin-header@1')], []]);
   assert.match(result.next, /^Built for inspection; release stays blocked/);
+});
+
+const verify = (job, roots = released) => executeTool('part_verify', {job}, {roots});
+const gateOf = (report, id) => report.gates.find(g => g.id === id);
+const reviewedJob = async (roots = released, options = {}) => {
+  const job = await createBuildJob(roots, options);
+  await runBuild(job, 'SYNTHETIC first build', roots);
+  await reviewTieredJob(job, options);
+  return job;
+};
+
+// A SYNTHETIC job model of the 2 x 5 header that does not conform: the standard's contacts moved one pin width along x.
+const SHIFTED_HEADER = `import {box, mesh, group} from '#kernel/1/geometry.mjs';
+import {hexMaterial} from '#kernel/1/profile.mjs';
+// SYNTHETIC job model that does not conform: the contacts of pin-header@1 moved a pin width along x.
+export function build({params, dims, core, colors}) {
+  const face = core.matingFace(dims, params);
+  const size = [face.max[0] - face.min[0], face.max[1], face.max[2] - face.min[2]], centre = [(face.min[0] + face.max[0]) / 2, face.max[1] / 2, (face.min[2] + face.max[2]) / 2];
+  const contacts = core.buildCore(dims, params);
+  contacts.position.x = dims.pinWidth;
+  return group('pin-header', [mesh('mating-face', box(size, centre), hexMaterial('pin-header-housing', colors.housing)), contacts]);
+}
+`;
+
+await test('A job model whose contacts sit beyond the standard\'s tolerance builds, fails the conformance gate by name and cannot be released', async () => {
+  const models = {...FIXTURE_MODELS, 'pin-header-2x5': {...FIXTURE_MODELS['pin-header-2x5'], model: SHIFTED_HEADER}};
+  const job = await createBuildJob(released, {models});
+  const built = await runBuild(job, 'SYNTHETIC shifted contacts');
+  assert.deepEqual(built.written, BUILD_OUTPUTS);
+  assert.deepEqual(built.standardIssues, []);
+  // Each issue names the model, the feature and the offset.
+  const contacts = Array.from({length: 10}, (_, i) => 'Contact ' + (i + 1) + ' is 0.6400 mm from its grid cell (tolerance 0.05 mm)');
+  assert.deepEqual(built.conformanceIssues, [...contacts, 'Pin 1 is not at its expected location'].map(issue => 'pin-header-2x5: contacts: ' + issue));
+  assert.equal(built.next, 'Built for inspection; release stays blocked until every standard is released and every job model conforms: ' + built.conformanceIssues.join('; '));
+  const gates = await gatesOf(job);
+  assert.deepEqual(statuses(gates).slice(0, 2), ['standards:pass', 'conformance:fail']);
+  assert.equal(issuesOf(gates, 'conformance'), built.conformanceIssues.join('; '));
+  await reviewTieredJob(job);
+  const report = await verify(job);
+  assert.equal(report.ready, false);
+  assert.equal(gateOf(report, 'conformance').status, 'fail');
+  // The standard's interface judgments count only for a conforming model, so JHDR1 earns no tier.
+  assert.equal(report.tiers.tiers.interfaces.JHDR1, null);
+  assert.deepEqual(report.tiers.details.JHDR1.missing.T0, ['socket.matingFace not passed']);
+  assert.ok(gateOf(report, 'tiers').issues.includes('JHDR1 needs for T0: socket.matingFace not passed'), gateOf(report, 'tiers').issues.join('; '));
+  const release = await executeTool('part_release', {job}, {roots: released});
+  assert.equal(release.released, false, JSON.stringify(release));
+  await assert.rejects(access(path.join(job, L.release)));
 });
 
 await test('part_render writes three deterministic close-ups per interface with renderer metadata', async () => {
@@ -406,13 +492,10 @@ await test('Switching a built job target to visual_reference fails configuration
   await assert.rejects(executeTool('part_render', {job}), /part_render runs only for target tiered/);
 });
 
-await test('The CLI refuses a job-local component with exit 1, naming it', async () => {
+await test('The CLI refuses an unknown job model with exit 1, naming it', async () => {
   const part = syntheticPart();
-  part.instances[1].component = 'local-fan@1.0.0';
+  part.instances[1].component = 'fan-4pin-missing';
   const job = await createBuildJob(released, {part});
-  const local = structuredClone(FIXTURE_COMPONENTS['fan-header@1.0.0']);
-  local.component = {...local.component, id: 'local-fan', status: 'draft'};
-  await writeJobComponent(job, 'local-fan@1.0.0', local);
   const cli = fileURLToPath(new URL('./agent-tools.mjs', import.meta.url));
   let status = 0, out = '';
   try {
@@ -422,18 +505,9 @@ await test('The CLI refuses a job-local component with exit 1, naming it', async
     out = e.stdout;
   }
   assert.equal(status, 1);
-  assert.equal(JSON.parse(out).error, 'Cannot build local-fan@1.0.0: it is a job-local component in spec\/components\/; promote it to library/components to build');
+  assert.match(JSON.parse(out).error, /^Unknown job model fan-4pin-missing: write spec\/components\/fan-4pin-missing\/component\.json and spec\/components\/fan-4pin-missing\/model\.mjs/);
   for (const name of BUILD_OUTPUTS) await assert.rejects(access(path.join(job, name)));
 });
-
-const verify = (job, roots = released) => executeTool('part_verify', {job}, {roots});
-const gateOf = (report, id) => report.gates.find(g => g.id === id);
-const reviewedJob = async (roots = released, options = {}) => {
-  const job = await createBuildJob(roots, options);
-  await runBuild(job, 'SYNTHETIC first build', roots);
-  await reviewTieredJob(job, options);
-  return job;
-};
 
 await test('part_init creates a tiered job with its generator and the release floor; bad options are refused', async () => {
   const init = (job, extra) => executeTool('part_init', {job, kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC init board', ...extra}, {roots: released});
@@ -464,7 +538,7 @@ await test('A reviewed tiered job releases on agent verdicts alone, with achieve
   const job = await reviewedJob();
   const report = await verify(job);
   assert.equal(report.ready, true, JSON.stringify(report.gates.filter(g => g.status !== 'pass')));
-  assert.deepEqual(report.gates.map(g => g.id), ['identity', 'references', 'inventory', 'semantics', 'format', 'model', 'review', 'knowledge', 'appearance', 'findings', 'escapes', 'library', 'measured', 'rebuild', 'tiers']);
+  assert.deepEqual(report.gates.map(g => g.id), ['identity', 'references', 'inventory', 'semantics', 'format', 'model', 'review', 'knowledge', 'appearance', 'findings', 'escapes', 'standards', 'conformance', 'measured', 'rebuild', 'tiers']);
   // Every position is measured on the SYNTHETIC top photo, so every placement is T0 (D9) and no interface reaches T2.
   assert.deepEqual(report.tiers.tiers, {appearance: 'T0', interfaces: {JHDR1: 'T1', FAN1: 'T1', MH1: 'T1', MH2: 'T1'}});
   assert.match(report.tiers.details.JHDR1.missing.T2.join('; '), /instance tier T0 is below T2 \(shape T2, placement T0\)/);
@@ -473,7 +547,7 @@ await test('A reviewed tiered job releases on agent verdicts alone, with achieve
   });
   const released1 = await executeTool('part_release', {job}, {roots: released});
   assert.equal(released1.released, true, JSON.stringify(released1));
-  const receipt = JSON.parse(await readFile(path.join(job, L.release), 'utf8'));
+  const receipt = await readJson(path.join(job, L.release));
   assert.equal(receipt.qualityTarget, 'tiered');
   assert.deepEqual(receipt.tiers.interfaces, {JHDR1: 'T1', FAN1: 'T1', MH1: 'T1', MH2: 'T1'});
   const gap = {required: 'T2', achieved: 'T1'};
@@ -495,14 +569,36 @@ await test('The instance review needs stamped verdicts, and a later human fail o
   assert.match(gateOf(report, 'tiers').issues.join('; '), /JHDR1 needs for T0: socket\.orientation not passed; review\.orientation not passed; FAN1 needs for T0: review\.position not passed/);
 });
 
-await test('A candidate pin builds and reviews, but the library and tiers gates block release', async () => {
+await test('Without a current housing verdict for its job model an interface lacks socket.housingProfile and earns no tier', async () => {
+  const job = await reviewedJob();
+  const file = path.join(job, L.review), review = await readJson(file);
+  assert.deepEqual(review.models.map(m => m.component), ['fan-4pin', 'mount-pad', 'pin-header-2x5']);
+  review.models = review.models.filter(m => m.component !== 'fan-4pin');
+  await writeJson(file, review);
+  let report = await verify(job);
+  assert.equal(report.ready, false);
+  assert.deepEqual(report.tiers.tiers.interfaces, {JHDR1: 'T1', FAN1: null, MH1: 'T1', MH2: 'T1'});
+  assert.deepEqual(report.tiers.details.FAN1.missing.T0, ['socket.housingProfile not passed']);
+  assert.deepEqual(gateOf(report, 'tiers').issues, ['FAN1 is below T0, below the release floor T1', 'FAN1 needs for T0: socket.housingProfile not passed']);
+  // A verdict on another component.json or model.mjs is not current: both mounts lose the judgment.
+  const stale = await readJson(file);
+  stale.models.find(m => m.component === 'mount-pad').modelSha256 = '0'.repeat(64);
+  await writeJson(file, stale);
+  report = await verify(job);
+  assert.deepEqual(report.tiers.tiers.interfaces, {JHDR1: 'T1', FAN1: null, MH1: null, MH2: null});
+  assert.match(gateOf(report, 'tiers').issues.join('; '), /MH1 needs for T0: socket\.housingProfile not passed; MH2 needs for T0: socket\.housingProfile not passed/);
+});
+
+await test('A model of an unreleased standard builds and reviews, but the standards and tiers gates block release', async () => {
   const partial = resolveRoots(await createLibrary());
-  await releaseFixtures(partial, ['fan-header@1.0.0', 'mount-hole@1.0.0']);
+  await releaseStandards(partial, ['fan-4pin@1', 'mount-pad@1']);
   const job = await reviewedJob(partial);
   const report = await verify(job, partial);
-  assert.deepEqual(report.gates.filter(g => g.status !== 'pass').map(g => g.id), ['library', 'tiers']);
+  assert.deepEqual(report.gates.filter(g => g.status !== 'pass').map(g => g.id), ['standards', 'tiers']);
   assert.equal(report.status, 'needs_work');
-  assert.match(gateOf(report, 'tiers').issues.join('; '), /JHDR1 needs for T0: socket\.housingProfile not passed; socket\.matingFace not passed/);
+  // The housing verdict counts, but the interface judgments come only from a usable standard.
+  assert.deepEqual(report.tiers.details.JHDR1.missing.T0, ['socket.matingFace not passed']);
+  assert.ok(gateOf(report, 'tiers').issues.includes('JHDR1 needs for T0: socket.matingFace not passed'), gateOf(report, 'tiers').issues.join('; '));
   assert.equal((await executeTool('part_release', {job}, {roots: partial})).released, false);
 });
 
@@ -531,9 +627,9 @@ await test('A hand-edited generated output needs review, and changed part.json m
   assert.equal(stale.current, false);
   assert.ok(stale.changedFiles.includes(L.part), stale.changedFiles.join(', '));
   await writeFile(path.join(job, L.part), part);
-  const inventory = JSON.parse(await readFile(path.join(job, L.inventory), 'utf8'));
+  const inventory = await readJson(path.join(job, L.inventory));
   inventory.interfaces.pop();
-  await writeFile(path.join(job, L.inventory), JSON.stringify(inventory, null, 2) + '\n');
+  await writeJson(path.join(job, L.inventory), inventory);
   const report = await verify(job);
   assert.equal(report.status, 'needs_review');
   assert.equal(gateOf(report, 'rebuild').integrityError, true);
@@ -548,14 +644,14 @@ await test('A hand-edited generated output needs review, and changed part.json m
 
 await test('Library sources count as receipts only while their bytes at library/sources/<id>.<ext> are intact', async () => {
   const fresh = resolveRoots(await createLibrary());
-  await releaseFixtures(fresh);
+  await releaseStandards(fresh);
   const job = await reviewedJob(fresh);
   assert.equal((await verify(job, fresh)).ready, true);
-  const library = libraryPaths(fresh.libraryRoot), [source] = JSON.parse(await readFile(library.sourceIndex, 'utf8')).sources;
+  const library = libraryPaths(fresh.libraryRoot), [source] = (await readJson(library.sourceIndex)).sources;
   await writeFile(library.sourceFile(source.file), 'SYNTHETIC corrupted bytes');
   const report = await verify(job, fresh);
   assert.match(gateOf(report, 'references').issues.join('; '), /Library source lib:synthetic-header-drawing: library\/sources\/synthetic-header-drawing\.txt does not match its sha256/);
-  assert.match(gateOf(report, 'library').issues.join('; '), /lib:synthetic-header-drawing/);
+  assert.match(gateOf(report, 'standards').issues.join('; '), /lib:synthetic-header-drawing/);
   assert.equal(report.ready, false);
 });
 
@@ -564,9 +660,10 @@ await test('The whole loop runs through agent tools, and its release still repor
   const job = path.join(roots.jobsRoot, 'motherboard', 'synthetic-loop');
   const call = (name, input) => executeTool(name, input, {roots});
   const loop = await runSyntheticLoop(roots, job);
-  assert.deepEqual(loop.components.map(c => [c.ref, c.renders, c.release.released]), [['pin-header@1.0.0', 6, true], ['fan-header@1.0.0', 3, true], ['mount-hole@1.0.0', 3, true]]);
+  // pin-header@1 renders two param combinations, the others one, in three close-up modes each.
+  assert.deepEqual(loop.standards.map(s => [s.ref, s.renders, s.release.released]), [['pin-header@1', 6, true], ['fan-4pin@1', 3, true], ['mount-pad@1', 3, true]]);
   assert.deepEqual(loop.steps, [
-    {step: 'attached', status: 'needs_evidence', next: 'Write ' + L.part + ' from cited sources: identity, body, inventory, and instances pinned to library components with placement evidence; then run part_build'},
+    {step: 'attached', status: 'needs_evidence', next: 'Write ' + L.part + ' from cited sources: identity, body, inventory, and instances pinned to job models in ' + L.components + '/ with placement evidence; then run part_build'},
     {step: L.part, status: 'needs_work', next: 'Run part_build to generate ' + L.asset + ', ' + L.glb + ' and the other outputs from ' + L.part},
     {step: 'built', status: 'needs_work', next: 'Run scripts/validate-glb.mjs against the current GLB, writing ' + L.format + ', the report ' + L.model + ' names'},
     {step: 'reviewed', status: 'ready', next: 'Package verified artifacts'}
@@ -576,12 +673,12 @@ await test('The whole loop runs through agent tools, and its release still repor
   assert.equal(loop.release.released, true, JSON.stringify(loop.release));
   assert.deepEqual(loop.release.tiers.interfaces, {JHDR1: 'T1', FAN1: 'T1', MH1: 'T1', MH2: 'T1'});
   assert.equal((await call('release_verify', {job})).current, true);
-  assert.deepEqual((await call('library_impact', {component: 'fan-header@1.0.0'})).pinned.map(p => p.job), ['motherboard/synthetic-loop']);
 
-  // Deprecation blocks the next release through the library gate; the existing release still describes its files.
-  await call('component_deprecate', {component: 'fan-header@1.0.0', reason: 'SYNTHETIC ramp on the wrong side'});
+  // Deprecation blocks the next release through the standards gate; the existing release still describes its files.
+  await call('standard_deprecate', {standard: 'fan-4pin@1', reason: 'SYNTHETIC ramp on the wrong side'});
   const deprecated = await call('part_verify', {job});
-  assert.deepEqual(deprecated.gates.filter(g => g.status !== 'pass').map(g => g.id), ['library', 'tiers']);
+  assert.deepEqual(deprecated.gates.filter(g => g.status !== 'pass').map(g => g.id), ['standards', 'tiers']);
+  assert.match(gateOf(deprecated, 'standards').issues.join('; '), /fan-4pin: fan-4pin@1 is deprecated: SYNTHETIC ramp on the wrong side; implement a newer version/);
   assert.equal((await call('part_release', {job})).released, false);
   assert.equal((await call('release_verify', {job})).current, true);
 
@@ -617,10 +714,15 @@ await test('A hand-made job switched to target tiered fails its build gates unti
   });
   const report = await audit(job, await stateOf(job), released);
   assert.equal(report.ready, false);
-  for (const id of ['library', 'measured', 'rebuild']) assert.match(gateOf(report, id).issues.join('; '), /part\.json is missing or unreadable/, id);
-  // part_build adopts the hand-made revision only because the generated GLB has exactly the same bytes.
+  for (const id of ['standards', 'conformance', 'measured', 'rebuild']) assert.match(gateOf(report, id).issues.join('; '), /part\.json is missing or unreadable/, id);
+  // part_build adopts the hand-made revision only because the generated GLB has exactly the same bytes; the job
+  // models come with part.json, copied as the author would write them.
   await mkdir(path.join(job, L.spec));
   await writeFile(path.join(job, L.part), await readFile(path.join(generated, L.part)));
+  for (const name of Object.keys(FIXTURE_MODELS)) {
+    await mkdir(path.join(job, componentFile(name, 'component'), '..'), {recursive: true});
+    for (const file of ['component', 'model']) await writeFile(path.join(job, componentFile(name, file)), await readFile(path.join(generated, componentFile(name, file))));
+  }
   const result = await runBuild(job, 'SYNTHETIC first generated build');
   assert.deepEqual([result.revision, result.written], [null, [L.manifest]]);
   assert.equal(gateOf(await gatesOf(job), 'rebuild').status, 'pass');
@@ -634,9 +736,9 @@ await test('A stale inventory or knowledge review counts toward no tier, and on 
   await runBuild(job, 'SYNTHETIC only build');
   await reviewTieredJob(job);
   assert.equal((await verify(job)).ready, true);
-  const knowledge = JSON.parse(await readFile(path.join(job, L.knowledge), 'utf8'));
+  const knowledge = await readJson(path.join(job, L.knowledge));
   knowledge.facts.push({id: 'fan1-pins', subject: 'FAN1', predicate: 'pin_count', value: 4, status: 'verified', sourceIds: ['manual'], conditions: ['SYNTHETIC test only']});
-  await writeFile(path.join(job, L.knowledge), JSON.stringify(knowledge, null, 2) + '\n');
+  await writeJson(path.join(job, L.knowledge), knowledge);
   const report = await verify(job);
   assert.deepEqual(gateOf(report, 'review').issues, ['Inventory/knowledge review missing or stale']);
   assert.deepEqual(report.tiers.tiers.interfaces, {JHDR1: null, FAN1: null, MH1: null, MH2: null});
@@ -647,67 +749,53 @@ await test('A stale inventory or knowledge review counts toward no tier, and on 
 
 await test('An interface missing from the instance review loses its tier while the others keep theirs', async () => {
   const job = await reviewedJob();
-  const review = JSON.parse(await readFile(path.join(job, L.review), 'utf8'));
+  const review = await readJson(path.join(job, L.review));
   review.sockets = review.sockets.filter(s => s.interfaceId !== 'FAN1');
-  await writeFile(path.join(job, L.review), JSON.stringify(review, null, 2) + '\n');
+  await writeJson(path.join(job, L.review), review);
   const report = await verify(job);
   assert.deepEqual(gateOf(report, 'review').issues, ['No instance review: FAN1']);
   assert.deepEqual(report.tiers.tiers.interfaces, {JHDR1: 'T1', FAN1: null, MH1: 'T1', MH2: 'T1'});
   assert.match(gateOf(report, 'tiers').issues.join('; '), /FAN1 needs for T0: socket\.orientation not passed; review\.type not passed; review\.position not passed; review\.orientation not passed/);
 });
 
-await test('A sources index entry changed after part_build fails the references and library gates', async () => {
+await test('A sources index entry changed after part_build fails the references and standards gates', async () => {
   const fresh = resolveRoots(await createLibrary());
-  await releaseFixtures(fresh);
+  await releaseStandards(fresh);
   const job = await reviewedJob(fresh);
   assert.equal((await verify(job, fresh)).ready, true);
   const indexFile = libraryPaths(fresh.libraryRoot).sourceIndex;
-  const index = JSON.parse(await readFile(indexFile, 'utf8'));
+  const index = await readJson(indexFile);
   Object.assign(index.sources[0], await writeLibrarySourceBytes(fresh.libraryRoot, 'synthetic-header-drawing', Buffer.from('SYNTHETIC revised header drawing')));
-  await writeFile(indexFile, JSON.stringify(index, null, 2) + '\n');
+  await writeJson(indexFile, index);
   const report = await verify(job, fresh);
   assert.match(gateOf(report, 'references').issues.join('; '), /Library source lib:synthetic-header-drawing changed after part_build; run part_build/);
-  assert.match(gateOf(report, 'library').issues.join('; '), /Library source lib:synthetic-header-drawing changed since release; release a new component version/);
+  assert.match(gateOf(report, 'standards').issues.join('; '), /Library source lib:synthetic-header-drawing changed since release; release a new standard version/);
   assert.equal(report.ready, false);
 });
 
-await test('Segmented, keyed and unmodelled connectors get matching contracts, and segmented contacts are measured', async () => {
-  const roots = resolveRoots(await createLibrary());
-  for (const [ref, definition] of Object.entries(SEGMENTED_COMPONENTS)) await writeComponent(roots.libraryRoot, ref, structuredClone(definition));
+await test('A segmented connector gets a segmented contract, and its contacts are measured', async () => {
   const part = syntheticPart();
-  const evidence = structuredClone(part.instances[0].evidence);
-  part.instances.push(
-    {id: 'SLOT1', component: 'edge-slot@1.0.0', params: {population: 'full'}, placement: {positionMm: [30, 0, 60], rotationDeg: 90, side: 'top'}, evidence},
-    {id: 'SLOT2', component: 'edge-slot@1.0.0', params: {population: 'unknown'}, placement: {positionMm: [50, 0, 60], rotationDeg: 0, side: 'top'}, evidence},
-    {id: 'SOCK1', component: 'bare-socket@1.0.0', params: {}, placement: {positionMm: [80, 0, 60], rotationDeg: 0, side: 'top'}, evidence}
-  );
-  const job = await builtJob(roots, {part});
-  const asset = JSON.parse(await readFile(path.join(job, L.asset), 'utf8'));
+  part.instances.push({id: 'SLOT1', component: 'edge-slot', placement: {positionMm: [30, 0, 60], rotationDeg: 90, side: 'top'}, evidence: structuredClone(part.instances[0].evidence)});
+  const job = await builtJob(released, {part, models: {...FIXTURE_MODELS, ...SEGMENTED_MODELS}});
+  const asset = await readJson(path.join(job, L.asset));
   assert.deepEqual(validateAsset(asset).errors, []);
-  const contract = id => asset.interfaces.find(i => i.id === id);
-  const slot = contract('SLOT1');
+  const slot = asset.interfaces.find(i => i.id === 'SLOT1');
+  assert.equal(slot.component, 'edge-slot');
   assert.equal(slot.contacts.positions.value, 14);
   assert.deepEqual(slot.contacts.layout, {
-    rows: null, columns: null, numbering: 'segmented', missingPositions: [], status: 'verified', sourceIds: ['manual'],
+    rows: null, columns: null, numbering: 'segmented', missingPositions: [], status: 'verified', sourceIds: ['manual', 'lib:synthetic-header-drawing'],
     segments: [[1, 3], [4, 4], [8, 3], [11, 4]].map(([firstPosition, columns]) => ({firstPosition, rows: 1, columns, numbering: 'row_major'}))
   });
-  assert.deepEqual(slot.contacts.pin1.localMm, [0, 2, -1]);
+  // The frame origin is the slot centre: the 7.5 mm span runs from x -3.75 mm, and the -z row sits 1 mm off centre.
+  assert.deepEqual(slot.contacts.pin1.localMm, [-3.75, 2, -1]);
+  assert.deepEqual(slot.contacts.gender, {value: 'spring_contact', status: 'verified', sourceIds: ['manual', 'lib:synthetic-header-drawing']});
   assert.equal(slot.polarization.code, 'synthetic-key-gap');
-  // Unmodelled contacts are unknown, never zero; the gender stays as the component states it.
-  const unknown = {status: 'unknown', sourceIds: []};
-  for (const id of ['SLOT2', 'SOCK1']) {
-    const {contacts} = contract(id);
-    assert.deepEqual([contacts.positions, contacts.populated, contacts.pin1, contacts.modeledCount], [{value: null, ...unknown}, {value: null, ...unknown}, unknown, 0], id);
-    assert.deepEqual(contacts.layout, {rows: null, columns: null, missingPositions: [], numbering: null, ...unknown}, id);
-    assert.deepEqual(contacts.pinout, {...unknown, pins: []}, id);
-  }
-  assert.deepEqual(contract('SLOT2').contacts.gender, {value: 'spring_contact', status: 'verified', sourceIds: ['manual']});
-  assert.deepEqual(contract('SOCK1').contacts.gender, {value: 'unknown', ...unknown});
-  // SLOT2 states its key gap. SOCK1 models no contacts and states no keying, so its polarization is unknown, not 'none'.
-  assert.equal(contract('SLOT2').polarization.code, 'synthetic-key-gap');
-  assert.deepEqual(contract('SOCK1').polarization, {code: null, ...unknown});
-  const result = await gatesOf(job, roots);
+  const result = await gatesOf(job);
+  assert.equal(result.gates.find(g => g.id === 'conformance').status, 'pass', issuesOf(result, 'conformance'));
   assert.equal(result.gates.find(g => g.id === 'measured').status, 'pass', issuesOf(result, 'measured'));
+  assert.equal(result.measured.SLOT1.contacts, 'pass');
+  // edge-slot@1 is unreleased in this library, so only the standards gate stops the job.
+  assert.equal(issuesOf(result, 'standards'), 'edge-slot: ' + NOT_RELEASED('edge-slot@1'));
 });
 
 await test('Job receipts appear in asset.json by their files in resources/, and every job source states its license', async () => {
@@ -720,22 +808,35 @@ await test('Job receipts appear in asset.json by their files in resources/, and 
   assert.deepEqual([byId.manual.file, byId.manual.license], [resourceFile('manual', '.pdf'), 'restricted']);
 });
 
-await test('An unmodelled connector is not credited with measured contacts and stays at T0', async () => {
-  const roots = resolveRoots(await createLibrary());
-  await writeComponent(roots.libraryRoot, 'edge-slot@1.0.0', structuredClone(SEGMENTED_COMPONENTS['edge-slot@1.0.0']));
-  await releaseFixtures(roots);
-  await releaseFixtures(roots, ['edge-slot@1.0.0']);
-  const part = syntheticPart();
-  part.instances.push({id: 'SLOT2', component: 'edge-slot@1.0.0', params: {population: 'unknown'}, placement: {positionMm: [50, 0, 60], rotationDeg: 0, side: 'top'}, evidence: structuredClone(part.instances[0].evidence)});
-  const job = await reviewedJob(roots, {part});
-  const report = await verify(job, roots);
-  assert.equal(gateOf(report, 'measured').status, 'pass');
-  assert.equal(report.tiers.tiers.interfaces.SLOT2, 'T0');
-  const missing = report.tiers.details.SLOT2.missing;
-  assert.ok(missing.T1.includes('review.pinCount not passed'), missing.T1.join('; '));
-  assert.ok(missing.T1.includes('contract.positions not verified with sources'), missing.T1.join('; '));
-  assert.ok(missing.T2.includes('measured.contacts not passed'), missing.T2.join('; '));
+await test('A look dimension measured on a photo lowers the housing geometry to estimated, while the frame and critical dimensions keep the standard\'s tier', async () => {
+  // Unmeasured placements, so JHDR1 keeps its T2 position from the SYNTHETIC board drawing.
+  const job = await createBuildJob(released, {measure: false});
+  await registerFixturePhoto(job, {roots: released});
+  // The JHDR1 housing in the SYNTHETIC top photo spans px rows 27 to 53 at 0.5 mm per px.
+  const measured = await executeTool('photo_measure', {job, registrationId: 'top-board', aPx: [50, 27], bPx: [50, 53], name: 'jhdr1-housing-length', note: 'SYNTHETIC JHDR1 housing, end to end', author: FIXTURE_AUTHOR.author, session: FIXTURE_AUTHOR.session}, {roots: released});
+  near([measured.distanceMm], [13], 1e-6);
+  const file = path.join(job, componentFile('pin-header-2x5', 'component'));
+  await writeJson(file, {...await readJson(file), look: {housingLength: {valueMm: measured.distanceMm, measurement: 'jhdr1-housing-length'}}});
+  const {files, resolved} = await generateJob(job, await stateOf(job), released);
+  const model = resolved.components.get('pin-header-2x5');
+  assert.deepEqual([model.component.shapeTier, model.component.interfaceTier], ['T1', 'T2']);
+  assert.deepEqual(resolved.conformanceIssues, []);
+  const byId = Object.fromEntries(JSON.parse(files[L.asset].toString('utf8')).interfaces.map(i => [i.id, i]));
+  // The housing is the job model's: its photo-measured look dimension (T1) caps it below nominal.
+  assert.deepEqual([byId.JHDR1.geometry.status, byId.JHDR1.geometry.sourceIds], ['estimated', ['manual']]);
+  // The frame, insertion and critical dimensions are the standard's, T2 like the drawing position: nominal.
+  assert.deepEqual([byId.JHDR1.frame.status, byId.JHDR1.insertion.status], ['nominal', 'nominal']);
+  assert.deepEqual(byId.JHDR1.frame.sourceIds, ['manual', 'lib:synthetic-header-drawing']);
+  assert.deepEqual(byId.JHDR1.geometry.criticalDimensions.map(d => d.name + ':' + d.status), ['pitch:nominal', 'pinLength:nominal', 'pinWidth:nominal', 'housingHeight:nominal']);
+  // Other models keep their shape tier.
+  assert.deepEqual([byId.MH1.geometry.status, byId.MH1.frame.status], ['nominal', 'nominal']);
+  // A look dimension outside its measurement is a conformance issue, and counts as T0.
+  await writeJson(file, {...await readJson(file), look: {housingLength: {valueMm: measured.distanceMm + 1, measurement: 'jhdr1-housing-length'}}});
+  const refused = await generateJob(job, await stateOf(job), released);
+  assert.equal(refused.resolved.components.get('pin-header-2x5').component.shapeTier, 'T0');
+  assert.deepEqual(refused.resolved.conformanceIssues, ['pin-header-2x5: look housingLength is ' + (measured.distanceMm + 1) + ' mm, outside measurement jhdr1-housing-length, which measures ' + measured.distanceMm + ' ± ' + measured.uncertaintyMm + ' mm']);
 });
+
 await test('part_build embeds the photo from its receipt\'s file in resources/, attached or imported, and stops when the file changed', async () => {
   const part = {...syntheticPart(), appearance: syntheticAppearance()};
   const job = await createBuildJob(released, {part});
@@ -751,10 +852,10 @@ await test('part_build embeds the photo from its receipt\'s file in resources/, 
   await executeTool('source_import', {job, id: 'top-imported', kind: 'manufacturer_photo', path: file, locator: 'SYNTHETIC imported top photo'}, {roots: released});
   const fromImport = structuredClone(part);
   fromImport.appearance.views[0].source = 'top-imported';
-  await writeFile(path.join(job, L.part), JSON.stringify(fromImport, null, 2) + '\n');
+  await writeJson(path.join(job, L.part), fromImport);
   assert.equal((await runBuild(job, 'SYNTHETIC imported photo')).built, true);
   assert.deepEqual(await embedded(), photo);
-  await writeFile(path.join(job, L.part), JSON.stringify(part, null, 2) + '\n');
+  await writeJson(path.join(job, L.part), part);
   await writeFile(path.join(job, resourceFile('front', '.png')), syntheticPng(32, 32, 'SYNTHETIC changed front'));
   await assert.rejects(runBuild(job, 'SYNTHETIC changed photo'), /Appearance source front is unreadable: Source front bytes changed since its receipt: resources\/front\.png does not match its sha256/);
   // A view image with zero dimensions is refused before generation.
@@ -765,12 +866,12 @@ await test('part_build embeds the photo from its receipt\'s file in resources/, 
   await executeTool('source_import', {job, id: 'zero-src', kind: 'manufacturer_photo', path: zeroFile, locator: 'SYNTHETIC zero-width photo'}, {roots: released});
   const zeroPart = structuredClone(part);
   zeroPart.appearance.views[0].source = 'zero-src';
-  await writeFile(path.join(job, L.part), JSON.stringify(zeroPart, null, 2) + '\n');
+  await writeJson(path.join(job, L.part), zeroPart);
   await assert.rejects(runBuild(job, 'SYNTHETIC zero-width'), /View source zero-src has invalid image dimensions/);
   // A view pointing at a non-photo receipt gets the kind error, not the bytes error.
   const manualPart = structuredClone(part);
   manualPart.appearance.views[0].source = 'manual';
-  await writeFile(path.join(job, L.part), JSON.stringify(manualPart, null, 2) + '\n');
+  await writeJson(path.join(job, L.part), manualPart);
   await assert.rejects(runBuild(job, 'SYNTHETIC manual as photo'), /must be a manufacturer_photo receipt/);
 });
 
@@ -879,7 +980,7 @@ await test('part_render renders whole-part views and lists every capture under i
     assert.deepEqual([imageInfo(bytes).width, imageInfo(bytes).height, ...c.renderer.viewport], [1024, 1024, 1024, 1024]);
   }
   assert.equal(new Set(rendered.captures.map(c => c.renderSha256)).size, 6);
-  const index = async () => JSON.parse(await readFile(path.join(job, L.renders), 'utf8'));
+  const index = async () => readJson(path.join(job, L.renders));
   assert.equal((await index()).modelSha256, rendered.modelSha256);
   await executeTool('part_render', {job, interfaces: ['FAN1']}, {roots: released});
   assert.equal((await index()).captures.length, 9);
@@ -891,8 +992,8 @@ await test('part_render renders whole-part views and lists every capture under i
 
 // knowledge.json for the SYNTHETIC board, written before the review the way an agent would.
 const writeKnowledge = async job => {
-  const asset = JSON.parse(await readFile(path.join(job, L.asset), 'utf8'));
-  await writeFile(path.join(job, L.knowledge), JSON.stringify({assetId: asset.assetId, facts: [{id: 'jhdr1-pins', subject: 'JHDR1', predicate: 'pin_count', value: 10, status: 'verified', sourceIds: ['manual'], conditions: ['SYNTHETIC test only']}]}, null, 2) + '\n');
+  const asset = await readJson(path.join(job, L.asset));
+  await writeJson(path.join(job, L.knowledge), {assetId: asset.assetId, facts: [{id: 'jhdr1-pins', subject: 'JHDR1', predicate: 'pin_count', value: 10, status: 'verified', sourceIds: ['manual'], conditions: ['SYNTHETIC test only']}]});
   return asset;
 };
 // An answer to every rubric item of the verdict's target and feature, as a reviewer gives them.
@@ -909,6 +1010,8 @@ await test('part_review records stamped verdicts on current renders, and the rev
   await executeTool('part_render', {job}, {roots: released});
   // FAN1 states a keying, so it is judged in a verdict of its own.
   for (const feature of ['type', 'position', 'orientation']) for (const interfaceIds of [ids, ['FAN1']]) await partReview(job, {target: 'instance', feature, interfaceIds, referenceSourceIds: ['front']});
+  // Each job model's housing, with every feature its component.json lists, on the close-ups of the instances placing it.
+  for (const [name, {component}] of Object.entries(FIXTURE_MODELS)) await partReview(job, {target: 'model', feature: 'housing', component: name, features: component.housingProfile.features, referenceSourceIds: ['front']});
   let report = await verify(job);
   assert.equal(gateOf(report, 'review').status, 'pass', gateOf(report, 'review').issues.join('; '));
   assert.match(gateOf(report, 'appearance').issues.join('; '), /Appearance review missing or stale/);
@@ -919,11 +1022,12 @@ await test('part_review records stamped verdicts on current renders, and the rev
   await assert.rejects(partReview(job, {target: 'detail', feature: 'markings', referenceSourceIds: ['front'], implementedBy: 'synthetic-missing'}), /implementedBy must name a node or material in model\.glb; synthetic-missing is neither/);
   let last;
   for (const feature of ['markings', 'surfacePattern', 'smallComponents', 'materialFinish']) last = await partReview(job, {target: 'detail', feature, referenceSourceIds: ['front'], implementedBy: 'body'});
-  assert.deepEqual(last.pending, {instances: [], appearance: [], details: [], views: []});
+  assert.deepEqual(last.pending, {instances: [], models: [], appearance: [], details: [], views: []});
   report = await verify(job);
   for (const id of ['review', 'appearance']) assert.equal(gateOf(report, id).status, 'pass', gateOf(report, id).issues.join('; '));
-  const saved = JSON.parse(await readFile(path.join(job, L.review), 'utf8'));
+  const saved = await readJson(path.join(job, L.review));
   assert.deepEqual(saved.sockets.find(s => s.interfaceId === 'FAN1').features.type[0].reviewer, {type: 'agent', id: 'synthetic-reviewer', session: 'synthetic-session-4'});
+  assert.deepEqual(saved.models.map(m => m.component + ':' + m.features.housing[0].features.map(f => f.modelledAs).join(',')), ['pin-header-2x5:mating-face', 'fan-4pin:mating-face,polarizing-ramp', 'mount-pad:mating-face']);
   assert.deepEqual(saved.appearance.comparisons.map(c => c.view + '/' + c.mode + ':' + c.referenceSourceId), ['front/beauty:front', 'front/geometry_only:front', 'side/beauty:side', 'side/geometry_only:side', 'rear_io/beauty:rear', 'rear_io/geometry_only:rear']);
   // A failing detail verdict withdraws the claim, so the appearance gate fails again.
   await partReview(job, {target: 'detail', feature: 'markings', status: 'fail', referenceSourceIds: ['front'], implementedBy: 'body'});
@@ -934,7 +1038,7 @@ await test('part_review starts a new review when the model changes, and refuses 
   const job = await createBuildJob(released);
   await runBuild(job);
   await writeKnowledge(job);
-  const renderResult = await executeTool('part_render', {job, interfaces: ['FAN1', 'JHDR1']}, {roots: released});
+  await executeTool('part_render', {job, interfaces: ['FAN1', 'JHDR1']}, {roots: released});
   const fan = extra => partReview(job, {target: 'instance', feature: 'type', interfaceIds: ['FAN1'], referenceSourceIds: ['front'], ...extra});
   const first = await fan();
   assert.equal(first.replacedStaleReview, false);
@@ -951,14 +1055,14 @@ await test('part_review starts a new review when the model changes, and refuses 
   await assert.rejects(fan({referenceSourceIds: ['synthetic-missing']}), /Cite the source receipts the renders were compared with; unknown: synthetic-missing/);
   await assert.rejects(fan({interfaceIds: ['FAN1', 'JHDR1'], renderFiles: ['work/closeups/FAN1-oblique.png']}), /renderFiles applies to one interface/);
   await assert.rejects(fan({status: 'not_applicable'}), /status must be pass or fail/);
-  await assert.rejects(fan({target: 'skins'}), /target must be one of instance, appearance, detail/);
+  await assert.rejects(fan({target: 'skins'}), /target must be one of instance, appearance, detail, model/);
   await assert.rejects(executeTool('part_review', {job, target: 'instance', feature: 'type', status: 'pass', reason: 'x', reviewer: 'r', referenceSourceIds: ['front']}, {roots: released}), /Missing required argument: session/);
   await writeFile(path.join(job, closeupFile('FAN1', 'oblique')), syntheticPng(8, 8, 'SYNTHETIC changed render'));
   await assert.rejects(fan(), /Render work\/closeups\/FAN1-oblique\.png changed after part_render; run part_render/);
   // A rebuilt model makes the old review stale: the next verdict starts a new one.
   const part = syntheticPart();
   part.instances[1].placement.positionMm = [61, 0, 20];
-  await writeFile(path.join(job, L.part), JSON.stringify(part, null, 2) + '\n');
+  await writeJson(path.join(job, L.part), part);
   await runBuild(job, 'SYNTHETIC moved FAN1');
   await executeTool('part_render', {job, interfaces: ['FAN1']}, {roots: released});
   const second = await fan({feature: 'position'});
@@ -970,7 +1074,7 @@ await test('part_review starts a new review when the model changes, and refuses 
   assert.equal(await readFile(path.join(job, L.review), 'utf8'), reviewBefore);
   await unlink(path.join(job, L.reviewLock));
   await fan({feature: 'orientation'});
-  const saved = JSON.parse(await readFile(path.join(job, L.review), 'utf8'));
+  const saved = await readJson(path.join(job, L.review));
   assert.deepEqual(saved.sockets.map(s => s.interfaceId + ':' + Object.keys(s.features).join(',')), ['FAN1:position,orientation']);
 });
 
@@ -1171,7 +1275,7 @@ await test('The ATX rule takes the Figure 3 holes from datum A and passes a boar
 // A and MH2, on the bottom side, on M. The outline and both mounts cite the job receipt atx, a copy in resources/ of
 // the library's stand-in for lib:atx-specification-2-2. The stand-in is a sentence, not the specification.
 const atxRoots = resolveRoots(await createLibrary());
-await releaseFixtures(atxRoots);
+await releaseStandards(atxRoots);
 const atxStandIn = path.join(path.dirname(atxRoots.libraryRoot), 'atx-stand-in.pdf');
 await writeFile(atxStandIn, 'SYNTHETIC stand-in for lib:atx-specification-2-2 in software tests; not the ATX specification');
 await executeTool('library_source_import', {id: 'atx-specification-2-2', kind: 'standard', title: 'SYNTHETIC ATX specification stand-in', locator: 'SYNTHETIC Figure 3', license: 'restricted', path: atxStandIn}, {roots: atxRoots});
@@ -1240,11 +1344,11 @@ await test('A tiered appearance verdict or detail with a malformed stamp fails t
   const appearanceGate = async () => gateOf(await audit(job, await stateOf(job), released), 'appearance');
   assert.equal((await appearanceGate()).status, 'pass', (await appearanceGate()).issues.join('; '));
   const file = path.join(job, L.review);
-  const review = JSON.parse(await readFile(file, 'utf8'));
+  const review = await readJson(file);
   // Bypass attempts: a hand-written pass without a session, and a detail claimed by an unknown reviewer type.
   review.appearance.features.silhouette = {status: 'pass', reason: 'SYNTHETIC hand-written pass', reviewer: {type: 'human', id: 'synthetic-forger'}};
   review.appearance.details[0].reviewer = {type: 'synthetic-robot', id: 'x', session: 'y'};
-  await writeFile(file, JSON.stringify(review, null, 2) + '\n');
+  await writeJson(file, review);
   const gate = await appearanceGate();
   assert.equal(gate.status, 'fail');
   assert.match(gate.issues.join('; '), /appearance\/silhouette: each verdict needs reviewer \{type: human\|agent, id, session\}/);
@@ -1295,7 +1399,7 @@ await test('A recorded appearance detail cites the first manufacturer_photo amon
   await writeKnowledge(job);
   await executeTool('part_render', {job, views: ['front', 'side', 'rear_io']}, {roots: released});
   await partReview(job, {target: 'detail', feature: 'markings', referenceSourceIds: ['manual', 'side', 'front'], implementedBy: 'body'});
-  const saved = JSON.parse(await readFile(path.join(job, L.review), 'utf8'));
+  const saved = await readJson(path.join(job, L.review));
   assert.equal(saved.appearance.verdicts.markings[0].referenceSourceId, 'side');
   assert.equal(saved.appearance.details.find(d => d.kind === 'markings').referenceSourceId, 'side');
   await assert.rejects(partReview(job, {target: 'detail', feature: 'surfacePattern', referenceSourceIds: ['manual'], implementedBy: 'body'}), /Cite the manufacturer_photo receipt that shows the surfacePattern detail/);
@@ -1306,9 +1410,9 @@ await test('A position citing a reconstruction is a measured issue, and its plac
   await writeFile(path.join(job, L.resources, 'old-model.json'), 'SYNTHETIC earlier model registration; not evidence');
   await runWorkflow('attach-source', job, {id: 'old-model', kind: 'reconstruction', file: resourceFile('old-model', '.json'), locator: 'SYNTHETIC earlier model'});
   // FAN1 keeps its placement measurement and also cites the earlier model.
-  const file = path.join(job, L.part), part = JSON.parse(await readFile(file, 'utf8'));
+  const file = path.join(job, L.part), part = await readJson(file);
   part.instances[1].evidence.position.sources.push('old-model');
-  await writeFile(file, JSON.stringify(part, null, 2) + '\n');
+  await writeJson(file, part);
   const built = await runBuild(job);
   assert.equal(built.built, true);
   const gates = await gatesOf(job);
@@ -1320,11 +1424,11 @@ await test('A position citing a reconstruction is a measured issue, and its plac
 await test('An appearance view may cite a photo_register registration: the build takes its fitted quad and pins the file in the manifest', async () => {
   const job = await createBuildJob(released, {measure: false});
   const registration = await registerFixturePhoto(job, {roots: released});
-  const writePart = views => writeFile(path.join(job, L.part), JSON.stringify({...syntheticPart(), appearance: {views}}, null, 2) + '\n');
+  const writePart = views => writeJson(path.join(job, L.part), {...syntheticPart(), appearance: {views}});
   const view = {id: 'top-photo', source: 'top', target: 'top', method: 'SYNTHETIC: photo_register top-board', registrationId: 'top-board'};
   await writePart([view]);
   assert.equal((await runBuild(job, 'SYNTHETIC registered top photo')).built, true);
-  const manifest = () => readFile(path.join(job, L.manifest), 'utf8').then(JSON.parse);
+  const manifest = () => readJson(path.join(job, L.manifest));
   const registrationFile = path.join(job, L.registrations, 'top-board.json');
   assert.deepEqual((await manifest()).registrations, [{id: 'top-board', sha256: hash(await readFile(registrationFile))}]);
   // The same quad given inline builds the same model.glb, and a manifest with no registrations key.
@@ -1345,14 +1449,14 @@ await test('An appearance view may cite a photo_register registration: the build
   // A registration file changed after part_build: the rebuild gate names it.
   await writePart([view]);
   await runBuild(job, 'SYNTHETIC registered again');
-  await writeFile(registrationFile, JSON.stringify({...JSON.parse(await readFile(registrationFile, 'utf8')), note: 'SYNTHETIC hand edit'}, null, 2) + '\n');
+  await writeJson(registrationFile, {...await readJson(registrationFile), note: 'SYNTHETIC hand edit'});
   assert.match(issuesOf(await gatesOf(job), 'rebuild'), /registrations\/top-board\.json changed after the last part_build; run part_build/);
 });
 
 await test('part_build checks each position against its placement measurement, and a position measured on a photo is T0', async () => {
   const job = await createBuildJob(released);
   assert.equal((await runBuild(job)).built, true);
-  const file = path.join(job, L.part), measuredPart = JSON.parse(await readFile(file, 'utf8'));
+  const file = path.join(job, L.part), measuredPart = await readJson(file);
   assert.deepEqual(measuredPart.instances.map(i => [i.id, i.evidence.position.tier, i.evidence.position.measurementId]), [['JHDR1', 'T0', 'pm-1'], ['FAN1', 'T0', 'pm-2'], ['MH1', 'T0', 'pm-3'], ['MH2', 'T0', 'pm-4']]);
   assert.equal(gateOf(await gatesOf(job), 'measured').status, 'pass');
   // The rules on edited copies of part.json, against the built model and the recorded measurements.
@@ -1385,48 +1489,54 @@ await test('part_build checks each position against its placement measurement, a
   assert.deepEqual(broken.failed, ['JHDR1', 'FAN1', 'MH1', 'MH2']);
   await writeFile(placementsFile, recorded);
   // In the build: the stated T2 is a measured issue, and the placement counts as T0.
-  await writeFile(file, JSON.stringify({...measuredPart, instances: measuredPart.instances.map(i => (i.id === 'JHDR1' ? {...i, evidence: {...i.evidence, position: {...i.evidence.position, tier: 'T2'}}} : i))}, null, 2) + '\n');
+  await writeJson(file, {...measuredPart, instances: measuredPart.instances.map(i => (i.id === 'JHDR1' ? {...i, evidence: {...i.evidence, position: {...i.evidence.position, tier: 'T2'}}} : i))});
   const gates = await gatesOf(job);
   assert.equal(issuesOf(gates, 'measured'), 'JHDR1 position is measured on a photo, so its tier is T0, not T2');
   assert.equal(gates.measured.JHDR1.placement, 'fail');
 });
-// syntheticPart() with GAP1, a gap-header at an empty spot of the SYNTHETIC top photo. Its landmark missing_contact:10
-// sits at local [10.16, 3, 2.54], which is board (90.16, 72.54) mm and photo px (190.32, 155.08) at 0.5 mm per px.
+
+// syntheticPart() with GAP1, the gap-header model of gap-header@1, at an empty spot of the SYNTHETIC top photo. Its
+// standard derives the landmark missing_contact:10 at local [5.08, 3, 1.27], which is board (90.16, 72.54) mm and photo
+// px (190.32, 155.08) at 0.5 mm per px, and declares the key rib over pin 1 at local [-5.08, 2.75, -1.27], board
+// (80, 70) mm and px (170, 150): where a 180° turn would put the missing contact.
+const GAP_MODELS = {...FIXTURE_MODELS, ...LANDMARK_MODELS};
 const gapPart = () => {
   const part = syntheticPart();
-  part.instances.push({id: 'GAP1', component: 'gap-header@1.0.0', params: {}, placement: {positionMm: [80, 0, 70], rotationDeg: 0, side: 'top'}, evidence: structuredClone(part.instances[0].evidence)});
+  part.instances.push({id: 'GAP1', component: 'gap-header', placement: {positionMm: [85.08, 0, 71.27], rotationDeg: 0, side: 'top'}, evidence: structuredClone(part.instances[0].evidence)});
   return part;
 };
-const gapRoots = async () => {
-  const roots = resolveRoots(await createLibrary());
-  await writeComponent(roots.libraryRoot, 'gap-header@1.0.0', structuredClone(LANDMARK_COMPONENTS['gap-header@1.0.0']));
-  return roots;
-};
-const observeGap = (job, roots, extra) => executeTool('photo_observe', {job, sourceId: 'top', subject: 'GAP1 missing_contact:10', crop: 'work/crops/top-0-0-260-220.png', ...FIXTURE_OBSERVER, ...extra}, {roots});
+const gapJob = (roots, options = {}) => createBuildJob(roots, {part: gapPart(), models: GAP_MODELS, ...options});
+const observe = (subject, job, roots, extra) => executeTool('photo_observe', {job, sourceId: 'top', subject: 'GAP1 ' + subject, crop: 'work/crops/top-0-0-260-220.png', ...FIXTURE_OBSERVER, ...extra}, {roots});
+const observeGap = (job, roots, extra) => observe('missing_contact:10', job, roots, extra);
+const observeKey = (job, roots, extra) => observe('key', job, roots, extra);
 
 await test('The landmark gate compares each landmark with the blind observation, and names a 180° turn or mirrored numbering that matches', async () => {
-  const roots = await gapRoots();
-  const job = await createBuildJob(roots, {part: gapPart()});
+  const roots = released;
+  const job = await gapJob(roots);
   assert.equal((await runBuild(job, 'SYNTHETIC landmark build', roots)).built, true);
   const landmarks = async () => {
     const result = await gatesOf(job, roots);
     const gate = result.gates.find(g => g.id === 'measured');
     return {status: gate.status, issues: gate.issues, unknowns: gate.unknowns, GAP1: result.measured.GAP1.landmarks, JHDR1: result.measured.JHDR1.landmarks};
   };
-  // Not observed yet: unknown, listed without failing the gate (D6). Only GAP1's component has a landmark.
-  assert.deepEqual(await landmarks(), {status: 'pass', issues: [], unknowns: ['GAP1 landmark missing_contact:10 not observed'], GAP1: 'unknown', JHDR1: undefined});
+  // Not observed yet: unknown, listed without failing the gate (D6). Only GAP1's standard has landmarks.
+  assert.deepEqual(await landmarks(), {status: 'pass', issues: [], unknowns: ['GAP1 landmark key not observed', 'GAP1 landmark missing_contact:10 not observed'], GAP1: 'unknown', JHDR1: undefined});
   await observeGap(job, roots, {imagePx: [190, 155]});
+  assert.deepEqual(await landmarks(), {status: 'pass', issues: [], unknowns: ['GAP1 landmark key not observed'], GAP1: 'unknown', JHDR1: undefined});
+  await observeKey(job, roots, {imagePx: [170, 150]});
   assert.deepEqual(await landmarks(), {status: 'pass', issues: [], unknowns: undefined, GAP1: 'pass', JHDR1: undefined});
-  // A model turned 180° misses the observed gap, and the gate names the turn.
+  // A model turned 180° misses both observed landmarks, and the gate names the turn.
   const {resolved} = await gatesOf(job, roots);
   const turned = structuredClone(resolved.part);
   turned.instances.find(i => i.id === 'GAP1').placement.rotationDeg = 180;
-  const turnedMiss = 'GAP1 missing_contact:10 lands 41.6 px from the observed gap on top (limit 3.0 px); a 180° turn matches the photo';
-  assert.deepEqual(await landmarkGate({root: job, state: await stateOf(job), resolved: {...resolved, part: turned}}), {issues: [turnedMiss], unknowns: [], byInterface: {GAP1: 'fail'}});
+  const turnedKey = 'GAP1 key lands 20.9 px from the observed key on top (limit 3.0 px); a 180° turn matches the photo';
+  const turnedMiss = 'GAP1 missing_contact:10 lands 20.6 px from the observed gap on top (limit 3.0 px); a 180° turn matches the photo';
+  assert.deepEqual(await landmarkGate({root: job, state: await stateOf(job), resolved: {...resolved, part: turned}}), {issues: [turnedKey, turnedMiss], unknowns: [], byInterface: {GAP1: 'fail'}});
   // The latest observation counts. The gap at the turned place, then in the other row (the numbering mirrored
-  // across the outline's long axis, local z = 1.27 mm), then somewhere else.
-  await observeGap(job, roots, {imagePx: [150, 145]});
-  assert.deepEqual(await landmarks(), {status: 'fail', issues: [turnedMiss], unknowns: undefined, GAP1: 'fail', JHDR1: undefined});
+  // across the outline's long axis, local z = 0), then somewhere else; the key stays where it was observed.
+  const atTurned = 'GAP1 missing_contact:10 lands 20.9 px from the observed gap on top (limit 3.0 px); a 180° turn matches the photo';
+  await observeGap(job, roots, {imagePx: [170, 150]});
+  assert.deepEqual(await landmarks(), {status: 'fail', issues: [atTurned], unknowns: undefined, GAP1: 'fail', JHDR1: undefined});
   await observeGap(job, roots, {imagePx: [190, 150]});
   assert.deepEqual((await landmarks()).issues, ['GAP1 missing_contact:10 lands 5.1 px from the observed gap on top (limit 3.0 px); mirrored numbering matches the photo']);
   await observeGap(job, roots, {imagePx: [100, 100]});
@@ -1434,16 +1544,17 @@ await test('The landmark gate compares each landmark with the blind observation,
   // A hidden landmark is unknown with the observer's reason, never passed.
   await observeGap(job, roots, {hidden: 'SYNTHETIC cable over the header'});
   assert.deepEqual(await landmarks(), {status: 'pass', issues: [], unknowns: ['GAP1 landmark missing_contact:10 is hidden on top: SYNTHETIC cable over the header'], GAP1: 'unknown', JHDR1: undefined});
-  // A job with no registered top photo cannot place the landmark at all.
-  const bare = await createBuildJob(roots, {part: gapPart(), measure: false});
+  // A job with no registered top photo cannot place the landmarks at all.
+  const bare = await gapJob(roots, {measure: false});
   const bareState = await stateOf(bare);
-  assert.deepEqual(await landmarkGate({root: bare, state: bareState, resolved: (await generateJob(bare, bareState, roots)).resolved}), {issues: [], unknowns: ['GAP1 landmark missing_contact:10 has no registered top photo; register one with photo_register'], byInterface: {GAP1: 'unknown'}});
+  const unregistered = id => 'GAP1 landmark ' + id + ' has no registered top photo; register one with photo_register';
+  assert.deepEqual(await landmarkGate({root: bare, state: bareState, resolved: (await generateJob(bare, bareState, roots)).resolved}), {issues: [], unknowns: [unregistered('key'), unregistered('missing_contact:10')], byInterface: {GAP1: 'unknown'}});
   // A malformed observations file is a gate issue, never a throw.
   const obsOriginalBytes = await readFile(path.join(job, L.observations));
   await writeFile(path.join(job, L.observations), '{SYNTHETIC not json');
   const broken = await landmarks();
   assert.match(broken.issues[0], /^evidence\/observations\.json cannot be read: /);
-  assert.deepEqual([broken.status, broken.unknowns, broken.GAP1], ['fail', ['GAP1 landmark missing_contact:10 not observed'], 'unknown']);
+  assert.deepEqual([broken.status, broken.unknowns, broken.GAP1], ['fail', ['GAP1 landmark key not observed', 'GAP1 landmark missing_contact:10 not observed'], 'unknown']);
   // A non-array observations list and malformed entries are gate issues, never throws.
   await writeFile(path.join(job, L.observations), '{"observations": 5}');
   assert.ok((await landmarks()).issues.some(i => /evidence\/observations\.json has no observations list/.test(i)));
@@ -1456,11 +1567,11 @@ await test('The landmark gate compares each landmark with the blind observation,
   const registrationFile = path.join(job, L.registrations, 'top-board.json');
   const registrationBytes = await readFile(registrationFile);
   const {homography: _hom, ...regNoHomography} = JSON.parse(registrationBytes.toString('utf8'));
-  await writeFile(registrationFile, JSON.stringify(regNoHomography, null, 2) + '\n');
+  await writeJson(registrationFile, regNoHomography);
   const {resolved: resolvedForReg} = await gatesOf(job, roots);
   const noHomography = await landmarkGate({root: job, state: await stateOf(job), resolved: resolvedForReg});
   assert.ok(noHomography.issues.some(i => i === 'Registration top-board is malformed, so it is not used'));
-  assert.ok(noHomography.unknowns.some(u => u === 'GAP1 landmark missing_contact:10 has no registered top photo; register one with photo_register'));
+  assert.ok(noHomography.unknowns.some(u => u === unregistered('missing_contact:10')));
   await writeFile(registrationFile, registrationBytes);
   await writeFile(path.join(job, L.observations), obsOriginalBytes);
   // A coarse photo cannot tell the orientations apart: an alternative within the limit makes the landmark unknown,
@@ -1473,20 +1584,24 @@ await test('The landmark gate compares each landmark with the blind observation,
   assert.equal(judgeCoarse({modelled: [10, 0, 10], turned: [40, 0, 10], mirrored: [10, 0, 10]}).status, 'pass');
 });
 
-await test('An interface whose component has landmarks reaches T0 only while its landmark gate passes', async () => {
-  const roots = await gapRoots();
-  await releaseFixtures(roots);
-  await releaseFixtures(roots, ['gap-header@1.0.0']);
-  const job = await reviewedJob(roots, {part: gapPart()});
+await test('An interface whose standard has landmarks reaches T0 only while its landmark gate passes', async () => {
+  const roots = resolveRoots(await createLibrary());
+  await releaseStandards(roots, ['pin-header@1', 'fan-4pin@1', 'mount-pad@1', 'gap-header@1']);
+  const job = await gapJob(roots);
+  await runBuild(job, 'SYNTHETIC first build', roots);
+  await reviewTieredJob(job);
   let report = await verify(job, roots);
   assert.equal(report.tiers.tiers.interfaces.GAP1, null);
   assert.deepEqual(report.tiers.details.GAP1.missing.T0, ['measured.landmarks not passed']);
   assert.equal(report.ready, false);
   await observeGap(job, roots, {imagePx: [190, 155]});
   report = await verify(job, roots);
+  assert.equal(report.tiers.tiers.interfaces.GAP1, null, 'the key is not observed yet');
+  await observeKey(job, roots, {imagePx: [170, 150]});
+  report = await verify(job, roots);
   assert.equal(report.tiers.tiers.interfaces.GAP1, 'T1');
   assert.equal(report.ready, true, JSON.stringify(report.gates.filter(g => g.status !== 'pass')));
-  await observeGap(job, roots, {imagePx: [150, 145]});
+  await observeGap(job, roots, {imagePx: [170, 150]});
   report = await verify(job, roots);
   assert.equal(report.tiers.tiers.interfaces.GAP1, null);
   assert.equal(gateOf(report, 'measured').status, 'fail');
@@ -1494,8 +1609,8 @@ await test('An interface whose component has landmarks reaches T0 only while its
 });
 
 await test('part_render mode overlay draws the outline, contacts and landmarks of each instance on every registered photo', async () => {
-  const roots = await gapRoots();
-  const job = await createBuildJob(roots, {part: gapPart()});
+  const roots = released;
+  const job = await gapJob(roots);
   await runBuild(job, 'SYNTHETIC overlay build', roots);
   const render = args => executeTool('part_render', {job, mode: 'overlay', ...args}, {roots});
   const {modelSha256, captures} = await render({});
@@ -1507,13 +1622,13 @@ await test('part_render mode overlay draws the outline, contacts and landmarks o
   const png = await readFile(path.join(job, gap.renderFile));
   assert.equal(gap.renderSha256, hash(png));
   // Crop px = margin + (full-image px - box corner) x scale, with the 48 x 16 px ruler margin. Contact 1 at photo
-  // (170, 150) is crop (230, 198) and contact 2 at (170, 155.08) is crop (230, 233.56). The landmark at
+  // (170, 150) is crop (230, 198) and contact 2 at (170, 155.08) is crop (230, 233.56). The missing contact at
   // (190.32, 155.08) is crop (372.24, 233.56), its ring at the 3 px limit is 21 crop px out, and the outline's near
-  // edge is at photo y 147.46, crop y 180.22. Away from the marks the photo shows through.
+  // edge is at photo y 147.46, crop y 180.22. The key's ring circles contact 1. Away from the marks the photo shows through.
   const image = decodePng(png), at = (x, y) => [...image.rgb.subarray((y * image.width + x) * 3, (y * image.width + x) * 3 + 3)];
   assert.deepEqual([image.width, image.height], [48 + 71 * 7, 16 + 56 * 7]);
-  assert.deepEqual([at(230, 198), at(230, 234), at(393, 234), at(301, 180), at(86, 54)], [[0, 255, 0], [255, 220, 0], [255, 0, 0], [0, 200, 255], [40, 90, 60]]);
-  const index = JSON.parse(await readFile(path.join(job, L.renders), 'utf8'));
+  assert.deepEqual([at(230, 198), at(230, 234), at(393, 234), at(251, 198), at(301, 180), at(86, 54)], [[0, 255, 0], [255, 220, 0], [255, 0, 0], [255, 0, 0], [0, 200, 255], [40, 90, 60]]);
+  const index = await readJson(path.join(job, L.renders));
   assert.equal(index.modelSha256, modelSha256);
   assert.deepEqual(index.captures.map(c => c.renderFile), captures.map(c => c.renderFile));
   // The same photo, registration and model give the same bytes.
@@ -1522,32 +1637,32 @@ await test('part_render mode overlay draws the outline, contacts and landmarks o
   await assert.rejects(render({interfaces: ['NOPE']}), /part\.json has no instance NOPE/);
   await assert.rejects(render({views: ['front']}), /mode overlay draws on registered photos; leave views out/);
   await assert.rejects(render({mode: 'xray'}), /mode must be overlay, or left out for close-ups and views/);
-  const bare = await createBuildJob(roots, {part: gapPart(), measure: false});
+  const bare = await gapJob(roots, {measure: false});
   await runBuild(bare, 'SYNTHETIC unregistered build', roots);
   await assert.rejects(executeTool('part_render', {job: bare, mode: 'overlay'}, {roots}), /This job has no registration; register a photo with photo_register before rendering overlays/);
   // An instance verdict may cite an overlay of its interface next to a close-up, never alone or of another interface.
   await executeTool('part_render', {job, interfaces: ['GAP1']}, {roots});
-  await writeFile(path.join(job, L.knowledge), JSON.stringify({assetId: 'synthetic', facts: []}) + '\n');
-  const rubric = {'R-ORIENT-1': 'SYNTHETIC the same rows and columns, and the same missing contact, in both', 'R-ORIENT-2': 'SYNTHETIC the gap is at contact 10 in both', 'R-ORIENT-3': 'SYNTHETIC up in both'};
-  const review = renderFiles => executeTool('part_review', {job, target: 'instance', feature: 'orientation', status: 'pass', reason: 'SYNTHETIC gap matches the overlay', reviewer: 'synthetic-reviewer', session: 'synthetic-review-1', referenceSourceIds: ['top'], interfaceIds: ['GAP1'], renderFiles, rubric}, {roots});
+  await writeJson(path.join(job, L.knowledge), {assetId: 'synthetic', facts: []});
+  const rubric = {'R-ORIENT-1': 'SYNTHETIC the same rows and columns, and the same missing contact, in both', 'R-ORIENT-2': 'SYNTHETIC the gap is at contact 10 and the key over contact 1 in both', 'R-ORIENT-3': 'SYNTHETIC up in both'};
+  const review = renderFiles => executeTool('part_review', {job, target: 'instance', feature: 'orientation', status: 'pass', reason: 'SYNTHETIC gap and key match the overlay', reviewer: 'synthetic-reviewer', session: 'synthetic-review-1', referenceSourceIds: ['top'], interfaceIds: ['GAP1'], renderFiles, rubric}, {roots});
   await review(['work/closeups/GAP1-mating_face.png', gap.renderFile]);
-  const reviewed = JSON.parse(await readFile(path.join(job, L.review), 'utf8'));
+  const reviewed = await readJson(path.join(job, L.review));
   assert.equal(reviewed.renderSha256[gap.renderFile], gap.renderSha256);
   await assert.rejects(review([gap.renderFile]), /renderFiles must cite at least one close-up of GAP1/);
   await assert.rejects(review(['work/closeups/GAP1-mating_face.png', 'work/overlays/JHDR1-top-board.png']), /work\/overlays\/JHDR1-top-board\.png is an overlay of JHDR1, not GAP1/);
 });
 
 await test('part_review judges a part with landmarks or a stated keying in a verdict of its own, and needs an answer to every rubric item that applies', async () => {
-  const roots = await gapRoots();
-  const job = await createBuildJob(roots, {part: gapPart()});
+  const roots = released;
+  const job = await gapJob(roots);
   await runBuild(job, 'SYNTHETIC rubric build', roots);
   await writeKnowledge(job);
   await executeTool('part_render', {job}, {roots});
   const answers = ids => Object.fromEntries(ids.map(id => [id, 'SYNTHETIC answer to ' + id]));
   const review = (interfaceIds, rubric, feature = 'orientation') => executeTool('part_review', {job, target: 'instance', feature, status: 'pass', reason: 'SYNTHETIC ' + feature + ' compared with the photo', reviewer: 'synthetic-reviewer', session: 'synthetic-session-rubric', referenceSourceIds: ['front'], interfaceIds, ...(rubric ? {rubric} : {})}, {roots});
   const orientation = answers(['R-ORIENT-1', 'R-ORIENT-2', 'R-ORIENT-3']);
-  // FAN1 states a keying and GAP1's component has a landmark, so neither shares a verdict.
-  await assert.rejects(review(['JHDR1', 'FAN1', 'GAP1', 'MH1'], orientation), {message: 'One part per verdict: FAN1 has keying "synthetic-ramp"; GAP1 has landmarks missing_contact:10. Judge each of them in a part_review verdict of its own; only symmetric parts may share one'});
+  // FAN1 states a keying and GAP1's standard has landmarks, so neither shares a verdict.
+  await assert.rejects(review(['JHDR1', 'FAN1', 'GAP1', 'MH1'], orientation), {message: 'One part per verdict: FAN1 has keying "synthetic-ramp"; GAP1 has landmarks key, missing_contact:10. Judge each of them in a part_review verdict of its own; only symmetric parts may share one'});
   // Symmetric parts may share one, answering the items that always apply.
   await assert.rejects(review(['JHDR1', 'MH1']), {message: 'Answer rubric item R-ORIENT-3: Which way does the mating face point in the photo, up or to a side, and which way in the close-up?'});
   assert.deepEqual((await review(['JHDR1', 'MH1'], answers(['R-ORIENT-3']))).verdict.rubric, answers(['R-ORIENT-3']));
@@ -1556,13 +1671,13 @@ await test('part_review judges a part with landmarks or a stated keying in a ver
   await assert.rejects(review(['GAP1'], answers(['R-ORIENT-3'])), {message: keyed});
   await assert.rejects(review(['FAN1'], answers(['R-ORIENT-3'])), {message: keyed});
   for (const id of ['GAP1', 'FAN1']) await review([id], orientation);
-  const saved = JSON.parse(await readFile(path.join(job, L.review), 'utf8'));
+  const saved = await readJson(path.join(job, L.review));
   assert.deepEqual(saved.sockets.find(s => s.interfaceId === 'GAP1').features.orientation[0].rubric, orientation);
   // An interface with no instance in part.json is treated as unresolvable and counts as keyed.
   const partFile = path.join(job, L.part);
-  const partData = JSON.parse(await readFile(partFile, 'utf8'));
+  const partData = await readJson(partFile);
   await writeFile(partFile, JSON.stringify({...partData, instances: partData.instances.filter(i => i.id !== 'JHDR1')}));
-  await assert.rejects(review(['JHDR1', 'MH1'], answers(['R-ORIENT-3'])), /One part per verdict: JHDR1 has a component that cannot be resolved/);
+  await assert.rejects(review(['JHDR1', 'MH1'], answers(['R-ORIENT-3'])), /One part per verdict: JHDR1 has a job model that cannot be resolved/);
   await writeFile(partFile, JSON.stringify(partData));
   // An answer is in words, to an item of this target and feature.
   await assert.rejects(review(['FAN1'], {'R-TYPE-1': ' '}, 'type'), {message: 'rubric item R-TYPE-1 needs an answer in words'});
@@ -1571,4 +1686,4 @@ await test('part_review judges a part with landmarks or a stated keying in a ver
   await assert.rejects(review(['FAN1'], ['SYNTHETIC'], 'type'), {message: 'rubric must be a JSON object'});
   await assert.rejects(executeTool('part_review', {job, target: 'appearance', feature: 'silhouette', status: 'pass', reason: 'SYNTHETIC', reviewer: 'synthetic-reviewer', session: 'synthetic-session-rubric', referenceSourceIds: ['front'], rubric: answers(['R-TYPE-1'])}, {roots}), {message: 'rubric item R-TYPE-1 is for instance type, not appearance silhouette'});
 });
-console.log(passed + ' generator and build tests passed; all parts, components and sources are synthetic.');
+console.log(passed + ' generator and build tests passed; all parts, standards, job models and sources are synthetic.');

@@ -1,5 +1,5 @@
 // Viewer tests: the loopback-only file server, the page's module graph and the interface panel data.
-// Every model here is generated from synthetic fixture components.
+// Every model here is generated from synthetic standards and job models.
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {mkdtemp, mkdir, writeFile, readFile, symlink, access, rm} from 'node:fs/promises';
@@ -10,7 +10,7 @@ import {fileURLToPath} from 'node:url';
 import {HOST, DEFAULT_PORT, startViewer} from '../../../viewer/serve.mjs';
 import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from '../../../viewer/model-index.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS} from './test-library-fixture.mjs';
+import {createLibrary, fixtureComponents, syntheticPart, tempRoot, SYNTHETIC_RECEIPTS} from './test-library-fixture.mjs';
 import {generate} from '../generators/motherboard/generate.mjs';
 import {readGeometry, contactCentres} from './glb-reader.mjs';
 import {LAYOUT} from './paths.mjs';
@@ -257,12 +257,12 @@ await test('The interface panel lists each interface with its contacts, matching
   const interfaces = indexInterfaces(gltf.scene);
   assert.deepEqual([...interfaces.keys()], ['FAN1', 'JHDR1', 'MH1', 'MH2']);
   const header = describeInterface('JHDR1', interfaces.get('JHDR1'));
-  assert.deepEqual({...header, contacts: undefined}, {id: 'JHDR1', component: 'pin-header@1.0.0', matingRole: 'board_header', contactCount: 10, contacts: undefined});
+  assert.deepEqual({...header, contacts: undefined}, {id: 'JHDR1', component: 'pin-header-2x5', matingRole: 'board_header', contactCount: 10, contacts: undefined});
   const measured = contactCentres(readGeometry(bytes), 'JHDR1').sort((a, b) => a.position - b.position);
   assert.deepEqual(header.contacts.map(c => c.position), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   header.contacts.forEach((c, i) => c.centreMm.forEach((v, axis) => assert.ok(Math.abs(v - measured[i].center[axis] * 1000) < 1e-6, 'JHDR1 contact ' + c.position)));
   assert.equal(describeInterface('FAN1', interfaces.get('FAN1')).contactCount, 4);
-  assert.deepEqual(describeInterface('MH1', interfaces.get('MH1')), {id: 'MH1', component: 'mount-hole@1.0.0', matingRole: 'mount', contactCount: 0, contacts: []});
+  assert.deepEqual(describeInterface('MH1', interfaces.get('MH1')), {id: 'MH1', component: 'mount-pad', matingRole: 'mount', contactCount: 0, contacts: []});
   assert.equal(interfaceAt(interfaces.get('JHDR1').contacts[3], interfaces), 'JHDR1');
   assert.equal(interfaceAt(gltf.scene, interfaces), null);
 });
@@ -274,7 +274,8 @@ await test('Viewer job paths are repository-relative, and their URLs are percent
 });
 
 await test('The demo command releases a synthetic job that the viewer serves, and it never overwrites one', async () => {
-  const demoRoot = await mkdtemp(path.join(tmpdir(), 'viewer-demo-'));
+  // In the repository's tmp/, so the demo job's models resolve '#kernel/1/...' and three.js.
+  const demoRoot = await tempRoot('viewer-demo-');
   const script = path.join(repository, 'skills', 'pc-part-reconstruction', 'scripts', 'demo-library-job.mjs');
   const out = execFileSync(process.execPath, [script, demoRoot], {encoding: 'utf8'});
   assert.match(out, /^Released SYNTHETIC demo job demo\/motherboard\/synthetic-board with interfaces JHDR1, FAN1, MH1, MH2$/m);
@@ -297,7 +298,7 @@ await test('The demo command releases a synthetic job that the viewer serves, an
   assert.match(stderr, /^demo\/motherboard\/synthetic-board already exists under .+; remove that directory to regenerate it$/m);
 });
 
-console.log(passed + ' viewer tests passed; every model is generated from synthetic components.');
+console.log(passed + ' viewer tests passed; every model is generated from synthetic standards and job models.');
 
 } finally {
   await Promise.allSettled([

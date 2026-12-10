@@ -48,56 +48,120 @@ test('Redirects to a partly quoted protected path are blocked',()=>{
 });
 test('Redirects into a command substitution naming a protected file are blocked',()=>assert.equal(bash('echo {} > $(echo poc/A/release.json)'),true));
 test('Renaming the workflow.json ledger key is blocked',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/poc/A/workflow.json',old_string:'ledger": {',new_string:'xledger": {'}}).block,true));
-// A temporary repository with one released and one unreleased SYNTHETIC component version.
+// A temporary repository with one released and one unreleased SYNTHETIC standard version. A version is released
+// once its evidence/release.json exists.
 const repo=mkdtempSync(path.join(tmpdir(),'pc-hook-library-'));
-const released=path.join(repo,'library','components','synthetic-header','1.0.0');
-const draft=path.join(repo,'library','components','synthetic-header','1.1.0');
-mkdirSync(released,{recursive:true});
-mkdirSync(draft,{recursive:true});
-writeFileSync(path.join(released,'release.json'),'{}');
+const released=path.join(repo,'library','standards','synthetic-header','1');
+const draft=path.join(repo,'library','standards','synthetic-header','2');
+mkdirSync(path.join(released,'evidence'),{recursive:true});
+mkdirSync(path.join(draft,'evidence'),{recursive:true});
+writeFileSync(path.join(released,'evidence','release.json'),'{}');
 const inRepo=(tool,tool_input)=>decide({tool_name:tool,cwd:repo,tool_input}).block;
 const bashInRepo=command=>inRepo('Bash',{command});
+const RELEASED_REASON=/synthetic-header@1 is released; released standard versions never change\. Copy the version to a new version directory, change that, and release it with standard_release\./;
 
-test('Edits and new files inside a released component version are blocked',()=>{
- assert.equal(inRepo('Edit',{file_path:path.join(released,'mating.mjs'),old_string:'a',new_string:'b'}),true);
- assert.equal(inRepo('Write',{file_path:path.join(released,'golden','combo-0-oblique.png'),content:'x'}),true);
- assert.equal(inRepo('Write',{file_path:'library/components/synthetic-header/1.0.0/component.json',content:'{}'}),true);
- assert.match(decide({tool_name:'Edit',cwd:repo,tool_input:{file_path:path.join(released,'review.json')}}).reason,/synthetic-header@1\.0\.0 is released; released component versions never change/);
+test('Edits and new files inside a released standard version are blocked',()=>{
+ assert.equal(inRepo('Edit',{file_path:path.join(released,'core.mjs'),old_string:'a',new_string:'b'}),true);
+ assert.equal(inRepo('Write',{file_path:'library/standards/synthetic-header/1/standard.json',content:'{}'}),true);
+ assert.equal(inRepo('Write',{file_path:path.join(released,'renders','x.png'),content:'x'}),true);
+ assert.equal(inRepo('Write',{file_path:path.join(released,'notes.txt'),content:'x'}),true);
+ assert.equal(inRepo('MultiEdit',{file_path:path.join(released,'standard.md'),edits:[{old_string:'a',new_string:'b'}]}),true);
+ assert.equal(inRepo('NotebookEdit',{notebook_path:path.join(released,'renders','n.ipynb'),new_source:'x'}),true);
+ for(const file of ['standard.json','core.mjs','renders/x.png','notes.txt'])
+  assert.match(decide({tool_name:'Write',cwd:repo,tool_input:{file_path:'library/standards/synthetic-header/1/'+file,content:'x'}}).reason,RELEASED_REASON,file);
 });
-test('Editing an unreleased component version is allowed',()=>{
- assert.equal(inRepo('Edit',{file_path:path.join(draft,'mating.mjs'),old_string:'a',new_string:'b'}),false);
- assert.equal(inRepo('Write',{file_path:'library/components/synthetic-header/1.1.0/component.json',content:'{}'}),false);
+test('Editing an unreleased standard version is allowed',()=>{
+ assert.equal(inRepo('Edit',{file_path:path.join(draft,'core.mjs'),old_string:'a',new_string:'b'}),false);
+ assert.equal(inRepo('Edit',{file_path:'library/standards/synthetic-header/2/standard.json',old_string:'a',new_string:'b'}),false);
+ assert.equal(inRepo('Write',{file_path:'library/standards/synthetic-header/2/standard.md',content:'x'}),false);
+ assert.equal(inRepo('Write',{file_path:path.join(draft,'renders','oblique.png'),content:'x'}),false);
+ assert.equal(inRepo('Write',{file_path:'library/standards/synthetic-header/3/standard.json',content:'{}'}),false);
 });
-test('Shell writes into a released component version are blocked',()=>{
- assert.equal(bashInRepo('sed -i "" s/2.54/2.50/ library/components/synthetic-header/1.0.0/mating.mjs'),true);
- assert.equal(bashInRepo('echo x > library/components/synthetic-header/1.0.0/notes.txt'),true);
+test('Shell writes into a released standard version are blocked',()=>{
+ assert.equal(bashInRepo('sed -i "" s/2.54/2.50/ library/standards/synthetic-header/1/core.mjs'),true);
+ assert.equal(bashInRepo('echo x > library/standards/synthetic-header/1/notes.txt'),true);
  assert.equal(bashInRepo('rm -r '+released),true);
- assert.equal(bashInRepo('cp /tmp/x.png library/components/synthetic-header/1.0.0/golden/'),true);
+ assert.equal(bashInRepo('cp /tmp/x.png library/standards/synthetic-header/1/renders/'),true);
+ assert.equal(bashInRepo('mv library/standards/synthetic-header/1/core.mjs /tmp/core.mjs'),true);
+ assert.equal(bashInRepo('git checkout -- library/standards/synthetic-header/1/standard.json'),true);
+ assert.match(decide({tool_name:'Bash',cwd:repo,tool_input:{command:'echo x > library/standards/synthetic-header/1/notes.txt'}}).reason,RELEASED_REASON);
 });
 test('Reading a released version and copying it to a new version are allowed',()=>{
- assert.equal(bashInRepo('cat library/components/synthetic-header/1.0.0/mating.mjs'),false);
- assert.equal(bashInRepo('cp -R library/components/synthetic-header/1.0.0 library/components/synthetic-header/1.2.0'),false);
- assert.equal(bashInRepo('sed -i "" s/a/b/ library/components/synthetic-header/1.1.0/mating.mjs'),false);
+ assert.equal(bashInRepo('cat library/standards/synthetic-header/1/core.mjs'),false);
+ assert.equal(bashInRepo('ls -R library/standards/synthetic-header/1 2>&1'),false);
+ assert.equal(bashInRepo('cp library/standards/synthetic-header/1/core.mjs /tmp/core.mjs'),false);
+ assert.equal(bashInRepo('cp -R library/standards/synthetic-header/1 library/standards/synthetic-header/3'),false);
+ assert.equal(bashInRepo('sed -i "" s/a/b/ library/standards/synthetic-header/2/core.mjs'),false);
 });
 test('A released version is recognised from the hook process with the event cwd',()=>{
- const event=JSON.stringify({tool_name:'Edit',cwd:repo,tool_input:{file_path:'library/components/synthetic-header/1.0.0/mating.mjs'}});
- assert.equal(exitCode(event),2);
+ assert.equal(exitCode(JSON.stringify({tool_name:'Edit',cwd:repo,tool_input:{file_path:'library/standards/synthetic-header/1/core.mjs'}})),2);
+ assert.equal(exitCode(JSON.stringify({tool_name:'Edit',cwd:repo,tool_input:{file_path:'library/standards/synthetic-header/2/core.mjs'}})),0);
 });
-test('cwd-relative paths to library review.json and sources/index.json are blocked',()=>{
- assert.equal(decide({tool_name:'Edit',cwd:draft,tool_input:{file_path:'review.json',old_string:'a',new_string:'b'}}).block,true);
+test('cwd-relative paths to a standard version\'s evidence and to library/sources/index.json are blocked',()=>{
+ assert.equal(decide({tool_name:'Edit',cwd:draft,tool_input:{file_path:'evidence/review.json',old_string:'a',new_string:'b'}}).block,true);
+ assert.equal(decide({tool_name:'Write',cwd:path.join(draft,'renders'),tool_input:{file_path:'../evidence/review.lock',content:'x'}}).block,true);
+ assert.equal(decide({tool_name:'Bash',cwd:draft,tool_input:{command:'echo {} > evidence/review.json'}}).block,true);
+ assert.equal(decide({tool_name:'Write',cwd:path.join(repo,'library'),tool_input:{file_path:'standards/synthetic-header/2/evidence/deprecation.json',content:'{}'}}).block,true);
  assert.equal(decide({tool_name:'Write',cwd:path.join(repo,'library'),tool_input:{file_path:'sources/index.json',content:'{}'}}).block,true);
 });
 test('Absolute paths with /. or .. that resolve to protected library files are blocked; review.json.bak beside a draft is not',()=>{
  const dot=path.join(repo,'library')+'/./sources/index.json';
- const dotdot=path.join(repo,'library','components','synthetic-new','1.0.0')+'/../1.0.0/review.json';
+ const dotdot=path.join(repo,'library','standards','synthetic-new','1')+'/../1/evidence/review.json';
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:dot,content:'{}'}}).block,true);
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:dotdot,content:'{}'}}).block,true);
- assert.equal(bashInRepo('echo {} > library/components/synthetic-header/1.1.0/review.json.bak'),false);
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:draft+'/./evidence/review.json',content:'{}'}}).block,true);
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(draft,'renders')+'/../evidence/review.json',content:'{}'}}).block,true);
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:released+'/renders/../core.mjs',content:'x'}}).block,true);
+ assert.equal(bashInRepo('echo {} > library/standards/synthetic-header/2/review.json.bak'),false);
 });
-test('Writing a library component review.json is blocked',()=>{
- const result=inRepo('Write',{file_path:path.join(draft,'review.json'),content:'{}'});
- assert.equal(result,true);
- assert.match(decide({tool_name:'Edit',cwd:repo,tool_input:{file_path:'library/components/synthetic-header/1.1.0/review.json',old_string:'a',new_string:'b'}}).reason,/review\.json in the library is written only by component_review/);
+// Each file of a standard version's evidence/ folder and the tool its refusal names.
+const STANDARD_EVIDENCE=[
+ ['evidence/review.json','standard_review'],
+ ['evidence/review.lock','standard_review'],
+ ['evidence/release.json','standard_release'],
+ ['evidence/deprecation.json','standard_deprecate'],
+ ['evidence/other.json','the standard tools (standard_review, standard_release, standard_deprecate)']
+];
+test('Every file in a standard version\'s evidence/ folder is blocked for every write path, released or not, naming its tool; reads are allowed',()=>{
+ for(const version of [draft,released])for(const [file,owner] of STANDARD_EVIDENCE){
+  const target=path.join(version,file),rel=path.relative(repo,target),ref='synthetic-header@'+path.basename(version);
+  const edit=decide({tool_name:'Edit',tool_input:{file_path:target,old_string:'a',new_string:'b'}});
+  assert.equal(edit.block,true,'Edit '+rel);
+  assert.ok(edit.reason.includes(file+' in the standard version '+ref+' is written only by '+owner+'.'),'Edit '+rel+': '+edit.reason);
+  assert.equal(decide({tool_name:'Write',tool_input:{file_path:target,content:'{}'}}).block,true,'Write '+rel);
+  assert.equal(decide({tool_name:'MultiEdit',tool_input:{file_path:target,edits:[{old_string:'a',new_string:'b'}]}}).block,true,'MultiEdit '+rel);
+  assert.equal(decide({tool_name:'NotebookEdit',tool_input:{notebook_path:target,new_source:'x'}}).block,true,'NotebookEdit '+rel);
+  assert.equal(inRepo('Write',{file_path:rel,content:'{}'}),true,'cwd-relative Write '+rel);
+  assert.equal(decide({tool_name:'Write',cwd:version,tool_input:{file_path:file,content:'{}'}}).block,true,'Write from the version '+rel);
+  for(const command of ['echo {} > '+rel,'printf x >> '+rel,'rm '+rel,'mv /tmp/x '+rel,'cp /tmp/x '+rel,'sed -i "" s/a/b/ '+rel,'tee '+rel+' < /tmp/x','node -e "require(\'fs\').writeFileSync(\''+rel+'\',\'{}\')"','git checkout -- '+rel,'git restore '+rel,'echo {} > $(echo '+rel+')','echo {} > library//standards/./synthetic-header/'+path.basename(version)+'/'+file]){
+   const shell=decide({tool_name:'Bash',cwd:repo,tool_input:{command}});
+   assert.equal(shell.block,true,command);
+   assert.ok(shell.reason.includes('Use '+owner+' instead'),command+': '+shell.reason);
+  }
+  // Reading stays allowed, and so does copying a file away that is not name-protected anywhere.
+  assert.equal(bashInRepo('cat '+rel),false,'cat '+rel);
+  assert.equal(bashInRepo('jq . '+rel+' 2>&1'),false,'jq '+rel);
+  if(!file.endsWith('release.json'))assert.equal(bashInRepo('cp '+rel+' /tmp/standard-evidence-backup'),false,'cp from '+rel);
+ }
+ // Removing the evidence folder is a write to every file in it.
+ assert.equal(bashInRepo('rm -r library/standards/synthetic-header/2/evidence'),true);
+ assert.equal(bashInRepo('git rm -r -q library/standards/synthetic-header/2/evidence'),true);
+ assert.equal(bashInRepo('cp -R /tmp/evidence library/standards/synthetic-header/2/evidence'),true);
+});
+test('A shell refusal names the standard tools that write the evidence it touches',()=>{
+ const reason=command=>decide({tool_name:'Bash',cwd:repo,tool_input:{command}}).reason;
+ assert.match(reason('rm library/standards/synthetic-header/2/evidence/review.json library/standards/synthetic-header/2/evidence/deprecation.json'),/This command appears to modify the evidence\/ folder of the standard version synthetic-header@2, which only the standard tools write\. Use standard_deprecate or standard_review instead/);
+ // A released version's evidence is refused with the tool that owns it, not with the released message.
+ assert.match(reason('echo {} > library/standards/synthetic-header/1/evidence/release.json'),/standard version synthetic-header@1, which only the standard tools write\. Use standard_release instead/);
+ assert.match(reason('rm -r library/standards/synthetic-header/2/evidence'),/Use the standard tools \(standard_review, standard_release, standard_deprecate\) instead/);
+ assert.match(decide({tool_name:'Edit',tool_input:{file_path:path.join(released,'evidence','deprecation.json'),old_string:'a',new_string:'b'}}).reason,/evidence\/deprecation\.json in the standard version synthetic-header@1 is written only by standard_deprecate\./);
+});
+test('Files merely named like a standard\'s evidence, outside its evidence/ folder, stay writable',()=>{
+ for(const file of ['library/standards/synthetic-header/2/review.json.bak','library/standards/synthetic-header/2/evidence.md','library/standards/synthetic-header/2/renders/evidence-notes.md','library/standards/synthetic-header/2/renders/review.lock','docs/standards/synthetic-header/2/evidence/review.json']){
+  assert.equal(inRepo('Write',{file_path:file,content:'x'}),false,'Write '+file);
+  assert.equal(bashInRepo('echo x > '+file),false,'redirect '+file);
+  assert.equal(bashInRepo('rm '+file),false,'rm '+file);
+ }
 });
 test('Writing the library sources index is blocked',()=>{
  assert.match(decide({tool_name:'Write',tool_input:{file_path:'/repo/library/sources/index.json',content:'{}'}}).reason,/index\.json in the library is written only by library_source_import/);
@@ -122,10 +186,10 @@ test('Every file under library/sources/, the library source bytes as well as the
  assert.equal(bashInRepo('echo x > library/sources-notes.md'),false);
  assert.equal(inRepo('Write',{file_path:'library/kernel/sources.mjs',content:'x'}),false);
 });
-test('Shell writes to a component review or the sources index are blocked, reads are allowed',()=>{
- assert.equal(bash('echo {} > library/components/synthetic-header/1.1.0/review.json'),true);
+test('Shell writes to a standard version\'s evidence or the sources index are blocked from the process cwd, reads are allowed',()=>{
+ assert.equal(bash('echo {} > library/standards/synthetic-header/2/evidence/review.json'),true);
  assert.equal(bash('rm library/sources/index.json'),true);
- assert.equal(bash('cat library/components/synthetic-header/1.1.0/review.json'),false);
+ assert.equal(bash('cat library/standards/synthetic-header/2/evidence/review.json'),false);
  assert.equal(bash('jq .sources library/sources/index.json 2>&1'),false);
 });
 // SYNTHETIC jobs in the paths.mjs layout: one tiered and one dimensioned. Everything under a job's evidence/ and
@@ -200,7 +264,7 @@ test('Paths to job evidence are normalised before matching',()=>{
  assert.equal(exitCode(JSON.stringify({tool_name:'Write',cwd:repo,tool_input:{file_path:'jobs/fan/synthetic-legacy/evidence/review.json',content:'{}'}})),2);
 });
 test('A job\'s spec/, work/, scripts/ and generated outputs stay editable, and so do evidence/ and resources/ folders outside a job',()=>{
- for(const job of [tieredJob,legacyJob])for(const file of ['spec/part.json','spec/knowledge.json','spec/components/local-fan/1.0.0/component.json','work/closeups/J1-oblique.png','work/crops/index.json','work/staged-manual.pdf','scripts/check-regression.mjs','output/model.glb','output/model.json']){
+ for(const job of [tieredJob,legacyJob])for(const file of ['spec/part.json','spec/knowledge.json','spec/components/local-fan/component.json','spec/components/local-fan/model.mjs','work/closeups/J1-oblique.png','work/crops/index.json','work/staged-manual.pdf','scripts/check-regression.mjs','output/model.glb','output/model.json']){
   const target=path.join(job,file),rel=path.relative(repo,target);
   assert.equal(decide({tool_name:'Write',tool_input:{file_path:target,content:'{}'}}).block,false,'Write '+rel);
   assert.equal(bashInRepo('echo {} > '+rel),false,'redirect '+rel);
@@ -284,13 +348,17 @@ test('Every per-file rule the hook had before the job layout is covered by the e
 });
 // Fail closed. A copy of the hook in a temporary repository without skills/ cannot load paths.mjs, so it cannot tell
 // a job's tool-written files from the rest.
-test('When paths.mjs cannot be loaded the hook blocks every write under jobs/ and keeps the rules that need no layout',()=>{
+function bareHook(){
  const bare=mkdtempSync(path.join(tmpdir(),'pc-hook-bare-')),script=path.join(bare,'.claude','hooks','protect-evidence.mjs');
  mkdirSync(path.dirname(script),{recursive:true});
  copyFileSync(hook,script);
  const run=event=>{try{execFileSync(process.execPath,[script],{input:JSON.stringify({cwd:bare,...event}),stdio:['pipe','pipe','pipe']});return {status:0,stderr:''};}catch(e){return {status:e.status,stderr:String(e.stderr)};}};
  const edit=file=>run({tool_name:'Edit',tool_input:{file_path:file,old_string:'a',new_string:'b'}}).status;
  const shell=(command,cwd=bare)=>run({tool_name:'Bash',cwd,tool_input:{command}}).status;
+ return {bare,run,edit,shell};
+}
+test('When paths.mjs cannot be loaded the hook blocks every write under jobs/ and keeps the rules that need no layout',()=>{
+ const {bare,run,edit,shell}=bareHook();
  // Every write under jobs/, even to a file the layout leaves editable.
  const refused=run({tool_name:'Edit',tool_input:{file_path:'jobs/fan/a/spec/part.json',old_string:'a',new_string:'b'}});
  assert.equal(refused.status,2);
@@ -306,6 +374,27 @@ test('When paths.mjs cannot be loaded the hook blocks every write under jobs/ an
  assert.equal(edit('library/sources/index.json'),2);
  assert.equal(shell('rm release.json'),2);
  assert.equal(shell('rm library/sources/atx-specification-2-2.pdf'),2);
+});
+test('When paths.mjs cannot be loaded a standard version\'s evidence/ and a released version stay blocked, and an unreleased version stays editable',()=>{
+ const {bare,run,edit,shell}=bareHook();
+ const version=path.join(bare,'library','standards','synthetic-header','1');
+ mkdirSync(path.join(version,'evidence'),{recursive:true});
+ writeFileSync(path.join(version,'evidence','release.json'),'{}');
+ // Without STANDARD_LAYOUT the refusal names the standard tools together.
+ for(const file of ['library/standards/synthetic-header/2/evidence/review.json','library/standards/synthetic-header/2/evidence/deprecation.json']){
+  const refused=run({tool_name:'Write',tool_input:{file_path:file,content:'{}'}});
+  assert.equal(refused.status,2,file);
+  assert.match(refused.stderr,/written only by the standard tools \(standard_review, standard_release, standard_deprecate\)/,file);
+ }
+ assert.equal(shell('rm library/standards/synthetic-header/2/evidence/review.lock'),2);
+ const releasedEdit=run({tool_name:'Edit',tool_input:{file_path:'library/standards/synthetic-header/1/core.mjs',old_string:'a',new_string:'b'}});
+ assert.equal(releasedEdit.status,2);
+ assert.match(releasedEdit.stderr,/synthetic-header@1 is released; released standard versions never change/);
+ assert.equal(shell('echo x > library/standards/synthetic-header/1/notes.txt'),2);
+ assert.equal(edit('library/standards/synthetic-header/2/core.mjs'),0);
+ assert.equal(shell('sed -i "" s/a/b/ library/standards/synthetic-header/2/standard.json'),0);
+ assert.equal(shell('cp -R library/standards/synthetic-header/1 library/standards/synthetic-header/3'),0);
+ assert.equal(shell('cat library/standards/synthetic-header/1/evidence/release.json'),0);
 });
 test('A call the hook throws on while classifying is blocked under jobs/ and allowed elsewhere',()=>{
  const flaky=file=>{let calls=0;return {toString(){if(calls++===0)throw Error('SYNTHETIC classification failure');return file;}};};

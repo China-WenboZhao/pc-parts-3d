@@ -1,17 +1,20 @@
-// Synthetic library fixtures for tests. Every dimension here is invented for software tests and labelled
-// SYNTHETIC; none describes real hardware, and none of it is written into the repository's library/.
+// Synthetic library standards and job models for tests. Every dimension here is invented for software tests and
+// labelled SYNTHETIC; none describes real hardware, and none of it is written into the repository's library/.
 import {mkdtemp, mkdir, writeFile, readFile} from 'node:fs/promises';
 import {rmSync} from 'node:fs';
 import path from 'node:path';
 import {resolveRoots, testRootsDir} from './roots.mjs';
-import {hash, json} from './job-files.mjs';
-import {JUDGMENTS, componentDigest, renderGolden, releaseComponent, loadComponent, librarySources, componentSources} from './library.mjs';
+import {hash} from './job-files.mjs';
+import {librarySources} from './sources.mjs';
+import {loadStandard, recordStandardVerdict, releaseStandard, renderStandard, standardJudgments, standardKeyed} from './standards.mjs';
+import {conformance, resolveModel} from './job-models.mjs';
+import {applicableItems, loadRubric} from './rubric.mjs';
 import {runWorkflow} from './workflow.mjs';
 import {partRender} from './build-job.mjs';
 import {executeTool} from './agent-tools.mjs';
 import {syntheticPng, drawnPng} from './test-fidelity-fixture.mjs';
 import {projectPoint} from '../generators/shared/appearance.mjs';
-import {LAYOUT, jobPaths, libraryPaths, resourceFile, workFile} from './paths.mjs';
+import {LAYOUT, MODEL_LAYOUT, STANDARD_LAYOUT, jobPaths, libraryPaths, resourceFile, workFile} from './paths.mjs';
 
 export const SYNTHETIC_SOURCE = {id: 'synthetic-header-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC header drawing (test fixture, not real hardware)', locator: 'Synthetic sheet 1', license: 'redistributable', file: 'synthetic-header-drawing.txt'};
 const lib = 'lib:' + SYNTHETIC_SOURCE.id;
@@ -25,251 +28,276 @@ export async function writeLibrarySourceBytes(libraryRoot, id, bytes, extension 
   return {file, sha256: hash(bytes), bytes: bytes.length};
 }
 
-const header = `import {box, material, mesh, group} from '#kernel/1/geometry.mjs';
-// SYNTHETIC test component: invented 2.54 mm grid, not a real connector.
-const PITCH = 2.54;
-const pinMaterial = material('synthetic-pin', [0.85, 0.65, 0.2], 1, 0.35);
-const housingMaterial = material('synthetic-housing', [0.05, 0.05, 0.06], 0, 0.8);
+// The agent that writes the synthetic standards, and the separate agents that review them and the jobs.
+export const STANDARD_AUTHOR = {id: 'synthetic-standard-author', session: 'synthetic-standard-1'};
+export const AGENT_REVIEWER = {type: 'agent', id: 'synthetic-reviewer', session: 'synthetic-session-1'};
+export const HUMAN_REVIEWER = {type: 'human', id: 'synthetic-user', session: 'synthetic-spot-check-1'};
+
+const dim = (valueMm, what, toleranceMm = 0.01, tier = 'T2') => ({valueMm, toleranceMm, source: lib, locator: 'SYNTHETIC sheet 1, ' + what, tier});
+const standardJson = (id, fields) => ({id, version: '1', title: 'SYNTHETIC ' + id + ' (test fixture, not real hardware)', author: STANDARD_AUTHOR, sources: [lib], insertionAxis: [0, 1, 0], toleranceMm: 0.05, ...fields});
+const note = what => '# SYNTHETIC ' + what + '\n\nA test fixture, not real hardware. Every number comes from the synthetic drawing lib:' + SYNTHETIC_SOURCE.id + '. A job model draws its own housing around the contacts.\n';
+
+// A pin grid centred on the frame origin: columns along +x, rows along +z, numbered column by column, the contacts
+// half a pin length above the board. gap: a position left out.
+const GRID_CORE = `import {box, material, mesh, group} from '#kernel/1/geometry.mjs';
+// SYNTHETIC test standard: an invented pin grid, not a real connector, centred on the frame origin.
+const pinMaterial = material('synthetic-contact', [1, 0.5, 0], 1, 0.5);
+const first = (count, pitch) => -(count - 1) * pitch / 2;
+
+function grid({pitch, pinLength}, rows, cols, gap) {
+  const pin1Mm = [first(cols, pitch), pinLength / 2, first(rows, pitch)];
+  const positions = [];
+  for (let p = 1; p <= rows * cols; p++) if (p !== gap) positions.push({position: p, mm: [pin1Mm[0] + Math.floor((p - 1) / rows) * pitch, pin1Mm[1], pin1Mm[2] + ((p - 1) % rows) * pitch]});
+  return {positions, populated: positions.length, rows, cols, missing: gap ? [gap] : [], numbering: 'column_major', pitchMm: {row: pitch, col: pitch}, pin1Mm};
+}
+
+function pins(dims, layout) {
+  const {pinLength, pinWidth} = dims;
+  return group('contacts', layout.positions.map(p => mesh('pin' + p.position, box([pinWidth, pinLength, pinWidth], p.mm), pinMaterial, {featureType: 'contact', contactPosition: p.position})));
+}
 `;
 
-export const FIXTURE_COMPONENTS = {
-  'pin-header@1.0.0': {
-    component: {
-      id: 'pin-header', version: '1.0.0', status: 'candidate', family: 'synthetic-pin-header', matingRole: 'board_header', gender: 'male_pin', pinoutRequired: true,
+export const FIXTURE_STANDARDS = {
+  'pin-header@1': {
+    standard: standardJson('pin-header', {
+      family: 'synthetic-pin-header', matingRole: 'board_header', gender: 'male_pin', pinoutRequired: true, keying: null,
+      dimensions: {pitch: dim(2.54, 'pitch'), pinLength: dim(6, 'pin length', 0.1), pinWidth: dim(0.64, 'pin width'), housingHeight: dim(2.5, 'housing height', 0.1)},
       params: {rows: {enum: [1, 2]}, cols: {type: 'integer', min: 1, max: 20}},
-      golden: {params: [{rows: 1, cols: 4}, {rows: 2, cols: 5}]},
-      keying: null,
-      dimensions: {pitch: {value: 2.54, toleranceMm: 0.01, tier: 'T2', source: lib}},
-      frame: {origin: 'pin 1 base', insertionAxis: [0, 1, 0]},
-      supplierParts: [], mates: [], shapeTier: 'T2'
-    },
-    mating: header + `
-export function expected({rows, cols}) {
-  const positions = [];
-  for (let p = 1; p <= rows * cols; p++) positions.push({position: p, mm: [Math.floor((p - 1) / rows) * PITCH, 3, ((p - 1) % rows) * PITCH]});
-  return {positions, populated: rows * cols, rows, cols, missing: [], numbering: 'column_major', pitchMm: {row: PITCH, col: PITCH}, pin1Mm: [0, 3, 0],
-    outlineMm: {min: [-PITCH / 2, 0, -PITCH / 2], max: [(cols - 0.5) * PITCH, 6, (rows - 0.5) * PITCH]}};
-}
-
-export function build(params) {
-  const e = expected(params);
-  const housing = mesh('housing', box([params.cols * PITCH, 2.5, params.rows * PITCH], [((params.cols - 1) * PITCH) / 2, 1.25, ((params.rows - 1) * PITCH) / 2]), housingMaterial);
-  const pins = e.positions.map(p => mesh('pin' + p.position, box([0.64, 6, 0.64], p.mm), pinMaterial, {featureType: 'contact', contactPosition: p.position}));
-  return {object3d: group('pin-header', [housing, ...pins]), contacts: e.positions.map(p => p.position), frame: {positionMm: [0, 0, 0], quaternion: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2]}, keepOut: []};
-}
-`
+      combos: [{rows: 1, cols: 4}, {rows: 2, cols: 5}]
+    }),
+    core: GRID_CORE + `
+export const contacts = (dims, {rows, cols}) => grid(dims, rows, cols, 0);
+export const envelope = ({pitch, pinLength}, {rows, cols}) => ({min: [-cols * pitch / 2, 0, -rows * pitch / 2], max: [cols * pitch / 2, pinLength, rows * pitch / 2]});
+export const matingFace = ({pitch, housingHeight}, {rows, cols}) => ({min: [-cols * pitch / 2, housingHeight, -rows * pitch / 2], max: [cols * pitch / 2, housingHeight, rows * pitch / 2]});
+export const buildCore = (dims, params) => pins(dims, contacts(dims, params));
+`,
+    note: note('pin header')
   },
-  'fan-header@1.0.0': {
-    component: {
-      id: 'fan-header', version: '1.0.0', status: 'candidate', family: 'synthetic-fan-4pin', matingRole: 'board_header', gender: 'male_pin', pinoutRequired: true,
-      contacts: {pinout: [{pos: 1, function: 'ground', direction: 'reference'}, {pos: 2, function: 'fan_power', direction: 'output'}, {pos: 3, function: 'tach', direction: 'input'}, {pos: 4, function: 'pwm', direction: 'output'}]},
-      keying: 'synthetic-ramp',
-      dimensions: {pitch: {value: 2.54, toleranceMm: 0.01, tier: 'T2', source: lib}},
-      frame: {origin: 'pin 1 base', insertionAxis: [0, 1, 0]},
-      supplierParts: [{part: 'SYNTHETIC-4PIN', source: lib}], mates: [], shapeTier: 'T2'
-    },
-    mating: header + `
-export function expected() {
-  const positions = [1, 2, 3, 4].map(p => ({position: p, mm: [(p - 1) * PITCH, 3, 0]}));
-  return {positions, populated: 4, rows: 1, cols: 4, missing: [], numbering: 'row_major', pitchMm: {row: PITCH, col: PITCH}, pin1Mm: [0, 3, 0],
-    outlineMm: {min: [-1.27, 0, -1.27], max: [8.89, 6, 2.27]}};
+  'fan-4pin@1': {
+    standard: standardJson('fan-4pin', {
+      family: 'synthetic-fan-4pin', matingRole: 'board_header', gender: 'male_pin', pinoutRequired: true, keying: 'synthetic-ramp',
+      pinout: [{pos: 1, function: 'ground', direction: 'reference'}, {pos: 2, function: 'fan_power', direction: 'output'}, {pos: 3, function: 'tach', direction: 'input'}, {pos: 4, function: 'pwm', direction: 'output'}],
+      dimensions: {pitch: dim(2.54, 'pitch'), pinLength: dim(6, 'pin length', 0.1), pinWidth: dim(0.64, 'pin width'), housingHeight: dim(2.5, 'housing height', 0.1), housingDepth: dim(3.81, 'housing depth with the ramp', 0.1), rampDepth: dim(1.27, 'ramp depth', 0.1)}
+    }),
+    // One row of four contacts; the ramp takes the +z side of the housing, so the contacts sit rampDepth / 2 towards -z.
+    core: GRID_CORE + `
+export function contacts(dims) {
+  const layout = grid(dims, 1, 2 * 2, 0), shift = dims.rampDepth / 2;
+  return {...layout, pin1Mm: [layout.pin1Mm[0], layout.pin1Mm[1], -shift], positions: layout.positions.map(p => ({position: p.position, mm: [p.mm[0], p.mm[1], -shift]}))};
 }
-
-export function build() {
-  const e = expected();
-  const housing = mesh('housing', box([10.16, 2.5, 2.54], [3.81, 1.25, 0]), housingMaterial);
-  const ramp = mesh('polarizing-ramp', box([10.16, 4, 1], [3.81, 2, 1.77]), housingMaterial);
-  const pins = e.positions.map(p => mesh('pin' + p.position, box([0.64, 6, 0.64], p.mm), pinMaterial, {featureType: 'contact', contactPosition: p.position}));
-  return {object3d: group('fan-header', [housing, ramp, ...pins]), contacts: [1, 2, 3, 4], frame: {positionMm: [0, 0, 0], quaternion: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2]}, keepOut: []};
-}
-`
+export const envelope = ({pitch, pinLength, housingDepth}) => ({min: [-2 * pitch, 0, -housingDepth / 2], max: [2 * pitch, pinLength, housingDepth / 2]});
+export const matingFace = ({pitch, housingHeight, housingDepth, rampDepth}) => ({min: [-2 * pitch, housingHeight, -housingDepth / 2], max: [2 * pitch, housingHeight, housingDepth / 2 - rampDepth]});
+export const buildCore = dims => pins(dims, contacts(dims));
+`,
+    note: note('4-pin fan header')
   },
-  'mount-hole@1.0.0': {
-    component: {
-      id: 'mount-hole', version: '1.0.0', status: 'candidate', family: 'synthetic-mount-hole', matingRole: 'mount', gender: 'unknown', pinoutRequired: false,
-      keying: null,
-      dimensions: {padDiameter: {value: 6, toleranceMm: 0.05, tier: 'T2', source: lib}},
-      frame: {origin: 'pad centre', insertionAxis: [0, 1, 0]},
-      supplierParts: [], mates: [], shapeTier: 'T2'
-    },
-    mating: `import {cylinder, material, mesh, group} from '#kernel/1/geometry.mjs';
-// SYNTHETIC test component: an invented plated pad, not a real mounting hole.
-const padMaterial = material('synthetic-pad', [0.8, 0.8, 0.75], 1, 0.4);
-
-export function expected() {
-  return {positions: [], populated: 0, rows: 0, cols: 0, missing: [], numbering: 'row_major', pitchMm: {row: 0, col: 0}, pin1Mm: null,
-    outlineMm: {min: [-3, 0, -3], max: [3, 0.1, 3]}};
-}
-
-export function build() {
-  const pad = mesh('pad', cylinder({radius: 3, height: 0.1, segments: 24, center: [0, 0.05, 0]}), padMaterial);
-  return {object3d: group('mount-hole', [pad]), contacts: [], frame: {positionMm: [0, 0, 0], quaternion: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2]}, keepOut: []};
-}
-`
+  'mount-pad@1': {
+    standard: standardJson('mount-pad', {
+      family: 'synthetic-mount-pad', matingRole: 'mount', gender: 'unknown', pinoutRequired: false, keying: null,
+      dimensions: {padDiameter: dim(6, 'pad diameter', 0.05), padThickness: dim(0.1, 'pad thickness', 0.02)}
+    }),
+    core: `// SYNTHETIC test standard: an invented plated pad, not a real mounting hole, centred on the frame origin.
+export const contacts = () => ({positions: [], populated: 0, rows: 0, cols: 0, missing: [], numbering: 'row_major', pitchMm: {row: 0, col: 0}, pin1Mm: null});
+export const envelope = ({padDiameter, padThickness}) => ({min: [-padDiameter / 2, 0, -padDiameter / 2], max: [padDiameter / 2, padThickness, padDiameter / 2]});
+export const matingFace = ({padDiameter, padThickness}) => ({min: [-padDiameter / 2, padThickness, -padDiameter / 2], max: [padDiameter / 2, padThickness, padDiameter / 2]});
+`,
+    note: note('mounting pad')
   }
 };
 
-// SYNTHETIC layouts beyond one grid. edge-slot is a two-sided edge-card slot with a key gap: four segments,
-// positions 1-7 on the -Z side and 8-14 on the +Z side, numbered continuously. Its 'unknown' population leaves
-// the contacts unmodelled. bare-socket is a receptacle whose contacts are not modelled at all.
-const slotPrefix = `import {box, material, mesh, group} from '#kernel/1/geometry.mjs';
-// SYNTHETIC test component: an invented 1 mm edge-card slot, not a real connector.
-const contactMaterial = material('synthetic-contact', [0.85, 0.65, 0.2], 1, 0.35);
-const housingMaterial = material('synthetic-housing', [0.05, 0.05, 0.06], 0, 0.8);
-const OUTLINE = {min: [-1, 0, -2], max: [8.5, 4, 2]};
-const housing = () => mesh('housing', box([9.5, 1, 4], [3.75, 0.5, 0]), housingMaterial);
-const FRAME = {positionMm: [0, 0, 0], quaternion: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2]};
-`;
-
-export const SEGMENTED_COMPONENTS = {
-  'edge-slot@1.0.0': {
-    component: {
-      id: 'edge-slot', version: '1.0.0', status: 'candidate', family: 'synthetic-edge-slot', matingRole: 'edge_card_receptacle', gender: 'spring_contact', pinoutRequired: false,
-      params: {population: {enum: ['full', 'unknown']}},
-      keying: null,
-      frame: {origin: 'slot centre line at the first contact', insertionAxis: [0, 1, 0]},
-      supplierParts: [], mates: [], shapeTier: 'T1'
-    },
-    mating: slotPrefix + `
-const SEGMENTS = [
-  {firstPosition: 1, rows: 1, cols: 3, numbering: 'row_major', pin1Mm: [0, 2, -1], colStepMm: [1, 0, 0], rowStepMm: [0, 0, 0]},
-  {firstPosition: 4, rows: 1, cols: 4, numbering: 'row_major', pin1Mm: [4.5, 2, -1], colStepMm: [1, 0, 0], rowStepMm: [0, 0, 0]},
-  {firstPosition: 8, rows: 1, cols: 3, numbering: 'row_major', pin1Mm: [0, 2, 1], colStepMm: [1, 0, 0], rowStepMm: [0, 0, 0]},
-  {firstPosition: 11, rows: 1, cols: 4, numbering: 'row_major', pin1Mm: [4.5, 2, 1], colStepMm: [1, 0, 0], rowStepMm: [0, 0, 0]}
-];
-
-export function expected({population}) {
-  if (population === 'unknown') {
-    return {positions: [], populated: 0, rows: 0, cols: 0, missing: [], numbering: 'row_major', pitchMm: {row: 0, col: 0}, pin1Mm: null, keying: 'synthetic-key-gap', outlineMm: OUTLINE};
-  }
-  const positions = [];
-  for (const s of SEGMENTS) for (let c = 0; c < s.cols; c++) positions.push({position: s.firstPosition + c, mm: [s.pin1Mm[0] + c, s.pin1Mm[1], s.pin1Mm[2]]});
-  return {positions, populated: positions.length, missing: [], segments: SEGMENTS, keying: 'synthetic-key-gap', outlineMm: OUTLINE};
-}
-
-export function build(params) {
-  const e = expected(params);
-  const contacts = e.positions.map(p => mesh('contact' + p.position, box([0.4, 2, 0.3], p.mm), contactMaterial, {featureType: 'contact', contactPosition: p.position}));
-  const walls = [-1, 1].map(side => mesh('wall' + side, box([9.5, 3, 1], [3.75, 2.5, side * 1.5]), housingMaterial));
-  return {object3d: group('edge-slot', [housing(), ...walls, ...contacts]), contacts: e.positions.map(p => p.position), frame: FRAME, keepOut: []};
-}
-`
-  },
-  'bare-socket@1.0.0': {
-    component: {
-      id: 'bare-socket', version: '1.0.0', status: 'candidate', family: 'synthetic-bare-socket', matingRole: 'receptacle', gender: 'unknown', pinoutRequired: false,
-      contacts: {modeled: false},
-      keying: null,
-      frame: {origin: 'socket centre', insertionAxis: [0, 1, 0]},
-      supplierParts: [], mates: [], shapeTier: 'T1'
-    },
-    mating: slotPrefix + `
-export function expected() {
-  return {positions: [], populated: 0, rows: 0, cols: 0, missing: [], numbering: 'row_major', pitchMm: {row: 0, col: 0}, pin1Mm: null, outlineMm: {min: [-1, 0, -2], max: [8.5, 1, 2]}};
-}
-
-export function build() {
-  return {object3d: group('bare-socket', [housing()]), contacts: [], frame: FRAME, keepOut: []};
-}
-`
+// A SYNTHETIC keyed header: the 2 x 5 grid of pin-header@1 with position 10 left out, so standards.mjs derives the
+// landmark missing_contact:10 at that cell, and a key rib on the housing top over pin 1, the landmark key.
+export const LANDMARK_STANDARDS = {
+  'gap-header@1': {
+    standard: standardJson('gap-header', {
+      family: 'synthetic-gap-header', matingRole: 'board_header', gender: 'male_pin', pinoutRequired: false, keying: null,
+      dimensions: {pitch: dim(2.54, 'pitch'), pinLength: dim(6, 'pin length', 0.1), pinWidth: dim(0.64, 'pin width'), housingHeight: dim(2.5, 'housing height', 0.1), keyHeight: dim(0.5, 'key rib height', 0.05)}
+    }),
+    core: GRID_CORE + `
+const ROWS = 2, COLS = 2 * 2 + 1;
+export const contacts = dims => grid(dims, ROWS, COLS, ROWS * COLS);
+export const envelope = ({pitch, pinLength}) => ({min: [-COLS * pitch / 2, 0, -pitch], max: [COLS * pitch / 2, pinLength, pitch]});
+export const matingFace = ({pitch, housingHeight}) => ({min: [-COLS * pitch / 2, housingHeight, -pitch], max: [COLS * pitch / 2, housingHeight, pitch]});
+export const landmarks = ({pitch, housingHeight, keyHeight}) => [{id: 'key', kind: 'key', localMm: [first(COLS, pitch), housingHeight + keyHeight / 2, -pitch / 2], view: 'top'}];
+export const buildCore = dims => pins(dims, contacts(dims));
+`,
+    note: note('keyed 2 x 5 header with a missing contact')
   }
 };
 
-// A SYNTHETIC header with a landmark: the 2 x 5 grid of pin-header@1.0.0 with position 10 left out, so library.mjs
-// derives the landmark missing_contact:10 at that cell.
-export const LANDMARK_COMPONENTS = {
-  'gap-header@1.0.0': {
-    component: {
-      id: 'gap-header', version: '1.0.0', status: 'candidate', family: 'synthetic-gap-header', matingRole: 'board_header', gender: 'male_pin', pinoutRequired: false,
-      keying: null,
-      dimensions: {pitch: {value: 2.54, toleranceMm: 0.01, tier: 'T2', source: lib}},
-      frame: {origin: 'pin 1 base', insertionAxis: [0, 1, 0]},
-      supplierParts: [], mates: [], shapeTier: 'T2'
-    },
-    mating: header + `
-export function expected() {
-  const positions = [];
-  for (let p = 1; p <= 9; p++) positions.push({position: p, mm: [Math.floor((p - 1) / 2) * PITCH, 3, ((p - 1) % 2) * PITCH]});
-  return {positions, populated: 9, rows: 2, cols: 5, missing: [10], numbering: 'column_major', pitchMm: {row: PITCH, col: PITCH}, pin1Mm: [0, 3, 0],
-    outlineMm: {min: [-PITCH / 2, 0, -PITCH / 2], max: [4.5 * PITCH, 6, 1.5 * PITCH]}};
-}
+// A SYNTHETIC two-sided edge-card slot with a key gap: four segments, positions 1-3 and 4-7 on the -z side and 8-10
+// and 11-14 on the +z side, numbered continuously, keyGap between the two groups.
+export const SEGMENTED_STANDARDS = {
+  'edge-slot@1': {
+    standard: standardJson('edge-slot', {
+      family: 'synthetic-edge-slot', matingRole: 'edge_card_receptacle', gender: 'spring_contact', pinoutRequired: false, keying: 'synthetic-key-gap',
+      dimensions: {pitch: dim(1, 'contact pitch'), keyGap: dim(1.5, 'key gap'), contactHeight: dim(2, 'contact height', 0.05), sideOffset: dim(1, 'contact row offset', 0.05), slotHeight: dim(4, 'slot height', 0.1), slotWidth: dim(4, 'slot width', 0.1), contactWidth: dim(0.4, 'contact width', 0.05)},
+      params: {left: {enum: [2 + 1]}, right: {enum: [2 * 2]}}
+    }),
+    core: `import {box, material, mesh, group} from '#kernel/1/geometry.mjs';
+// SYNTHETIC test standard: an invented 1 mm edge-card slot, not a real connector, centred on the frame origin.
+const contactMaterial = material('synthetic-contact', [1, 0.5, 0], 1, 0.5);
+const span = ({pitch, keyGap}, {left, right}) => (left + right - 1) * pitch + keyGap;
 
-export function build() {
-  const e = expected();
-  const housing = mesh('housing', box([5 * PITCH, 2.5, 2 * PITCH], [2 * PITCH, 1.25, PITCH / 2]), housingMaterial);
-  const pins = e.positions.map(p => mesh('pin' + p.position, box([0.64, 6, 0.64], p.mm), pinMaterial, {featureType: 'contact', contactPosition: p.position}));
-  return {object3d: group('gap-header', [housing, ...pins]), contacts: e.positions.map(p => p.position), frame: {positionMm: [0, 0, 0], quaternion: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2]}, keepOut: []};
+export function contacts(dims, params) {
+  const {pitch, keyGap, contactHeight, sideOffset} = dims, {left, right} = params, x0 = -span(dims, params) / 2;
+  const segment = (firstPosition, cols, x, z) => ({firstPosition, rows: 1, cols, numbering: 'row_major', pin1Mm: [x, contactHeight, z], colStepMm: [pitch, 0, 0], rowStepMm: [0, 0, 0]});
+  const segments = [segment(1, left, x0, -sideOffset), segment(1 + left, right, x0 + left * pitch + keyGap, -sideOffset), segment(1 + left + right, left, x0, sideOffset), segment(1 + 2 * left + right, right, x0 + left * pitch + keyGap, sideOffset)];
+  const positions = segments.flatMap(s => Array.from({length: s.cols}, (_, c) => ({position: s.firstPosition + c, mm: [s.pin1Mm[0] + c * pitch, s.pin1Mm[1], s.pin1Mm[2]]})));
+  return {positions, populated: positions.length, missing: [], segments};
 }
-`
+export function envelope(dims, params) {
+  const half = span(dims, params) / 2 + dims.pitch;
+  return {min: [-half, 0, -dims.slotWidth / 2], max: [half, dims.slotHeight, dims.slotWidth / 2]};
+}
+export function matingFace(dims, params) {
+  const shell = envelope(dims, params);
+  return {min: [shell.min[0], dims.slotHeight, shell.min[2]], max: [shell.max[0], dims.slotHeight, shell.max[2]]};
+}
+export function buildCore(dims, params) {
+  const {contactHeight, contactWidth} = dims;
+  return group('contacts', contacts(dims, params).positions.map(p => mesh('contact' + p.position, box([contactWidth, contactHeight, contactWidth], p.mm), contactMaterial, {featureType: 'contact', contactPosition: p.position})));
+}
+`,
+    note: note('edge-card slot')
   }
 };
 
-// A SYNTHETIC header under the evidence rules (spec §7): version 2.0.0, every length in the dimension table with its
-// raw reading and source, mating.mjs reading them from dims and writing only the literals 0, 1, 2 and 0.5, and the
-// frame origin at the housing centre on the board top.
-export const EVIDENCE_COMPONENTS = {
-  'ruled-header@2.0.0': {
-    component: {
-      id: 'ruled-header', version: '2.0.0', status: 'candidate', family: 'synthetic-ruled-header', matingRole: 'board_header', gender: 'male_pin', pinoutRequired: false,
-      params: {cols: {type: 'integer', min: 1, max: 8}},
-      golden: {params: [{cols: 4}]},
-      keying: null,
-      dimensions: {
-        pitch: {valueMm: 2.54, raw: {value: 0.1, unit: 'in', locator: 'SYNTHETIC sheet 1, pitch'}, sourceId: lib},
-        pinLength: {valueMm: 6.096, raw: {value: 0.24, unit: 'in', locator: 'SYNTHETIC sheet 1, pin length'}, sourceId: lib},
-        pinWidth: {valueMm: 0.635, raw: {value: 0.025, unit: 'in', locator: 'SYNTHETIC sheet 1, pin width'}, sourceId: lib},
-        housingHeight: {valueMm: 2.5, raw: {value: 2.5, unit: 'mm', locator: 'SYNTHETIC sheet 1, housing height'}, sourceId: lib}
-      },
-      variantObserved: {sourceId: lib, locator: 'SYNTHETIC sheet 1, view A', description: 'SYNTHETIC straight single-row header'},
-      frame: {origin: 'housing centre on the board top', insertionAxis: [0, 1, 0]},
-      supplierParts: [], mates: [], shapeTier: 'T2'
-    },
-    mating: `import {box, mesh, group} from '#kernel/1/geometry.mjs';
-import {hexMaterial} from '#kernel/1/profile.mjs';
-// SYNTHETIC test component: every length comes from dims, the component.json dimension table.
-const pinMaterial = hexMaterial('synthetic-pin', '#d9a633', 1, 0.5);
-const housingMaterial = hexMaterial('synthetic-housing', '#111214');
-
-export function expected({cols}, dims) {
-  const {pitch, pinLength} = dims;
-  const first = -(cols - 1) * pitch / 2;
-  const positions = [];
-  for (let p = 1; p <= cols; p++) positions.push({position: p, mm: [first + (p - 1) * pitch, pinLength / 2, 0]});
-  return {positions, populated: cols, rows: 1, cols, missing: [], numbering: 'column_major', pitchMm: {row: pitch, col: pitch}, pin1Mm: [first, pinLength / 2, 0],
-    outlineMm: {min: [first - pitch / 2, 0, -pitch / 2], max: [first + (cols - 0.5) * pitch, pinLength, pitch / 2]}};
-}
-
-export function build(params, dims) {
-  const e = expected(params, dims), {pitch, pinLength, pinWidth, housingHeight} = dims;
-  const centre = (e.outlineMm.min[0] + e.outlineMm.max[0]) / 2;
-  const housing = mesh('housing', box([params.cols * pitch, housingHeight, pitch], [centre, housingHeight / 2, 0]), housingMaterial);
-  const pins = e.positions.map(p => mesh('pin' + p.position, box([pinWidth, pinLength, pinWidth], p.mm), pinMaterial, {featureType: 'contact', contactPosition: p.position}));
-  return {object3d: group('ruled-header', [housing, ...pins]), contacts: e.positions.map(p => p.position), frame: {positionMm: [0, 0, 0], quaternion: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2]}, keepOut: []};
-}
-`
-  }
-};
-
-export async function writeComponent(libraryRoot, ref, definition) {
+// Write one standard version, unreleased, into library/standards/<id>/<version>/.
+export async function writeStandard(libraryRoot, ref, {standard, core, note: text}) {
   const [id, version] = ref.split('@');
-  return writeComponentDir(libraryPaths(libraryRoot).componentDir(id, version), definition);
-}
-
-// A job-local component, in the job's own components folder (paths.mjs).
-export async function writeJobComponent(job, ref, definition) {
-  const [id, version] = ref.split('@');
-  return writeComponentDir(jobPaths(job).componentDir(id, version), definition);
-}
-
-async function writeComponentDir(dir, {component, mating}) {
+  const dir = libraryPaths(libraryRoot).standardDir(id, version);
   await mkdir(dir, {recursive: true});
-  await writeFile(path.join(dir, 'component.json'), JSON.stringify(component, null, 2) + '\n');
-  await writeFile(path.join(dir, 'mating.mjs'), mating);
+  await writeFile(path.join(dir, STANDARD_LAYOUT.standard), JSON.stringify(standard, null, 2) + '\n');
+  await writeFile(path.join(dir, STANDARD_LAYOUT.core), core);
+  if (text !== undefined) await writeFile(path.join(dir, STANDARD_LAYOUT.note), text);
   return dir;
 }
 
-// A temporary root for component or generator code, created in the repository's git-ignored tmp/ folder and removed
-// when the process exits. Node resolves '#kernel/...' through the nearest package.json and 'three' through the
+// The answers to every rubric item a verdict on target and feature must give.
+export async function rubricAnswers(target, feature, keyed) {
+  return Object.fromEntries(applicableItems(await loadRubric(), {target, feature, keyed}).map(item => [item.id, 'SYNTHETIC answer to ' + item.id]));
+}
+
+// Record a verdict for every judgment of an unreleased standard, as a separate reviewer: a dimension is read from its
+// source, the contact layout and polarization are judged on the current renders. A mount's contact layout, and the
+// polarization of a mount or an unkeyed standard, are not applicable. record: standard_review, as a function or a tool.
+export async function reviewStandard(libraryRoot, ref, {reviewer = AGENT_REVIEWER, overrides = {}, record = input => recordStandardVerdict({libraryRoot}, input)} = {}) {
+  const [id, version] = ref.split('@');
+  const loaded = await loadStandard(libraryPaths(libraryRoot).standardDir(id, version));
+  const keyed = standardKeyed(loaded), mount = loaded.standard.matingRole === 'mount';
+  const verdicts = [];
+  for (const judgment of standardJudgments(loaded.standard)) {
+    const feature = judgment.startsWith('dimension:') ? 'dimension' : judgment;
+    const notApplicable = (judgment === 'contactLayout' && mount) || (judgment === 'polarization' && (mount || !keyed));
+    verdicts.push(await record({
+      standard: ref, judgment, status: notApplicable ? 'not_applicable' : 'pass', reason: 'SYNTHETIC test verdict for ' + judgment,
+      reviewer: reviewer.id, session: reviewer.session, rubric: await rubricAnswers('standard', feature, keyed), ...overrides[judgment]
+    }));
+  }
+  return verdicts;
+}
+
+// Render, review (a separate agent's verdicts) and release synthetic standards; throws when a release is refused.
+export async function releaseStandards({libraryRoot}, refs = Object.keys(FIXTURE_STANDARDS)) {
+  const releases = {};
+  for (const ref of refs) {
+    await renderStandard({libraryRoot}, ref);
+    await reviewStandard(libraryRoot, ref);
+    const result = await releaseStandard({libraryRoot}, ref);
+    if (!result.released) throw Error(ref + ' was not released: ' + result.issues.join('; '));
+    releases[ref] = result.release;
+  }
+  return releases;
+}
+
+// SYNTHETIC job models: the board's own housing for each part, each implementing a standard. A model draws its
+// housing as mating-face, the block whose top is the mating face, and takes the contacts from the standard's core.
+const MODEL_HEAD = `import {box, mesh, group} from '#kernel/1/geometry.mjs';
+import {hexMaterial} from '#kernel/1/profile.mjs';
+// SYNTHETIC job model: a block housing whose top is the mating face, with the standard's contacts.
+const block = (face, colour, name) => mesh(name, box([face.max[0] - face.min[0], face.max[1], face.max[2] - face.min[2]], [(face.min[0] + face.max[0]) / 2, face.max[1] / 2, (face.min[2] + face.max[2]) / 2]), colour);
+`;
+const seen = (name, modelledAs, seenIn = ['front']) => ({name, seenIn, modelledAs});
+const colour = (hex, what) => ({hex, sourceId: 'front', locator: 'SYNTHETIC front photo, ' + what});
+
+export const FIXTURE_MODELS = {
+  'pin-header-2x5': {
+    component: {implements: 'pin-header@1', title: 'SYNTHETIC 2 x 5 header of the test board', params: {rows: 2, cols: 5}, colors: {housing: colour('#1a1a1e', 'JHDR1 housing')}, housingProfile: {features: [seen('housing block', 'mating-face')]}},
+    model: MODEL_HEAD + `
+export function build({params, dims, core, colors}) {
+  return group('pin-header', [block(core.matingFace(dims, params), hexMaterial('pin-header-housing', colors.housing), 'mating-face'), core.buildCore(dims, params)]);
+}
+`
+  },
+  'fan-4pin': {
+    component: {implements: 'fan-4pin@1', title: 'SYNTHETIC fan header of the test board', colors: {housing: colour('#ebebe1', 'FAN1 housing')}, housingProfile: {features: [seen('housing block', 'mating-face'), seen('polarizing ramp', 'polarizing-ramp')]}},
+    model: MODEL_HEAD + `
+export function build({params, dims, core, colors}) {
+  const face = core.matingFace(dims, params), shell = core.envelope(dims, params), housing = hexMaterial('fan-housing', colors.housing);
+  const ramp = block({min: [face.min[0], 0, face.max[2]], max: [face.max[0], face.max[1], shell.max[2]]}, housing, 'polarizing-ramp');
+  return group('fan-header', [block(face, housing, 'mating-face'), ramp, core.buildCore(dims, params)]);
+}
+`
+  },
+  'mount-pad': {
+    component: {implements: 'mount-pad@1', title: 'SYNTHETIC mounting pad of the test board', colors: {pad: colour('#c8c8be', 'MH1 pad')}, housingProfile: {features: [seen('plated pad', 'mating-face')]}},
+    model: `import {cylinder, mesh, group} from '#kernel/1/geometry.mjs';
+import {hexMaterial} from '#kernel/1/profile.mjs';
+// SYNTHETIC job model: a plated pad whose top is the mating face.
+export function build({dims, colors}) {
+  const {padDiameter, padThickness} = dims;
+  return group('mount-pad', [mesh('mating-face', cylinder({radius: padDiameter / 2, height: padThickness, center: [0, padThickness / 2, 0]}), hexMaterial('pad', colors.pad))]);
+}
+`
+  }
+};
+
+// The keyed header's model: a block housing, the key rib on top over pin 1, and the contacts.
+export const LANDMARK_MODELS = {
+  'gap-header': {
+    component: {implements: 'gap-header@1', title: 'SYNTHETIC keyed header of the test board', colors: {housing: colour('#1e1e22', 'TPM housing')}, housingProfile: {features: [seen('housing block', 'mating-face'), seen('key rib', 'key')]}},
+    model: MODEL_HEAD + `
+export function build({params, dims, core, colors}) {
+  const face = core.matingFace(dims, params), housing = hexMaterial('gap-header-housing', colors.housing);
+  const [key] = core.landmarks(dims, params), {pitch, keyHeight, housingHeight} = dims;
+  const rib = mesh('key', box([pitch / 2, keyHeight, pitch / 2], key.localMm), housing);
+  return group('gap-header', [block(face, housing, 'mating-face'), rib, core.buildCore(dims, params)]);
+}
+`
+  }
+};
+
+export const SEGMENTED_MODELS = {
+  'edge-slot': {
+    component: {implements: 'edge-slot@1', title: 'SYNTHETIC edge-card slot of the test board', params: {left: 3, right: 4}, colors: {housing: colour('#202024', 'slot housing')}, housingProfile: {features: [seen('slot walls', 'mating-face')]}},
+    model: `import {box, mesh, group} from '#kernel/1/geometry.mjs';
+import {hexMaterial} from '#kernel/1/profile.mjs';
+// SYNTHETIC job model: two walls whose tops are the mating face, either side of the slot.
+export function build({params, dims, core, colors}) {
+  const face = core.matingFace(dims, params), housing = hexMaterial('slot-housing', colors.housing), {sideOffset, slotHeight, slotWidth} = dims;
+  const wall = side => mesh('wall-' + (side > 0 ? 'right' : 'left'), box([face.max[0] - face.min[0], slotHeight, slotWidth / 2 - sideOffset], [0, slotHeight / 2, side * (sideOffset + slotWidth / 2) / 2]), housing);
+  return group('edge-slot', [group('mating-face', [wall(-1), wall(1)]), core.buildCore(dims, params)]);
+}
+`
+  }
+};
+
+// Write one job model into the job's spec/components/<name>/ (paths.mjs).
+export async function writeJobModel(job, name, {component, model}) {
+  const paths = jobPaths(job);
+  await mkdir(paths.componentDir(name), {recursive: true});
+  await writeFile(paths.componentFile(name, 'component'), JSON.stringify(component, null, 2) + '\n');
+  await writeFile(paths.componentFile(name, 'model'), model);
+  return paths.componentDir(name);
+}
+
+export async function writeJobModels(job, models = FIXTURE_MODELS) {
+  for (const [name, definition] of Object.entries(models)) await writeJobModel(job, name, structuredClone(definition));
+}
+
+// A temporary root for standard, model or generator code, created in the repository's git-ignored tmp/ folder and
+// removed when the process exits. Node resolves '#kernel/...' through the nearest package.json and 'three' through the
 // node_modules/ folders above the importing file, so code outside the repository could resolve neither; inside tmp/
 // both resolve to the repository's kernel and its one three.js instance. Plain data stays in the system temp folder.
 const createdRoots = new Set();
@@ -281,53 +309,17 @@ export async function tempRoot(prefix) {
   return root;
 }
 
-// A temporary library and jobs root holding the synthetic candidate components and the synthetic library source.
-// It is a tempRoot, so the components' '#kernel/1/...' imports resolve to the repository kernel and its three.js.
-export async function createLibrary() {
+// A temporary library and jobs root holding the synthetic standards, unreleased, and the synthetic library source.
+// It is a tempRoot, so the standards' and job models' '#kernel/1/...' imports resolve to the repository kernel.
+export async function createLibrary({standards = {...FIXTURE_STANDARDS, ...LANDMARK_STANDARDS, ...SEGMENTED_STANDARDS}} = {}) {
   const root = await tempRoot('pc-library-test-');
   const libraryRoot = path.join(root, 'library'), jobsRoot = path.join(root, 'jobs'), library = libraryPaths(libraryRoot);
   await mkdir(library.sources, {recursive: true});
   await mkdir(jobsRoot, {recursive: true});
   const {sha256} = await writeLibrarySourceBytes(libraryRoot, SYNTHETIC_SOURCE.id, Buffer.from('SYNTHETIC header drawing for software tests; not real hardware'));
   await writeFile(library.sourceIndex, JSON.stringify({sources: [{...SYNTHETIC_SOURCE, sha256}]}, null, 2) + '\n');
-  for (const [ref, definition] of Object.entries(FIXTURE_COMPONENTS)) await writeComponent(libraryRoot, ref, structuredClone(definition));
+  for (const [ref, definition] of Object.entries(standards)) await writeStandard(libraryRoot, ref, structuredClone(definition));
   return {root, libraryRoot, jobsRoot};
-}
-
-export const AGENT_REVIEWER = {type: 'agent', id: 'synthetic-reviewer', session: 'synthetic-session-1'};
-export const HUMAN_REVIEWER = {type: 'human', id: 'synthetic-user', session: 'synthetic-spot-check-1'};
-
-// Write review.json with one stamped verdict per judgment, citing every golden render of the current content.
-// overrides: {judgmentName: verdict | verdict[]} replaces the default passing verdict.
-export async function approveComponent(libraryRoot, ref, {reviewer = AGENT_REVIEWER, overrides = {}} = {}) {
-  const [id, version] = ref.split('@');
-  const dir = libraryPaths(libraryRoot).componentDir(id, version);
-  const component = await json(path.join(dir, 'component.json'));
-  const renders = await json(path.join(dir, 'golden', 'renders.json'));
-  const mount = component.matingRole === 'mount';
-  const notApplicable = mount ? ['cavity', 'retention', 'contactShape', 'contactLayout', 'polarization'] : ['cavity', 'retention'];
-  const judgments = {};
-  for (const name of JUDGMENTS) {
-    judgments[name] = overrides[name] ?? {
-      status: notApplicable.includes(name) ? 'not_applicable' : 'pass',
-      reason: 'SYNTHETIC test verdict for ' + name,
-      reviewer,
-      renderFiles: renders.renders.map(r => r.file)
-    };
-  }
-  const review = {componentSha256: componentDigest(component), matingSha256: hash(await readFile(path.join(dir, 'mating.mjs'))), judgments};
-  await writeFile(path.join(dir, 'review.json'), JSON.stringify(review, null, 2) + '\n');
-  return review;
-}
-
-// Render, approve (agent verdicts) and release synthetic components; throws when a release is refused.
-export async function releaseFixtures({libraryRoot}, refs = Object.keys(FIXTURE_COMPONENTS)) {
-  for (const ref of refs) {
-    await renderGolden({libraryRoot}, ref);
-    await approveComponent(libraryRoot, ref);
-    const result = await releaseComponent({libraryRoot}, ref);
-    if (!result.released) throw Error(ref + ' was not released: ' + result.issues.join('; '));
-  }
 }
 
 // SYNTHETIC job source receipts, in the shape part_build passes to generators, each naming resources/<id>.<ext>. The
@@ -339,8 +331,8 @@ export const SYNTHETIC_RECEIPTS = [
   {id: 'side', kind: 'manufacturer_photo', file: resourceFile('side', '.png'), locator: 'SYNTHETIC side photo', url: null, view: 'side', sha256: '4'.repeat(64)}
 ];
 
-// A SYNTHETIC motherboard: a parametric 2x5 header, a fixed 4-pin header placed from a photo (T0 position),
-// and two contactless mounts, one on the bottom side. Every number is invented for software tests.
+// A SYNTHETIC motherboard: a 2 x 5 header, a 4-pin fan header placed from a photo (T0 position) and two contactless
+// mounts, one on the bottom side, each pinning a job model. Every number is invented for software tests.
 export function syntheticPart() {
   const evidence = positionTier => ({
     position: {tier: positionTier, sources: [positionTier === 'T0' ? 'front' : 'manual'], locator: positionTier === 'T0' ? 'SYNTHETIC front photo' : 'SYNTHETIC board drawing p.2'},
@@ -354,13 +346,13 @@ export function syntheticPart() {
     inventory: {complete: true, sources: ['manual']},
     instances: [
       {
-        id: 'JHDR1', component: 'pin-header@1.0.0', params: {rows: 2, cols: 5},
+        id: 'JHDR1', component: 'pin-header-2x5',
         placement: {positionMm: [20, 0, 15], rotationDeg: 90, side: 'top'}, evidence: evidence('T2'),
         pinout: Array.from({length: 10}, (_, i) => ({pos: i + 1, function: i % 2 ? 'synthetic_signal_' + (i + 1) : 'ground', direction: i % 2 ? 'bidirectional' : 'reference'}))
       },
-      {id: 'FAN1', component: 'fan-header@1.0.0', params: {}, placement: {positionMm: [60, 0, 20], rotationDeg: 0, side: 'top'}, evidence: evidence('T0')},
-      {id: 'MH1', component: 'mount-hole@1.0.0', params: {}, placement: {positionMm: [5, 0, 5], rotationDeg: 0, side: 'top'}, evidence: evidence('T2')},
-      {id: 'MH2', component: 'mount-hole@1.0.0', params: {}, placement: {positionMm: [115, -1.6, 95], rotationDeg: 0, side: 'bottom'}, evidence: evidence('T2')}
+      {id: 'FAN1', component: 'fan-4pin', placement: {positionMm: [60, 0, 20], rotationDeg: 0, side: 'top'}, evidence: evidence('T0')},
+      {id: 'MH1', component: 'mount-pad', placement: {positionMm: [5, 0, 5], rotationDeg: 0, side: 'top'}, evidence: evidence('T2')},
+      {id: 'MH2', component: 'mount-pad', placement: {positionMm: [115, -1.6, 95], rotationDeg: 0, side: 'bottom'}, evidence: evidence('T2')}
     ],
     facts: []
   };
@@ -377,14 +369,19 @@ export const syntheticAppearance = () => ({
 // The image input part_build passes to a generator for that view: the bytes createBuildJob writes for 'front'.
 export const syntheticImages = (id = 'front') => new Map([[id, {bytes: syntheticPng(32, 32, id), mimeType: 'image/png', width: 32, height: 32}]]);
 
-// Load fixture components the way part_build resolves them, for generator unit tests.
-export async function fixtureComponents({libraryRoot}, refs = Object.keys(FIXTURE_COMPONENTS)) {
+// Job models resolved the way part_build resolves them, for generator unit tests: written into a temporary job
+// under jobsRoot whose receipts are SYNTHETIC_RECEIPTS, each with its conformance issues. The standards they implement
+// may be unreleased; release them first with releaseStandards for a model whose standard must be usable.
+export async function fixtureComponents({libraryRoot, jobsRoot}, models = FIXTURE_MODELS) {
+  await mkdir(jobsRoot, {recursive: true});
+  const job = await mkdtemp(path.join(jobsRoot, 'models-'));
+  await writeJobModels(job, models);
+  const state = {sources: SYNTHETIC_RECEIPTS};
   const components = new Map();
-  for (const ref of refs) {
-    const [id, version] = ref.split('@');
-    const loaded = await loadComponent(libraryPaths(libraryRoot).componentDir(id, version));
-    const {entries} = await librarySources({libraryRoot}, [...componentSources(loaded.component)]);
-    components.set(ref, {...loaded, ref, releaseSha256: null, sources: [...entries].map(([sourceId, entry]) => ({...entry, id: sourceId}))});
+  for (const name of Object.keys(models)) {
+    const resolved = await resolveModel(job, name, {libraryRoot}, state);
+    resolved.conformance = await conformance(resolved);
+    components.set(name, resolved);
   }
   return components;
 }
@@ -404,8 +401,8 @@ async function attachSyntheticReceipts(job, attach) {
 }
 
 // A SYNTHETIC tiered build job under jobsRoot/motherboard/: initialised with the motherboard generator, its
-// receipts attached through the workflow, and part.json written. Nothing is built yet.
-export async function createBuildJob(roots, {part = syntheticPart(), measure = true} = {}) {
+// receipts attached through the workflow, its job models and part.json written. Nothing is built yet.
+export async function createBuildJob(roots, {part = syntheticPart(), models = FIXTURE_MODELS, measure = true} = {}) {
   const {jobsRoot} = roots;
   await mkdir(path.join(jobsRoot, 'motherboard'), {recursive: true});
   const job = await mkdtemp(path.join(jobsRoot, 'motherboard', 'synthetic-board-'));
@@ -413,6 +410,7 @@ export async function createBuildJob(roots, {part = syntheticPart(), measure = t
   const paths = jobPaths(job);
   await attachSyntheticReceipts(job, input => runWorkflow('attach-source', job, input));
   await mkdir(paths.spec, {recursive: true});
+  await writeJobModels(job, models);
   await writeFile(paths.part, JSON.stringify(part, null, 2) + '\n');
   if (measure) await measureFixturePlacements(job, {roots});
   return job;
@@ -504,13 +502,14 @@ export function rewriteGlb(bytes, edit) {
 }
 
 // Review a built SYNTHETIC tiered job the way an agent would: part_render close-ups, a source-backed fact,
-// a MOCK validator report, synthetic whole-part comparisons, and stamped type/position/orientation verdicts.
-// overrides: {'<interfaceId>/<feature>': Verdict | Verdict[]} replaces single verdicts.
+// a MOCK validator report, synthetic whole-part comparisons, stamped type/position/orientation verdicts and a stamped
+// housing verdict for every job model, listing the features its component.json declares.
+// overrides: {'<interfaceId>/<feature>' or '<model name>/housing': Verdict | Verdict[]} replaces single verdicts.
 export async function reviewTieredJob(job, {reviewer = AGENT_REVIEWER, overrides = {}} = {}) {
   const paths = jobPaths(job);
   const read = async file => JSON.parse(await readFile(file, 'utf8'));
   const sha = async file => hash(await readFile(file));
-  const asset = await read(paths.asset);
+  const asset = await read(paths.asset), manifest = await read(paths.manifest);
   const modelSha256 = await sha(paths.glb);
   await mkdir(paths.spec, {recursive: true});
   await mkdir(paths.evidence, {recursive: true});
@@ -526,6 +525,17 @@ export async function reviewTieredJob(job, {reviewer = AGENT_REVIEWER, overrides
     renderFiles: captures.filter(c => c.interfaceId === i.id).map(c => c.renderFile),
     referenceSourceIds: ['front']
   }));
+  const models = [];
+  for (const entry of manifest.components) {
+    const component = await read(paths.componentFile(entry.name, 'component'));
+    const features = (component.housingProfile?.features ?? []).map(({name, seenIn, modelledAs}) => ({name, seenIn, modelledAs}));
+    models.push({
+      component: entry.name, componentSha256: entry.componentSha256, modelSha256: entry.modelSha256,
+      features: {housing: overrides[entry.name + '/housing'] ?? {...verdict(entry.name + ' housing'), features}},
+      renderFiles: captures.filter(c => asset.interfaces.some(i => i.id === c.interfaceId && i.component === entry.name)).map(c => c.renderFile),
+      referenceSourceIds: ['front']
+    });
+  }
   const comparisons = [];
   for (const view of ['front', 'side', 'rear_io']) for (const mode of ['beauty', 'geometry_only']) {
     const renderFile = workFile('appearance-' + view + '-' + mode + '.png'), bytes = syntheticPng(512, 512, view + ' ' + mode);
@@ -536,14 +546,14 @@ export async function reviewTieredJob(job, {reviewer = AGENT_REVIEWER, overrides
   const features = Object.fromEntries(['silhouette', 'componentPlacement', 'surfaceDetail', 'materials', 'referenceLikeness'].map(f => [f, {status: 'pass', reason: 'SYNTHETIC fixture assertion', reviewer}]));
   const details = ['markings', 'surfacePattern', 'smallComponents', 'materialFinish'].map(kind => ({kind, referenceSourceId: 'front', nodeName: 'body', reason: 'SYNTHETIC ' + kind + ' detail matches the cited photo', reviewer}));
   const appearance = {modelSha256, features, comparisons, details};
-  const review = {modelSha256, assetSha256: await sha(paths.asset), inventorySha256: await sha(paths.inventory), knowledgeSha256: await sha(paths.knowledge), renderSha256, sockets, appearance};
+  const review = {modelSha256, assetSha256: await sha(paths.asset), inventorySha256: await sha(paths.inventory), knowledgeSha256: await sha(paths.knowledge), renderSha256, sockets, models, appearance};
   await writeFile(paths.review, JSON.stringify(review, null, 2) + '\n');
   return review;
 }
 
-// The whole SYNTHETIC library loop through agent tools, the way an agent runs it. Every fixture component is
-// rendered, reviewed with agent verdicts and released. Then a tiered job at `job` is initialised, its receipts
-// are attached, part.json is written, and the job is built, reviewed, verified and released.
+// The whole SYNTHETIC library loop through agent tools, the way an agent runs it. Every fixture standard is
+// rendered, reviewed by a separate agent and released. Then a tiered job at `job` is initialised, its receipts are
+// attached, its job models and part.json are written, and the job is built, reviewed, verified and released.
 // steps records part_next after each job step. The demo job and the end-to-end test both use this.
 export async function runSyntheticLoop(roots, job) {
   const call = (name, input) => executeTool(name, input, {roots});
@@ -552,17 +562,18 @@ export async function runSyntheticLoop(roots, job) {
     const result = await call('part_next', {job});
     steps.push({step, status: result.status, next: result.next});
   };
-  const components = [];
-  for (const ref of Object.keys(FIXTURE_COMPONENTS)) {
-    const rendered = await call('component_render', {component: ref});
-    await approveComponent(roots.libraryRoot, ref);
-    components.push({ref, renders: rendered.renders.length, release: await call('component_release', {component: ref})});
+  const standards = [];
+  for (const ref of Object.keys(FIXTURE_STANDARDS)) {
+    const rendered = await call('standard_render', {standard: ref});
+    await reviewStandard(roots.libraryRoot, ref, {record: input => call('standard_review', input)});
+    standards.push({ref, renders: rendered.renders.length, release: await call('standard_release', {standard: ref})});
   }
   await call('part_init', {job, kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC test board', target: 'tiered', generator: 'motherboard'});
   const paths = jobPaths(job);
   await attachSyntheticReceipts(job, input => call('source_attach', {job, ...input}));
   await next('attached');
   await mkdir(paths.spec, {recursive: true});
+  await writeJobModels(job);
   await writeFile(paths.part, JSON.stringify(syntheticPart(), null, 2) + '\n');
   await measureFixturePlacements(job, {roots});
   await next(LAYOUT.part);
@@ -572,5 +583,7 @@ export async function runSyntheticLoop(roots, job) {
   await next('reviewed');
   const verify = await call('part_verify', {job});
   const release = await call('part_release', {job});
-  return {components, build, verify, release, steps};
+  return {standards, build, verify, release, steps};
 }
+
+export {librarySources, MODEL_LAYOUT};
