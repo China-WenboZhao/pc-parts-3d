@@ -62,7 +62,7 @@ mkdirSync(path.join(draft,'evidence'),{recursive:true});
 writeFileSync(path.join(released,'evidence','release.json'),'{}');
 const inRepo=(tool,tool_input)=>decide({tool_name:tool,cwd:repo,tool_input}).block;
 const bashInRepo=command=>inRepo('Bash',{command});
-const RELEASED_REASON=/synthetic-header@1 is released; released standard versions never change\. Copy the version to a new version directory, change that, and release it with standard_release\./;
+const RELEASED_REASON=/synthetic-header@1 is released; released standard versions never change\. Start a new version: copy standard\.json, core\.mjs, standard\.md one by one into library\/standards\/<id>\/<n\+1>\/, without evidence\/, change them there, and release it with standard_release\./;
 
 test('Edits and new files inside a released standard version are blocked',()=>{
  assert.equal(inRepo('Edit',{file_path:path.join(released,'core.mjs'),old_string:'a',new_string:'b'}),true);
@@ -90,12 +90,35 @@ test('Shell writes into a released standard version are blocked',()=>{
  assert.equal(bashInRepo('git checkout -- library/standards/synthetic-header/1/standard.json'),true);
  assert.match(decide({tool_name:'Bash',cwd:repo,tool_input:{command:'echo x > library/standards/synthetic-header/1/notes.txt'}}).reason,RELEASED_REASON);
 });
-test('Reading a released version and copying it to a new version are allowed',()=>{
+test('Reading a released version and copying its files one by one to a new version are allowed',()=>{
  assert.equal(bashInRepo('cat library/standards/synthetic-header/1/core.mjs'),false);
  assert.equal(bashInRepo('ls -R library/standards/synthetic-header/1 2>&1'),false);
  assert.equal(bashInRepo('cp library/standards/synthetic-header/1/core.mjs /tmp/core.mjs'),false);
- assert.equal(bashInRepo('cp -R library/standards/synthetic-header/1 library/standards/synthetic-header/3'),false);
+ assert.equal(bashInRepo('mkdir -p library/standards/synthetic-header/3 && cp library/standards/synthetic-header/1/standard.json library/standards/synthetic-header/3/'),false);
+ assert.equal(bashInRepo('cp library/standards/synthetic-header/1/core.mjs library/standards/synthetic-header/1/standard.md library/standards/synthetic-header/3/'),false);
  assert.equal(bashInRepo('sed -i "" s/a/b/ library/standards/synthetic-header/2/core.mjs'),false);
+});
+test('A recursive copy of a released version into library/standards/ is blocked, naming the files to copy one by one without evidence/',()=>{
+ const standards=path.join(repo,'library','standards');
+ for(const [command,cwd] of [
+  ['cp -R library/standards/synthetic-header/1 library/standards/synthetic-header/3',repo],
+  ['cp -r library/standards/synthetic-header/1/ library/standards/synthetic-header/3',repo],
+  ['cp -a library/standards/synthetic-header/1/. library/standards/synthetic-header/3/',repo],
+  ['cp -Rp library/standards/synthetic-header/1/* library/standards/synthetic-header/3/',repo],
+  ['cp --recursive library/standards/synthetic-header/1/evidence library/standards/synthetic-header/3/',repo],
+  ['cp -R library/standards/synthetic-header library/standards/synthetic-header-copy',repo],
+  ['mkdir -p library/standards/synthetic-header/3 && rsync -a library/standards/synthetic-header/1/ library/standards/synthetic-header/3/',repo],
+  ['rsync -av --exclude renders '+released+'/ '+path.join(standards,'synthetic-header','3'),'/'],
+  ['cp -R synthetic-header/1 synthetic-header/3',standards]
+ ]){
+  const r=decide({tool_name:'Bash',cwd,tool_input:{command}});
+  assert.equal(r.block,true,command);
+  assert.equal(r.reason,'This command copies the released standard version synthetic-header@1 with its evidence/ folder into library/standards/, so the new version would start with the old release record. Start a new version from its files alone: mkdir library/standards/synthetic-header/<n+1>/, copy standard.json, core.mjs, standard.md into it one by one (cp library/standards/synthetic-header/1/standard.json library/standards/synthetic-header/<n+1>/), without evidence/ or renders/, set version in standard.json to <n+1>, change what needs changing, and run standard_render, standard_review and standard_release.',command);
+ }
+ // A copy elsewhere, a copy of an unreleased version, and a copy of a folder of a released version other than
+ // evidence/ stay allowed.
+ for(const command of ['cp -R library/standards/synthetic-header/1 /tmp/synthetic-header-1','cp -R library/standards/synthetic-header/2 library/standards/synthetic-header/3','cp -R library/standards/synthetic-header/1/renders library/standards/synthetic-header/3/','cp -R library/standards/synthetic-header/1/{standard.json,core.mjs} library/standards/synthetic-header/3/'])
+  assert.equal(bashInRepo(command),false,command);
 });
 test('A released version is recognised from the hook process with the event cwd',()=>{
  assert.equal(exitCode(JSON.stringify({tool_name:'Edit',cwd:repo,tool_input:{file_path:'library/standards/synthetic-header/1/core.mjs'}})),2);
@@ -293,7 +316,7 @@ test('Edits and shell writes that change a workflow.json receipt license, sha256
  writeFileSync(file,JSON.stringify({schemaVersion:'1.0',target:'tiered',sources:[receipt]},null,2)+'\n');
  const edit=(old_string,new_string)=>decide({tool_name:'Edit',tool_input:{file_path:file,old_string,new_string}});
  assert.equal(edit('"license": "restricted"','"license": "redistributable"').block,true);
- assert.match(edit('"license": "restricted"','"license": "redistributable"').reason,/source receipts in workflow\.json \(license, sha256, file\)/i);
+ assert.match(edit('"license": "restricted"','"license": "redistributable"').reason,/source receipts in workflow\.json \(kind, license, sha256, file\)/i);
  // The value alone, without its key, still changes the receipt on disk.
  assert.equal(edit('"restricted"','"redistributable"').block,true);
  assert.equal(edit('"file": "resources/manual.pdf"','"file": "resources/manual.png"').block,true);
@@ -308,6 +331,25 @@ test('Edits and shell writes that change a workflow.json receipt license, sha256
  assert.equal(bashInRepo('jq .sources jobs/motherboard/synthetic-receipts/workflow.json'),false);
  assert.equal(bashInRepo('cp jobs/motherboard/synthetic-receipts/workflow.json /tmp/file-backup.json'),false);
  assert.equal(bashInRepo('cp /tmp/file-backup.json jobs/motherboard/synthetic-receipts/workflow.json'),true);
+});
+test('Edits and shell writes that change a workflow.json receipt kind are blocked; other fields stay editable',()=>{
+ const job=path.join(repo,'jobs','motherboard','synthetic-kind'),file=path.join(job,'workflow.json');
+ mkdirSync(job,{recursive:true});
+ const receipt={id:'top',kind:'manufacturer_photo',file:'resources/top.png',sha256:'2'.repeat(64),license:'restricted'};
+ writeFileSync(file,JSON.stringify({schemaVersion:'1.0',target:'tiered',notes:'SYNTHETIC',sources:[receipt]},null,2)+'\n');
+ const edit=(old_string,new_string)=>decide({tool_name:'Edit',tool_input:{file_path:file,old_string,new_string}});
+ // A photo restated as a drawing would give the dimensions citing it T2.
+ const refused=edit('"kind": "manufacturer_photo"','"kind": "manufacturer_drawing"');
+ assert.equal(refused.block,true);
+ assert.match(refused.reason,/source receipts in workflow\.json \(kind, license, sha256, file\) are written only by source_fetch, source_attach and source_import/i);
+ // The value alone, without its key, still changes the receipt on disk.
+ assert.equal(edit('"manufacturer_photo"','"manufacturer_drawing"').block,true);
+ assert.equal(edit('_photo','_drawing').block,true);
+ assert.equal(decide({tool_name:'MultiEdit',tool_input:{file_path:file,edits:[{old_string:'"SYNTHETIC"',new_string:'"SYNTHETIC 2"'},{old_string:'photo"',new_string:'cad"'}]}}).block,true);
+ assert.equal(bashInRepo('sed -i "" s/manufacturer_photo/manufacturer_drawing/ jobs/motherboard/synthetic-kind/workflow.json'),true);
+ assert.equal(bashInRepo('node -e "const fs=require(\'fs\'),f=\'jobs/motherboard/synthetic-kind/workflow.json\',s=JSON.parse(fs.readFileSync(f));s.sources[0].kind=\'manufacturer_cad\';fs.writeFileSync(f,JSON.stringify(s))"'),true);
+ assert.equal(edit('"notes": "SYNTHETIC"','"notes": "SYNTHETIC, edited"').block,false);
+ assert.equal(bashInRepo('jq ".sources[].kind" jobs/motherboard/synthetic-kind/workflow.json'),false);
 });
 test('A tiered job\'s workflow.json target cannot be changed by hand, so the audit keeps running its tiered gates',()=>{
  const job=path.join(repo,'jobs','motherboard','synthetic-tiered-config'),file=path.join(job,'workflow.json');
@@ -341,6 +383,63 @@ test('A job is any directory holding workflow.json: a job inside another job\'s 
  assert.equal(bashInRepo('echo {} > '+path.relative(repo,path.join(inner,'evidence','release.json'))),true);
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(tieredJob,'work','evidence','notes.md'),content:'x'}}).block,false);
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(tieredJob,'spec','evidence','review.json'),content:'{}'}}).block,false);
+});
+// The scratch repository holds the hook's path, .claude/hooks/protect-evidence.mjs, which is how the recursive
+// deletion rule recognises a repository.
+mkdirSync(path.join(repo,'.claude','hooks'),{recursive:true});
+writeFileSync(path.join(repo,'.claude','hooks','protect-evidence.mjs'),'// SYNTHETIC marker of a repository for the hook tests\n');
+const DELETION=/recursively\. Agents never delete a job, the library or anything under them recursively, except a job's work\/ or output\/ folder, which the tools regenerate\. Ask the user: they can run the command themselves by typing it after ! in the prompt\./;
+test('Recursive deletion of a job, the library or anything under them is blocked, cwd-relative paths included, and the refusal says to ask the user',()=>{
+ const job='jobs/motherboard/synthetic-tiered';
+ for(const [command,cwd] of [
+  ['rm -r '+job,repo],['rm -rf '+job+'/spec',repo],['rm -R jobs',repo],['rm --recursive library/standards/synthetic-header/2',repo],['rm -fr library',repo],
+  ['rm -rf -- '+job+'/spec/../evidence',repo],['git rm -r -q '+job+'/spec',repo],['git -C '+job+' rm -r spec',repo],['find '+job+' -name "*.json" -delete',repo],
+  ['find jobs -type f -exec rm {} +',repo],['rm -rf *',repo],['rm -rf j*',repo],['rm -rf .',repo],['rm -rf '+repo,'/'],
+  ['rm -rf .',tieredJob],['rm -rf spec',tieredJob],['rm -rf ../synthetic-tiered',tieredJob],['find . -delete',path.join(repo,'library')],
+  ['ls && sudo rm -rf '+job,repo],['for d in a b; do rm -r '+job+'/$d; done',repo],['xargs rm -rf '+job+' < /dev/null',repo]
+ ]){
+  const r=decide({tool_name:'Bash',cwd,tool_input:{command}});
+  assert.equal(r.block,true,command+' in '+cwd);
+  assert.match(r.reason,DELETION,command);
+ }
+ assert.match(decide({tool_name:'Bash',cwd:repo,tool_input:{command:'rm -rf '+job+'/spec'}}).reason,/^This command deletes jobs\/motherboard\/synthetic-tiered\/spec recursively\./);
+ // The hook's own repository, and the folders above it.
+ const hookRepo=path.resolve(path.dirname(hook),'..','..');
+ for(const target of [hookRepo,path.dirname(hookRepo),path.join(hookRepo,'jobs'),path.join(hookRepo,'library','standards')])assert.equal(bash('rm -rf '+target),true,target);
+ // The hook process exits 2.
+ assert.equal(exitCode(JSON.stringify({tool_name:'Bash',cwd:repo,tool_input:{command:'rm -rf '+job}})),2);
+});
+test('Recursive deletion of a job\'s work/ or output/ stays allowed, and so do non-recursive deletions and folders outside a repository',()=>{
+ const job='jobs/motherboard/synthetic-tiered';
+ for(const [command,cwd] of [
+  ['rm -r '+job+'/work',repo],['rm -rf '+job+'/output',repo],['rm -rf '+job+'/work/closeups '+job+'/output/model.glb',repo],['rm -rf work output',tieredJob],
+  ['rm -rf closeups',path.join(tieredJob,'work')],['find '+job+'/work -name "*.png" -delete',repo],['git rm -r --cached '+job+'/output',repo],
+  ['rm '+job+'/spec/notes.md',repo],['rm -rf node_modules/.cache docs/old',repo],['rm -rf '+path.join(tieredJob,'work','*'),'/']
+ ])assert.equal(decide({tool_name:'Bash',cwd,tool_input:{command}}).block,false,command+' in '+cwd);
+ // An OS temp folder that is no repository: jobs/ and library/ in it are ordinary folders.
+ const outside=scratch('pc-hook-outside-');
+ mkdirSync(path.join(outside,'jobs','fan','a'),{recursive:true});
+ mkdirSync(path.join(outside,'library','standards'),{recursive:true});
+ for(const command of ['rm -rf jobs library','rm -rf '+path.join(outside,'jobs'),'find . -delete','rm -rf '+outside])assert.equal(decide({tool_name:'Bash',cwd:outside,tool_input:{command}}).block,false,command);
+ // A job folder named work or output elsewhere, and a glob for the folder, are not a job's work/ or output/.
+ assert.equal(bashInRepo('rm -rf jobs/work'),true);
+ assert.equal(bashInRepo('rm -rf '+job+'/w*'),true);
+ // A command that only mentions rm -r is no deletion.
+ assert.equal(bashInRepo('git commit -m "SYNTHETIC: refuse rm -rf jobs; allow work/"'),false);
+ assert.equal(bashInRepo('echo rm -rf jobs'),false);
+});
+test('With the cwd inside a released version or a job\'s evidence/, writes outside it are allowed and writes to its files stay blocked',()=>{
+ for(const command of ['rm /tmp/synthetic-x','mv /tmp/synthetic-a /tmp/synthetic-b','cp /tmp/synthetic-a /tmp/synthetic-b','echo x > /tmp/synthetic-y','rm -f /tmp/synthetic-x 2>/dev/null','tee /tmp/synthetic-y < /tmp/synthetic-x'])
+  for(const cwd of [released,path.join(released,'renders'),path.join(tieredJob,'evidence')])assert.equal(decide({tool_name:'Bash',cwd,tool_input:{command}}).block,false,command+' in '+cwd);
+ for(const command of ['rm notes.txt','sed -i "" s/a/b/ core.mjs','mv core.mjs /tmp/core.mjs','rm /tmp/synthetic-x notes.txt','tee notes.txt < /tmp/x'])
+  assert.match(decide({tool_name:'Bash',cwd:released,tool_input:{command}}).reason,RELEASED_REASON,command);
+ for(const command of ['rm review.json','sed -i "" s/a/b/ renders.json','mv /tmp/x observations.json'])
+  assert.equal(decide({tool_name:'Bash',cwd:path.join(tieredJob,'evidence'),tool_input:{command}}).block,true,command);
+ // The same in library/sources/.
+ const sources=path.join(repo,'library','sources');
+ mkdirSync(sources,{recursive:true});
+ assert.equal(decide({tool_name:'Bash',cwd:sources,tool_input:{command:'rm /tmp/synthetic-x'}}).block,false);
+ assert.equal(decide({tool_name:'Bash',cwd:sources,tool_input:{command:'rm atx-specification-2-2.pdf'}}).block,true);
 });
 test('Every per-file rule the hook had before the job layout is covered by the evidence/ rule, for every target',()=>{
  // Before: a tiered job's review.json, review/renders.json, review/observations.json, registrations/*.json,
@@ -402,7 +501,8 @@ test('When paths.mjs cannot be loaded a standard version\'s evidence/ and a rele
  assert.equal(shell('echo x > library/standards/synthetic-header/1/notes.txt'),2);
  assert.equal(edit('library/standards/synthetic-header/2/core.mjs'),0);
  assert.equal(shell('sed -i "" s/a/b/ library/standards/synthetic-header/2/standard.json'),0);
- assert.equal(shell('cp -R library/standards/synthetic-header/1 library/standards/synthetic-header/3'),0);
+ assert.equal(shell('cp library/standards/synthetic-header/1/core.mjs library/standards/synthetic-header/3/'),0);
+ assert.equal(shell('cp -R library/standards/synthetic-header/1 library/standards/synthetic-header/3'),2);
  assert.equal(shell('cat library/standards/synthetic-header/1/evidence/release.json'),0);
 });
 test('A call the hook throws on while classifying is blocked under jobs/ and allowed elsewhere',()=>{

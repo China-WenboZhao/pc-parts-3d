@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // PreToolUse hook: stops agent tool calls from writing tool-owned evidence and source files directly.
 // A guard rail for cooperating agents, not tamper-proofing: people and indirect scripts can still write these files.
-import {readFileSync,realpathSync,existsSync} from 'node:fs';
+import {readFileSync,realpathSync,existsSync,readdirSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -40,16 +40,18 @@ const redirectTarget=/>[>|&]?\s*((?:"[^"]*"|'[^']*'|[^\s;&|<>()"'])+)/g;
 const substitutedTarget=/>[>|&]?\s*(\$\(|`)/;
 const writeTokens=/\brm\b|\bmv\b|\bcp\b|\btee\b|\btruncate\b|\bdd\b|\bsed\s+(-\w+\s+)*-\w*i|\bperl\s+-\w*i|writeFile|appendFile|unlink|rmSync|renameSync|copyFile|createWriteStream|\bgit\s+(checkout|restore|rm|mv)\b/;
 // Like writeTokens, without cp, for checks that look at a cp command's destination instead: copying a file away
-// only reads it, and copying a released version is how a new version starts.
+// only reads it, and copying a released version's files one by one is how a new version starts (releasedCopies).
 const versionWriteTokens=/\brm\b|\bmv\b|\btee\b|\btruncate\b|\bdd\b|\bsed\s+(-\w+\s+)*-\w*i|\bperl\s+-\w*i|writeFile|appendFile|unlink|rmSync|renameSync|copyFile|createWriteStream|\bgit\s+(checkout|restore|rm|mv)\b/;
 // The destination, the last word, of each cp command in shell text.
 const cpDestinations=text=>text.split(/&&|\|\||[;|]/).map(segment=>segment.trim().split(/\s+/)).filter(words=>words[0]==='cp').map(words=>words.at(-1));
 
 // The source receipt fields that carry provenance and license. release.json takes its license from the receipts, so
-// a receipt changed by hand could release restricted bytes as redistributable.
-const RECEIPT_FIELDS=['license','sha256','file'];
+// a receipt changed by hand could release restricted bytes as redistributable, and its kind sets the tier of the
+// dimensions citing it: a photo restated as a manufacturer_drawing would make them T2. The source tools also bind
+// these fields in the evidence ledger, so the audit catches a change the hook misses.
+const RECEIPT_FIELDS=['kind','license','sha256','file'];
 const receiptKey=new RegExp('(^|\\W)('+RECEIPT_FIELDS.join('|')+')"');
-const receiptReason='Source receipts in '+LAYOUT.workflow+' (license, sha256, file) are written only by source_fetch, source_attach and source_import. Do not change them by hand; ask the user to.';
+const receiptReason='Source receipts in '+LAYOUT.workflow+' (kind, license, sha256, file) are written only by source_fetch, source_attach and source_import. Do not change them by hand; ask the user to, or record the bytes again under a new ID.';
 const receiptValues=state=>JSON.stringify((Array.isArray(state?.sources)?state.sources:[]).map(s=>RECEIPT_FIELDS.map(f=>s?.[f]??null)));
 
 // A tiered job's target decides which gates the audit runs: switching it away from tiered by hand, even for a
@@ -95,6 +97,89 @@ function workflowDecision(tool,input,file,cwd){
 // a//b, a/./b and a/x/../b name the same file as a/b. cd and $VAR are not followed.
 const pathWords=(text,cwd)=>(String(text).match(/[^\s'"`<>|;&()=,]+/g)??[]).map(word=>path.resolve(cwd,word));
 
+// The simple commands of shell text, each a list of words: split at unquoted ; & | newlines, parentheses and
+// backquotes, words at unquoted whitespace, quotes and backslashes removed. Text matching, not a shell: $VAR, globs,
+// cd and the input of xargs are not followed.
+function shellCommands(text){
+ const commands=[[]];
+ let word=null,quote=null;
+ const end=()=>{if(word!==null)commands.at(-1).push(word);word=null;};
+ for(let i=0;i<text.length;i++){
+  const c=text[i];
+  if(quote){
+   if(c===quote)quote=null;
+   else if(c==='\\'&&quote==='"'&&i+1<text.length)word+=text[++i];
+   else word+=c;
+  }else if(c==='"'||c==="'"){quote=c;word??='';}
+  else if(c==='\\'&&i+1<text.length)word=(word??'')+text[++i];
+  else if(/[;&|()`\n]/.test(c)){end();if(commands.at(-1).length)commands.push([]);}
+  else if(/\s/.test(c))end();
+  else word=(word??'')+c;
+ }
+ end();
+ return commands.filter(words=>words.length);
+}
+// Words that run the command after them: sudo, env, xargs and the like, and the shell's own keywords.
+const PREFIX_COMMANDS=new Set(['sudo','env','command','builtin','nohup','time','exec','xargs','nice','do','then','else','elif','if','while','until','!','{']);
+const assignment=/^[A-Za-z_]\w*=/;
+// The index of a simple command's command name: after its assignments and its prefix commands with their flags.
+function commandStart(words){
+ let i=0;
+ while(i<words.length){
+  if(assignment.test(words[i]))i++;
+  else if(PREFIX_COMMANDS.has(words[i])){i++;while(i<words.length&&words[i].startsWith('-'))i++;}
+  else break;
+ }
+ return i;
+}
+// The argument words of shell text, joined, for the rules that look for a path a write command names: every word
+// but the command names, a git subcommand and the flags without a '/'; an assignment keeps its value. So with the cwd
+// inside a folder, rm, mv or -rf are not taken for files in it.
+function argumentText(text){
+ const args=[];
+ for(const words of shellCommands(text)){
+  let i=commandStart(words);
+  for(const w of words.slice(0,i))if(assignment.test(w))args.push(w.slice(w.indexOf('=')+1));
+  const name=path.basename(words[i++]??'');
+  if(name==='git'){
+   while(i<words.length&&words[i].startsWith('-')){if(words[i]==='-C'&&i+1<words.length){args.push(words[i+1]);i+=2;}else i+=words[i]==='-c'?2:1;}
+   i++;
+  }
+  for(;i<words.length;i++)if(!(words[i].startsWith('-')&&!words[i].includes('/')))args.push(words[i]);
+ }
+ return args.join(' ');
+}
+// The options and operands of a command's words after its name: {flags: short flag letters and long options,
+// operands}, with every word after -- an operand.
+function optionsOf(words){
+ const flags=[],operands=[];
+ let options=true;
+ for(const w of words){
+  if(options&&w==='--')options=false;
+  else if(options&&/^--./.test(w))flags.push(w.split('=')[0]);
+  else if(options&&/^-[A-Za-z]/.test(w))flags.push(...[...w.slice(1)].map(c=>'-'+c));
+  else operands.push(w);
+ }
+ return {flags,operands};
+}
+
+// Shell glob characters, and whether a glob segment could match a name, case-insensitively as on macOS and Windows.
+const GLOB=/[*?[{]/;
+function globSource(pattern){
+ let source='';
+ for(let i=0;i<pattern.length;i++){
+  const c=pattern[i],close=c==='['?pattern.indexOf(']',i+1):c==='{'?pattern.indexOf('}',i+1):-1;
+  if(c==='*')source+='.*';
+  else if(c==='?')source+='.';
+  else if(c==='['&&close>i)source+='['+pattern.slice(i+1,close).replace(/^!/,'^').replace(/\\/g,'\\\\')+']';
+  else if(c==='{'&&close>i)source+='(?:'+pattern.slice(i+1,close).split(',').map(globSource).join('|')+')';
+  else source+=escapeRegExp(c);
+  if(close>i&&(c==='['||c==='{'))i=close;
+ }
+ return source;
+}
+const globMatches=(pattern,name)=>{try{return new RegExp('^'+globSource(pattern)+'$','i').test(name);}catch{return true;}};
+
 // A shell command that writes a tiered job's workflow.json and mentions its target.
 const tieredConfigWords=/\b(target|tiered)\b/i;
 function shellWritesTieredConfig(command,cwd){
@@ -104,8 +189,8 @@ function shellWritesTieredConfig(command,cwd){
  return [...text.matchAll(redirectTarget)].some(m=>tiered(m[1]))||cpDestinations(text).some(tiered)||((versionWriteTokens.test(text)||substitutedTarget.test(text))&&tiered(text));
 }
 
-// A shell command that writes workflow.json and mentions a receipt field or a license value.
-const receiptWords=/\b(license|sha256|file)\b|redistributable|restricted/i;
+// A shell command that writes workflow.json and mentions a receipt field, a license value or a source kind.
+const receiptWords=/\b(kind|license|sha256|file|standard)\b|redistributable|restricted|manufacturer_|physical_measurement/i;
 function shellWritesReceipts(command){
  if(!workflowName.test(command)||!receiptWords.test(command))return false;
  const text=command.replace(harmlessRedirects,' ');
@@ -147,15 +232,16 @@ function standardVersions(file,cwd){
 }
 
 // The standard version paths a shell command writes: through a redirect, a cp destination, or a write command or a
-// command substitution in a command that names the path. Paths are normalised first (pathWords). cp counts only
-// at its destination, so copying a version away, or a released version to a new version directory, stays allowed.
+// command substitution in a command that names the path among its arguments (argumentText). Paths are normalised
+// first (pathWords). cp counts only at its destination, so copying a version's files away, or one by one to a new
+// version directory, stays allowed; a recursive copy of a released version is releasedCopies'.
 function shellWritesStandards(command,cwd){
  const text=command.replace(harmlessRedirects,' ');
  const named=value=>pathWords(value,cwd).flatMap(file=>standardVersions(file,cwd));
  const hits=[];
  for(const m of text.matchAll(redirectTarget))hits.push(...named(m[1]));
  for(const destination of cpDestinations(text))hits.push(...named(destination));
- if(versionWriteTokens.test(text)||substitutedTarget.test(text))hits.push(...named(text));
+ if(versionWriteTokens.test(text)||substitutedTarget.test(text))hits.push(...named(argumentText(text)));
  return hits;
 }
 
@@ -169,8 +255,121 @@ function standardsDecision(hits,shell){
   return {block:true,reason:'This command appears to modify the '+standardEvidence+'/ folder of the standard version '+refs.join(', ')+', which only the standard tools write. Use '+owners.join(' or ')+' instead, or ask the user to run it.'};
  }
  const released=[...new Set(hits.filter(hit=>existsSync(path.join(hit.dir,standardRelease))).map(hit=>hit.ref))];
- if(released.length)return {block:true,reason:released.join(', ')+(released.length>1?' are':' is')+' released; released standard versions never change. Copy the version to a new version directory, change that, and release it with standard_release.'};
+ if(released.length)return {block:true,reason:released.join(', ')+(released.length>1?' are':' is')+' released; released standard versions never change. Start a new version: copy '+VERSION_FILES.join(', ')+' one by one into library/standards/<id>/<n+1>/, without '+standardEvidence+'/, change them there, and release it with standard_release.'};
  return {block:false};
+}
+
+// A recursive copy (cp -R, -r or -a, or rsync) into library/standards/ of a released version, or of a folder holding
+// one, would carry its evidence/ folder, release record included, into the new version. A new version starts from
+// the version's own files, copied one by one. These rules need no job layout either.
+const VERSION_FILES=[STANDARD.standard??'standard.json',STANDARD.core??'core.mjs',STANDARD.note??'standard.md'];
+const isReleased=dir=>existsSync(path.join(dir,standardRelease));
+const subfolders=dir=>{try{return readdirSync(dir,{withFileTypes:true}).filter(e=>e.isDirectory()).map(e=>e.name);}catch{return [];}};
+// The released versions below a folder that is no version: a standard's folder, library/standards/, library/ or a
+// folder holding library/.
+function releasedBelow(dir){
+ if(isLibraryStandards(path.dirname(dir)))return subfolders(dir).filter(v=>isReleased(path.join(dir,v))).map(v=>path.basename(dir)+'@'+v);
+ const standards=isLibraryStandards(dir)?dir:path.basename(dir).toLowerCase()==='library'?path.join(dir,'standards'):path.join(dir,'library','standards');
+ return subfolders(standards).flatMap(id=>subfolders(path.join(standards,id)).filter(v=>isReleased(path.join(standards,id,v))).map(v=>id+'@'+v));
+}
+// The released versions whose evidence/ a copy of source would carry: the version itself, a glob at its top level
+// that could match evidence, its evidence/ folder, or a folder above it. A glob higher up counts from the folder
+// above it.
+function releasedIn(source){
+ const segments=source.split(path.sep),glob=segments.findIndex(s=>GLOB.test(s));
+ const literal=glob<0?source:segments.slice(0,glob).join(path.sep)||path.sep;
+ const [version]=standardVersions(literal,path.sep);
+ if(!version)return releasedBelow(literal);
+ if(!isReleased(version.dir))return [];
+ const top=version.relative.split('/')[0];
+ const carries=version.relative===''?glob<0||globMatches(segments[glob],standardEvidence):top.toLowerCase()===standardEvidence.toLowerCase();
+ return carries?[version.ref]:[];
+}
+const underLibraryStandards=file=>{for(let dir=file;path.dirname(dir)!==dir;dir=path.dirname(dir))if(isLibraryStandards(dir))return true;return false;};
+function releasedCopies(command,cwd){
+ const refs=new Set();
+ for(const words of shellCommands(command)){
+  const start=commandStart(words),name=path.basename(words[start]??'');
+  if(name!=='cp'&&name!=='rsync')continue;
+  const {flags,operands}=optionsOf(words.slice(start+1));
+  const recursive=name==='rsync'||flags.some(f=>['-R','-r','-a','--recursive','--archive'].includes(f));
+  if(!recursive||operands.length<2||!underLibraryStandards(path.resolve(cwd,operands.at(-1))))continue;
+  for(const source of operands.slice(0,-1))for(const ref of releasedIn(path.resolve(cwd,source)))refs.add(ref);
+ }
+ return [...refs].sort();
+}
+function releasedCopyReason(refs){
+ const [id,version]=refs[0].split('@'),from='library/standards/'+id+'/'+version+'/',to='library/standards/'+id+'/<n+1>/';
+ return 'This command copies the released standard version '+refs.join(', ')+' with its '+standardEvidence+'/ folder into library/standards/, so the new version would start with the old release record. Start a new version from its files alone: mkdir '+to+', copy '+VERSION_FILES.join(', ')+' into it one by one (cp '+from+VERSION_FILES[0]+' '+to+'), without '+standardEvidence+'/ or '+(STANDARD.renders??'renders')+'/, set version in '+VERSION_FILES[0]+' to <n+1>, change what needs changing, and run standard_render, standard_review and standard_release.';
+}
+
+// Recursive deletion (rm -r, git rm -r, find -delete or -exec rm) of a job, the library or anything under them, of a
+// repository holding this hook, or of a folder above one. A repository is a folder holding
+// .claude/hooks/protect-evidence.mjs. A job's work/ and output/ folders, which the tools regenerate, stay removable:
+// the nearest folder above the path that holds workflow.json is its job. Folders elsewhere, OS temp folders
+// included, are not affected. These rules need no job layout either.
+const HOOK_MARKER=path.join('.claude','hooks','protect-evidence.mjs');
+const HOOK_REPO=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..','..');
+const segmentsOf=file=>file.split(/[\/\\]+/).filter(Boolean);
+const realPath=file=>{try{return realpathSync(file);}catch{return file;}};
+// Where a deletion target lies: {repo, below: its path segments under the repository} for the nearest repository
+// above it, {holds: true} when it is this hook's repository or could be a folder above it, or null.
+function deletionPlace(target){
+ for(let dir=target;;dir=path.dirname(dir)){
+  if(existsSync(path.join(dir,HOOK_MARKER)))return {repo:dir,below:segmentsOf(path.relative(dir,target))};
+  if(path.dirname(dir)===dir)break;
+ }
+ const t=segmentsOf(realPath(target)),r=segmentsOf(realPath(HOOK_REPO));
+ if(!t.slice(0,r.length).every((s,i)=>globMatches(s,r[i])))return null;
+ return t.length<=r.length?{holds:true}:{repo:HOOK_REPO,below:t.slice(r.length)};
+}
+// Without the job layout (fail-closed mode) no folder counts as a job, so nothing under jobs/ is removable.
+const JOB_SCRATCH=[LAYOUT.work??'work',LAYOUT.output??'output'];
+function inJobScratch(target,repo){
+ if(!LAYOUT.workflow)return false;
+ for(let dir=path.dirname(target);dir!==repo&&path.dirname(dir)!==dir;dir=path.dirname(dir)){
+  if(existsSync(path.join(dir,LAYOUT.workflow))){
+   const [first]=segmentsOf(path.relative(dir,target));
+   return JOB_SCRATCH.some(folder=>first?.toLowerCase()===folder.toLowerCase());
+  }
+ }
+ return false;
+}
+function protectedDeletion(target){
+ const place=deletionPlace(target);
+ if(!place)return false;
+ if(place.holds||!place.below.length)return true;
+ if(!globMatches(place.below[0],'jobs')&&!globMatches(place.below[0],'library'))return false;
+ return !inJobScratch(target,place.repo);
+}
+// The paths a shell command deletes recursively, resolved against cwd: rm with -r, -R or --recursive, git rm with
+// -r (from its -C folder), and the start paths of a find with -delete or -exec rm (. when none is given).
+function recursiveDeletions(command,cwd){
+ const targets=[];
+ for(const words of shellCommands(command)){
+  const start=commandStart(words),name=path.basename(words[start]??'');
+  let rest=words.slice(start+1),dir=cwd;
+  if(name==='git'){
+   while(rest.length&&rest[0].startsWith('-')){if(rest[0]==='-C'&&rest.length>1){dir=path.resolve(dir,rest[1]);rest=rest.slice(2);}else rest=rest.slice(rest[0]==='-c'?2:1);}
+   if(rest[0]!=='rm')continue;
+   rest=rest.slice(1);
+  }
+  if(name==='rm'||name==='git'){
+   const {flags,operands}=optionsOf(rest);
+   if(flags.some(f=>['-r','-R','--recursive'].includes(f)))targets.push(...operands.map(p=>path.resolve(dir,p)));
+  }else if(name==='find'){
+   while(rest.length&&/^-([HLP]|O\d*|D)$/.test(rest[0]))rest=rest.slice(rest[0]==='-D'?2:1);
+   const starts=[];
+   while(rest.length&&!/^[-(!]/.test(rest[0]))starts.push(rest.shift());
+   const deletes=rest.includes('-delete')||rest.some((w,k)=>['-exec','-execdir','-ok','-okdir'].includes(w)&&['rm','rmdir','unlink'].includes(path.basename(rest[k+1]??'')));
+   if(deletes)targets.push(...(starts.length?starts:['.']).map(p=>path.resolve(cwd,p)));
+  }
+ }
+ return targets;
+}
+function recursiveDeletionReason(targets){
+ const shown=targets.map(target=>{const place=deletionPlace(target);return place?.repo?path.relative(place.repo,target).split(path.sep).join('/')||'the repository':target;});
+ return 'This command deletes '+[...new Set(shown)].join(', ')+' recursively. Agents never delete a job, the library or anything under them recursively, except a job\'s '+JOB_SCRATCH.map(f=>f+'/').join(' or ')+' folder, which the tools regenerate. Ask the user: they can run the command themselves by typing it after ! in the prompt.';
 }
 
 // A job's tool-written files (paths.mjs): everything under its evidence/ folder, release.json among them, and its
@@ -207,14 +406,15 @@ function jobEvidence(file,cwd){
 const evidenceReason=hit=>hit.relative+' is in a job\'s '+hit.folder+'/ folder and is written only by '+hit.tool+(hit.note?'; '+hit.note:'')+'. Use the tool, or ask the user to change it by hand.';
 
 // The tool-written job files a shell command writes: through a redirect, a cp destination, or a write command or a
-// command substitution in a command that names the file. Paths are normalised first (pathWords).
+// command substitution in a command that names the file among its arguments (argumentText). Paths are normalised
+// first (pathWords).
 function shellWritesJobEvidence(command,cwd){
  const text=command.replace(harmlessRedirects,' ');
  const named=value=>pathWords(value,cwd).map(file=>jobEvidence(file,cwd)).filter(Boolean);
  const hits=[];
  for(const m of text.matchAll(redirectTarget))hits.push(...named(m[1]));
  for(const destination of cpDestinations(text))hits.push(...named(destination));
- if(versionWriteTokens.test(text)||substitutedTarget.test(text))hits.push(...named(text));
+ if(versionWriteTokens.test(text)||substitutedTarget.test(text))hits.push(...named(argumentText(text)));
  return hits;
 }
 const jobEvidenceReason=hits=>{
@@ -223,21 +423,22 @@ const jobEvidenceReason=hits=>{
 };
 
 // A shell command that writes under library/sources/: through a redirect, a cp destination, or a write command or a
-// command substitution in a command that names a path there. Reading and copying a file away stay allowed.
+// command substitution in a command that names a path there among its arguments. Reading and copying a file away
+// stay allowed.
 function shellWritesLibrarySources(command,cwd){
- if(!/library[\/\\]+sources/i.test(command))return false;
+ if(!/library[\/\\]+sources/i.test(command)&&!librarySourcePath.test(path.resolve(cwd)))return false;
  const text=command.replace(harmlessRedirects,' ');
  const named=value=>pathWords(value,cwd).some(file=>librarySourcePath.test(file));
- return [...text.matchAll(redirectTarget)].some(m=>named(m[1]))||cpDestinations(text).some(named)||((versionWriteTokens.test(text)||substitutedTarget.test(text))&&named(text));
+ return [...text.matchAll(redirectTarget)].some(m=>named(m[1]))||cpDestinations(text).some(named)||((versionWriteTokens.test(text)||substitutedTarget.test(text))&&named(argumentText(text)));
 }
 const librarySourcesReason='This command appears to modify library/sources/, which holds the library source files and their index and is written only by library_source_import. Use the tool, or ask the user to run it.';
 
 const eventParts=event=>({tool:event?.tool_name,input:event?.tool_input??{},cwd:typeof event?.cwd==='string'?event.cwd:process.cwd()});
 const editedFile=input=>String(input.file_path??input.notebook_path??'');
 
-// The rules that need no job layout: standard versions (their evidence/ folders and released versions), names
-// protected anywhere, and library/sources/. The standards rules come first so that a standard's evidence/release.json
-// is refused with the standard tool's name.
+// The rules that need no job layout: standard versions (their evidence/ folders, released versions and recursive
+// copies of them), names protected anywhere, library/sources/ and recursive deletion. The standards rules come first
+// so that a standard's evidence/release.json is refused with the standard tool's name.
 function fixedDecision(tool,input,cwd){
  if(EDIT_TOOLS.includes(tool)){
   const file=editedFile(input);
@@ -250,8 +451,10 @@ function fixedDecision(tool,input,cwd){
  if(tool==='Bash'){
   const command=String(input.command??'');
   const standard=standardsDecision(shellWritesStandards(command,cwd),true);if(standard.block)return standard;
+  const copied=releasedCopies(command,cwd);if(copied.length)return {block:true,reason:releasedCopyReason(copied)};
   if(shellWritesEvidence(command))return {block:true,reason:'This command appears to modify a tool-owned evidence file (release.json, evidence-ledger.jsonl or library/sources/index.json). Use the PC-part tools instead, or ask the user to run it.'};
   if(shellWritesLibrarySources(command,cwd))return {block:true,reason:librarySourcesReason};
+  const deleted=recursiveDeletions(command,cwd).filter(protectedDeletion);if(deleted.length)return {block:true,reason:recursiveDeletionReason(deleted)};
  }
  return {block:false};
 }
