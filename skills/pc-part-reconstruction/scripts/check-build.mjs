@@ -339,7 +339,7 @@ await test('Missing outputs, a bad generator name and invalid model params are r
   assert.deepEqual((await gatesOf(job)).gates.map(g => g.issues.join('; ')), Array(4).fill(refusal));
 });
 
-const runBuild = (job, reason = 'SYNTHETIC build', roots = released) => executeTool('part_build', {job, reason}, {roots});
+const runBuild = (job, reason = 'SYNTHETIC build', roots = released) => executeTool('part_build', {job, reason, ...FIXTURE_AUTHOR}, {roots});
 const hashOf = async (job, name) => hash(await readFile(path.join(job, name)));
 const movePart = async (job, id, dx) => {
   const part = await readJson(path.join(job, L.part));
@@ -499,7 +499,7 @@ await test('The CLI refuses an unknown job model with exit 1, naming it', async 
   const cli = fileURLToPath(new URL('./agent-tools.mjs', import.meta.url));
   let status = 0, out = '';
   try {
-    execFileSync(process.execPath, [cli, 'call', 'part_build', '--input', '-'], {input: JSON.stringify({job, reason: 'SYNTHETIC'}), encoding: 'utf8', stdio: 'pipe'});
+    execFileSync(process.execPath, [cli, 'call', 'part_build', '--input', '-'], {input: JSON.stringify({job, reason: 'SYNTHETIC', ...FIXTURE_AUTHOR}), encoding: 'utf8', stdio: 'pipe'});
   } catch (e) {
     status = e.status;
     out = e.stdout;
@@ -669,7 +669,8 @@ await test('The whole loop runs through agent tools, and its release still repor
   assert.deepEqual(loop.steps, [
     {step: 'attached', status: 'needs_evidence', next: 'Write ' + L.part + ' from cited sources: identity, body, inventory, and instances pinned to job models in ' + L.components + '/ with placement evidence; then run part_build'},
     {step: L.part, status: 'needs_work', next: 'Run part_build to generate ' + L.asset + ', ' + L.glb + ' and the other outputs from ' + L.part},
-    {step: 'built', status: 'needs_work', next: 'Run scripts/validate-glb.mjs against the current GLB, writing ' + L.format + ', the report ' + L.model + ' names'},
+    // part_build ran the Khronos glTF Validator and recorded its report, so the format gate does not hold the job.
+    {step: 'built', status: 'needs_work', next: 'Run part_render, compare each interface close-up with cited sources, and record stamped type, position and orientation verdicts'},
     {step: 'reviewed', status: 'ready', next: 'Package verified artifacts'}
   ]);
   assert.deepEqual([loop.build.revision, loop.build.next], [1, 'Run part_render for interface close-ups, then part_next']);

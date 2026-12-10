@@ -510,7 +510,7 @@ export function rewriteGlb(bytes, edit) {
 }
 
 // Review a built SYNTHETIC tiered job the way an agent would: part_render close-ups, a source-backed fact,
-// a MOCK validator report, synthetic whole-part comparisons, stamped type/position/orientation verdicts and a stamped
+// synthetic whole-part comparisons, stamped type/position/orientation verdicts and a stamped
 // housing verdict for every job model, listing the features its component.json declares.
 // overrides: {'<interfaceId>/<feature>' or '<model name>/housing': Verdict | Verdict[]} replaces single verdicts.
 export async function reviewTieredJob(job, {reviewer = AGENT_REVIEWER, overrides = {}} = {}) {
@@ -523,7 +523,6 @@ export async function reviewTieredJob(job, {reviewer = AGENT_REVIEWER, overrides
   await mkdir(paths.evidence, {recursive: true});
   await mkdir(paths.work, {recursive: true});
   await writeFile(paths.knowledge, JSON.stringify({assetId: asset.assetId, facts: [{id: 'jhdr1-pins', subject: 'JHDR1', predicate: 'pin_count', value: 10, status: 'verified', sourceIds: ['manual'], conditions: ['SYNTHETIC test only']}]}, null, 2) + '\n');
-  await writeFile(paths.format, JSON.stringify({tool: 'Khronos glTF Validator', errors: 0, warnings: 0, modelSha256, note: 'MOCK SYNTHETIC TEST'}, null, 2) + '\n');
   const {captures} = await partRender(job);
   const renderSha256 = Object.fromEntries(captures.map(c => [c.renderFile, c.renderSha256]));
   const verdict = what => ({status: 'pass', reason: 'SYNTHETIC ' + what + ' matches the cited photo', reviewer});
@@ -585,7 +584,7 @@ export async function runSyntheticLoop(roots, job) {
   await writeFile(paths.part, JSON.stringify(syntheticPart(), null, 2) + '\n');
   await measureFixturePlacements(job, {roots});
   await next(LAYOUT.part);
-  const build = await call('part_build', {job, reason: 'SYNTHETIC first build'});
+  const build = await call('part_build', {job, reason: 'SYNTHETIC first build', ...FIXTURE_AUTHOR});
   await next('built');
   await reviewTieredJob(job);
   await next('reviewed');

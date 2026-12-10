@@ -4,7 +4,7 @@
 import path from 'node:path';
 import {readFile, mkdir} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
-import {hash, json, confined, saveBytes} from './job-files.mjs';
+import {hash, json, confined, save, saveBytes} from './job-files.mjs';
 import {librarySources} from './sources.mjs';
 import {conformance, resolveModel} from './job-models.mjs';
 import {readGeometry, bounds, contactCentres} from './glb-reader.mjs';
@@ -14,7 +14,8 @@ import {interfaceViews, partViews, encodePng} from './render.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
 import {receiptBytes} from './sources.mjs';
 import {imageInfo} from './image-info.mjs';
-import {reconstructionIssues} from './policies.mjs';
+import {independenceIssues, jobStamps, reconstructionIssues, reviewerStamps, stampIssues, stampOf} from './policies.mjs';
+import {receiptIssue, validateGlb} from './glb-validator.mjs';
 import {mmPerPx, readRegistration, registrationQuad} from './registration.mjs';
 import {placementIssues} from './placements.mjs';
 import {LANDMARK_LIMIT_MIN_PX, landmarkGate, landmarkPoints, onPlane, readRegistrations} from './landmarks.mjs';
@@ -311,16 +312,48 @@ export async function buildGates(root, state, roots) {
   };
 }
 
+// The build records part_build keeps in evidence/build.json (paths.mjs LAYOUT.build), oldest first: [{id, author,
+// reason, partSha256, modelSha256, outputs: {<output path>: sha256}, revision, builtAt}]. author is the stamp of the
+// agent that wrote part.json and the job models, which no reviewer and no observer may share (policies.mjs
+// jobStamps). The last record names the outputs part_regenerate must reproduce.
+export async function readBuilds(root) {
+  try {
+    return (await json(await confined(root, LAYOUT.build))).builds ?? [];
+  } catch (e) {
+    if (e.code === 'ENOENT') return [];
+    throw Error(LAYOUT.build + ' cannot be read: ' + e.message);
+  }
+}
+
 // part_build: generate, then, under the job lock, write the changed outputs and record a model revision when
 // the GLB is new. A new GLB needs revision budget; without it the build is refused and nothing is written.
-// A GLB already recorded (an identical rebuild, or a revert) writes outputs without a new revision.
-export async function partBuild(root, roots, {reason}) {
+// A GLB already recorded (an identical rebuild, or a revert) writes outputs without a new revision. Every build is
+// stamped with its author and recorded in evidence/build.json, and the Khronos glTF Validator's receipt of the GLB
+// is written to evidence/format.json, which the format gate reads.
+export async function partBuild(root, roots, {reason, author, session}) {
   root = path.resolve(root);
+  const stamp = stampOf({agent: author, session}, 'author');
+  const stampProblems = stampIssues(stamp, 'author');
+  if (stampProblems.length) throw Error('part_build needs the stamp of the author who wrote ' + LAYOUT.part + ' and the job models: ' + stampProblems.join('; '));
   const state = await json(await confined(root, LAYOUT.workflow));
   if (!state.build?.generator) throw Error('This job has no build.generator; part_build runs only for generated jobs');
   if (state.target !== 'tiered') throw Error('part_build runs only for target tiered');
+  const independence = independenceIssues(stamp, await jobStamps(root));
+  if (independence.length) throw Error(independence.join('; '));
+  // The reverse of part_review's rule: an agent that recorded a verdict of this job does not build it.
+  const review = await confined(root, LAYOUT.review).then(json).catch(() => null);
+  const reviewer = reviewerStamps(review).find(r => r.id === author || r.session === session);
+  if (reviewer) throw Error('The author shares ' + (reviewer.id === author ? 'id ' + author : 'session ' + session) + ' with a reviewer in ' + LAYOUT.review + '; the agent that builds a job is never its reviewer');
   const {files, resolved} = await generateJob(root, state, roots);
   const modelSha256 = hash(files[LAYOUT.glb]);
+  // The validator reads only the new bytes. When it cannot run, the build still completes and the format gate reports why.
+  let format = null, formatIssue = null;
+  try {
+    format = await validateGlb(files[LAYOUT.glb]);
+    formatIssue = receiptIssue(format);
+  } catch (e) {
+    formatIssue = 'The Khronos glTF Validator cannot run from node_modules (' + e.message + '); run npm ci';
+  }
   return updateWorkflow(root, async current => {
     // Generation ran unlocked; refuse if part.json changed meanwhile, so outputs always match their manifest.
     if (hash(await readFile(await confined(root, LAYOUT.part))) !== resolved.partSha256) throw Error(LAYOUT.part + ' changed during part_build; run part_build again');
@@ -328,6 +361,7 @@ export async function partBuild(root, roots, {reason}) {
     if (isNew && current.revisions.length >= current.maxModelRevisions) {
       throw Error('Revision budget exhausted (' + current.revisions.length + ' of ' + current.maxModelRevisions + '); nothing was written. Acquire evidence, request review, or call budget_extend with a reason');
     }
+    const builds = await readBuilds(root);
     // An interrupted write loop leaves outputs the rebuild gate reports as changed outside part_build; re-running part_build rewrites them.
     const written = [];
     for (const name of BUILD_OUTPUTS) {
@@ -336,18 +370,30 @@ export async function partBuild(root, roots, {reason}) {
       await saveBytes(await confined(root, name, false), files[name]);
       written.push(name);
     }
+    if (format) {
+      const bytes = Buffer.from(JSON.stringify(format, null, 2) + '\n'), before = await currentBytes(root, LAYOUT.format);
+      if (!before || hash(before) !== hash(bytes)) await saveBytes(await confined(root, LAYOUT.format, false), bytes);
+    }
     let revision = null;
     if (isNew) {
       current.revisions.push({modelSha256, assetSha256: hash(files[LAYOUT.asset]), buildManifestSha256: hash(files[LAYOUT.manifest]), reason, recordedAt: new Date().toISOString()});
       revision = current.revisions.length;
     }
+    const build = {
+      id: 'build-' + (builds.length + 1), author: stamp, reason, partSha256: resolved.partSha256, modelSha256,
+      outputs: Object.fromEntries(BUILD_OUTPUTS.map(name => [name, hash(files[name])])),
+      revision: current.revisions.findIndex(r => r.modelSha256 === modelSha256) + 1, builtAt: new Date().toISOString()
+    };
+    await save(await confined(root, LAYOUT.build, false), {builds: [...builds, build]});
     const blocking = [...resolved.standardIssues, ...resolved.conformanceIssues];
     return {
-      built: true, written, revision, modelSha256,
+      built: true, buildId: build.id, written, revision, modelSha256,
       revisionsUsed: current.revisions.length, maxModelRevisions: current.maxModelRevisions,
       standardIssues: resolved.standardIssues, conformanceIssues: resolved.conformanceIssues,
+      format: format ? {errors: format.errors, warnings: format.warnings, validatorVersion: format.validatorVersion} : null, formatIssue,
       next: blocking.length
         ? 'Built for inspection; release stays blocked until every standard is released and every job model conforms: ' + blocking.join('; ')
+        : formatIssue ? 'Built, but the format gate fails: ' + formatIssue
         : 'Run part_render for interface close-ups, then part_next'
     };
   });
@@ -409,6 +455,7 @@ function overlayBox(points, {width, height}) {
 // shows the instances inserted sideways, such as the rear I/O. Each landmark is a ring at the landmark gate's limit,
 // and contact 1 is green. The marks come from part.json and the components, as the landmark gate places them.
 // Overlays are for instance reviewers and the user, never for observers. ids: the instances to draw, or null for all.
+// Returns [{png, capture}], rendered and not yet written.
 async function renderOverlays(root, state, roots, ids) {
   const resolved = await resolveBuild(root, state, roots);
   const instances = resolved.part.instances;
@@ -451,9 +498,7 @@ async function renderOverlays(root, state, roots, ids) {
     }
   }
   for (const id of ids ?? []) if (!overlays.some(o => o.capture.interfaceId === id)) throw Error(id + ' lies in no registered photo; register a photo of its view with photo_register');
-  await mkdir(await confined(root, OVERLAY_DIR, false), {recursive: true});
-  for (const {png, capture} of overlays) await saveBytes(await confined(root, capture.renderFile, false), png);
-  return overlays.map(o => o.capture);
+  return overlays;
 }
 
 // Write review/renders.json: renders of an older model drop out of the index, and renders of this model are replaced
@@ -464,51 +509,66 @@ async function indexCaptures(root, glb, captures) {
   return {modelSha256, captures};
 }
 
-// part_render: mating_face, oblique and geometry_only close-ups of each interface instance in the current
-// model.glb, written to review/closeups/<id>-<mode>.png, and, when views are named, whole-part beauty and
-// geometry_only views, written to review/views/<view>-<mode>.png. With views and no interfaces, no close-ups
-// are rendered. Mode overlay draws the model on the registered photos instead (renderOverlays). Every capture is
-// listed in review/renders.json under the model hash it was rendered from. Returns capture records for review.json.
-export async function partRender(root, {interfaces = null, views = null, mode} = {}, roots) {
-  root = path.resolve(root);
-  const state = await json(await confined(root, LAYOUT.workflow));
-  if (!state.build?.generator) throw Error('This job has no build.generator; part_render runs only for generated jobs');
-  if (state.target !== 'tiered') throw Error('part_render runs only for target tiered');
-  let glb;
-  try {
-    glb = await readFile(await confined(root, LAYOUT.glb));
-  } catch {
-    throw Error(LAYOUT.glb + ' is missing; run part_build first');
-  }
+// The captures part_render makes of the GLB bytes glb, rendered and not written: [{png, capture}]. Close-ups of the
+// interfaces (default every interface, or none when views are given) and the whole-part views, or with mode overlay
+// the overlays on the registered photos (renderOverlays). part_regenerate renders the captures evidence/renders.json
+// records through the same function, so a regenerated render is byte for byte what part_render wrote.
+export async function renderCaptures(root, state, roots, glb, {interfaces = null, views = null, mode} = {}) {
   if (mode !== undefined && mode !== 'overlay') throw Error('mode must be overlay, or left out for close-ups and views');
   if (mode === 'overlay') {
     if (views) throw Error('mode overlay draws on registered photos; leave views out');
-    return indexCaptures(root, glb, await renderOverlays(root, state, roots, interfaces));
+    return renderOverlays(root, state, roots, interfaces);
   }
   const geometry = readGeometry(glb);
   const available = geometry.nodes.filter(n => n.extras.featureType === 'interface').map(n => n.extras.interfaceId);
   const ids = interfaces ?? (views ? [] : available);
   if (views) for (const view of views) if (!wholePartViews(state.part.kind).includes(view)) throw Error('A ' + state.part.kind + ' has whole-part views ' + wholePartViews(state.part.kind).join(', ') + ', not ' + view);
   for (const id of ids) if (!available.includes(id) || !geometry.byName.has('instance:' + id)) throw Error(LAYOUT.glb + ' has no interface ' + id);
-  await mkdir(await confined(root, LAYOUT.closeups, false), {recursive: true});
-  const captures = [];
+  const renders = [];
   for (const id of ids) {
     const triangles = geometry.subtree(geometry.byName.get('instance:' + id)).flatMap(n => geometry.triangles(n)).map(t => ({...t, vertices: t.vertices.map(v => v.map(x => x * 1000))}));
     const normal = transformDirection(geometry.byName.get('interface:' + id).world, [0, 0, 1]);
     for (const view of interfaceViews({triangles, normal, viewport: CLOSEUP_VIEWPORT})) {
       const renderFile = closeupFile(id, view.mode);
-      await saveBytes(await confined(root, renderFile, false), view.png);
-      captures.push({interfaceId: id, framing: 'interface', mode: view.mode, renderFile, renderSha256: hash(view.png), camera: view.camera, renderer: {...RENDERER, viewport: view.viewport}, interfacePixels: view.interfacePixels});
+      renders.push({png: view.png, capture: {interfaceId: id, framing: 'interface', mode: view.mode, renderFile, renderSha256: hash(view.png), camera: view.camera, renderer: {...RENDERER, viewport: view.viewport}, interfacePixels: view.interfacePixels}});
     }
   }
   if (views?.length) {
-    await mkdir(await confined(root, LAYOUT.views, false), {recursive: true});
     const triangles = geometry.nodes.flatMap(n => geometry.triangles(n)).map(t => ({...t, vertices: t.vertices.map(v => v.map(x => x * 1000))}));
     for (const view of partViews({triangles, views, viewport: VIEW_VIEWPORT})) {
       const renderFile = viewFile(view.view, view.mode);
-      await saveBytes(await confined(root, renderFile, false), view.png);
-      captures.push({view: view.view, framing: 'whole_part', mode: view.mode, renderFile, renderSha256: hash(view.png), camera: view.camera, renderer: {...RENDERER, viewport: view.viewport}});
+      renders.push({png: view.png, capture: {view: view.view, framing: 'whole_part', mode: view.mode, renderFile, renderSha256: hash(view.png), camera: view.camera, renderer: {...RENDERER, viewport: view.viewport}}});
     }
   }
-  return indexCaptures(root, glb, captures);
+  return renders;
+}
+
+// Write rendered captures to their work/ files (paths.mjs).
+export async function writeRenders(root, renders) {
+  for (const {png, capture} of renders) await saveBytes(await confined(root, capture.renderFile, false), png);
+}
+
+// The current model.glb of a generated job, for part_render and part_regenerate.
+async function generatedGlb(root, state, tool) {
+  if (!state.build?.generator) throw Error('This job has no build.generator; ' + tool + ' runs only for generated jobs');
+  if (state.target !== 'tiered') throw Error(tool + ' runs only for target tiered');
+  try {
+    return await readFile(await confined(root, LAYOUT.glb));
+  } catch {
+    throw Error(LAYOUT.glb + ' is missing; run part_build first');
+  }
+}
+
+// part_render: mating_face, oblique and geometry_only close-ups of each interface instance in the current
+// model.glb, written to work/closeups/<id>-<mode>.png, and, when views are named, whole-part beauty and
+// geometry_only views, written to work/views/<view>-<mode>.png. With views and no interfaces, no close-ups
+// are rendered. Mode overlay draws the model on the registered photos instead (renderOverlays). Every capture is
+// listed in evidence/renders.json under the model hash it was rendered from. Returns capture records for review.json.
+export async function partRender(root, {interfaces = null, views = null, mode} = {}, roots) {
+  root = path.resolve(root);
+  const state = await json(await confined(root, LAYOUT.workflow));
+  const glb = await generatedGlb(root, state, 'part_render');
+  const renders = await renderCaptures(root, state, roots, glb, {interfaces, views, mode});
+  await writeRenders(root, renders);
+  return indexCaptures(root, glb, renders.map(r => r.capture));
 }

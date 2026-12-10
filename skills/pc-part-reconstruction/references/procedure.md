@@ -13,7 +13,7 @@ scripts/procedure.mjs derives the step from the job's files and the audit's gate
 1. **The pre-checks of steps 2 to 7, from the files.**
    - Step 2: the receipts' bytes are intact; there is an exact-part document, a photo of every whole-part view, and a PNG photo of every view the observer marks.
    - Step 3: knowledge.json holds sourced facts; part.json matches workflow.json, its inventory is complete, and every instance names a job model whose component.json names a library standard.
-   - Step 4: every check-point set has at least two marks on one photo, and every landmark subject is marked or recorded hidden.
+   - Step 4: every check point the kind rule counts is accounted for on one photo, its marks plus its hidden records equal to the count (nine mounting holes on an ATX board, else one per mount of the inventory; a set with no count needs two marks), and every landmark subject is marked or recorded hidden.
    - Step 5: every marked view has an accepted registration, and every instance has a placement measured by placement_measure or given by a kind rule.
    - Step 6: every model.mjs exists, and every standard is rendered, reviewed and released.
    - Step 7: output/ is built.
@@ -80,14 +80,14 @@ A job that already exists is resumed with part_next, never started again.
 
 ## 4. Observe
 The observer is a separate subagent, dispatched with role_brief {role: observer}. It marks two kinds of subject:
-- the check points the kind rule wants, such as up to nine `mounting-hole`s on an ATX board;
+- the check points the kind rule counts, such as the nine `mounting-hole`s of an ATX board; the brief gives the count, never a position;
 - every landmark of every interface, as `<id> <landmark>`, such as `TPM missing_contact:14`, `CHA_FAN2 polarizing_wall` or `pin1`.
 
 It works before any part is placed or modelled, so nothing can bias it.
 - **Good output:**
   - each mark is the centre of the feature, read off the crop's rulers;
   - a feature that cannot be seen is recorded hidden, with a concrete reason, such as "under the M.2 heatsink";
-  - at least two holes are marked on one photo.
+  - every counted hole is marked or recorded hidden on one photo; photo_observe takes no record beyond the count, and photo_register still needs two marks.
 - **Mistakes:**
   - showing the observer part.json, an overlay or a render;
   - marking from memory of a similar board;
@@ -118,8 +118,8 @@ It works before any part is placed or modelled, so nothing can bias it.
 - **Good output:** the model conforms to its standard, and its housing is this board's part, not a generic box.
 
 ## 7. Build
-part_build runs every automatic gate. part_next names the first one that fails:
-- **format:** run scripts/validate-glb.mjs with the gltf-validator package.
+part_build takes your author id and session, records them with the build in evidence/build.json, and runs every automatic gate. It also runs the Khronos glTF Validator, which `npm ci` installs, and records its report in evidence/format.json. part_next names the first gate that fails:
+- **format:** the validator found errors or warnings in the GLB, or is not installed; fix the job model, or run `npm ci`, then build again.
 - **conformance:** fix the job model, then build again.
 - **measured:** correct part.json or the model from the measurement. A landmark miss says whether a 180° turn or mirrored numbering matches the photo.
 

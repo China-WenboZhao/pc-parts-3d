@@ -906,7 +906,7 @@ async function builtJob({part,models,standards}={}){
  await releaseStandards(roots,standards);
  const job=await createBuildJob(roots,{part,models}),paths=jobPaths(job);
  const call=(tool,input)=>executeTool(tool,{job,...input},{roots});
- const built=await call('part_build',{reason:'SYNTHETIC first build'});
+ const built=await call('part_build',{reason:'SYNTHETIC first build',...FIXTURE_AUTHOR});
  assert.deepEqual([built.standardIssues,built.conformanceIssues],[[],[]]);
  await call('part_render',{});
  const asset=JSON.parse(await readFile(paths.asset,'utf8'));
@@ -966,7 +966,7 @@ await test('standard_deprecate refuses an unreleased version and deprecates a re
  const roots=await createLibrary(),call=(tool,input)=>executeTool(tool,input,{roots});
  await assert.rejects(call('standard_deprecate',{standard:'pin-header@1',reason:'SYNTHETIC pitch found wrong'}),{message:'Only a released version can be deprecated; pin-header@1 is not released'});
  await releaseStandards(roots);
- const job=await createBuildJob(roots),built=await call('part_build',{job,reason:'SYNTHETIC first build'});
+ const job=await createBuildJob(roots),built=await call('part_build',{job,reason:'SYNTHETIC first build',...FIXTURE_AUTHOR});
  assert.deepEqual([built.standardIssues,built.conformanceIssues],[[],[]]);
  const standardsGate=async()=>(await call('part_verify',{job})).gates.find(g=>g.id==='standards');
  assert.deepEqual([(await standardsGate()).status,(await standardsGate()).issues],['pass',[]]);
@@ -977,7 +977,7 @@ await test('standard_deprecate refuses an unreleased version and deprecates a re
  const gate=await standardsGate();
  assert.deepEqual([gate.status,gate.issues],['fail',blocked]);
  // part_build still builds the model for inspection and says why release stays blocked; part_release refuses.
- const rebuilt=await call('part_build',{job,reason:'SYNTHETIC rebuild after the deprecation'});
+ const rebuilt=await call('part_build',{job,reason:'SYNTHETIC rebuild after the deprecation',...FIXTURE_AUTHOR});
  assert.deepEqual([rebuilt.built,rebuilt.revision,rebuilt.standardIssues],[true,null,blocked]);
  assert.equal((await call('part_release',{job})).released,false);
 });
@@ -1159,15 +1159,15 @@ await test('part_next walks a tiered job through the nine steps, naming the role
  // 4. Observe: the check points and every landmark, blind, before anything is placed.
  step=await next();
  assert.deepEqual(step.at,[4,'observe','observer',['role_brief','photo_crop','photo_observe']]);
- assert.match(step.reason,/^Mark these blind before any model is placed: mounting-hole \(at least 2 on one front photo\); GAP1 key; GAP1 missing_contact:10\. /);
+ assert.match(step.reason,/^Mark these blind before any model is placed: mounting-hole \(all 2, one per mount in the part inventory, each marked or recorded hidden on one front photo; 0 so far\); GAP1 key; GAP1 missing_contact:10\. /);
  const observer=await call('role_brief',{role:'observer'});
  assert.deepEqual(observer.tasks.photos.map(p=>[p.sourceId,p.widthPx,p.heightPx]),[['front',32,32],['top',SYNTHETIC_TOP.width,SYNTHETIC_TOP.height]]);
- assert.deepEqual(observer.tasks.checkPoints,[{subject:'mounting-hole',photoView:'front',what:'the centre of a plated mounting hole of the board',max:null,bound:null,pending:true}]);
+ assert.deepEqual(observer.tasks.checkPoints,[{subject:'mounting-hole',photoView:'front',what:'the centre of a plated mounting hole of the board',count:2,bound:'one per mount in the part inventory',accounted:0,pending:true}]);
  assert.deepEqual(observer.tasks.interfaces,[{interfaceId:'GAP1',ready:true,standard:'gap-header@1',title:'SYNTHETIC gap-header (test fixture, not real hardware)',landmarks:[{subject:'GAP1 key',kind:'key',photoView:'front',pending:true},{subject:'GAP1 missing_contact:10',kind:'missing_contact',photoView:'front',pending:true}]}]);
  const crop=await call('photo_crop',{sourceId:'top',boxPx:[0,0,SYNTHETIC_TOP.width,SYNTHETIC_TOP.height]});
  const observe=(subject,imagePx)=>call('photo_observe',{sourceId:'top',subject,imagePx,crop:crop.file,...FIXTURE_OBSERVER});
  await observe('mounting-hole',[20,20]);
- assert.match((await next()).reason,/mounting-hole \(at least 2/);
+ assert.match((await next()).reason,/mounting-hole \(all 2, .*; 1 so far\)/);
  await observe('mounting-hole',[240,200]);
  await observe('GAP1 missing_contact:10',[190,155]);
  step=await next();
@@ -1206,14 +1206,12 @@ await test('part_next walks a tiered job through the nine steps, naming the role
  await reviewStandard(roots.libraryRoot,'gap-header@1',{record:input=>lib('standard_review',input)});
  assert.deepEqual((await next()).at,[6,'model','author',['standard_release']]);
  assert.equal((await lib('standard_release',{standard:'gap-header@1'})).released,true);
- // 7. Build: part_build runs the gates; the format gate wants the validator's report.
+ // 7. Build: part_build, stamped by the author, runs the gates and the Khronos glTF Validator from node_modules, and
+ // records the validator's report, so the format gate passes with no step of its own.
  assert.deepEqual((await next()).at,[7,'build','author',['part_build']]);
- const built=await call('part_build',{reason:'SYNTHETIC first build'});
- assert.deepEqual([built.standardIssues,built.conformanceIssues],[[],[]]);
- step=await next();
- assert.deepEqual(step.at,[7,'build','author',[]]);
- assert.match(step.reason,/^format: .*validate-glb\.mjs /);
- await save(job,L.format,JSON.stringify({tool:'Khronos glTF Validator',errors:0,warnings:0,modelSha256:hash(await readFile(paths.glb)),note:'MOCK SYNTHETIC TEST'}));
+ const built=await call('part_build',{reason:'SYNTHETIC first build',...FIXTURE_AUTHOR});
+ assert.deepEqual([built.standardIssues,built.conformanceIssues,built.formatIssue,built.format.errors,built.format.warnings],[[],[],null,0,0]);
+ assert.equal(JSON.parse(await readFile(paths.format,'utf8')).modelSha256,hash(await readFile(paths.glb)));
  // 8. Review: the author renders close-ups, views and overlays; then the reviewer judges from role_brief.
  step=await next();
  assert.deepEqual(step.at,[8,'review','author',['part_render']]);
@@ -1270,19 +1268,24 @@ await test('part_next walks a tiered job through the nine steps, naming the role
  assert.deepEqual([...step.at,step.done],[9,'release','author',['release_verify'],true]);
 });
 
-await test('The observer brief names an ATX board\'s nine mounting holes and every landmark subject, and holds no number of a placement or of the ATX hole coordinates',async()=>{
- const roots=await createLibrary();
- // An ATX board: the outline of ATX 3.1, a mounting pad on every ATX hole location, the parts of gapPart().
+// An ATX board: the outline of ATX 3.1, a mounting pad on every ATX hole location, the parts of gapPart().
+function atxBoard(){
  const part=gapPart(),depth=INCH_MM*ATX.boardIn.depth,width=INCH_MM*ATX.boardIn.width,centres=atxHoleCentres({rearEdgeMm:0,slotEdgeMm:depth});
  part.identity.formFactor='ATX';
  part.body.outlineMm={...part.body.outlineMm,width,depth};
  part.instances=part.instances.filter(i=>!['MH1','MH2'].includes(i.id));
  for(const [letter,[x,z]] of Object.entries(centres))part.instances.push({id:'MH_'+letter,component:'mount-pad',placement:{positionMm:[x,0,z],rotationDeg:0,side:'top'},evidence:structuredClone(part.instances[0].evidence)});
+ return {part,depth,width,centres};
+}
+
+await test('The observer brief names an ATX board\'s nine mounting holes and every landmark subject, and holds no number of a placement or of the ATX hole coordinates',async()=>{
+ const roots=await createLibrary();
+ const {part,depth,width,centres}=atxBoard();
  const job=await createBuildJob(roots,{part,models:GAP_MODELS,measure:false});
  const brief=await executeTool('role_brief',{job,role:'observer'},{roots});
- assert.ok(brief.text.includes('`mounting-hole` on the front photo: the centre of a plated mounting hole of the board. Mark every one you can see, at most 9 (one per ATX hole location).'),brief.text);
+ assert.ok(brief.text.includes('`mounting-hole` on the front photo: the centre of a plated mounting hole of the board. Account for all 9 (one per ATX hole location): mark each one you can see and record each one you cannot as hidden, 9 records in all; 0 so far.'),brief.text);
  assert.ok(brief.text.includes('`GAP1 key` (key), `GAP1 missing_contact:10` (gap)'),brief.text);
- assert.deepEqual(brief.tasks.checkPoints.map(s=>[s.subject,s.max]),[['mounting-hole',Object.keys(ATX.holesIn).length]]);
+ assert.deepEqual(brief.tasks.checkPoints.map(s=>[s.subject,s.count]),[['mounting-hole',Object.keys(ATX.holesIn).length]]);
  // No number of a placement, the outline or the ATX rule's hole table, datum and centres, in the text or the task list.
  const forbidden=new Set([
   ...part.instances.flatMap(i=>[...i.placement.positionMm,i.placement.rotationDeg]),width,depth,
@@ -1295,6 +1298,41 @@ await test('The observer brief names an ATX board\'s nine mounting holes and eve
  assert.doesNotMatch(JSON.stringify(brief.tasks),/positionMm|rotationDeg|localMm|boardMm|imagePx|render|overlay/);
 });
 
+await test('Step 4 is done only when every check point the kind rule defines is marked or recorded hidden, and every landmark subject too; photo_observe takes no record beyond the count',async()=>{
+ const roots=await createLibrary();
+ const job=await createBuildJob(roots,{part:atxBoard().part,models:GAP_MODELS,measure:false});
+ const call=(tool,input)=>executeTool(tool,{job,...input},{roots});
+ await save(job,workFile('synthetic-top.png'),syntheticTopPhoto());
+ await call('source_attach',{id:'top',kind:'manufacturer_photo',file:workFile('synthetic-top.png'),locator:'SYNTHETIC top photo',view:'front'});
+ const crop=await call('photo_crop',{sourceId:'top',boxPx:[0,0,SYNTHETIC_TOP.width,SYNTHETIC_TOP.height]});
+ const observe=(subject,extra)=>call('photo_observe',{sourceId:'top',subject,crop:crop.file,...FIXTURE_OBSERVER,...extra});
+ const brief=()=>call('role_brief',{role:'observer'});
+ const holes=async()=>{const s=(await brief()).tasks.checkPoints[0];return [s.count,s.accounted,s.pending];};
+ // Two marks, the most photo_register needs, leave seven of the nine ATX holes unaccounted for.
+ for(const imagePx of [[20,20],[240,200]])await observe('mounting-hole',{imagePx});
+ assert.deepEqual(await holes(),[9,2,true]);
+ for(const x of [40,60,80,100,120])await observe('mounting-hole',{imagePx:[x,20]});
+ await observe('mounting-hole',{hidden:'SYNTHETIC covered by the heatsink'});
+ assert.deepEqual(await holes(),[9,8,true]);
+ // A hole recorded hidden counts as accounted for: nine records, seven marks and two hidden, finish the set.
+ await observe('mounting-hole',{hidden:'SYNTHETIC out of frame'});
+ assert.deepEqual(await holes(),[9,9,false]);
+ assert.ok((await brief()).text.includes('9 records in all; all are accounted for.'));
+ await assert.rejects(observe('mounting-hole',{imagePx:[140,20]}),{message:'top already holds 9 records of mounting-hole, marked or hidden: all 9 the kind rule expects (one per ATX hole location); no more are taken'});
+ assert.equal(JSON.parse(await readFile(jobPaths(job).observations,'utf8')).observations.length,9);
+ // Every landmark subject of the brief, each marked or recorded hidden.
+ const landmarks=async()=>(await brief()).tasks.interfaces.find(i=>i.interfaceId==='GAP1').landmarks.map(l=>[l.subject,l.pending]);
+ assert.deepEqual(await landmarks(),[['GAP1 key',true],['GAP1 missing_contact:10',true]]);
+ await observe('GAP1 key',{hidden:'SYNTHETIC the key is under a cable'});
+ assert.deepEqual(await landmarks(),[['GAP1 key',false],['GAP1 missing_contact:10',true]]);
+ await observe('GAP1 missing_contact:10',{imagePx:[190,155]});
+ assert.deepEqual(await landmarks(),[['GAP1 key',false],['GAP1 missing_contact:10',false]]);
+ // A board with no kind-rule count takes one record per mount of its inventory: syntheticPart() has two.
+ const plain=await createBuildJob(roots,{measure:false});
+ const plainBrief=await executeTool('role_brief',{job:plain,role:'observer'},{roots});
+ assert.deepEqual(plainBrief.tasks.checkPoints.map(s=>[s.count,s.bound]),[[2,'one per mount in the part inventory']]);
+});
+
 await test('part_review refuses a reviewer who shares the id or the session of an author stamp',async()=>{
  const built=await builtJob();
  const verdict=async extra=>({target:'instance',feature:'type',status:'pass',reason:'SYNTHETIC type matches the front photo',reviewer:AGENT_REVIEWER.id,session:AGENT_REVIEWER.session,referenceSourceIds:['front'],interfaceIds:['JHDR1'],rubric:await rubricAnswers('instance','type',false),...extra});
@@ -1304,6 +1342,53 @@ await test('part_review refuses a reviewer who shares the id or the session of a
  await assert.rejects(built.call('part_review',await verdict({session:FIXTURE_AUTHOR.session})),{message:'The reviewer shares session '+FIXTURE_AUTHOR.session+separate});
  assert.deepEqual(await bytesOrNull(built.paths.review),before);
  assert.equal((await built.call('part_review',await verdict())).verdict.status,'pass');
+});
+
+await test('part_build records its author stamp in evidence/build.json; part_review refuses that author and the author of a standard a job model implements; part_build refuses a stampless author, an observer or a reviewer',async()=>{
+ const built=await builtJob();
+ const authorStamp=({author,session})=>({type:'agent',id:author,session,role:'author'});
+ const glb=hash(await readFile(built.paths.glb));
+ assert.deepEqual(JSON.parse(await readFile(built.paths.build,'utf8')).builds.map(b=>[b.id,b.author,b.revision,b.modelSha256,b.outputs[L.glb]]),[['build-1',authorStamp(FIXTURE_AUTHOR),1,glb,glb]]);
+ // Another author rebuilds the same files: no new revision, and a second build record with that author's stamp.
+ const builder={author:'synthetic-builder',session:'synthetic-build-1'};
+ const rebuilt=await built.call('part_build',{reason:'SYNTHETIC identical rebuild',...builder});
+ assert.deepEqual([rebuilt.buildId,rebuilt.revision,rebuilt.written],['build-2',null,[]]);
+ assert.deepEqual(JSON.parse(await readFile(built.paths.build,'utf8')).builds.map(b=>b.author),[authorStamp(FIXTURE_AUTHOR),authorStamp(builder)]);
+ const verdict=async extra=>({target:'instance',feature:'type',status:'pass',reason:'SYNTHETIC type matches the front photo',reviewer:'synthetic-other-reviewer',session:'synthetic-other-review-1',referenceSourceIds:['front'],interfaceIds:['JHDR1'],rubric:await rubricAnswers('instance','type',false),...extra});
+ const separate=file=>' with the author stamp in '+file+'; a reviewer must be a separate agent with its own session';
+ const standardFile='fan-4pin@1 '+STANDARD_LAYOUT.standard;
+ await assert.rejects(built.call('part_review',await verdict({reviewer:builder.author})),{message:'The reviewer shares id '+builder.author+separate(L.build)});
+ await assert.rejects(built.call('part_review',await verdict({session:builder.session})),{message:'The reviewer shares session '+builder.session+separate(L.build)});
+ await assert.rejects(built.call('part_review',await verdict({reviewer:STANDARD_AUTHOR.id})),{message:'The reviewer shares id '+STANDARD_AUTHOR.id+separate(standardFile)});
+ await assert.rejects(built.call('part_review',await verdict({session:STANDARD_AUTHOR.session})),{message:'The reviewer shares session '+STANDARD_AUTHOR.session+separate(standardFile)});
+ assert.equal((await built.call('part_review',await verdict())).verdict.status,'pass');
+ // part_build needs a stamp, and its author is neither an observer nor a reviewer of the job.
+ await assert.rejects(built.call('part_build',{reason:'SYNTHETIC'}),{message:/author/});
+ await assert.rejects(built.call('part_build',{reason:'SYNTHETIC',author:' ',session:'synthetic-build-2'}),{message:'author must be a nonempty string'});
+ await assert.rejects(built.call('part_build',{reason:'SYNTHETIC',author:FIXTURE_OBSERVER.observer,session:'synthetic-build-3'}),{message:/The author shares id synthetic-observer with the observer stamp in evidence\/observations\.json; an author must be a separate agent/});
+ await assert.rejects(built.call('part_build',{reason:'SYNTHETIC',author:'synthetic-other-reviewer',session:'synthetic-build-4'}),{message:'The author shares id synthetic-other-reviewer with a reviewer in '+L.review+'; the agent that builds a job is never its reviewer'});
+ assert.equal(JSON.parse(await readFile(built.paths.build,'utf8')).builds.length,2);
+});
+
+await test('gltf-validator is an exact-pinned devDependency; part_build records its report, and the format gate validates the current GLB itself when no current report exists',async()=>{
+ const repo=fileURLToPath(new URL('../../../',import.meta.url));
+ const pkg=JSON.parse(await readFile(path.join(repo,'package.json'),'utf8')),lock=JSON.parse(await readFile(path.join(repo,'package-lock.json'),'utf8'));
+ const pinned=pkg.devDependencies?.['gltf-validator'];
+ assert.match(pinned,/^\d+\.\d+\.\d+(-[\w.]+)?$/,'gltf-validator must be pinned to an exact version');
+ assert.equal(lock.packages['node_modules/gltf-validator']?.version,pinned);
+ const built=await builtJob();
+ const gate=async()=>(await audit(built.job,JSON.parse(await readFile(built.paths.workflow,'utf8')),resolveRoots(built.roots))).gates.find(g=>g.id==='format');
+ const report=JSON.parse(await readFile(built.paths.format,'utf8'));
+ assert.deepEqual([report.tool,report.validatorVersion,report.errors,report.warnings,report.modelSha256],['Khronos glTF Validator',pinned,0,0,hash(await readFile(built.paths.glb))]);
+ assert.equal((await gate()).status,'pass');
+ // With no report on file, the gate runs the validator on the current GLB itself.
+ await unlink(built.paths.format);
+ assert.deepEqual([(await gate()).status,(await gate()).issues],['pass',[]]);
+ // A GLB the validator faults fails the gate, with no report on file and no MOCK report.
+ await writeGlb(built.paths.glb,{asset:{version:'2.0'},nodes:[{name:'interface:fan',mesh:0}],meshes:[{}]});
+ const faulted=await gate();
+ assert.equal(faulted.status,'unknown');
+ assert.match(faulted.issues.join('; '),/^GLB format validator has errors\/warnings or wrong tool: [1-9]\d* errors, \d+ warnings \(/);
 });
 
 await test('role_brief briefs only an observer or a reviewer of a tiered job, and part_next gives a hand-built target no step',async({job})=>{

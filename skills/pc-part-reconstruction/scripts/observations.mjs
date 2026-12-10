@@ -30,8 +30,10 @@ export const observationsOf = (observations, {sourceId, sourceSha256, subject}) 
 // A subject is "<interface ID> <landmark id>" or one set name, with no spaces inside either word.
 const SUBJECT = /^\S+( \S+)?$/;
 
-// photo_observe: append one stamped observation to evidence/observations.json (paths.mjs).
-export async function photoObserve(root, {sourceId, subject, imagePx, hidden, crop, observer, session}) {
+// photo_observe: append one stamped observation to evidence/observations.json (paths.mjs). limit: {count, bound},
+// how many records of a check-point subject one photo takes (procedure.mjs checkPointLimit); a record beyond it is
+// refused. The tool passes it; the observer does not.
+export async function photoObserve(root, {sourceId, subject, imagePx, hidden, crop, observer, session}, {limit = null} = {}) {
   if (!SUBJECT.test(subject)) throw Error('subject must be "<interface ID> <landmark id>" or one set name such as mounting-hole');
   if (imagePx !== undefined && hidden !== undefined) throw Error('Give imagePx or hidden with a reason, not both');
   if (imagePx === undefined && hidden === undefined) throw Error('Give imagePx, or hidden with a reason');
@@ -53,6 +55,8 @@ export async function photoObserve(root, {sourceId, subject, imagePx, hidden, cr
     const independence = independenceIssues(stamp, await jobStamps(root));
     if (independence.length) throw Error(independence.join('; '));
     const observations = await readObservations(root);
+    const held = observationsOf(observations, {sourceId, sourceSha256: receipt.sha256, subject}).length;
+    if (limit && held >= limit.count) throw Error(sourceId + ' already holds ' + held + ' records of ' + subject + ', marked or hidden: all ' + limit.count + ' the kind rule expects (' + limit.bound + '); no more are taken');
     const entry = {id: 'obs-' + (observations.length + 1), sourceId, sourceSha256: receipt.sha256, subject, ...(imagePx !== undefined ? {imagePx} : {hidden}), crop, cropSha256: record.sha256, observer: stamp};
     await save(await confined(root, OBSERVATIONS_FILE, false), {observations: [...observations, entry]});
     return entry;

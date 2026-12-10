@@ -20,10 +20,10 @@ For calls that take several arguments, pass the JSON on stdin with `call <tool> 
 | 1 | Request | author | part_init (target tiered, a generator) | workflow.json | the job exists |
 | 2 | Resources | author | source_fetch, source_import, source_attach, library_source_import | resources/<id>.<ext> and receipts | there is an exact-part manual, drawing or CAD; a photo of every whole-part view; and a PNG of every view the observer marks |
 | 3 | Facts and inventory | author | none; write the files | spec/knowledge.json; spec/part.json (interface ids and job models, no positions); spec/components/<name>/component.json | the facts are sourced, inventory.complete is true, and every job model names a library standard |
-| 4 | Observe | observer | role_brief, photo_crop, photo_observe | evidence/observations.json | every check point and landmark is marked, or recorded hidden |
+| 4 | Observe | observer | role_brief, photo_crop, photo_observe | evidence/observations.json | every check point the kind rule counts (nine mounting holes on an ATX board, else one per mount of the inventory) and every landmark is marked, or recorded hidden |
 | 5 | Register and place | author | photo_crop, photo_register, placement_measure | evidence/registrations/; evidence/measurements/placements.json; part.json placements | every marked view is registered, and every instance is placed from a measurement or a kind rule |
 | 6 | Model | author; reviewer for standards | photo_measure, standard_render, standard_review, standard_release | spec/components/<name>/model.mjs; new standard versions | every job model is drawn, and every standard it implements is released |
-| 7 | Build | author | part_build | output/ | the gates before review pass; for the format gate, run scripts/validate-glb.mjs |
+| 7 | Build | author | part_build, stamped with your author id and session | output/; evidence/build.json; evidence/format.json | the gates before review pass; part_build runs the Khronos glTF Validator from node_modules and records its report |
 | 8 | Review | reviewer; author renders and fixes | part_render, role_brief, part_review, observation_resolve, escape_record, escape_close | evidence/review.json; the ledger | every verdict passes, and no finding or escape is open |
 | 9 | Release | author | part_release, release_verify | evidence/release.json | part_next reports `done: true` |
 
@@ -31,7 +31,7 @@ For calls that take several arguments, pass the JSON on stdin with `call <tool> 
 - **Author:** you, the controller. You run steps 1-3, 5-7 and 9, and in step 8 you render and fix. Every stamp you give (author, session) is your own.
 - **Observer and reviewer:** when part_next names one, call role_brief {job, role}, then dispatch a fresh subagent with the brief's `text` as its whole prompt.
   - Give the observer nothing else.
-  - Each subagent chooses its own id and session. photo_observe, standard_review, part_review and escape_close refuse an id or a session that an author stamp holds.
+  - Each subagent chooses its own id and session. photo_observe, standard_review, part_review and escape_close refuse an id or a session that an author stamp holds. part_review also refuses the author of every part_build and of every standard version a job model implements, and part_build refuses an author who observed or reviewed the job.
 - Wait for the subagent's report, then call part_next. Never record a mark or a verdict on a subagent's behalf.
 
 ## Hard rules

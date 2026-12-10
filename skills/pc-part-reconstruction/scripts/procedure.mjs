@@ -115,17 +115,26 @@ const marksOn = (ctx, subject, photo) => ctx.observations.filter(o => o.subject 
 
 // The observer's task list: the check-point sets the generator's kind rules want, and every landmark subject of every
 // instance, "<instance id> <landmark id>", each pending until it is marked or recorded hidden on a current PNG photo
-// of its view. A check-point set is pending until one photo holds MIN_CHECK_POINTS marks. targets: the views marked.
+// of its view. A check-point set with a count is pending until one photo holds exactly that many records of it, marks
+// plus hidden records: every check point the kind rule defines is accounted for. A set with no count is pending until
+// one photo holds MIN_CHECK_POINTS marks. photo_register keeps its own rules. targets: the views marked.
 export function observationTasks(ctx) {
   let sets = [];
+  const mounts = ctx.instances.filter(i => ctx.models.get(i.component)?.standard?.standard?.matingRole === 'mount').length;
   try {
-    sets = typeof ctx.generator?.checkPoints === 'function' ? ctx.generator.checkPoints(ctx.part ?? {}) : [];
+    sets = typeof ctx.generator?.checkPoints === 'function' ? ctx.generator.checkPoints(ctx.part ?? {}, {mounts}) : [];
   } catch (e) {
     ctx.issues.push('The generator\'s checkPoints() failed: ' + e.message);
   }
   const checkPoints = sets.map(set => {
-    const marked = Math.max(0, ...photosOf(ctx, set.view).map(photo => marksOn(ctx, set.subject, photo).filter(o => o.imagePx).length));
-    return {...set, marked, pending: marked < MIN_CHECK_POINTS};
+    const count = Number.isInteger(set.count) && set.count > 0 ? set.count : null;
+    // Per photo of the view: the marks, and the marks plus the hidden records. The best photo counts.
+    const tallies = photosOf(ctx, set.view).map(photo => {
+      const records = marksOn(ctx, set.subject, photo), marked = records.filter(o => o.imagePx).length;
+      return {marked, accounted: marked + records.filter(o => o.hidden !== undefined).length};
+    });
+    const marked = Math.max(0, ...tallies.map(t => t.marked)), accounted = Math.max(0, ...tallies.map(t => t.accounted));
+    return {...set, count, marked, accounted, pending: count ? !tallies.some(t => t.accounted === count) : marked < MIN_CHECK_POINTS};
   });
   const landmarks = [];
   for (const instance of ctx.instances) {
@@ -136,6 +145,15 @@ export function observationTasks(ctx) {
     }
   }
   return {checkPoints, landmarks, targets: [...new Set([...checkPoints.map(s => s.view), ...landmarks.map(l => l.view)])]};
+}
+
+// How many records of a check-point subject one photo takes, {count, bound}, or null when no count bounds it (a
+// landmark subject, or a set the kind rule gives no count). photo_observe refuses a record beyond the count, so the
+// observer's records of a set can reach the count and never pass it.
+export async function checkPointLimit(root, state, roots, subject) {
+  if (state.target !== 'tiered') return null;
+  const set = observationTasks(await jobContext(root, state, roots)).checkPoints.find(s => s.subject === subject);
+  return set?.count ? {count: set.count, bound: set.bound} : null;
 }
 
 // Step 2: the exact-part document, a photo of every whole-part view, a PNG photo of every view the observer marks,
@@ -184,7 +202,9 @@ async function specStep(ctx) {
 // Step 4: every check-point set and landmark subject marked blind.
 function observeStep(tasks) {
   const pending = [
-    ...tasks.checkPoints.filter(s => s.pending).map(s => s.subject + ' (at least ' + MIN_CHECK_POINTS + ' on one ' + PHOTO_VIEW[s.view] + ' photo)'),
+    ...tasks.checkPoints.filter(s => s.pending).map(s => s.subject + (s.count
+      ? ' (all ' + s.count + ', ' + s.bound + ', each marked or recorded hidden on one ' + PHOTO_VIEW[s.view] + ' photo; ' + s.accounted + ' so far)'
+      : ' (at least ' + MIN_CHECK_POINTS + ' on one ' + PHOTO_VIEW[s.view] + ' photo)')),
     ...tasks.landmarks.filter(l => l.pending).map(l => l.subject)
   ];
   return pending.length ? step(4, 'observer', 'Mark these blind before any model is placed: ' + list(pending) + '. Dispatch a separate observer with the text of role_brief {role: observer}', STAGES[3].tools) : null;
@@ -357,7 +377,9 @@ async function gateStep(ctx, report, memory) {
     if (GATE_STAGES[gate.id] === 3) return step(3, 'author', issues + '. ' + gate.action, [], [LAYOUT.knowledge, LAYOUT.part]);
     if (gate.id === 'standards') return step(6, 'author', issues, ['standard_render', 'standard_release']);
     if (gate.id === 'conformance') return step(6, 'author', issues + '; fix the job models, then part_build', ['part_build'], [componentFile('<name>', 'model'), componentFile('<name>', 'component')]);
-    if (gate.id === 'format') return step(7, 'author', issues + '; validate the current model.glb: node skills/pc-part-reconstruction/scripts/validate-glb.mjs ' + path.join(ctx.root, LAYOUT.glb) + ' ' + path.join(ctx.root, LAYOUT.format) + ' [path to the gltf-validator package]', []);
+    // part_build runs the Khronos glTF Validator from node_modules and records its report, so a failing format gate
+    // means the GLB has errors or warnings, or the validator is not installed (npm ci installs it).
+    if (gate.id === 'format') return step(7, 'author', issues + '; fix the job models until the validator reports no errors or warnings, then part_build', ['part_build'], [componentFile('<name>', 'model')]);
     if (gate.id === 'measured') return step(7, 'author', issues + '; correct ' + LAYOUT.part + ' or the job model from the measurements, then part_build', ['placement_measure', 'part_build'], [LAYOUT.part]);
     return step(7, 'author', issues + '. ' + (gate.action ?? ''), ['part_build']);
   }

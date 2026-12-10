@@ -8,11 +8,14 @@
 // A review records the model, contract, inventory and knowledge hashes it was made against. A verdict for files
 // that have changed since starts a new review: no verdict carries over to inputs it did not judge.
 // A separate reviewer agent records verdicts, never the agent that wrote part.json: a reviewer who shares an id or a
-// session with an author stamp (registrations, placements, photo measurements) is refused.
+// session with an author stamp (registrations, placements, photo measurements, the part_build author in build.json)
+// or with the author of a standard version a job model implements is refused.
 // Instance and model verdicts answer the review rubric items of their feature (references/review-rubric.json), and
 // an interface with landmarks or a stated keying is judged in a verdict of its own (spec §8.3 and §8.4).
-import {readFile, mkdir} from 'node:fs/promises';
+import {readFile, readdir, mkdir} from 'node:fs/promises';
+import path from 'node:path';
 import {confined, hash, json, save, withFileLock} from './job-files.mjs';
+import {parseStandardRef} from './standards.mjs';
 import {readGlb} from './glb-reader.mjs';
 import {effectiveVerdict} from './verdicts.mjs';
 import {modelKeyed, resolveModel} from './job-models.mjs';
@@ -22,7 +25,7 @@ import {APPEARANCE_FEATURES, CLOSEUP_MODES, DETAIL_KINDS, VIEW_MODES, wholePartV
 import {loadRubric, rubricIssues} from './rubric.mjs';
 import {jobStamps} from './policies.mjs';
 import {resolveRoots} from './roots.mjs';
-import {LAYOUT, closeupFile, viewFile} from './paths.mjs';
+import {LAYOUT, STANDARD_LAYOUT, closeupFile, componentFile, libraryPaths, viewFile} from './paths.mjs';
 
 export {APPEARANCE_FEATURES, DETAIL_KINDS};
 export const REVIEW_TARGETS = ['instance', 'appearance', 'detail', 'model'];
@@ -142,14 +145,34 @@ function pending(review, asset, kind) {
   };
 }
 
+// The authors of the standard versions the job models implement, as author stamps naming the standard file.
+async function standardAuthors(root, {libraryRoot}) {
+  const names = await confined(root, LAYOUT.components).then(dir => readdir(dir)).catch(() => []);
+  const authors = [];
+  for (const name of names.sort()) {
+    const model = await confined(root, componentFile(name, 'component')).then(json).catch(() => null);
+    let ref;
+    try {
+      ref = parseStandardRef(model?.implements);
+    } catch {
+      continue;
+    }
+    const file = path.join(libraryPaths(libraryRoot).standardDir(ref.id, ref.version), STANDARD_LAYOUT.standard);
+    const standard = await json(file).catch(() => null);
+    if (standard?.author) authors.push({type: 'agent', id: standard.author.id, session: standard.author.session, role: 'author', file: model.implements + ' ' + STANDARD_LAYOUT.standard});
+  }
+  return authors;
+}
+
 export async function recordPartVerdict(root, input, roots = resolveRoots()) {
   const state = await json(await confined(root, LAYOUT.workflow));
   if (state.target !== 'tiered') throw Error('part_review runs only for target tiered');
   if (!REVIEW_TARGETS.includes(input.target)) throw Error('target must be one of ' + REVIEW_TARGETS.join(', '));
   if (!['pass', 'fail'].includes(input.status)) throw Error('status must be pass or fail');
   if (input.features !== undefined && input.target !== 'model') throw Error('features belong to a model housing verdict only');
-  // Independence: a reviewer who shares an id or a session with an author stamp of the job is refused.
-  const author = (await jobStamps(root)).find(s => s.role === 'author' && (s.id === input.reviewer || s.session === input.session));
+  // Independence: a reviewer who shares an id or a session with an author stamp of the job, the build author in
+  // evidence/build.json among them, or with the author of a standard version a job model implements, is refused.
+  const author = [...await jobStamps(root), ...await standardAuthors(root, roots)].find(s => s.role === 'author' && (s.id === input.reviewer || s.session === input.session));
   if (author) throw Error('The reviewer shares ' + (author.id === input.reviewer ? 'id ' + input.reviewer : 'session ' + input.session) + ' with the author stamp in ' + author.file + '; a reviewer must be a separate agent with its own session');
   const {glb, hashes} = await reviewedHashes(root);
   const receipts = new Map((state.sources ?? []).map(s => [s.id, s]));

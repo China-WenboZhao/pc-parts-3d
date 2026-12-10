@@ -70,6 +70,17 @@ export async function jobStamps(root) {
   return stamps;
 }
 
+// Every reviewer stamp in a review file, as {type, id, session}: the object under each verdict's reviewer key.
+export function reviewerStamps(value, found = []) {
+  if (Array.isArray(value)) value.forEach(v => reviewerStamps(v, found));
+  else if (value && typeof value === 'object') {
+    const r = value.reviewer;
+    if (r && typeof r === 'object' && typeof r.id === 'string' && typeof r.session === 'string') found.push({type: r.type, id: r.id, session: r.session});
+    for (const child of Object.values(value)) reviewerStamps(child, found);
+  }
+  return found;
+}
+
 // Independence (spec §2.3): an observer whose id or session matches any author in the job is refused, and the reverse.
 export function independenceIssues(stamp, stamps) {
   const other = stamp.role === 'observer' ? 'author' : 'observer';

@@ -39,6 +39,7 @@ export const LAYOUT = Object.freeze({
   dimensions: 'evidence/measurements/dimensions',
   dimensionsLock: 'evidence/measurements/dimensions.lock',
   format: 'evidence/format.json',
+  build: 'evidence/build.json',
   release: 'evidence/release.json',
   work: 'work',
   crops: 'work/crops',
@@ -62,11 +63,13 @@ export const LAYOUT = Object.freeze({
 export const BUILD_OUTPUTS = Object.freeze([LAYOUT.glb, LAYOUT.asset, LAYOUT.inventory, LAYOUT.model, LAYOUT.manifest]);
 
 // The tool-stamped evidence (policies.mjs jobStamps). A directory entry covers the *.json files directly inside it.
+// build.json holds the author stamp of every part_build: the agent that wrote part.json and the job models.
 export const STAMP_FILES = Object.freeze([
   {dir: LAYOUT.registrations},
   {file: LAYOUT.placements},
   {dir: LAYOUT.dimensions},
-  {file: LAYOUT.observations}
+  {file: LAYOUT.observations},
+  {file: LAYOUT.build}
 ]);
 
 // Per-record files, job-relative.

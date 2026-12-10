@@ -188,7 +188,8 @@ const EVIDENCE_OWNERS=[
  [LAYOUT.registrations,'photo_register','a registration never changes'],
  [LAYOUT.placements,'placement_measure'],[LAYOUT.placementsLock,'placement_measure'],
  [LAYOUT.dimensionsLock,'photo_measure'],[LAYOUT.dimensions,'photo_measure','a measurement never changes'],
- [LAYOUT.format,'scripts/validate-glb.mjs'],
+ [LAYOUT.format,'part_build or scripts/validate-glb.mjs'],
+ [LAYOUT.build,'part_build'],
  [LAYOUT.release,'part_release']
 ];
 const ownerOf=relative=>{const entry=EVIDENCE_OWNERS.find(([file])=>within(file,relative));return {tool:entry?.[1]??'the PC-part tools',note:entry?.[2]??null};};

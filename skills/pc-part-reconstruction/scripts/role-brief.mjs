@@ -45,7 +45,7 @@ async function observerBrief(root, state, roots) {
   const ctx = await jobContext(root, state, roots);
   const tasks = observationTasks(ctx);
   const photos = tasks.targets.flatMap(target => photosOf(ctx, target)).map(p => ({sourceId: p.sourceId, view: p.view, widthPx: p.widthPx, heightPx: p.heightPx}));
-  const checkPoints = tasks.checkPoints.map(s => ({subject: s.subject, photoView: PHOTO_VIEW[s.view], what: s.what, max: s.max ?? null, bound: s.bound ?? null, pending: s.pending}));
+  const checkPoints = tasks.checkPoints.map(s => ({subject: s.subject, photoView: PHOTO_VIEW[s.view], what: s.what, count: s.count ?? null, bound: s.bound ?? null, accounted: s.accounted, pending: s.pending}));
   const interfaces = [];
   for (const instance of ctx.instances) {
     const model = ctx.models.get(instance.component);
@@ -57,7 +57,9 @@ async function observerBrief(root, state, roots) {
     part: partName(state),
     job: root,
     photos: bullets(photos.map(p => code(p.sourceId) + ': the ' + p.view + ' photo, ' + p.widthPx + ' x ' + p.heightPx + ' px.'), 'No PNG photo to mark yet; tell the author.'),
-    checkPoints: bullets(checkPoints.map(s => code(s.subject) + ' on the ' + s.photoView + ' photo: ' + s.what + '. Mark every one you can see' + (s.max ? ', at most ' + s.max + ' (' + s.bound + ')' : '') + (s.pending ? '.' : '; enough are marked, so add only any you missed.')), 'None.'),
+    checkPoints: bullets(checkPoints.map(s => code(s.subject) + ' on the ' + s.photoView + ' photo: ' + s.what + '. ' + (s.count
+      ? 'Account for all ' + s.count + ' (' + s.bound + '): mark each one you can see and record each one you cannot as hidden, ' + s.count + ' records in all' + (s.pending ? '; ' + s.accounted + ' so far.' : '; all are accounted for.')
+      : 'Mark every one you can see' + (s.pending ? '.' : '; enough are marked, so add only any you missed.'))), 'None.'),
     landmarks: bullets(interfaces.map(i => (i.ready
       ? code(i.interfaceId) + ', ' + (i.title ? i.title + ' ' : '') + '(' + code(i.standard) + '), on the ' + [...new Set(i.landmarks.map(l => l.photoView))].join(' and ') + ' photo: ' + i.landmarks.map(l => code(l.subject) + ' (' + SEEN_AS[l.kind] + (l.pending ? '' : ', done') + ')').join(', ') + '.'
       : code(i.interfaceId) + ': its standard is not settled yet, so skip it and tell the author.')), 'No interface has landmarks.')

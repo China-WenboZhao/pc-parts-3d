@@ -79,10 +79,14 @@ export const kindRules = [
 ];
 
 // The check points a blind observer marks on a top photo before any model exists, which photo_register cross-checks
-// each registration with: the board's mounting holes. An ATX board has one at each ATX hole location, so at most that
-// many are seen. [{subject, view, what, max, bound}]: max is null when no rule bounds the count. role_brief and
-// part_next read these; they change no output.
-export function checkPoints(part) {
+// each registration with: the board's mounting holes. [{subject, view, what, count, bound}]: count is how many the
+// observer accounts for on one photo, each marked or recorded hidden. An ATX board has one at each ATX hole location;
+// another board one per mount of its inventory, mounts, the number of part.json instances whose job model
+// implements a mount standard, which part_next counts. count is null when neither gives a number; bound says where
+// it comes from. A count is not a position: the observer is told how many, never where. role_brief, part_next and
+// photo_observe read these; they change no output.
+export function checkPoints(part, {mounts = 0} = {}) {
   const atx = kindRules[0].applies(part);
-  return [{subject: 'mounting-hole', view: 'top', what: 'the centre of a plated mounting hole of the board', max: atx ? Object.keys(ATX.holesIn).length : null, bound: atx ? 'one per ATX hole location' : null}];
+  const count = atx ? Object.keys(ATX.holesIn).length : mounts > 0 ? mounts : null;
+  return [{subject: 'mounting-hole', view: 'top', what: 'the centre of a plated mounting hole of the board', count, bound: atx ? 'one per ATX hole location' : count ? 'one per mount in the part inventory' : null}];
 }

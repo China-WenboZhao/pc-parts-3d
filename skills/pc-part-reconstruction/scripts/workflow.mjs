@@ -12,6 +12,7 @@ import {resolveRoots} from './roots.mjs';
 import {restrictiveLicense,receiptLicense,librarySourceEntries,receiptBytes,fetchJobSource,attachJobSource} from './sources.mjs';
 import {tieredConfigurationIssues,tieredInit,libraryReceiptIds,tieredReviewGate,tieredAppearanceGate,blocksRelease,tieredGates,tieredUnbuilt} from './tiered-gates.mjs';
 import {escapesGate,escapeState} from './escapes.mjs';
+import {VALIDATOR_PACKAGE,receiptIssue,validateGlb} from './glb-validator.mjs';
 import {LAYOUT} from './paths.mjs';
 const kinds=new Set(['motherboard','memory','gpu','fan','cooler','psu','case','cable']);
 function configurationIssues(state) {
@@ -64,8 +65,8 @@ export async function audit(root,state,roots=resolveRoots()){
  if(inventoryIds.size!==(inventory?.value.interfaces??[]).length)invIssues.push('Duplicate inventory interface IDs');
  add('inventory',invIssues.length?'fail':'pass',invIssues,'Reconcile every header, receptacle, cable end, card edge and mount against manual/images; distinguish housing/contact gender');
  add('semantics',contract.valid?'pass':'fail',contract.errors,'Correct per-interface contact gender, positions/populated count, rows/columns, missing/keyed positions, pin-1 view, pin functions and electrical ratings');
- let gltf=null,glbHash=null;const modelIssues=[];
- try{if(!model?.value.glb)throw Error('Model descriptor/GLB missing');const b=await readFile(await confined(root,model.value.glb));glbHash=hash(b);gltf=parseGlb(b);
+ let gltf=null,glbHash=null,glbBytes=null;const modelIssues=[];
+ try{if(!model?.value.glb)throw Error('Model descriptor/GLB missing');const b=await readFile(await confined(root,model.value.glb));glbBytes=b;glbHash=hash(b);gltf=parseGlb(b);
  if(!(state.revisions??[]).some(r=>r.modelSha256===glbHash))modelIssues.push('Current GLB is not a recorded model revision; call model_revision with the specific repair');
  const names=new Set((gltf.nodes??[]).map(n=>n.name));
  for(const i of a.interfaces)if(!names.has(i.nodeName))modelIssues.push('Missing annotated mating node: '+i.id);
@@ -74,8 +75,13 @@ export async function audit(root,state,roots=resolveRoots()){
   for(const issue of contactEvidence(gltf,i).issues)modelIssues.push(issue+': '+i.id);
  }
  }catch(e){modelIssues.push(e.message);}
- let formatIssues=[];try{const f=await json(await confined(root,model.value.formatReport));if(f.modelSha256!==glbHash)formatIssues.push('GLB validator report is stale');if(f.tool!=='Khronos glTF Validator'||f.errors!==0||f.warnings!==0)formatIssues.push('GLB format validator has errors/warnings or wrong tool');}catch{formatIssues.push('Matching Khronos glTF validation report required');}
- add('format',formatIssues.length?'unknown':'pass',formatIssues,'Run scripts/validate-glb.mjs against the current GLB, writing '+LAYOUT.format+', the report '+LAYOUT.model+' names');
+ // The format gate: the report model.json names when it describes the current GLB (part_build writes it), else the
+ // Khronos glTF Validator run here from node_modules on the current bytes. No manual step.
+ const formatIssues=[];let formatReceipt=null;
+ try{const f=await json(await confined(root,model.value.formatReport));if(f?.modelSha256===glbHash)formatReceipt=f;}catch{}
+ if(!formatReceipt&&glbBytes){try{formatReceipt=await validateGlb(glbBytes);}catch(e){formatIssues.push('The Khronos glTF Validator cannot run from node_modules ('+e.message+'); run npm ci, which installs '+VALIDATOR_PACKAGE);}}
+ if(formatReceipt){const issue=receiptIssue(formatReceipt);if(issue)formatIssues.push(issue);}else if(!formatIssues.length)formatIssues.push('Matching Khronos glTF validation report required: no GLB to validate');
+ add('format',formatIssues.length?'unknown':'pass',formatIssues,'Fix the model until the Khronos glTF Validator, which part_build and this gate run from node_modules, reports no errors or warnings for the current GLB; a hand-built job records its report with scripts/validate-glb.mjs in '+LAYOUT.format+', the report '+LAYOUT.model+' names');
  add('model',modelIssues.length?'fail':'pass',modelIssues,'Generate/revise only failing interfaces; tag actual contact meshes with interfaceId, featureType=contact and contactPosition; preserve mating nodes');
  gates.at(-1).scope='annotation_coverage_only';
  const dimensionIssues=[];
