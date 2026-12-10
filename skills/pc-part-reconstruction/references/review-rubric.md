@@ -9,7 +9,10 @@
 - `appliesWhen`:
   - `always`;
   - `keyed`: only for a part whose standard has landmarks or states a keying. For an instance this is the keying in its contract, `polarization.code`, or the landmarks of its standard. For a job model, it is its standard with its params. For a standard, it is any param combination.
+  - `cited`: only when a dimension of the part cites a source at T2 or better, asked once for each such source. For a job model, these are the job receipts its look dimensions cite at T2, a manufacturer_drawing, manufacturer_cad or standard. role_brief lists them under Sources, with their kind, file and origin URL.
 - `question`: what the reviewer compares and reports.
+
+R-SOURCE-1, on the housing of a job model, is the `cited` item. The author chooses a source's kind when recording it, and the kind sets the tier of the dimensions citing it, so the reviewer checks it: is a manufacturer_drawing a dimensioned drawing by the part's manufacturer, a manufacturer_cad the manufacturer's CAD model, a standard the published standard?
 
 ## How the tools enforce it
 
@@ -17,7 +20,11 @@
 - it leaves an applicable item unanswered: `'Answer rubric item <id>: <question>'`;
 - it answers an item that is not in the rubric;
 - it answers an item for another target or feature;
-- an answer is empty.
+- an answer is empty;
+- the answer to a `cited` item is not `{<sourceId>: "yes, ..." or "no, ..."}` with exactly one answer for each listed source, each starting with yes or no and saying what the source is;
+- it passes while a `cited` answer says no.
+
+A no to R-SOURCE-1 means the source is not what its kind says, so the dimensions citing it have no tier: record the housing as fail. That fail leaves every interface placing the model without socket.housingProfile, so they have no tier, and the tiers gate blocks release. The author then cites a source that is what its kind says, or measures the dimension with photo_measure (T1), and builds again.
 
 An answer to a `keyed` item of the same feature, given for a symmetric part, is kept. The answers are stored with the verdict. `standard_release` and the review gates do not check them again.
 

@@ -42,7 +42,7 @@ For calls that take several arguments, pass the JSON on stdin with `call <tool> 
   - a library standard's dimension table;
   - a kind rule's cited standard, such as the ATX holes.
 
-  An unknown stays unknown and is recorded. A physical_measurement receipt must be this job's own photo_measure record.
+  An unknown stays unknown and is recorded. A physical_measurement receipt must be this job's own photo_measure record. A receipt's kind sets the tier of the dimensions citing it, so record what the source is; a receipt never changes, and the reviewer checks each T2 source's kind (R-SOURCE-1).
 - **Cite what a tool recorded.** observation_record, observation_resolve, escape_record and escape_close cite a work/ file only as evidence/crops.json or evidence/renders.json records it, and an output/ file only as the last part_build wrote it, so a fresh clone regenerates it. Otherwise cite a resources/ receipt or tool-written evidence/; a file you saved in work/ yourself is refused.
 - **Write only through the tools.** The exception is what steps 3 and 6 write in spec/, plus part.json's placements in step 5. Never edit output/, evidence/, resources/ or a released standard; the hook blocks those writes. Raise the revision budget only with budget_extend.
 - **The observer never sees a position.** It gets no part.json, model, placement, render or overlay: only its brief and the crops it makes.

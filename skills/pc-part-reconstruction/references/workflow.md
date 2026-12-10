@@ -22,7 +22,7 @@ jobs/<kind>/<slug>/
     renders.json                          step 8, part_render index of the current GLB's captures
     review.json                           step 8, part_review verdicts and the file hashes they bind
     release.json                          step 9, part_release receipt, only after all gates pass; release_verify re-checks it
-    evidence-ledger.jsonl (and .lock)     investigation memory (observation_*, escape_*, part_release, budget_extend)
+    evidence-ledger.jsonl (and .lock)     investigation memory (source_*, observation_*, escape_*, part_release, budget_extend)
   work/                                   regenerable and git-ignored; part_regenerate rebuilds the crops and renders the evidence records
     crops/<source>-<box>.png              steps 4-6, photo_crop gridded crops, recorded in evidence/crops.json
     closeups/<interface>-<mode>.png       step 8, part_render close-ups
@@ -49,7 +49,7 @@ See [appearance and interface representations](appearance-and-interfaces.md) for
 | review.json | Current modelSha256, assetSha256, inventorySha256, knowledgeSha256; renderSha256 mapping each render path to its actual SHA-256; sockets, models and appearance (part_review) |
 | knowledge.json | assetId; facts:[{id,subject,predicate,value,status,sourceIds,locator,conditions}] |
 
-Source receipts contain id, kind, title (when given), file (resources/<id>.<ext>), url, locator, view, sha256, bytes, retrievedAt and license (restricted or redistributable; a missing license counts as restricted); source_import adds origin. A receipt of kind physical_measurement is the job's own photo_measure record, the bytes of evidence/measurements/dimensions/<name>.json, and a record is no other kind. Every reader (the references gate, photo_crop, photo_observe, photo_register, part_build, part_render and the evidence ledger) checks the bytes at the receipt's file against its sha256 before use, and a mismatch, a missing file or a receipt naming another path is an error. Sources supporting verified claims require current local receipts. Exact manual/CAD plus front/side/rear-I/O views are required for a motherboard unless exact-part CAD supplies the reference. Duplicate image bytes cannot establish different views. Generic supplier drawings do not establish the installed connector identity.
+Source receipts contain id, kind, title (when given), file (resources/<id>.<ext>), url, locator, view, sha256, bytes, retrievedAt and license (restricted or redistributable; a missing license counts as restricted); source_import adds origin. A receipt never changes: the source tool that records it appends a source entry to the evidence ledger binding its id, kind, sha256, license and file, and the references gate refuses a receipt that differs from its binding or has none. A receipt of kind physical_measurement is the job's own photo_measure record, the bytes of evidence/measurements/dimensions/<name>.json, and a record is no other kind. Every reader (the references gate, photo_crop, photo_observe, photo_register, part_build, part_render and the evidence ledger) checks the bytes at the receipt's file against its sha256 before use, and a mismatch, a missing file or a receipt naming another path is an error. Sources supporting verified claims require current local receipts. Exact manual/CAD plus front/side/rear-I/O views are required for a motherboard unless exact-part CAD supplies the reference. Duplicate image bytes cannot establish different views. Generic supplier drawings do not establish the installed connector identity.
 
 Each socket review contains interfaceId, features, renderFiles and referenceSourceIds. Features: type, position and orientation, each a stamped part_review verdict {status, reason, reviewer, rubric}, on part_render close-ups of the current GLB whose hashes review.json binds. Contact gender, counts, layout and keying come from the measured gate and the released standard's review, once the job model conforms.
 
@@ -61,7 +61,7 @@ The Khronos glTF Validator is the npm package gltf-validator, an exact-pinned de
 | Gate | Acceptance |
 | --- | --- |
 | Identity | Requested manufacturer/model and any known revision match |
-| References | Required references exist; every receipt's bytes match it, and a physical_measurement receipt is the job's own photo_measure record; cited verified sources have current local hashes |
+| References | Required references exist; every receipt's bytes match it, its id, kind, sha256, license and file match its binding in the evidence ledger, and a physical_measurement receipt is the job's own photo_measure record; cited verified sources have current local hashes |
 | Inventory | Complete, unique and reconciled interface IDs with valid citations |
 | Semantics | Contract valid; gender/count/layout/pin functions/keying states consistent |
 | Format | The pinned Khronos glTF Validator, run on the current GLB, reports no errors or warnings |

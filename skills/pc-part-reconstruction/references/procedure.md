@@ -11,7 +11,7 @@ For each tool's inputs and rules, see [agent-loop.md](agent-loop.md). For the jo
 scripts/procedure.mjs derives the step from the job's files and the audit's gates, so no agent has to remember where a job stands. It checks in this order:
 
 1. **The pre-checks of steps 2 to 7, from the files.**
-   - Step 2: the receipts' bytes are intact; there is an exact-part document, a photo of every whole-part view, and a PNG photo of every view the observer marks.
+   - Step 2: the receipts' bytes are intact and their fields are as the evidence ledger binds them; there is an exact-part document, a photo of every whole-part view, and a PNG photo of every view the observer marks.
    - Step 3: knowledge.json holds sourced facts; part.json matches workflow.json, its inventory is complete, and every instance names a job model whose component.json names a library standard.
    - Step 4: every check point the kind rule counts is accounted for on one photo, its marks plus its hidden records equal to the count (nine mounting holes on an ATX board, else one per mount of the inventory; a set with no count needs two marks), and every landmark subject is marked or recorded hidden.
    - Step 5: every marked view has an accepted registration, and every instance has a placement measured by placement_measure or given by a kind rule.
@@ -57,9 +57,11 @@ A job that already exists is resumed with part_next, never started again.
   - source_attach for a file you made in work/, such as a PNG copy of a JPEG photo, since photo_crop reads only PNG;
   - library_source_import for a standard's own source, such as a connector drawing or the ATX specification.
 - **Give the license as the source states it.** If the source does not grant redistribution, the license is restricted.
+- **Give the kind the source is.** A manufacturer_drawing, manufacturer_cad or standard gives the dimensions citing it T2, and the reviewer checks each one (R-SOURCE-1). A receipt never changes: the evidence ledger binds its kind, license, sha256 and file, so to correct one, record the bytes again under a new ID.
 - **Good output:** every receipt has a locator. Each view comes from a distinct photo of the exact revision.
 - **Mistakes:**
   - a photo of another revision or a look-alike board;
+  - a reseller's page or a photo recorded as a manufacturer_drawing;
   - one image saved under two views;
   - a JPEG left as the only photo of a view the observer must mark.
 
@@ -109,7 +111,7 @@ It works before any part is placed or modelled, so nothing can bias it.
   - look dimensions come from photo_measure (T1) or a cited drawing (T2);
   - colours come from a photo, with a locator;
   - housingProfile.features names every housing feature you see (keys, latches, walls, ramps) and the node that draws it.
-- **When a standard is missing or wrong, write a new version.** It goes in library/standards/<id>/<n+1>/ and holds standard.json (a dimension table citing `lib:` sources), core.mjs and standard.md. Then, in order:
+- **When a standard is missing or wrong, write a new version.** It goes in library/standards/<id>/<n+1>/ and holds standard.json (a dimension table citing `lib:` sources), core.mjs and standard.md. To start from an old version, mkdir the new folder, copy those three files into it one by one, and set version in standard.json to <n+1>. Never copy the folder whole: its evidence/ would carry the old release record, and the hook refuses cp -R, -a and rsync of a released version. Then, in order:
   1. the author runs standard_render;
   2. a separate reviewer records every judgment with standard_review, working from role_brief {role: reviewer};
   3. the author runs standard_release.
@@ -129,10 +131,10 @@ part_build takes your author id and session, records them with the build in evid
 - **Render.** The author runs part_render three times: close-ups; then `views`, for the whole part; then `mode: overlay`. part_next asks for each one that is missing.
 - **Judge.** The reviewer is a separate subagent, dispatched with role_brief {role: reviewer}. With part_review, it records:
   - each instance's type, position and orientation;
-  - each job model's housing, with every feature it sees;
+  - each job model's housing, with every feature it sees, and for each source its look dimensions cite at T2, whether it is what its kind says (R-SOURCE-1; role_brief lists them under Sources);
   - the appearance and its details.
 
-  A keyed part is judged alone.
+  A keyed part is judged alone. A no to R-SOURCE-1 fails the housing, so the interfaces placing that model have no tier until the author cites a real drawing or measures the dimension.
 - **A fail goes back to the author.** The author fixes the cause (part.json, model.mjs or a new standard version), then runs part_build and part_render. The reviewer then judges again.
 - **A defect the user reports is an escape.**
   1. The author records it with escape_record, giving foundBy {type: human, id} and the root-cause step.

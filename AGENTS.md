@@ -18,11 +18,12 @@ After tool, library, shapes or generator changes, run the nine checks:
     node skills/pc-part-reconstruction/scripts/check-viewer.mjs
 
 In Claude Code, the project hook in .claude/settings.json blocks direct writes to the files the tools write. It covers:
-- in a job: everything under resources/ and evidence/, the release record evidence/release.json among it; and, in workflow.json, a whole-file Write, the ledger anchor, the source receipts' license, sha256 and file fields, and a tiered job's target;
-- in the library: a standard version's evidence/, every file of a released version, and library/sources/;
+- in a job: everything under resources/ and evidence/, the release record evidence/release.json among it; and, in workflow.json, a whole-file Write, the ledger anchor, the source receipts' kind, license, sha256 and file fields, and a tiered job's target;
+- in the library: a standard version's evidence/, every file of a released version, a recursive copy (cp -R, -r or -a, or rsync) of a released version into library/standards/, and library/sources/;
+- recursive deletion (rm -r, git rm -r, find -delete or -exec rm) of a job, the library or anything under them, of the repository or of a folder above it, cwd-relative paths included; a job's work/ and output/ stay removable;
 - anywhere: a file named release.json, evidence-ledger.jsonl or evidence-ledger.lock.
 
-Each refusal names the tool that writes the file; use that tool. The hook fails closed. Raise the revision budget only with budget_extend.
+Each refusal names the tool that writes the file; use that tool. A refused recursive deletion is for the user to run: ask them, and they can type it after `!` in the prompt. Start a new standard version by copying standard.json, core.mjs and standard.md one by one, without evidence/. The hook fails closed. It matches shell text, so it has limits; references/agent-loop.md lists them. Raise the revision budget only with budget_extend.
 
 Push only when the user asks.
 1. Before pushing, confirm that the remote repository is private. jobs/**/resources/ and library/sources/ hold restricted manufacturer bytes.
