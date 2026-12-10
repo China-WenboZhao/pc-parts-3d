@@ -53,7 +53,7 @@ Run `node viewer/serve.mjs 5181`, then open `http://127.0.0.1:5181/viewer/?job=<
 - serves repository files read-only;
 - serves from node_modules/ only node_modules/three/, for the page's import map.
 
-For a synthetic example, first run `node skills/pc-part-reconstruction/scripts/demo-library-job.mjs`. It writes the released job `demo/motherboard/synthetic-board`. It works through the agent tools, against a temporary library in tmp/: it renders, reviews and releases synthetic standards, then builds a job from job models that implement them. The temporary library is removed when the script exits. Both `demo/` and `tmp/` are git-ignored.
+A job need not live in the repository: the tools resolve three.js and `#kernel/...` from the repository wherever a job model, a standard or a generator lives (scripts/resolve-hooks.mjs). The checks build their synthetic jobs in the OS temp folder and write nothing into the repository; check-viewer serves one of them.
 
 ## Checks
 After changing the tools, the library, the kernel or the generators, run the nine check scripts listed in [AGENTS.md](AGENTS.md). The current coverage is:

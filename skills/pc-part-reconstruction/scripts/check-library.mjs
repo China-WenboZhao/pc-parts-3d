@@ -6,9 +6,10 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {hash} from './job-files.mjs';
-import {kernelDir, repoRoot, resolveRoots, testRootsDir} from './roots.mjs';
+import {kernelDir, repoRoot, resolveRoots} from './roots.mjs';
+import {registerResolveHooks} from './resolve-hooks.mjs';
 import {importLibrarySource, librarySourceBytes, sourceExtension} from './sources.mjs';
 import {
   parseStandardRef, canonicalJson, jsonDigest, validateParams, paramCombos, validateStandard, validateExpected, loadStandard, standardInterface,
@@ -19,7 +20,7 @@ import {conformance, modelKeyed, resolveModel} from './job-models.mjs';
 import {effectiveVerdict, verdictStampIssues} from './verdicts.mjs';
 import {
   FIXTURE_STANDARDS, LANDMARK_STANDARDS, SEGMENTED_STANDARDS, FIXTURE_MODELS, LANDMARK_MODELS, SEGMENTED_MODELS, SYNTHETIC_RECEIPTS, STANDARD_AUTHOR, AGENT_REVIEWER,
-  createLibrary, writeStandard, reviewStandard, releaseStandards, rubricAnswers, writeJobModels, syntheticMeasurementRecord, writeLibrarySourceBytes
+  createLibrary, writeStandard, reviewStandard, releaseStandards, rubricAnswers, writeJobModels, syntheticMeasurementRecord, writeLibrarySourceBytes, tempRoot
 } from './test-library-fixture.mjs';
 import {imageInfo} from './image-info.mjs';
 import {statedKeying} from '../generators/shared/keying.mjs';
@@ -86,9 +87,28 @@ await test('Default roots resolve from the repository and can be overridden, wit
     jobsRoot: path.join(repoRoot, 'jobs'), generatorsRoot: path.join(repoRoot, 'skills', 'pc-part-reconstruction', 'generators')
   });
   assert.equal(kernelDir(), path.join(repoRoot, 'skills', 'pc-part-reconstruction', 'kernel', '1'));
-  assert.equal(testRootsDir, path.join(repoRoot, 'tmp'));
   assert.equal(resolveRoots({libraryRoot: '/tmp/elsewhere'}).libraryRoot, path.resolve('/tmp/elsewhere'));
   await readFile(path.join(repoRoot, 'AGENTS.md'));
+});
+
+await test('The resolve hook resolves three and #kernel/... from the repository for code outside it, with one three.js instance', async () => {
+  const dir = await tempRoot('pc-resolve-hook-');
+  assert.ok(path.relative(repoRoot, dir).startsWith('..'), dir);
+  const probe = path.join(dir, 'probe.mjs'), other = path.join(dir, 'other.mjs');
+  await writeFile(probe, "import * as THREE from 'three';\nimport {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';\nimport * as geometry from '#kernel/1/geometry.mjs';\nexport {THREE, geometry, mergeGeometries};\n");
+  await writeFile(other, "import 'gltf-validator';\n");
+  registerResolveHooks();
+  registerResolveHooks();
+  const loaded = await import(pathToFileURL(probe).href);
+  assert.equal(loaded.THREE.Object3D, (await import('three')).Object3D);
+  assert.equal(loaded.geometry, await import('#kernel/1/geometry.mjs'));
+  assert.equal(typeof loaded.mergeGeometries, 'function');
+  // Any other bare specifier resolves as Node would, from the importing file, where nothing provides it.
+  await assert.rejects(import(pathToFileURL(other).href), /Cannot find package 'gltf-validator'/);
+  // The code loaders register the hook: a standard in an OS temp library loads its '#kernel/1/...' imports.
+  const {libraryRoot} = await createLibrary();
+  assert.ok(path.relative(repoRoot, libraryRoot).startsWith('..'), libraryRoot);
+  assert.equal(typeof (await loadStandard(path.join(libraryRoot, 'standards', 'pin-header', '1'))).core.contacts, 'function');
 });
 
 await test('Source bytes are tracked by git LFS; the library index, standards and job specs are not; work/ and output/ are git-ignored', async () => {
@@ -528,7 +548,7 @@ await test('Importing the tools, the gates or paths.mjs does not load three.js',
     const {seen, bare} = staticImports(path.join(repoRoot, file));
     assert.deepEqual([[...seen].map(repoRelative), [...bare]], [[file], []]);
   }
-  const entries = ['workflow.mjs', 'agent-tools.mjs', 'standards.mjs', 'job-models.mjs', 'job-review.mjs', 'tiered-gates.mjs', 'build-job.mjs', 'verdicts.mjs', 'sources.mjs', 'render.mjs', 'measured-checks.mjs', 'policies.mjs', 'photo.mjs', 'observations.mjs', 'registration.mjs', 'placements.mjs', 'landmarks.mjs', 'rubric.mjs', 'escapes.mjs', 'procedure.mjs', 'role-brief.mjs', 'paths.mjs'];
+  const entries = ['workflow.mjs', 'agent-tools.mjs', 'standards.mjs', 'job-models.mjs', 'job-review.mjs', 'tiered-gates.mjs', 'build-job.mjs', 'verdicts.mjs', 'sources.mjs', 'render.mjs', 'measured-checks.mjs', 'policies.mjs', 'photo.mjs', 'observations.mjs', 'registration.mjs', 'placements.mjs', 'landmarks.mjs', 'rubric.mjs', 'escapes.mjs', 'procedure.mjs', 'role-brief.mjs', 'resolve-hooks.mjs', 'paths.mjs'];
   for (const entry of entries) {
     const {seen, bare} = staticImports(fileURLToPath(new URL('./' + entry, import.meta.url)));
     const reached = [...seen].map(repoRelative);
@@ -545,8 +565,8 @@ await test('Importing the tools, the gates or paths.mjs does not load three.js',
 
 // ---- Job models ----
 
-// A temporary job holding the given job models and photo_measure records, under the library's jobs root in tmp/, so
-// the models' '#kernel/1/...' imports resolve. Its receipts are SYNTHETIC_RECEIPTS.
+// A temporary job holding the given job models and photo_measure records, under the library's jobs root in the OS
+// temp folder; the resolve hook resolves the models' '#kernel/1/...' imports. Its receipts are SYNTHETIC_RECEIPTS.
 async function modelJob(roots, models, records = {}) {
   await mkdir(roots.jobsRoot, {recursive: true});
   const job = await mkdtemp(path.join(roots.jobsRoot, 'models-'));

@@ -1357,7 +1357,7 @@ await test('A tiered appearance verdict or detail with a malformed stamp fails t
 
 await test('A kind rule that throws, or a body with no vertices, fails the measured gate instead of throwing', async () => {
   // SYNTHETIC generator: the motherboard generator with three invented kind rules on the fixture library source.
-  // Generator code, so its root is a tempRoot in the repository's tmp/, where package imports resolve.
+  // Generator code in a tempRoot in the OS temp folder: loadGenerator registers the resolve hook for its imports.
   const generatorsRoot = await tempRoot('pc-synthetic-generators-');
   await mkdir(path.join(generatorsRoot, 'motherboard'));
   const real = new URL('../generators/motherboard/generate.mjs', import.meta.url).href;

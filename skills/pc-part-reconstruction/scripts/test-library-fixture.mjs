@@ -1,9 +1,10 @@
 // Synthetic library standards and job models for tests. Every dimension here is invented for software tests and
 // labelled SYNTHETIC; none describes real hardware, and none of it is written into the repository's library/.
-import {mkdtemp, mkdir, writeFile, readFile} from 'node:fs/promises';
+import {mkdtemp, mkdir, writeFile, readFile, access} from 'node:fs/promises';
 import {rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {resolveRoots, testRootsDir} from './roots.mjs';
+import {repoRoot, resolveRoots} from './roots.mjs';
 import {hash} from './job-files.mjs';
 import {librarySources} from './sources.mjs';
 import {loadStandard, recordStandardVerdict, releaseStandard, renderStandard, standardJudgments, standardKeyed} from './standards.mjs';
@@ -296,21 +297,28 @@ export async function writeJobModels(job, models = FIXTURE_MODELS) {
   for (const [name, definition] of Object.entries(models)) await writeJobModel(job, name, structuredClone(definition));
 }
 
-// A temporary root for standard, model or generator code, created in the repository's git-ignored tmp/ folder and
-// removed when the process exits. Node resolves '#kernel/...' through the nearest package.json and 'three' through the
-// node_modules/ folders above the importing file, so code outside the repository could resolve neither; inside tmp/
-// both resolve to the repository's kernel and its one three.js instance. Plain data stays in the system temp folder.
+// A temporary root for standard, model or generator code, in the OS temp folder, removed when the process exits.
+// Nothing is written into the repository: the resolve hook (resolve-hooks.mjs), which the code loaders register,
+// resolves the code's '#kernel/...' and 'three' imports to the repository's kernel and its one three.js instance.
 const createdRoots = new Set();
 export async function tempRoot(prefix) {
-  await mkdir(testRootsDir, {recursive: true});
-  const root = await mkdtemp(path.join(testRootsDir, prefix));
+  const root = await mkdtemp(path.join(tmpdir(), prefix));
   if (!createdRoots.size) process.once('exit', () => { for (const dir of createdRoots) rmSync(dir, {recursive: true, force: true}); });
   createdRoots.add(root);
   return root;
 }
 
+// The scratch folders that no test or tool may create under the repository root. Returns those that exist.
+export const SCRATCH_DIRS = ['tmp', 'demo'];
+export async function scratchDirsInRepository() {
+  const found = [];
+  for (const name of SCRATCH_DIRS) if (await access(path.join(repoRoot, name)).then(() => true, () => false)) found.push(name + '/');
+  return found;
+}
+
 // A temporary library and jobs root holding the synthetic standards, unreleased, and the synthetic library source.
-// It is a tempRoot, so the standards' and job models' '#kernel/1/...' imports resolve to the repository kernel.
+// It is a tempRoot in the OS temp folder; the resolve hook resolves the standards' and job models' '#kernel/1/...'
+// imports to the repository kernel.
 export async function createLibrary({standards = {...FIXTURE_STANDARDS, ...LANDMARK_STANDARDS, ...SEGMENTED_STANDARDS}} = {}) {
   const root = await tempRoot('pc-library-test-');
   const libraryRoot = path.join(root, 'library'), jobsRoot = path.join(root, 'jobs'), library = libraryPaths(libraryRoot);
@@ -554,7 +562,7 @@ export async function reviewTieredJob(job, {reviewer = AGENT_REVIEWER, overrides
 // The whole SYNTHETIC library loop through agent tools, the way an agent runs it. Every fixture standard is
 // rendered, reviewed by a separate agent and released. Then a tiered job at `job` is initialised, its receipts are
 // attached, its job models and part.json are written, and the job is built, reviewed, verified and released.
-// steps records part_next after each job step. The demo job and the end-to-end test both use this.
+// steps records part_next after each job step. The end-to-end test and the viewer test both use this.
 export async function runSyntheticLoop(roots, job) {
   const call = (name, input) => executeTool(name, input, {roots});
   const steps = [];

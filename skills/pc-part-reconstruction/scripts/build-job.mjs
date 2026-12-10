@@ -22,6 +22,7 @@ import {MARK_COLORS, MIN_CROP_PX, decodePng, drawMarks, gridStep, griddedCrop, p
 import {projectPoint} from '../generators/shared/appearance.mjs';
 import {wholePartViews} from './review-vocabulary.mjs';
 import {BUILD_OUTPUTS, LAYOUT, closeupFile, overlayFile, registrationFile, viewFile} from './paths.mjs';
+import {registerResolveHooks} from './resolve-hooks.mjs';
 
 // The outputs part_build writes, by job-relative path: the generator returns its files keyed by these paths.
 export {BUILD_OUTPUTS};
@@ -34,6 +35,8 @@ export async function loadGenerator(generatorsRoot, id) {
   const file = path.join(generatorsRoot, id, 'generate.mjs');
   let module;
   try {
+    // A generators root outside the repository resolves three and '#kernel/...' through the resolve hook.
+    registerResolveHooks();
     module = await import(pathToFileURL(file).href);
   } catch (e) {
     throw Error('Cannot load generator ' + id + ': ' + e.message);

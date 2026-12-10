@@ -84,7 +84,7 @@ The measured gate checks contacts and mating frames in the GLB against part.json
 
 Each interface earns a tier from its evidence and passed checks. Release needs the floor, T1 for every interface and T0 for appearance. requiredTiers in workflow.json may set a higher target, which does not block release. Open findings on T0 and T1 checks block release; findings on T2 and T3 checks lower the interface's tier. release.json records tiers, requiredTiers and tierGap, the interfaces released below their required tier.
 
-To look at a model, run node viewer/serve.mjs 5181 and open http://127.0.0.1:5181/viewer/?job=<job path>. node skills/pc-part-reconstruction/scripts/demo-library-job.mjs writes a synthetic released job to demo/motherboard/synthetic-board to try it with.
+To look at a model, run node viewer/serve.mjs 5181 and open http://127.0.0.1:5181/viewer/?job=<job path>.
 
 ## Workflow-produced evidence
 Every fact a generated model relies on comes from a tool that records its evidence, and independent agents and mechanical gates check it (design: docs/superpowers/specs/2026-12-09-workflow-produced-evidence-design.md). Photo coordinates are continuous full-image pixels: pixel (i, j) covers [i, i+1) x [j, j+1).
@@ -115,6 +115,8 @@ The skill holds the code:
   - Standards, job models and generators import the kernel by its stable specifiers, '#kernel/1/geometry.mjs' and '#kernel/1/profile.mjs' (package.json imports), never by a relative path.
   - kernel/1 is frozen once a standard is released, so new helpers go into kernel/2/.
 
-three.js comes from npm (`npm ci`). It is imported as 'three' or 'three/addons/...', and only in kernel/, generators/, viewer/, a standard's core.mjs and a job model's model.mjs. Test roots that hold standard, job model or generator code are created in the git-ignored tmp/ and removed on exit, so their imports resolve through the repository.
+three.js comes from npm (`npm ci`). It is imported as 'three' or 'three/addons/...', and only in kernel/, generators/, viewer/, a standard's core.mjs and a job model's model.mjs.
+- **scripts/resolve-hooks.mjs** is a Node module resolve hook (module.register, Node 20.6 or later). It resolves 'three', 'three/addons/...' and '#kernel/...' from the repository's package.json and node_modules/, wherever the importing file lives, so a job, a library or a generators root can sit anywhere on disk and still share the repository's one three.js instance and its kernel. standards.mjs, job-models.mjs and build-job.mjs register it before they load a core.mjs, a model.mjs or a generator.
+- Test roots, including those that hold standard, job model or generator code, are created in the OS temp folder (os.tmpdir()) and removed on exit. No test or tool writes into the repository: check-agent-tools and check-viewer fail when a tmp/ or demo/ folder exists under the repository root.
 
 Both CLI adapters share audit/runWorkflow; agent-tools.mjs exports executeTool and the tool catalog. An optional future adapter must reuse those checks. Library tools take their roots from the execution context; the CLI always uses the repository's library/ and jobs/. After tool, library or generator changes, run check-agent-tools.mjs, check-workflow.mjs, check-contract.mjs, check-library.mjs, check-geometry.mjs, check-tiers.mjs, check-build.mjs, check-viewer.mjs and .claude/hooks/check-protect-evidence.mjs. Tests include synthetic CAD/review/validator fixtures and prove software behavior, not hardware accuracy.

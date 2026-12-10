@@ -15,6 +15,7 @@ import {statedKeying} from '../generators/shared/keying.mjs';
 import {DIMENSION_SOURCE_TIERS, dimensionSourceIssue, lowestTier, photoMeasureRecord} from './policies.mjs';
 import {codeIssues, conformanceIssues, exportGlb, forbiddenImports, frameQuaternion, jsonDigest, resolveStandard, standardInterface, validateParams} from './standards.mjs';
 import {LAYOUT, MODEL_LAYOUT, componentFile, dimensionFile} from './paths.mjs';
+import {registerResolveHooks} from './resolve-hooks.mjs';
 
 export const MODEL_NAME = /^[a-z0-9][a-z0-9-]*$/;
 const NAME = /^[a-z][A-Za-z0-9]*$/;
@@ -117,6 +118,8 @@ export async function resolveModel(root, name, {libraryRoot}, state) {
   const text = source.toString('utf8'), modelSha256 = hash(source);
   const forbidden = forbiddenImports(text, MODEL_LAYOUT.model);
   if (forbidden.length) throw Error(name + ': ' + forbidden.join('; '));
+  // A job anywhere on disk: the resolve hook resolves the model's '#kernel/...' imports from the repository.
+  registerResolveHooks();
   const module = await import(pathToFileURL(await confined(root, componentFile(name, 'model'))).href + '?sha256=' + modelSha256);
   if (typeof module.build !== 'function') throw Error(componentFile(name, 'model') + ' must export build({params, dims, look, colors, core})');
   const look = await lookEvidence(root, state, model.look);

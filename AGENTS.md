@@ -1,7 +1,7 @@
 # PC hardware workflow
 Given a PC part's full name, follow skills/pc-part-reconstruction/SKILL.md. It takes the job from the name to its release, and the tools decide each step. CLAUDE.md imports these instructions. Keep the host-agent/CLI approach; do not introduce LangGraph or another orchestration framework.
 
-Use Node 20+. Run `npm ci` once, from the repository root: it installs three.js, the one dependency, exactly as package-lock.json pins it. Run every command from the repository root. To resume a job:
+Use Node 20.6+. Run `npm ci` once, from the repository root: it installs three.js, the one dependency, exactly as package-lock.json pins it. Run every command from the repository root. To resume a job:
 
     node skills/pc-part-reconstruction/scripts/agent-tools.mjs call part_next --job jobs/<kind>/<slug>
 

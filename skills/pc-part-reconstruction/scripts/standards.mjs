@@ -22,6 +22,7 @@ import {effectiveVerdict, verdictStampIssues} from './verdicts.mjs';
 import {loadRubric, rubricIssues} from './rubric.mjs';
 import {STANDARD_LAYOUT, libraryPaths} from './paths.mjs';
 import {KERNEL_VERSION, kernelDir, repoRoot} from './roots.mjs';
+import {registerResolveHooks} from './resolve-hooks.mjs';
 
 // glb-export.mjs and standard-figure.mjs load three.js. They are imported on first use, so importing this module (and,
 // through it, workflow.mjs and agent-tools.mjs) never loads three.js.
@@ -345,7 +346,9 @@ export async function loadStandard(dir) {
   // A core.mjs with a forbidden import is never loaded.
   const forbidden = forbiddenImports(coreSource, STANDARD_LAYOUT.core);
   if (forbidden.length) throw Error(forbidden.join('; '));
-  // The content hash in the URL makes a changed core.mjs load fresh instead of from the module cache.
+  // The content hash in the URL makes a changed core.mjs load fresh instead of from the module cache. The resolve hook
+  // resolves the kernel imports of a library outside the repository.
+  registerResolveHooks();
   const core = await import(pathToFileURL(file('core')).href + '?sha256=' + coreSha256);
   for (const name of ['contacts', 'matingFace', 'envelope']) if (typeof core[name] !== 'function') throw Error(STANDARD_LAYOUT.core + ' of ' + dir + ' must export contacts, matingFace and envelope, each a function of (dims, params)');
   const dims = Object.freeze(Object.fromEntries(Object.entries(standard.dimensions ?? {}).map(([name, d]) => [name, d?.valueMm])));

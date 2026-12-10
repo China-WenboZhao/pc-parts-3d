@@ -115,7 +115,7 @@ function select(id) {
 
 async function start() {
   const query = new URLSearchParams(location.search), job = jobPath(query.get('job'));
-  if (!job) throw Error('Open /viewer/?job=<repository-relative job path>, for example demo/motherboard/synthetic-board');
+  if (!job) throw Error('Open /viewer/?job=<repository-relative job path>, for example jobs/motherboard/<part slug>');
   $('#title').textContent = job;
   const response = await fetch(href(job + '/' + LAYOUT.model));
   if (!response.ok) throw Error('Cannot read ' + job + '/' + LAYOUT.model + ' (HTTP ' + response.status + ')');

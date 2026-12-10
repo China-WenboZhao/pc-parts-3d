@@ -11,7 +11,7 @@ import {prepareFidelity,syntheticPng,drawnPng} from './test-fidelity-fixture.mjs
 import {validateAsset} from './asset-contract.mjs';
 import {hash} from './job-files.mjs';
 import {findings,readLedger,recordVerification,appendLocked} from './evidence-ledger.mjs';
-import {createLibrary,releaseStandards,reviewStandard,rubricAnswers,createBuildJob,syntheticPart,registerFixturePhoto,syntheticMeasurementRecord,syntheticTopPhoto,writeJobModels,SYNTHETIC_RECEIPTS,SYNTHETIC_TOP,FIXTURE_AUTHOR,FIXTURE_OBSERVER,FIXTURE_MODELS,FIXTURE_STANDARDS,LANDMARK_MODELS,LANDMARK_STANDARDS,STANDARD_AUTHOR,AGENT_REVIEWER} from './test-library-fixture.mjs';
+import {createLibrary,releaseStandards,reviewStandard,rubricAnswers,createBuildJob,syntheticPart,registerFixturePhoto,syntheticMeasurementRecord,syntheticTopPhoto,writeJobModels,SYNTHETIC_RECEIPTS,SYNTHETIC_TOP,FIXTURE_AUTHOR,FIXTURE_OBSERVER,FIXTURE_MODELS,FIXTURE_STANDARDS,LANDMARK_MODELS,LANDMARK_STANDARDS,STANDARD_AUTHOR,AGENT_REVIEWER,scratchDirsInRepository} from './test-library-fixture.mjs';
 import {resolveRoots} from './roots.mjs';
 import {restrictiveLicense,receiptLicense,MAX_SOURCE_BYTES,librarySources} from './sources.mjs';
 import {STAGES} from './procedure.mjs';
@@ -900,7 +900,7 @@ const closeupsOf=(...ids)=>ids.flatMap(id=>CLOSEUPS.map(mode=>closeupFile(id,mod
 
 // A built and rendered SYNTHETIC tiered job, ready for part_review: the fixture standards released by a separate
 // reviewer, the job models and part.json written, part_build and part_render run, and knowledge.json written. It lives
-// under the repository's tmp/ (createLibrary's jobsRoot), since its job models import '#kernel/1/...'.
+// under createLibrary's jobsRoot in the OS temp folder; the resolve hook resolves its job models' '#kernel/1/...'.
 async function builtJob({part,models,standards}={}){
  const roots=await createLibrary();
  await releaseStandards(roots,standards);
@@ -1342,5 +1342,14 @@ await test('Every agent tool is named in references/agent-loop.md, and no instru
     for (const name of REMOVED_TOOLS) if (new RegExp('\\b' + name + '\\b').test(text)) stale.push(file + ': ' + name);
   }
   assert.deepEqual(stale, []);
+});
+// Last of all: every test root lives in the OS temp folder, and no tool writes scratch into the repository.
+await test('No test or tool created tmp/ or demo/ under the repository root, and no file names the removed demo script', async () => {
+  assert.deepEqual(await scratchDirsInRepository(), []);
+  const repo = fileURLToPath(new URL('../../../', import.meta.url));
+  const tracked = execFileSync('git', ['ls-files'], {cwd: repo, encoding: 'utf8'}).split('\n').filter(f => /\.(mjs|js|md|json|yaml)$/.test(f) && !f.startsWith('docs/superpowers/'));
+  const naming = [];
+  for (const file of tracked) if (await readFile(path.join(repo, file), 'utf8').then(text => /demo-library-job/.test(text), () => false)) naming.push(file);
+  assert.deepEqual(naming.filter(f => !f.endsWith('check-agent-tools.mjs')), []);
 });
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

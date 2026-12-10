@@ -6,9 +6,7 @@ node_modules/
 jobs/**/work/
 jobs/**/output/
 
-# Scratch: test temp roots, the demo job, agent workspaces
-/tmp/
-demo/
+# Scratch: agent workspaces. Tests write their temporary roots to the OS temp folder, never into the repository.
 .superpowers/
 
 # Local and editor files

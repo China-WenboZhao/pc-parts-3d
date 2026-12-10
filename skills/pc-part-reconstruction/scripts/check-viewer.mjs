@@ -3,16 +3,17 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {mkdtemp, mkdir, writeFile, readFile, symlink, access, rm} from 'node:fs/promises';
-import {spawn, execFileSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {HOST, DEFAULT_PORT, startViewer} from '../../../viewer/serve.mjs';
 import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from '../../../viewer/model-index.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {createLibrary, fixtureComponents, syntheticPart, tempRoot, SYNTHETIC_RECEIPTS} from './test-library-fixture.mjs';
+import {createLibrary, fixtureComponents, runSyntheticLoop, scratchDirsInRepository, syntheticPart, SYNTHETIC_RECEIPTS} from './test-library-fixture.mjs';
 import {generate} from '../generators/motherboard/generate.mjs';
 import {readGeometry, contactCentres} from './glb-reader.mjs';
+import {resolveRoots} from './roots.mjs';
 import {LAYOUT} from './paths.mjs';
 
 let passed = 0;
@@ -48,8 +49,9 @@ const withViewer = async (options, fn) => {
 
 const roots = await createLibrary();
 const files = await generate({part: syntheticPart(), partSha256: 'f'.repeat(64), layout: LAYOUT, sources: SYNTHETIC_RECEIPTS, components: await fixtureComponents(roots)});
-// The served URL of a file in the demo job, by its job-relative path.
-const jobUrl = relative => '/demo/motherboard/synthetic-board/' + relative;
+// The served URL of a file in the synthetic job, by its job-relative path.
+const JOB = 'jobs/motherboard/synthetic-board';
+const jobUrl = relative => '/' + JOB + '/' + relative;
 
 // A served root with a job, a hidden directory, an in-root symlink, two symlinks that leave the root,
 // an x.html fixture for the script-capable-type test, and a g -> .git symlink for the dot-rule test.
@@ -59,7 +61,7 @@ const jobUrl = relative => '/demo/motherboard/synthetic-board/' + relative;
 // the other package.
 const base = await mkdtemp(path.join(tmpdir(), 'viewer-check-'));
 const root = path.join(base, 'root'), outside = path.join(base, 'outside');
-const job = path.join(root, 'demo', 'motherboard', 'synthetic-board');
+const job = path.join(root, ...JOB.split('/'));
 await mkdir(path.join(job, LAYOUT.output), {recursive: true});
 await mkdir(path.join(root, '.git'));
 await mkdir(outside);
@@ -67,7 +69,7 @@ for (const name of [LAYOUT.glb, LAYOUT.model]) await writeFile(path.join(job, na
 await writeFile(path.join(base, 'secret.txt'), 'SYNTHETIC secret next to the root');
 await writeFile(path.join(outside, 'secret.txt'), 'SYNTHETIC secret outside the root');
 await writeFile(path.join(root, '.git', 'config'), '[core]\n');
-await writeFile(path.join(root, 'demo', '.hidden'), 'hidden');
+await writeFile(path.join(root, 'jobs', '.hidden'), 'hidden');
 await symlink(path.join(job, LAYOUT.model), path.join(root, 'inside-link.json'));
 await symlink(path.join(outside, 'secret.txt'), path.join(root, 'outside-link.txt'));
 await symlink(outside, path.join(root, 'outside-dir'));
@@ -125,12 +127,12 @@ await test('node viewer/serve.mjs <port> prints a loopback URL', async () => {
 await test('The page, its scripts and three.js from node_modules/three are served from the repository, and HEAD has no body', async () => {
   await withViewer({}, async port => {
     // '/' and '/?job=...' redirect to /viewer/ keeping the query string.
-    for (const [target, loc] of [['/', '/viewer/'], ['/?job=demo/motherboard/synthetic-board', '/viewer/?job=demo/motherboard/synthetic-board']]) {
+    for (const [target, loc] of [['/', '/viewer/'], ['/?job=' + JOB, '/viewer/?job=' + JOB]]) {
       const redir = await request(port, target);
       assert.equal(redir.status, 302, target);
       assert.equal(redir.headers.location, loc, target);
     }
-    for (const target of ['/viewer/', '/viewer/index.html', '/viewer/?job=demo/motherboard/synthetic-board']) {
+    for (const target of ['/viewer/', '/viewer/index.html', '/viewer/?job=' + JOB]) {
       const page = await request(port, target);
       assert.equal(page.status, 200, target);
       assert.equal(page.headers['content-type'], 'text/html; charset=utf-8');
@@ -173,9 +175,9 @@ await test('A job output/model.json and its GLB are served byte for byte, and so
 
 await test('Traversal, encoded traversal, dot segments, bad escapes, directories and symlinks out of the root get 404', async () => {
   await withViewer({root}, async port => {
-    const targets = ['/../secret.txt', '/demo/../../secret.txt', '/%2e%2e/secret.txt', '/demo/%2E%2E/%2e%2e/secret.txt', '/demo/..%2f..%2fsecret.txt', '/%2fsecret.txt', '/demo%5c..%5c..%5csecret.txt',
-      '/.git/config', '/demo/.hidden', '/.' + jobUrl(LAYOUT.model), '/outside-link.txt', '/outside-dir/secret.txt', '/demo/%E0%A4%A', '/demo/%00', '/demo/', '/demo/missing.glb',
-      '/demo%2f.hidden', '/demo%2f..%2f.git/config', '/g/config'];
+    const targets = ['/../secret.txt', '/jobs/../../secret.txt', '/%2e%2e/secret.txt', '/jobs/%2E%2E/%2e%2e/secret.txt', '/jobs/..%2f..%2fsecret.txt', '/%2fsecret.txt', '/jobs%5c..%5c..%5csecret.txt',
+      '/.git/config', '/jobs/.hidden', '/.' + jobUrl(LAYOUT.model), '/outside-link.txt', '/outside-dir/secret.txt', '/jobs/%E0%A4%A', '/jobs/%00', '/jobs/', '/jobs/missing.glb',
+      '/jobs%2f.hidden', '/jobs%2f..%2f.git/config', '/g/config'];
     for (const target of targets) {
       const response = await request(port, target);
       assert.equal(response.status, 404, target);
@@ -193,7 +195,7 @@ await test('From node_modules/ only node_modules/three/ is served: another packa
     const targets = ['/node_modules/other/index.js', '/node_modules/other/package.json', '/node_modules/README.txt', '/node_modules/', '/node_modules/three',
       '/node_modules/three/node_modules/nested/index.js', '/node_modules/three/escape.js', '/node_modules/three/other-dir/index.js', '/package-link.js',
       '/node_modules/three/%2e%2e/other/index.js', '/node_modules/three/..%2fother%2findex.js', '/node_modules%2fother%2findex.js', '/NODE_MODULES/other/index.js',
-      '/node_modules/THREE/build/three.module.js', '/demo/node_modules/three/build/three.module.js'];
+      '/node_modules/THREE/build/three.module.js', '/jobs/node_modules/three/build/three.module.js'];
     for (const target of targets) {
       for (const method of ['GET', 'HEAD']) {
         const response = await request(port, target, {method});
@@ -268,34 +270,28 @@ await test('The interface panel lists each interface with its contacts, matching
 });
 
 await test('Viewer job paths are repository-relative, and their URLs are percent-encoded per segment', async () => {
-  assert.equal(jobPath('demo/motherboard/synthetic-board/'), 'demo/motherboard/synthetic-board');
-  for (const value of ['', ' ', '/etc/passwd', '../secret', 'demo/../secret', 'demo/./x', 'demo/.git', 'demo//x', 'C:\\jobs', 'http://example.com/x', 'a\\b', null, 42]) assert.equal(jobPath(value), null, String(value));
-  assert.equal(href('demo/a b/model#1.glb'), '/demo/a%20b/model%231.glb');
+  assert.equal(jobPath(JOB + '/'), JOB);
+  for (const value of ['', ' ', '/etc/passwd', '../secret', 'jobs/../secret', 'jobs/./x', 'jobs/.git', 'jobs//x', 'C:\\jobs', 'http://example.com/x', 'a\\b', null, 42]) assert.equal(jobPath(value), null, String(value));
+  assert.equal(href('jobs/a b/model#1.glb'), '/jobs/a%20b/model%231.glb');
 });
 
-await test('The demo command releases a synthetic job that the viewer serves, and it never overwrites one', async () => {
-  // In the repository's tmp/, so the demo job's models resolve '#kernel/1/...' and three.js.
-  const demoRoot = await tempRoot('viewer-demo-');
-  const script = path.join(repository, 'skills', 'pc-part-reconstruction', 'scripts', 'demo-library-job.mjs');
-  const out = execFileSync(process.execPath, [script, demoRoot], {encoding: 'utf8'});
-  assert.match(out, /^Released SYNTHETIC demo job demo\/motherboard\/synthetic-board with interfaces JHDR1, FAN1, MH1, MH2$/m);
-  assert.match(out, /^View it: node viewer\/serve\.mjs 5181, then open http:\/\/127\.0\.0\.1:5181\/viewer\/\?job=demo\/motherboard\/synthetic-board$/m);
-  await withViewer({root: demoRoot}, async port => {
+await test('A synthetic job released through the tools in the OS temp folder, outside the repository, is served by the viewer', async () => {
+  // The released library and the job live outside the repository; the resolve hook resolves the code's imports.
+  const library = await createLibrary(), released = {...library, ...resolveRoots(library)};
+  assert.ok(path.relative(repository, released.root).startsWith('..'), released.root);
+  const loop = await runSyntheticLoop(released, path.join(released.root, ...JOB.split('/')));
+  assert.equal(loop.release.released, true, loop.release.next);
+  await withViewer({root: released.root}, async port => {
     const descriptor = JSON.parse((await request(port, jobUrl(LAYOUT.model))).body.toString('utf8'));
-    const glb = await request(port, href('demo/motherboard/synthetic-board/' + descriptor.glb));
+    const glb = await request(port, href(JOB + '/' + descriptor.glb));
     assert.equal(glb.status, 200);
     const gltf = await new GLTFLoader().parseAsync(glb.body.buffer.slice(glb.body.byteOffset, glb.body.byteOffset + glb.body.byteLength), '');
     assert.deepEqual([...indexInterfaces(gltf.scene).keys()], ['FAN1', 'JHDR1', 'MH1', 'MH2']);
   });
-  let status = 0, stderr = '';
-  try {
-    execFileSync(process.execPath, [script, demoRoot], {encoding: 'utf8', stdio: 'pipe'});
-  } catch (e) {
-    status = e.status;
-    stderr = e.stderr;
-  }
-  assert.equal(status, 1);
-  assert.match(stderr, /^demo\/motherboard\/synthetic-board already exists under .+; remove that directory to regenerate it$/m);
+});
+
+await test('No check or tool created tmp/ or demo/ under the repository root', async () => {
+  assert.deepEqual(await scratchDirsInRepository(), []);
 });
 
 console.log(passed + ' viewer tests passed; every model is generated from synthetic standards and job models.');
