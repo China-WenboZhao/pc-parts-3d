@@ -74,7 +74,7 @@ A job that already exists is resumed with part_next, never started again.
   The id is the silkscreen label, such as CHA_FAN1, TPM or SATA6G_1. Write no placement yet: positions come from measurements in step 5, never from memory or another board.
 - **Inventory every part.** That means every connector, header, slot, socket, mount and retention feature. Set inventory.complete only when the manual's layout page is fully listed.
 - **Keep the connector semantics apart** ([connector-semantics.md](connector-semantics.md)): contact gender, populated pins, absent positions, keying, pin 1 and pin functions. Two cases have caught errors before: CHA_FAN male pins against the fan cable's female contacts, and EPS8 against PCIe8.
-- **component.json, one per job model,** names the standard it implements, "<id>@<version>", and that standard's params. Two instances of the same part share one model.
+- **component.json, one per job model,** names the standard it implements, "<id>@<version>", and that standard's params. Two instances of the same part share one model. An instance that differs only in a param gives it in part.json, such as "params": {"cols": 7} for a 2 x 7 header placed with a 2 x 5 model; each must be a param the standard declares, with a value it accepts.
 
   When no standard fits, name the new version you will write in step 6.
 
@@ -118,7 +118,7 @@ It works before any part is placed or modelled, so nothing can bias it.
 - **Good output:** the model conforms to its standard, and its housing is this board's part, not a generic box.
 
 ## 7. Build
-part_build takes your author id and session, records them with the build in evidence/build.json, and runs every automatic gate. It also runs the Khronos glTF Validator, which `npm ci` installs, and records its report in evidence/format.json. part_next names the first gate that fails:
+part_build takes your author id and session, records them with the build in evidence/build.json, and runs every automatic gate. It also runs the Khronos glTF Validator, which `npm ci` installs, and records its report in evidence/format.json; the format gate runs the validator again on the current GLB. part_next names the first gate that fails:
 - **format:** the validator found errors or warnings in the GLB, or is not installed; fix the job model, or run `npm ci`, then build again.
 - **conformance:** fix the job model, then build again.
 - **measured:** correct part.json or the model from the measurement. A landmark miss says whether a 180° turn or mirrored numbering matches the photo.
@@ -136,7 +136,7 @@ part_build takes your author id and session, records them with the build in evid
 - **A fail goes back to the author.** The author fixes the cause (part.json, model.mjs or a new standard version), then runs part_build and part_render. The reviewer then judges again.
 - **A defect the user reports is an escape.**
   1. The author records it with escape_record, giving foundBy {type: human, id} and the root-cause step.
-  2. The author fixes the cause, then resolves the linked finding with observation_resolve.
+  2. The author fixes the cause, then resolves the linked finding with observation_resolve, citing a receipt and a capture part_render listed or a crop photo_crop recorded. A file you saved in work/ yourself is refused: no tool regenerates it, so a fresh clone would reopen the finding.
   3. A reviewer who did not find the escape closes it with escape_close, naming the gate, test or rubric item that catches it. If none exists, add one first: a rubric item, or a test in a check-*.mjs file.
 
 ## 9. Release

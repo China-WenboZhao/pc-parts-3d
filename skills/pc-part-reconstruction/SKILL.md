@@ -19,11 +19,11 @@ For calls that take several arguments, pass the JSON on stdin with `call <tool> 
 | --- | --- | --- | --- | --- | --- |
 | 1 | Request | author | part_init (target tiered, a generator) | workflow.json | the job exists |
 | 2 | Resources | author | source_fetch, source_import, source_attach, library_source_import | resources/<id>.<ext> and receipts | there is an exact-part manual, drawing or CAD; a photo of every whole-part view; and a PNG of every view the observer marks |
-| 3 | Facts and inventory | author | none; write the files | spec/knowledge.json; spec/part.json (interface ids and job models, no positions); spec/components/<name>/component.json | the facts are sourced, inventory.complete is true, and every job model names a library standard |
+| 3 | Facts and inventory | author | none; write the files | spec/knowledge.json; spec/part.json (interface ids, job models and any params an instance gives, no positions); spec/components/<name>/component.json | the facts are sourced, inventory.complete is true, and every job model names a library standard |
 | 4 | Observe | observer | role_brief, photo_crop, photo_observe | evidence/observations.json | every check point the kind rule counts (nine mounting holes on an ATX board, else one per mount of the inventory) and every landmark is marked, or recorded hidden |
 | 5 | Register and place | author | photo_crop, photo_register, placement_measure | evidence/registrations/; evidence/measurements/placements.json; part.json placements | every marked view is registered, and every instance is placed from a measurement or a kind rule |
 | 6 | Model | author; reviewer for standards | photo_measure, standard_render, standard_review, standard_release | spec/components/<name>/model.mjs; new standard versions | every job model is drawn, and every standard it implements is released |
-| 7 | Build | author | part_build, stamped with your author id and session; part_regenerate when output/ or work/ is missing, as after a fresh clone | output/; evidence/build.json; evidence/format.json | the gates before review pass; part_build runs the Khronos glTF Validator from node_modules and records its report |
+| 7 | Build | author | part_build, stamped with your author id and session; part_regenerate when output/ or work/ is missing, as after a fresh clone | output/; evidence/build.json; evidence/format.json | the gates before review pass; part_build records the report of the Khronos glTF Validator from node_modules, and the format gate runs the validator on the current GLB |
 | 8 | Review | reviewer; author renders and fixes | part_render, role_brief, part_review, observation_resolve, escape_record, escape_close | evidence/review.json; the ledger | every verdict passes, and no finding or escape is open |
 | 9 | Release | author | part_release, release_verify | evidence/release.json | part_next reports `done: true` |
 
@@ -42,7 +42,8 @@ For calls that take several arguments, pass the JSON on stdin with `call <tool> 
   - a library standard's dimension table;
   - a kind rule's cited standard, such as the ATX holes.
 
-  An unknown stays unknown and is recorded.
+  An unknown stays unknown and is recorded. A physical_measurement receipt must be this job's own photo_measure record.
+- **Cite what a tool recorded.** observation_record, observation_resolve, escape_record and escape_close cite a work/ file only as evidence/crops.json or evidence/renders.json records it, and an output/ file only as the last part_build wrote it, so a fresh clone regenerates it. Otherwise cite a resources/ receipt or tool-written evidence/; a file you saved in work/ yourself is refused.
 - **Write only through the tools.** The exception is what steps 3 and 6 write in spec/, plus part.json's placements in step 5. Never edit output/, evidence/, resources/ or a released standard; the hook blocks those writes. Raise the revision budget only with budget_extend.
 - **The observer never sees a position.** It gets no part.json, model, placement, render or overlay: only its brief and the crops it makes.
 - **Exact part only.** A shared chipset, socket or look does not make two parts the same.
@@ -67,4 +68,3 @@ For calls that take several arguments, pass the JSON on stdin with `call <tool> 
   - [appearance-and-interfaces.md](references/appearance-and-interfaces.md)
   - [assembly.md](references/assembly.md)
   - [review-rubric.md](references/review-rubric.md)
-- Hand-built targets (dimensioned, visual_reference) have no step. Follow part_next's repair queue and agent-loop.md.
