@@ -1,7 +1,7 @@
 // Measured checks (design spec section 7): computed from exported GLB bytes and declared inputs, with no reviewer.
 import {IDENTITY, distance, fromTRS, multiply, quatFromAxisAngle, quatMultiply, transformPoint} from './transform.mjs';
 // The contact layout rules live in one pure module shared with the generated contract.
-import {gridIndex, contactSegments, contactTotal, contactCell} from '../../../generators/shared/layout.mjs';
+import {gridIndex, contactSegments, contactTotal, contactCell} from '../generators/shared/layout.mjs';
 
 export {gridIndex, contactSegments, contactTotal, contactCell};
 

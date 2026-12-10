@@ -8,7 +8,7 @@ import path from 'node:path';
 import {confined, hash, json, save} from './job-files.mjs';
 import {imageInfo} from './image-info.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
-import {licenseOf} from '../../../generators/shared/receipts.mjs';
+import {licenseOf} from '../generators/shared/receipts.mjs';
 import {repoRoot as defaultRepoRoot} from './roots.mjs';
 import {LAYOUT, LIBRARY_LAYOUT, libraryPaths, librarySourceFile, resourceFile} from './paths.mjs';
 import {photoMeasureRecord} from './policies.mjs';

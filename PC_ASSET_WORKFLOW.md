@@ -21,8 +21,9 @@ A generated model takes every position and dimension from a tool that records it
 ## Start or resume
 Open this project in either coding agent. [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) route both hosts to the common [skill](skills/pc-part-reconstruction/SKILL.md).
 
-From Mega_pc_assistant:
+From Mega_pc_assistant, run `npm ci` once first. It installs three.js 0.180.0, exactly as package-lock.json pins it, from the public registry that the repository's .npmrc names:
 ~~~sh
+npm ci
 node skills/pc-part-reconstruction/scripts/agent-tools.mjs list
 node skills/pc-part-reconstruction/scripts/agent-tools.mjs call part_next --job jobs/<kind>/<slug>
 ~~~
@@ -30,8 +31,8 @@ node skills/pc-part-reconstruction/scripts/agent-tools.mjs call part_next --job 
 The tool catalog exposes input schemas. For detailed calls and stopping rules, read [agent execution](skills/pc-part-reconstruction/references/agent-loop.md).
 
 ## View a model
-Run `node viewer/serve.mjs 5181`, then open `http://127.0.0.1:5181/viewer/?job=<repository-relative job path>`, adding `&interface=<id>` to open on one interface. The server listens on 127.0.0.1 only and serves repository files read-only.
-For a synthetic example, first run `node skills/pc-part-reconstruction/scripts/demo-library-job.mjs`. It runs the whole library loop through the agent tools against a temporary library and writes the released job `demo/motherboard/synthetic-board`. `demo/` is git-ignored.
+Run `node viewer/serve.mjs 5181`, then open `http://127.0.0.1:5181/viewer/?job=<repository-relative job path>`, adding `&interface=<id>` to open on one interface. The server listens on 127.0.0.1 only, answers GET and HEAD only, and serves repository files read-only; from node_modules/ it serves only node_modules/three/, for the page's import map.
+For a synthetic example, first run `node skills/pc-part-reconstruction/scripts/demo-library-job.mjs`. It runs the whole library loop through the agent tools against a temporary library in tmp/, removed when it exits, and writes the released job `demo/motherboard/synthetic-board`. `demo/` and `tmp/` are git-ignored.
 
 ## Where files go
 Each part has one job directory, jobs/<kind>/<slug>, with a fixed layout that skills/pc-part-reconstruction/scripts/paths.mjs defines: workflow.json at the root, its source files in resources/<id>.<ext> (written only by source_fetch, source_attach and source_import, and named by the receipts in workflow.json; library sources sit likewise in library/sources/), agent-written part.json, knowledge.json and components/ in spec/, tool-written evidence in evidence/, regenerable renders, crops and reports in work/, deliverables in output/ and job checks in scripts/. Stored artifact/source/render paths and tool artifact-file arguments are job-relative. Job directories (job/otherJob) and CLI request files (--input) resolve from the host working directory or an absolute path. The evidence ledger lives in evidence/ and the latest verification report in work/; save the returned handoff as work/workflow-handoff.json. output/release.json is written only after successful verification. See the [folder map and artifact contract](skills/pc-part-reconstruction/references/workflow.md).
@@ -49,4 +50,4 @@ Use a separate job per exact part/revision. Reuse connector models by identified
 Knowledge facts retain sources and conditions such as DDR generation, support limits and lane sharing. Pair assessment treats mechanical, electrical, firmware and clearance independently. Assembly animation additionally requires verified mating transforms, retention actions and swept clearance; see [assembly rules](skills/pc-part-reconstruction/references/assembly.md).
 
 ## Checks
-Run the nine check scripts listed in [AGENTS.md](AGENTS.md) after changing tools, the library or generators. Current coverage includes 86 tool/persistence, 29 coordinator, 24 connector/evidence, 47 hook, 51 library source/library, 21 geometry, 19 tier, 66 build and 10 viewer cases. Synthetic fixtures test software decisions; they do not certify real hardware.
+Run the nine check scripts listed in [AGENTS.md](AGENTS.md) after changing tools, the library, the kernel or generators. Current coverage includes 86 tool/persistence, 29 coordinator, 24 connector/evidence, 47 hook, 52 library source/library, 21 geometry, 19 tier, 66 build and 11 viewer cases. Synthetic fixtures test software decisions; they do not certify real hardware.

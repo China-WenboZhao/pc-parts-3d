@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Writes a SYNTHETIC released tiered job to demo/motherboard/synthetic-board, for the viewer. It runs the whole
-// library loop through agent tools against a temporary library and store. Nothing here describes real hardware.
+// library loop through agent tools against a temporary library in tmp/, removed on exit. Nothing here describes real
+// hardware.
 // demo/ is git-ignored. Usage: node skills/pc-part-reconstruction/scripts/demo-library-job.mjs [root]
 // root defaults to the repository; tests pass a temporary directory.
 import {access} from 'node:fs/promises';
@@ -23,5 +24,5 @@ if (!loop.release.released) {
   process.exit(1);
 }
 console.log('Released SYNTHETIC demo job ' + DEMO_JOB + ' with interfaces ' + Object.keys(loop.release.tiers.interfaces).join(', '));
-console.log('Its library is temporary (' + library.root + '), so part_verify from the CLI fails the gates that read the library; the files are for viewing.');
+console.log('Its library was temporary (' + library.root + ') and is removed on exit, so part_verify from the CLI fails the gates that read the library; the files are for viewing.');
 console.log('View it: node viewer/serve.mjs 5181, then open http://127.0.0.1:5181/viewer/?job=' + DEMO_JOB);

@@ -88,7 +88,7 @@ await test('The job layout puts every file in its folder, and jobPaths places it
 });
 
 // The static check: no module but paths.mjs names a job file. It reads the tools, gates, fixtures, generators,
-// the viewer and the hook (the check-*.mjs suites assert the layout and the messages, and docs are exempt) and
+// the kernel, the viewer and the hook (the check-*.mjs suites assert the layout and the messages, and docs are exempt) and
 // flags each string literal without spaces that names a job path, by the layout paths.mjs gives: a LAYOUT path
 // with its folder (output/asset.json), a LAYOUT file name as a path segment (asset.json), or a LAYOUT folder name
 // followed by a slash (registrations/). A name a library component, the library sources or the skill shares
@@ -128,9 +128,10 @@ async function modulesOf(dir,recursive){
  return files;
 }
 await test('No module but paths.mjs names a job file; check-*.mjs suites and docs are exempt',async()=>{
- const modules=[...await modulesOf('skills/pc-part-reconstruction/scripts',false),...await modulesOf('generators',true),...await modulesOf('viewer',false),...await modulesOf('.claude/hooks',false)]
+ const skill='skills/pc-part-reconstruction';
+ const modules=[...await modulesOf(skill+'/scripts',false),...await modulesOf(skill+'/generators',true),...await modulesOf(skill+'/kernel',true),...await modulesOf('viewer',false),...await modulesOf('.claude/hooks',false)]
   .filter(f=>!/\/check-[^/]*\.mjs$/.test(f)&&!f.endsWith('/paths.mjs'));
- assert.ok(modules.includes('skills/pc-part-reconstruction/scripts/workflow.mjs')&&modules.includes('generators/motherboard/generate.mjs')&&modules.includes('viewer/app.js')&&modules.includes('.claude/hooks/protect-evidence.mjs'));
+ assert.ok([skill+'/scripts/workflow.mjs',skill+'/generators/motherboard/generate.mjs',skill+'/kernel/1/profile.mjs','viewer/app.js','.claude/hooks/protect-evidence.mjs'].every(f=>modules.includes(f)));
  const offenders=[];
  for(const file of modules)for(const literal of stringLiterals(await readFile(path.join(repo,file),'utf8'))){const name=namesJobFile(literal);if(name)offenders.push(file+": '"+literal+"' names "+name);}
  assert.deepEqual(offenders,[],'Take these paths from paths.mjs:\n'+offenders.join('\n'));

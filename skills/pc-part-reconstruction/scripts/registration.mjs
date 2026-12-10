@@ -2,7 +2,7 @@
 // non-reconstruction source gives, and the tool fits the homography from board millimetres to photo pixels. An
 // independent observer's unlabelled check points, marked before with photo_observe, then decide whether the
 // registration is accepted. The fit, the projection and the refusals of crossed, mirrored or perspective points
-// reuse generators/shared/appearance.mjs, which imports nothing. No three.js.
+// reuse the skill's generators/shared/appearance.mjs, which imports nothing. No three.js.
 import {mkdir, readFile} from 'node:fs/promises';
 import {confined, hash, save, withFileLock} from './job-files.mjs';
 import {imageInfo} from './image-info.mjs';
@@ -11,7 +11,7 @@ import {readObservations, observationsOf} from './observations.mjs';
 import {photoReceipt} from './photo.mjs';
 import {independenceIssues, jobStamps, reconstructionIssues, stampIssues, stampOf} from './policies.mjs';
 import {SOURCE_ID} from './sources.mjs';
-import {APPEARANCE_TARGETS, checkPointOrientation, homography, interpolationError, projectPoint} from '../../../generators/shared/appearance.mjs';
+import {APPEARANCE_TARGETS, checkPointOrientation, homography, interpolationError, projectPoint} from '../generators/shared/appearance.mjs';
 import {LAYOUT, registrationFile, registrationLock} from './paths.mjs';
 
 export const REGISTRATION_DIR = LAYOUT.registrations;

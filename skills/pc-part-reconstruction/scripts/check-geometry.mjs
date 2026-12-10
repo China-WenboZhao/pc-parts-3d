@@ -1,13 +1,13 @@
 // Geometry kernel, GLB export, GLB reader and renderer tests. All geometry here is synthetic.
 import assert from 'node:assert/strict';
-import {access} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';
 import {inflateSync} from 'node:zlib';
 import path from 'node:path';
 import {repoRoot} from './roots.mjs';
 import {parseGlb, contactEvidence} from './model-evidence.mjs';
-import {THREE, material, box, cylinder, merge, mesh, group} from '../../../library/kernel/geometry.mjs';
-import {rectangle, circle, roundedRect, extrude, roundedRing, block, squarePost, rod, hexMaterial, bake, bakeScale} from '../../../library/kernel/profile.mjs';
-import {exportGlb} from '../../../generators/shared/glb-export.mjs';
+import {THREE, material, box, cylinder, merge, mesh, group} from '#kernel/1/geometry.mjs';
+import {rectangle, circle, roundedRect, extrude, roundedRing, block, squarePost, rod, hexMaterial, bake, bakeScale} from '#kernel/1/profile.mjs';
+import {exportGlb} from '../generators/shared/glb-export.mjs';
 import {IDENTITY, quatFromAxisAngle, quatMultiply, rotateVector, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance} from './transform.mjs';
 import {readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb-reader.mjs';
 import {encodePng, renderTriangles, interfaceViews} from './render.mjs';
@@ -15,7 +15,7 @@ import {imageInfo} from './image-info.mjs';
 import {deflateSync} from 'node:zlib';
 import {decodePng as decodePhoto, gridStep, gridLines, griddedCrop, LABEL_MARGIN} from './photo.mjs';
 import {hash} from './job-files.mjs';
-import {homography, projectPoint} from '../../../generators/shared/appearance.mjs';
+import {homography, projectPoint} from '../generators/shared/appearance.mjs';
 import {fitHomography, mmPerPx, quadInterpolationError, crossCheck} from './registration.mjs';
 
 let passed = 0;
@@ -40,12 +40,22 @@ function syntheticHeader() {
   return group('board', [header]);
 }
 
-await test('Vendored three.js r180 and its addons load without npm', async () => {
+await test('three.js 0.180.0 from npm and its addons load through the package, pinned exactly by package.json and its lockfile', async () => {
   assert.equal(THREE.REVISION, '180');
   for (const addon of ['exporters/GLTFExporter.js', 'loaders/GLTFLoader.js', 'utils/BufferGeometryUtils.js', 'controls/OrbitControls.js', 'environments/RoomEnvironment.js']) {
-    await import('../../../vendor/three/examples/jsm/' + addon);
+    await import('three/addons/' + addon);
   }
-  await assert.rejects(access(path.join(repoRoot, 'node_modules')), /ENOENT/);
+  const read = async file => JSON.parse(await readFile(path.join(repoRoot, file), 'utf8'));
+  const manifest = await read('package.json'), lock = await read('package-lock.json'), installed = await read('node_modules/three/package.json');
+  assert.deepEqual(manifest.dependencies, {three: '0.180.0'});
+  assert.equal(manifest.type, 'module');
+  assert.deepEqual(manifest.imports, {'#kernel/*': './skills/pc-part-reconstruction/kernel/*'});
+  assert.equal(lock.packages['node_modules/three'].version, '0.180.0');
+  assert.match(lock.packages['node_modules/three'].integrity, /^sha512-/);
+  assert.equal(installed.version, '0.180.0');
+  // The kernel, the exporter and the addons share one three.js instance: the kernel's.
+  assert.equal((await import('three')).Object3D, THREE.Object3D);
+  assert.equal((await import('#kernel/1/geometry.mjs')).THREE, (await import('../generators/shared/glb-export.mjs')).THREE);
 });
 
 await test('Kernel helpers build boxes, axis cylinders, merged geometry and named nodes', async () => {
@@ -335,7 +345,7 @@ await test('Square posts, turned blocks and rods keep the bounds centres that co
   }
 });
 
-await test('hexMaterial converts sRGB hex, bake merges one mesh per material, bakeScale scales geometry and positions only', async () => {
+await test('hexMaterial converts sRGB hex, bake merges one mesh per material, bakeScale scales geometry and child positions only', async () => {
   const nylon = hexMaterial('SYNTHETIC nylon', '#27282c'), tin = hexMaterial('SYNTHETIC tin', '#d4d1c6', 0.42, 0.31);
   near(nylon.color.toArray(), new THREE.Color('#27282c').toArray());
   assert.ok(nylon.color.r < 0.03, 'sRGB 0x27 is about 0.02 in linear space');
@@ -354,12 +364,24 @@ await test('hexMaterial converts sRGB hex, bake merges one mesh per material, ba
   const turned = group('turned', [mesh('pin1', shared, tin, {featureType: 'contact', interfaceId: 'J9', contactPosition: 1})], [10, 0, 4]);
   turned.rotation.y = Math.PI / 2;
   const model = bakeScale(group('SYNTHETIC units', [mesh('housing', shared, nylon), turned]), 0.5);
+  near(model.position.toArray(), [0, 0, 0]);
   near(turned.position.toArray(), [5, 0, 2]);
   near(turned.scale.toArray(), [1, 1, 1]);
   near(boundsOf(model.children[0].geometry).max, [0.5, 0.5, 0.5]);
   near(boundsOf(turned.children[0].geometry).max, [0.5, 0.5, 0.5]);
   near(boundsOf(shared).max, [1, 1, 1]);
   near(contactCentres(readGeometry(await exportGlb(model)), 'J9')[0].center, [0.005, 0, 0.002]);
+  // The root's position places it in its parent, whose units it already uses (millimetres), so it is not scaled.
+  // A root mesh keeps its position too, while its own geometry is scaled.
+  const placed = bakeScale(group('SYNTHETIC placed', [group('child', [], [10, 20, 30])], [7, 8, 9]), 0.5);
+  near(placed.position.toArray(), [7, 8, 9]);
+  near(placed.children[0].position.toArray(), [5, 10, 15]);
+  const rootMesh = mesh('SYNTHETIC root mesh', block(0, 0, 0, 2, 2, 2), nylon);
+  rootMesh.position.set(3, 4, 5);
+  bakeScale(rootMesh, 0.5);
+  near(rootMesh.position.toArray(), [3, 4, 5]);
+  near(boundsOf(rootMesh.geometry).max, [0.5, 0.5, 0.5]);
+  near(contactCentres(readGeometry(await exportGlb(group('board', [bakeScale(group('SYNTHETIC offset part', [mesh('pin1', block(0, 0, 0, 2, 2, 2), tin, {featureType: 'contact', interfaceId: 'J8', contactPosition: 1})], [10, 0, 4]), 0.5)]))), 'J8')[0].center, [0.01, 0, 0.004]);
 });
 
 // A SYNTHETIC PNG written byte by byte: one filter byte per row, then the row's samples.

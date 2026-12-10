@@ -10,7 +10,7 @@ import {placementMatrix} from './measured-checks.mjs';
 import {transformPoint} from './transform.mjs';
 import {OBSERVATIONS_FILE, observationsOf, readObservations} from './observations.mjs';
 import {REGISTRATION_DIR, mmPerPx, readRegistration} from './registration.mjs';
-import {projectPoint} from '../../../generators/shared/appearance.mjs';
+import {projectPoint} from '../generators/shared/appearance.mjs';
 
 export const LANDMARK_LIMIT_MIN_PX = 3;
 // What the observer marked, by landmark kind, for the messages.

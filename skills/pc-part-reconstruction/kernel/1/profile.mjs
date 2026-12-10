@@ -2,10 +2,10 @@
 // model/build.js builders. Every helper is unit-agnostic: e48523c ports author in registration pixels and call
 // bakeScale(object, PX) once, so the numbers in a component match build.js line for line.
 // Outlines are [x, z] point lists in the XZ plane; extrusions rise along +Y from `base`.
-// Once any component is released, this file is frozen: release.json records its hash. Put new helpers in a new
-// kernel file instead.
+// Components import it as '#kernel/1/profile.mjs'. Once any component is released, kernel/1 is frozen: release.json
+// records the hash of every kernel/1 file. Put new or changed helpers in a new kernel version, kernel/2/.
 import {THREE, material} from './geometry.mjs';
-import {mergeGeometries} from '../../vendor/three/examples/jsm/utils/BufferGeometryUtils.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 // build.js rect: an axis-aligned rectangle of size w x d centred on (x, z).
 export function rectangle(x, z, w, d) {
@@ -135,11 +135,12 @@ export function bake(entries) {
   });
 }
 
-// Scale an object built in other units (e48523c registration pixels) into millimetres: every mesh geometry and
-// every node position is multiplied by factor, so node scales stay 1 and the export stays rigid. Returns object.
+// Scale an object built in other units (e48523c registration pixels) into millimetres: every mesh geometry and the
+// position of every node below object are multiplied by factor, so node scales stay 1 and the export stays rigid.
+// The root's own position places object in its parent, in the parent's units, so it is left as it is. Returns object.
 export function bakeScale(object, factor) {
   object.traverse(node => {
-    node.position.multiplyScalar(factor);
+    if (node !== object) node.position.multiplyScalar(factor);
     if (node.isMesh) node.geometry = node.geometry.clone().scale(factor, factor, factor);
   });
   return object;

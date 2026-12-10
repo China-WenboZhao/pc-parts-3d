@@ -8,7 +8,7 @@ import {confined, json, save, withFileLock} from './job-files.mjs';
 import {mmPerPx, readRegistration} from './registration.mjs';
 import {independenceIssues, jobStamps, stampIssues, stampOf} from './policies.mjs';
 import {invertRigid, transformPoint} from './transform.mjs';
-import {projectPoint} from '../../../generators/shared/appearance.mjs';
+import {projectPoint} from '../generators/shared/appearance.mjs';
 import {LAYOUT, dimensionFile} from './paths.mjs';
 
 export const PLACEMENTS_FILE = LAYOUT.placements;

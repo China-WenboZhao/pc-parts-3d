@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Local viewer server: serves repository files to a browser on this machine only.
 // Policy: listens on 127.0.0.1 (hard-coded, no host option), GET and HEAD only, and serves only regular files
-// whose real path is inside the repository root with no dot-prefixed path segment. Everything else gets 404.
+// whose real path is inside the repository root with no dot-prefixed path segment. From node_modules/ it serves
+// only node_modules/three/, the three.js the page's import map names. Everything else gets 404.
 // DNS-rebinding guard: refuses foreign Host headers and connections not on the loopback socket.
 // Script-capable types (HTML, SVG) are served as text/plain except viewer/index.html.
 // Usage: node viewer/serve.mjs [port], default 5181, then open http://127.0.0.1:<port>/viewer/?job=<job path>
@@ -46,6 +47,17 @@ function segmentsOf(target) {
   return segments;
 }
 
+// The one package served from node_modules/: three.js, for the import map. A path with any other node_modules
+// segment (the folder itself, another package, or a node_modules nested anywhere) is refused. It is checked on the
+// requested segments and again on the resolved real path, so a symlink cannot lead into another package. The
+// node_modules name is compared without case, for case-insensitive file systems; the package name must match exactly.
+const SERVED_PACKAGE = 'three';
+function packageAllowed(segments) {
+  const found = segments.flatMap((segment, index) => (segment.toLowerCase() === 'node_modules' ? [index] : []));
+  if (!found.length) return true;
+  return found.length === 1 && found[0] === 0 && segments[1] === SERVED_PACKAGE && segments.length > 2;
+}
+
 // An HTTP server for files under root. Tests pass their own root; the command line serves the repository.
 export async function createViewerServer({root = repositoryRoot} = {}) {
   const realRoot = await realpath(root);
@@ -62,7 +74,7 @@ export async function createViewerServer({root = repositoryRoot} = {}) {
     if (req.headers.host !== HOST + ':' + port && req.headers.host !== 'localhost:' + port) return refuse(403);
     if (req.method !== 'GET' && req.method !== 'HEAD') return refuse(405, {Allow: 'GET, HEAD'});
     const segments = segmentsOf(req.url);
-    if (!segments) return refuse(404);
+    if (!segments || !packageAllowed(segments)) return refuse(404);
     const relative = segments.join('/');
     // '/' redirects to '/viewer/', preserving any query string so ?job= and ?interface= survive.
     if (relative === '') {
@@ -79,6 +91,7 @@ export async function createViewerServer({root = repositoryRoot} = {}) {
       if (!file.startsWith(realRoot + path.sep)) return refuse(404);
       rel = path.relative(realRoot, file);
       if (rel.split(path.sep).some(s => s.startsWith('.'))) return refuse(404);
+      if (!packageAllowed(rel.split(path.sep))) return refuse(404);
       handle = await open(file);
       const st = await handle.stat();
       if (!st.isFile()) { await handle.close(); return refuse(404); }

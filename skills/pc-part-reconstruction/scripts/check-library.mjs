@@ -1,22 +1,22 @@
 // Library source and component library tests. Every component and source here is synthetic test data in temp
 // directories.
 import assert from 'node:assert/strict';
-import {mkdtemp, readFile, writeFile, readdir, mkdir, symlink, unlink} from 'node:fs/promises';
+import {mkdtemp, readFile, writeFile, readdir, mkdir, unlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {hash} from './job-files.mjs';
-import {repoRoot, resolveRoots} from './roots.mjs';
+import {kernelDir, repoRoot, resolveRoots, testRootsDir} from './roots.mjs';
 import {importLibrarySource, librarySourceBytes, sourceExtension} from './sources.mjs';
 import {parseRef, canonicalJson, componentDigest, componentSources, validateParams, paramCombos, validateComponent, scanMatingSource, validateExpected, loadComponent, resolveComponent, goldenTest, statedKeying, MAX_PARAM_COMBOS, releaseRecordIssues, componentLandmarks, literalIssues} from './library.mjs';
 import {FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, LANDMARK_COMPONENTS, EVIDENCE_COMPONENTS, createLibrary, writeComponent, writeJobComponent} from './test-library-fixture.mjs';
-import {THREE} from '../../../library/kernel/geometry.mjs';
+import {THREE} from '#kernel/1/geometry.mjs';
 import {renderGolden, effectiveVerdict, releaseComponent, deprecateComponent, libraryImpact, recordComponentVerdict, JUDGMENTS} from './library.mjs';
 import {approveComponent, releaseFixtures, syntheticMeasurementRecord, writeLibrarySourceBytes, AGENT_REVIEWER, HUMAN_REVIEWER} from './test-library-fixture.mjs';
 import {imageInfo} from './image-info.mjs';
-import {statedKeying as sharedStatedKeying} from '../../../generators/shared/keying.mjs';
+import {statedKeying as sharedStatedKeying} from '../generators/shared/keying.mjs';
 import {loadRubric, rubricBrief} from './rubric.mjs';
 import {LAYOUT, LIBRARY_LAYOUT, libraryPaths} from './paths.mjs';
 
@@ -76,8 +76,10 @@ await test('library_source_import writes library/sources/<id>.<ext> once and nam
 await test('Default roots resolve from the repository and can be overridden, with no store', async () => {
   assert.deepEqual(resolveRoots(), {
     repoRoot, libraryRoot: path.join(repoRoot, 'library'),
-    jobsRoot: path.join(repoRoot, 'jobs'), generatorsRoot: path.join(repoRoot, 'generators')
+    jobsRoot: path.join(repoRoot, 'jobs'), generatorsRoot: path.join(repoRoot, 'skills', 'pc-part-reconstruction', 'generators')
   });
+  assert.equal(kernelDir(), path.join(repoRoot, 'skills', 'pc-part-reconstruction', 'kernel', '1'));
+  assert.equal(testRootsDir, path.join(repoRoot, 'tmp'));
   assert.equal(resolveRoots({libraryRoot: '/tmp/elsewhere'}).libraryRoot, path.resolve('/tmp/elsewhere'));
   await readFile(path.join(repoRoot, 'AGENTS.md'));
 });
@@ -152,7 +154,9 @@ await test('Golden combinations come from golden.params or the enum product, wit
 await test('mating.mjs may import only the kernel and must not use clocks, randomness, I/O or the process', async () => {
   assert.deepEqual(scanMatingSource(fixture('pin-header@1.0.0').mating), []);
   assert.match(scanMatingSource("import {readFileSync} from 'node:fs';").join(), /may import only/);
-  assert.match(scanMatingSource("import x from '../../../kernel/../../skills/x.mjs';").join(), /may import only/);
+  assert.match(scanMatingSource("import x from '#kernel/1/../../scripts/x.mjs';").join(), /may import only #kernel\/<version>\/\*\.mjs/);
+  assert.match(scanMatingSource("import {box} from '../../../kernel/geometry.mjs';").join(), /may import only/);
+  assert.match(scanMatingSource("import * as THREE from 'three';").join(), /may import only/);
   assert.match(scanMatingSource("import '../../other/geometry.mjs';").join(), /may import only/);
   for (const [text, what] of [['const t = Date.now();', 'Date'], ['const r = Math.random();', 'Math.random'], ["const m = await import('node:fs');", 'dynamic import'], ['process.exit(1);', 'process'], ['globalThis.x = 1;', 'globalThis']]) {
     assert.match(scanMatingSource(text).join(), new RegExp('it uses ' + what.replace('.', '\\.')));
@@ -272,8 +276,13 @@ await test('A candidate releases end to end on agent verdicts alone', async () =
   const dir = componentDir(libraryRoot, 'fan-header@1.0.0');
   const record = await readJson(path.join(dir, 'release.json'));
   assert.deepEqual(Object.keys(record.files).sort(), ['golden/combo-0-geometry_only.png', 'golden/combo-0-mating_face.png', 'golden/combo-0-oblique.png', 'golden/renders.json', 'mating.mjs', 'review.json']);
-  assert.deepEqual(Object.keys(record.kernel), ['geometry.mjs', 'profile.mjs']);
-  assert.equal(record.threeRevision, '180');
+  // The record pins every kernel/1 file and the three.js package-lock.json locks, by version and integrity.
+  assert.deepEqual(Object.keys(record.kernel), ['1/geometry.mjs', '1/profile.mjs']);
+  for (const file of ['geometry.mjs', 'profile.mjs']) assert.equal(record.kernel['1/' + file], hash(await readFile(path.join(kernelDir(), file))));
+  const locked = JSON.parse(await readFile(path.join(repoRoot, 'package-lock.json'), 'utf8')).packages['node_modules/three'];
+  assert.deepEqual(record.three, {version: '0.180.0', integrity: locked.integrity});
+  assert.match(record.three.integrity, /^sha512-/);
+  assert.equal(record.threeRevision, undefined);
   assert.equal(record.golden.length, 1);
   assert.deepEqual(record.sources.map(s => s.id + ':' + s.license), ['lib:synthetic-header-drawing:redistributable']);
   assert.equal((await readJson(path.join(dir, 'component.json'))).status, 'released');
@@ -301,15 +310,49 @@ await test('Only candidates can be released, and released versions never change'
   assert.match(issues, /notes\.txt changed or was added since release/);
 });
 
-await test('A changed kernel or three.js revision makes released versions unusable', async () => {
+await test('A changed kernel, or another three.js version or integrity, makes released versions unusable', async () => {
   const {libraryRoot} = await createLibrary();
   await releaseFixtures({libraryRoot}, ['fan-header@1.0.0']);
   const file = path.join(componentDir(libraryRoot, 'fan-header@1.0.0'), 'release.json');
   const record = await readJson(file);
-  await writeFile(file, JSON.stringify({...record, kernel: {'geometry.mjs': '0'.repeat(64)}, threeRevision: '179'}, null, 2) + '\n');
-  const issues = (await resolveComponent({libraryRoot}, 'fan-header@1.0.0')).issues.join('; ');
-  assert.match(issues, /library\/kernel changed since release/);
-  assert.match(issues, /three\.js r180 differs from r179/);
+  const rewrite = async fields => {
+    await writeFile(file, JSON.stringify({...record, ...fields}, null, 2) + '\n');
+    return (await resolveComponent({libraryRoot}, 'fan-header@1.0.0')).issues.join('; ');
+  };
+  assert.match(await rewrite({kernel: {'1/geometry.mjs': '0'.repeat(64)}}), /kernel changed since release \(1\/geometry\.mjs\)/);
+  // The keys of the old library/kernel record name no kernel/1 file, so they count as changed.
+  assert.match(await rewrite({kernel: {'geometry.mjs': record.kernel['1/geometry.mjs']}}), /kernel changed since release \(geometry\.mjs\)/);
+  assert.match(await rewrite({kernel: {}}), /kernel changed since release \(no kernel record\)/);
+  assert.match(await rewrite({three: {...record.three, version: '0.179.0'}}), /three\.js 0\.180\.0 \(sha512-[^)]+\) in package-lock\.json differs from 0\.179\.0 \(sha512-[^)]+\) used at release/);
+  assert.match(await rewrite({three: {...record.three, integrity: 'sha512-SYNTHETIC'}}), /differs from 0\.180\.0 \(sha512-SYNTHETIC\) used at release/);
+  // A record from before the npm package, with only threeRevision, pins no lockfile integrity.
+  const {three, ...older} = record;
+  assert.match(await rewrite({three: undefined, ...older, threeRevision: '180'}), /differs from undefined \(undefined\) used at release/);
+  await writeFile(file, JSON.stringify(record, null, 2) + '\n');
+  assert.equal((await resolveComponent({libraryRoot}, 'fan-header@1.0.0')).usable, true);
+});
+
+await test('A lockfile that locks another three.js, or a node_modules/ that differs from the lockfile, makes released versions unusable', async () => {
+  const {root, libraryRoot} = await createLibrary();
+  await releaseFixtures({libraryRoot}, ['fan-header@1.0.0']);
+  const loaded = await loadComponent(componentDir(libraryRoot, 'fan-header@1.0.0'));
+  // A SYNTHETIC repository copy: its own package-lock.json and node_modules/three/package.json.
+  const repo = path.join(root, 'repository-copy');
+  const lock = JSON.parse(await readFile(path.join(repoRoot, 'package-lock.json'), 'utf8'));
+  const writeCopy = async (lockedThree, installedVersion) => {
+    await mkdir(path.join(repo, 'node_modules', 'three'), {recursive: true});
+    await writeFile(path.join(repo, 'package-lock.json'), JSON.stringify({...lock, packages: {...lock.packages, 'node_modules/three': lockedThree}}, null, 2) + '\n');
+    await writeFile(path.join(repo, 'node_modules', 'three', 'package.json'), JSON.stringify({name: 'three', version: installedVersion}) + '\n');
+  };
+  const locked = lock.packages['node_modules/three'];
+  await writeCopy(locked, locked.version);
+  assert.deepEqual(await releaseRecordIssues(loaded, libraryRoot, {repo}), []);
+  await writeCopy(locked, '0.181.0');
+  assert.deepEqual(await releaseRecordIssues(loaded, libraryRoot, {repo}), ['node_modules has three.js 0.181.0, not the 0.180.0 package-lock.json pins; run npm ci']);
+  await writeCopy({...locked, version: '0.181.0', integrity: 'sha512-SYNTHETIC'}, '0.181.0');
+  assert.match((await releaseRecordIssues(loaded, libraryRoot, {repo})).join('; '), /three\.js 0\.181\.0 \(sha512-SYNTHETIC\) in package-lock\.json differs from 0\.180\.0/);
+  await writeCopy(undefined, locked.version);
+  assert.match((await releaseRecordIssues(loaded, libraryRoot, {repo})).join('; '), /three\.js null \(null\) in package-lock\.json differs/);
 });
 
 await test('The latest human verdict takes precedence over agent verdicts', async () => {
@@ -431,27 +474,21 @@ await test('library_impact lists jobs pinning a version and jobs on other versio
 });
 
 await test('An added kernel file keeps the version usable; a changed recorded file does not', async () => {
-  const {libraryRoot} = await createLibrary();
+  const {root, libraryRoot} = await createLibrary();
   await releaseFixtures({libraryRoot}, ['fan-header@1.0.0']);
   const loaded = await loadComponent(componentDir(libraryRoot, 'fan-header@1.0.0'));
-  // Create a temp root with a real (editable) copy of kernel and vendor beside library.
-  const tmpRoot = await mkdtemp(path.join(tmpdir(), 'pc-kernel-copy-test-'));
-  const newLibraryRoot = path.join(tmpRoot, 'library');
-  const kernelDir = path.join(newLibraryRoot, 'kernel');
-  await mkdir(kernelDir, {recursive: true});
-  await mkdir(path.join(newLibraryRoot, 'sources'), {recursive: true});
-  for (const file of await readdir(path.join(repoRoot, 'library', 'kernel'))) {
-    await writeFile(path.join(kernelDir, file), await readFile(path.join(repoRoot, 'library', 'kernel', file)));
-  }
-  await writeFile(path.join(newLibraryRoot, 'sources', 'index.json'), await readFile(path.join(libraryRoot, 'sources', 'index.json')));
-  await symlink(path.join(repoRoot, 'vendor'), path.join(tmpRoot, 'vendor'), 'dir');
+  // An editable copy of kernel/1, hashed in place of the repository's.
+  const kernel = path.join(root, 'kernel-copy', '1');
+  await mkdir(kernel, {recursive: true});
+  for (const file of await readdir(kernelDir())) await writeFile(path.join(kernel, file), await readFile(path.join(kernelDir(), file)));
+  assert.deepEqual(await releaseRecordIssues(loaded, libraryRoot, {kernel}), []);
   // Adding a new kernel file: the recorded hashes are unchanged, so no issue.
-  await writeFile(path.join(kernelDir, 'extra-synthetic.mjs'), '// SYNTHETIC extra kernel file for test');
-  assert.deepEqual(await releaseRecordIssues(loaded, newLibraryRoot), []);
+  await writeFile(path.join(kernel, 'extra-synthetic.mjs'), '// SYNTHETIC extra kernel file for test');
+  assert.deepEqual(await releaseRecordIssues(loaded, libraryRoot, {kernel}), []);
   // Changing a recorded kernel file: its hash differs from the release record.
-  await writeFile(path.join(kernelDir, 'geometry.mjs'), '// SYNTHETIC modified geometry');
-  const issues = await releaseRecordIssues(loaded, newLibraryRoot);
-  assert.match(issues.join('; '), /library\/kernel changed since release.*geometry\.mjs/);
+  await writeFile(path.join(kernel, 'geometry.mjs'), '// SYNTHETIC modified geometry');
+  const issues = await releaseRecordIssues(loaded, libraryRoot, {kernel});
+  assert.match(issues.join('; '), /kernel changed since release \(1\/geometry\.mjs\); release a new component version/);
 });
 
 await test('A changed sources index entry makes a released version unusable', async () => {
@@ -469,24 +506,43 @@ await test('A changed sources index entry makes a released version unusable', as
   assert.match(resolved.issues.join('; '), /Library source lib:synthetic-header-drawing changed since release/);
 });
 
-// Static imports of a module and everything it reaches through relative paths. Dynamic import() is not followed.
-const staticImports = (file, seen = new Set()) => {
-  if (seen.has(file)) return seen;
-  seen.add(file);
-  const text = readFileSync(file, 'utf8');
-  for (const match of text.matchAll(/\bfrom\s*['"](\.[^'"]+)['"]|\bimport\s*['"](\.[^'"]+)['"]/g)) staticImports(path.resolve(path.dirname(file), match[1] ?? match[2]), seen);
-  return seen;
-};
-
-await test('Importing workflow.mjs or agent-tools.mjs does not load three.js', async () => {
-  // The generator rules shared with the tools: pure modules that import nothing, so they cannot reach three.js.
-  const pureGeneratorModules = ['generators/shared/appearance.mjs', 'generators/shared/keying.mjs', 'generators/shared/layout.mjs', 'generators/shared/receipts.mjs'];
-  for (const file of pureGeneratorModules) assert.deepEqual([...staticImports(path.join(repoRoot, file))].map(f => path.relative(repoRoot, f)), [file]);
-  for (const entry of ['workflow.mjs', 'agent-tools.mjs']) {
-    const reached = [...staticImports(fileURLToPath(new URL('./' + entry, import.meta.url)))].map(f => path.relative(repoRoot, f));
-    assert.ok(reached.includes('skills/pc-part-reconstruction/scripts/library.mjs'), entry + ' should reach library.mjs');
-    assert.deepEqual(reached.filter(f => f.startsWith('vendor/three/') || f.startsWith('library/kernel/') || (f.startsWith('generators/') && !pureGeneratorModules.includes(f))), [], entry);
+// Static imports of a module and everything it reaches through relative paths and '#kernel/' specifiers, resolved by
+// the package.json imports entry. Other bare specifiers, such as 'three' and 'node:fs', are collected, not followed.
+// Dynamic import() is not followed.
+const kernelTarget = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8')).imports['#kernel/*'];
+const staticImports = (file, found = {seen: new Set(), bare: new Set()}) => {
+  if (found.seen.has(file)) return found;
+  found.seen.add(file);
+  for (const match of readFileSync(file, 'utf8').matchAll(/\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]/g)) {
+    const specifier = match[1] ?? match[2];
+    if (specifier.startsWith('.')) staticImports(path.resolve(path.dirname(file), specifier), found);
+    else if (specifier.startsWith('#kernel/')) staticImports(path.join(repoRoot, kernelTarget.replace('*', specifier.slice('#kernel/'.length))), found);
+    else found.bare.add(specifier);
   }
+  return found;
+};
+const repoRelative = file => path.relative(repoRoot, file).split(path.sep).join('/');
+
+await test('Importing the tools, the gates or paths.mjs does not load three.js', async () => {
+  // The generator rules shared with the tools: pure modules that import nothing, so they cannot reach three.js.
+  const pureGeneratorModules = ['appearance', 'keying', 'layout', 'receipts'].map(name => 'skills/pc-part-reconstruction/generators/shared/' + name + '.mjs');
+  for (const file of pureGeneratorModules) {
+    const {seen, bare} = staticImports(path.join(repoRoot, file));
+    assert.deepEqual([[...seen].map(repoRelative), [...bare]], [[file], []]);
+  }
+  const entries = ['workflow.mjs', 'agent-tools.mjs', 'library.mjs', 'render.mjs', 'measured-checks.mjs', 'policies.mjs', 'photo.mjs', 'observations.mjs', 'registration.mjs', 'placements.mjs', 'landmarks.mjs', 'rubric.mjs', 'escapes.mjs', 'paths.mjs'];
+  for (const entry of entries) {
+    const {seen, bare} = staticImports(fileURLToPath(new URL('./' + entry, import.meta.url)));
+    const reached = [...seen].map(repoRelative);
+    if (entry === 'workflow.mjs' || entry === 'agent-tools.mjs') assert.ok(reached.includes('skills/pc-part-reconstruction/scripts/library.mjs'), entry + ' should reach library.mjs');
+    assert.deepEqual(reached.filter(f => f.startsWith('skills/pc-part-reconstruction/kernel/') || f.startsWith('node_modules/') || (f.includes('/generators/') && !pureGeneratorModules.includes(f))), [], entry);
+    assert.deepEqual([...bare].filter(s => s === 'three' || s.startsWith('three/') || s.startsWith('#')), [], entry);
+  }
+  assert.deepEqual([...staticImports(fileURLToPath(new URL('./paths.mjs', import.meta.url))).bare], []);
+  // The scan does see three.js where it is imported: the exporter reaches kernel/1 and both import the package.
+  const exporter = staticImports(path.join(repoRoot, 'skills/pc-part-reconstruction/generators/shared/glb-export.mjs'));
+  assert.ok([...exporter.seen].map(repoRelative).includes('skills/pc-part-reconstruction/kernel/1/geometry.mjs'));
+  assert.ok(['three', 'three/addons/utils/BufferGeometryUtils.js', 'three/addons/exporters/GLTFExporter.js'].every(s => exporter.bare.has(s)));
 });
 
 await test('A released version is trusted through its release record, even when a newer schema rule rejects it', async () => {
@@ -645,8 +701,8 @@ await test('A held review lock stops recording without changing review.json', as
 await test('A component built in registration units with the profile kernel passes the golden test', async () => {
   const {libraryRoot} = await createLibrary();
   // SYNTHETIC: the fan-header fixture rebuilt the way the e48523c ports are, in invented 0.5 mm units.
-  const mating = `import {mesh, group} from '../../../kernel/geometry.mjs';
-import {roundedRect, extrude, squarePost, hexMaterial, bake, bakeScale} from '../../../kernel/profile.mjs';
+  const mating = `import {mesh, group} from '#kernel/1/geometry.mjs';
+import {roundedRect, extrude, squarePost, hexMaterial, bake, bakeScale} from '#kernel/1/profile.mjs';
 const UNIT = 0.5, STEP = 5.08, BOTTOM = -2, TOP = 12;
 const nylon = hexMaterial('SYNTHETIC nylon', '#27282c'), tin = hexMaterial('SYNTHETIC tin', '#d4d1c6', 0.42, 0.31);
 export function expected() {
@@ -808,10 +864,13 @@ await test('mating.mjs of a 2.0.0 component reads its lengths from dims and may 
   ]);
   assert.ok(literalIssues("const r = /'/; const w = 2.54; // '").includes(regexMsg(1)));
   assert.ok(literalIssues('const r = /a\\//; const w = 2.54;').includes(regexMsg(1)));
-  // Fix 2: a 2.0.0 mating.mjs may import only geometry.mjs and profile.mjs from the kernel.
-  await writeComponent(libraryRoot, ref, {...definition, mating: definition.mating + "import {SYNTHETIC} from '../../../kernel/header-lengths.mjs';\n"});
-  const refused2 = await releaseComponent({libraryRoot}, ref);
-  assert.ok(refused2.gates.find(g => g.id === 'schema').issues.some(i => i.includes("imports '../../../kernel/header-lengths.mjs'; a 2.0.0 mating.mjs may import only")));
+  // Fix 2: a 2.0.0 mating.mjs may import only geometry.mjs and profile.mjs of kernel/1, by their #kernel specifiers.
+  const only = '; a 2.0.0 mating.mjs may import only #kernel/1/geometry.mjs and #kernel/1/profile.mjs';
+  for (const spec of ['#kernel/1/header-lengths.mjs', '#kernel/2/geometry.mjs', '../../../kernel/geometry.mjs']) {
+    await writeComponent(libraryRoot, ref, {...definition, mating: definition.mating + "import {SYNTHETIC} from '" + spec + "';\n"});
+    const refused2 = await releaseComponent({libraryRoot}, ref);
+    assert.ok(refused2.gates.find(g => g.id === 'schema').issues.includes("mating.mjs imports '" + spec + "'" + only), spec);
+  }
 });
 
 await test('The shape tier of a 2.0.0 component is the lowest tier of its dimension sources, and no dimension cites a reconstruction', async () => {

@@ -16,7 +16,7 @@ export const blocksRelease = i => tierIndex(FEATURE_TIERS[i.feature] ?? 'T0') <=
 // The job layout is fixed (paths.mjs), so a tiered job's configuration is its generator and required tiers.
 export function tieredConfigurationIssues(state) {
   const issues = [];
-  if (typeof state?.build?.generator !== 'string' || !GENERATOR_ID.test(state.build.generator)) issues.push('Target tiered needs build.generator naming a directory under generators/');
+  if (typeof state?.build?.generator !== 'string' || !GENERATOR_ID.test(state.build.generator)) issues.push('Target tiered needs build.generator naming a directory under skills/pc-part-reconstruction/generators/');
   issues.push(...requiredTiersIssues(state?.requiredTiers));
   return issues;
 }
@@ -24,7 +24,7 @@ export function tieredConfigurationIssues(state) {
 // part_init for target tiered: the generator must load, and the job starts at the release floor.
 export async function tieredInit(state, opts, roots) {
   if (!opts.generator) throw Error('Target tiered needs --generator, such as motherboard');
-  if (!GENERATOR_ID.test(opts.generator)) throw Error('Cannot load generator ' + opts.generator + ': --generator must name a directory under generators/');
+  if (!GENERATOR_ID.test(opts.generator)) throw Error('Cannot load generator ' + opts.generator + ': --generator must name a directory under skills/pc-part-reconstruction/generators/');
   await loadGenerator(roots.generatorsRoot, opts.generator);
   state.build = {generator: opts.generator};
   state.requiredTiers = {...RELEASE_FLOOR};

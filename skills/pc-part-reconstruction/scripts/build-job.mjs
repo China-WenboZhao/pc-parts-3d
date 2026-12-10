@@ -18,7 +18,7 @@ import {mmPerPx, readRegistration, registrationQuad} from './registration.mjs';
 import {placementIssues} from './placements.mjs';
 import {LANDMARK_LIMIT_MIN_PX, landmarkGate, landmarkPoints, onPlane, readRegistrations} from './landmarks.mjs';
 import {MARK_COLORS, MIN_CROP_PX, decodePng, drawMarks, gridStep, griddedCrop, photoReceipt} from './photo.mjs';
-import {projectPoint} from '../../../generators/shared/appearance.mjs';
+import {projectPoint} from '../generators/shared/appearance.mjs';
 import {wholePartViews} from './review-vocabulary.mjs';
 import {BUILD_OUTPUTS, LAYOUT, closeupFile, overlayFile, registrationFile, viewFile} from './paths.mjs';
 
@@ -26,7 +26,8 @@ import {BUILD_OUTPUTS, LAYOUT, closeupFile, overlayFile, registrationFile, viewF
 export {BUILD_OUTPUTS};
 export const GENERATOR_ID = /^[a-z0-9][a-z0-9-]*$/;
 
-// generators/<id>/generate.mjs must export generator {id, version} and generate(input).
+// <generatorsRoot>/<id>/generate.mjs (skills/pc-part-reconstruction/generators/ by default) must export generator
+// {id, version} and generate(input).
 export async function loadGenerator(generatorsRoot, id) {
   if (typeof id !== 'string' || !GENERATOR_ID.test(id)) throw Error('workflow.json build.generator must name a generator directory');
   const file = path.join(generatorsRoot, id, 'generate.mjs');

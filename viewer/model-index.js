@@ -1,6 +1,7 @@
 // What the viewer shows, kept free of the DOM so check-viewer.mjs can run it in Node on a loaded GLB.
-// The relative import is the same URL as the page's import map entry for 'three', so both share one module.
-import * as THREE from '../vendor/three/build/three.module.js';
+// 'three' is the npm package: the page's import map resolves it to /node_modules/three/build/three.module.js, the
+// same URL app.js gets, so both share one module; in Node it resolves through node_modules/ to the same file.
+import * as THREE from 'three';
 
 // A job path is repository-relative: no leading slash, scheme, backslash, colon, or empty segment, and no
 // segment that starts with a dot. Returns the normalised path, or null. The server independently enforces

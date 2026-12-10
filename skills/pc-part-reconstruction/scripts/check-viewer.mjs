@@ -9,9 +9,9 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {HOST, DEFAULT_PORT, startViewer} from '../../../viewer/serve.mjs';
 import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from '../../../viewer/model-index.js';
-import {GLTFLoader} from '../../../vendor/three/examples/jsm/loaders/GLTFLoader.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS} from './test-library-fixture.mjs';
-import {generate} from '../../../generators/motherboard/generate.mjs';
+import {generate} from '../generators/motherboard/generate.mjs';
 import {readGeometry, contactCentres} from './glb-reader.mjs';
 import {LAYOUT} from './paths.mjs';
 
@@ -54,6 +54,9 @@ const jobUrl = relative => '/demo/motherboard/synthetic-board/' + relative;
 // A served root with a job, a hidden directory, an in-root symlink, two symlinks that leave the root,
 // an x.html fixture for the script-capable-type test, and a g -> .git symlink for the dot-rule test.
 // secret.txt sits next to the root, where '/../secret.txt' would land without the containment check.
+// Its node_modules/ holds SYNTHETIC files: three/, the one package served, beside another package, a file in
+// node_modules/ itself, a node_modules nested inside three/, and symlinks that lead from three/ or the root into
+// the other package.
 const base = await mkdtemp(path.join(tmpdir(), 'viewer-check-'));
 const root = path.join(base, 'root'), outside = path.join(base, 'outside');
 const job = path.join(root, 'demo', 'motherboard', 'synthetic-board');
@@ -70,6 +73,18 @@ await symlink(path.join(outside, 'secret.txt'), path.join(root, 'outside-link.tx
 await symlink(outside, path.join(root, 'outside-dir'));
 await writeFile(path.join(root, 'x.html'), '<p>SYNTHETIC</p>');
 await symlink(path.join(root, '.git'), path.join(root, 'g'));
+const modules = path.join(root, 'node_modules');
+await mkdir(path.join(modules, 'three', 'build'), {recursive: true});
+await mkdir(path.join(modules, 'three', 'node_modules', 'nested'), {recursive: true});
+await mkdir(path.join(modules, 'other'), {recursive: true});
+await writeFile(path.join(modules, 'three', 'build', 'three.module.js'), '// SYNTHETIC three.js stand-in\n');
+await writeFile(path.join(modules, 'three', 'node_modules', 'nested', 'index.js'), '// SYNTHETIC secret nested package\n');
+await writeFile(path.join(modules, 'other', 'index.js'), '// SYNTHETIC secret other package\n');
+await writeFile(path.join(modules, 'other', 'package.json'), '{"name": "SYNTHETIC secret other package"}\n');
+await writeFile(path.join(modules, 'README.txt'), 'SYNTHETIC secret in node_modules itself\n');
+await symlink(path.join(modules, 'other', 'index.js'), path.join(modules, 'three', 'escape.js'));
+await symlink(path.join(modules, 'other'), path.join(modules, 'three', 'other-dir'));
+await symlink(path.join(modules, 'other', 'index.js'), path.join(root, 'package-link.js'));
 
 try {
 
@@ -107,7 +122,7 @@ await test('node viewer/serve.mjs <port> prints a loopback URL', async () => {
   }
 });
 
-await test('The page, its scripts and vendored three.js are served from the repository, and HEAD has no body', async () => {
+await test('The page, its scripts and three.js from node_modules/three are served from the repository, and HEAD has no body', async () => {
   await withViewer({}, async port => {
     // '/' and '/?job=...' redirect to /viewer/ keeping the query string.
     for (const [target, loc] of [['/', '/viewer/'], ['/?job=demo/motherboard/synthetic-board', '/viewer/?job=demo/motherboard/synthetic-board']]) {
@@ -121,7 +136,7 @@ await test('The page, its scripts and vendored three.js are served from the repo
       assert.equal(page.headers['content-type'], 'text/html; charset=utf-8');
       assert.match(page.body.toString('utf8'), /<script type="importmap">/);
     }
-    for (const target of ['/viewer/app.js', '/viewer/model-index.js', '/skills/pc-part-reconstruction/scripts/paths.mjs', '/vendor/three/build/three.module.js', '/vendor/three/examples/jsm/loaders/GLTFLoader.js']) {
+    for (const target of ['/viewer/app.js', '/viewer/model-index.js', '/skills/pc-part-reconstruction/scripts/paths.mjs', '/node_modules/three/build/three.module.js', '/node_modules/three/build/three.core.js', '/node_modules/three/examples/jsm/loaders/GLTFLoader.js']) {
       const script = await request(port, target);
       assert.equal(script.status, 200, target);
       assert.equal(script.headers['content-type'], 'text/javascript; charset=utf-8');
@@ -169,6 +184,31 @@ await test('Traversal, encoded traversal, dot segments, bad escapes, directories
   });
 });
 
+await test('From node_modules/ only node_modules/three/ is served: another package, the folder itself, a nested node_modules and symlinks into another package get 404', async () => {
+  await withViewer({root}, async port => {
+    const served = await request(port, '/node_modules/three/build/three.module.js');
+    assert.equal(served.status, 200);
+    assert.equal(served.headers['content-type'], 'text/javascript; charset=utf-8');
+    assert.equal(served.body.toString('utf8'), '// SYNTHETIC three.js stand-in\n');
+    const targets = ['/node_modules/other/index.js', '/node_modules/other/package.json', '/node_modules/README.txt', '/node_modules/', '/node_modules/three',
+      '/node_modules/three/node_modules/nested/index.js', '/node_modules/three/escape.js', '/node_modules/three/other-dir/index.js', '/package-link.js',
+      '/node_modules/three/%2e%2e/other/index.js', '/node_modules/three/..%2fother%2findex.js', '/node_modules%2fother%2findex.js', '/NODE_MODULES/other/index.js',
+      '/node_modules/THREE/build/three.module.js', '/demo/node_modules/three/build/three.module.js'];
+    for (const target of targets) {
+      for (const method of ['GET', 'HEAD']) {
+        const response = await request(port, target, {method});
+        assert.equal(response.status, 404, method + ' ' + target);
+        assert.ok(!response.body.toString('utf8').includes('SYNTHETIC secret'), target);
+      }
+    }
+  });
+  // The repository itself serves its installed three.js and nothing else under node_modules/.
+  await withViewer({}, async port => {
+    assert.equal((await request(port, '/node_modules/three/package.json')).status, 200);
+    for (const target of ['/node_modules/.package-lock.json', '/node_modules/', '/node_modules/other/package.json']) assert.equal((await request(port, target)).status, 404, target);
+  });
+});
+
 await test('Only GET and HEAD are allowed, and a foreign Host header is refused', async () => {
   await withViewer({root}, async port => {
     for (const method of ['POST', 'PUT', 'DELETE', 'OPTIONS']) {
@@ -182,10 +222,13 @@ await test('Only GET and HEAD are allowed, and a foreign Host header is refused'
   });
 });
 
-await test('The import map resolves every module the page loads to a vendored file, with one three.js instance', async () => {
+await test('The import map resolves every module the page loads to a file under node_modules/three or the repository, with one three.js instance', async () => {
   const page = await readFile(viewerFile('index.html'), 'utf8');
   const imports = JSON.parse(page.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
-  assert.deepEqual(imports, {three: '/vendor/three/build/three.module.js', 'three/addons/': '/vendor/three/examples/jsm/'});
+  assert.deepEqual(imports, {three: '/node_modules/three/build/three.module.js', 'three/addons/': '/node_modules/three/examples/jsm/'});
+  // The URLs are the files the package's exports map gives Node for 'three' and 'three/addons/...'.
+  assert.equal(fileURLToPath(import.meta.resolve('three')), path.join(repository, imports.three));
+  assert.equal(fileURLToPath(import.meta.resolve('three/addons/loaders/GLTFLoader.js')), path.join(repository, imports['three/addons/'], 'loaders/GLTFLoader.js'));
   assert.match(page, /<script type="module" src="\.\/app\.js"><\/script>/);
   const resolve = (specifier, fromUrl) => {
     if (specifier === 'three') return imports.three;
@@ -202,7 +245,9 @@ await test('The import map resolves every module the page loads to a vendored fi
     for (const [, specifier] of (await readFile(file, 'utf8')).matchAll(/^\s*(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]/gm)) await visit(resolve(specifier, url));
   };
   await visit('/viewer/app.js');
-  assert.ok(['/viewer/model-index.js', '/skills/pc-part-reconstruction/scripts/paths.mjs', '/vendor/three/examples/jsm/controls/OrbitControls.js', '/vendor/three/examples/jsm/environments/RoomEnvironment.js', '/vendor/three/examples/jsm/loaders/GLTFLoader.js', '/vendor/three/examples/jsm/utils/BufferGeometryUtils.js'].every(url => seen.has(url)));
+  assert.ok(['/viewer/model-index.js', '/skills/pc-part-reconstruction/scripts/paths.mjs', '/node_modules/three/examples/jsm/controls/OrbitControls.js', '/node_modules/three/examples/jsm/environments/RoomEnvironment.js', '/node_modules/three/examples/jsm/loaders/GLTFLoader.js', '/node_modules/three/examples/jsm/utils/BufferGeometryUtils.js'].every(url => seen.has(url)));
+  // Every module the page loads is one the server serves: under node_modules/ only three/.
+  assert.deepEqual([...seen].filter(url => url.startsWith('/node_modules/') && !url.startsWith('/node_modules/three/')), []);
   assert.deepEqual([...seen].filter(url => url.endsWith('three.module.js')), [imports.three]);
 });
 

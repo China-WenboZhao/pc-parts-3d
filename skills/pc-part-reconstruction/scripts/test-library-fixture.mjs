@@ -1,16 +1,16 @@
 // Synthetic library fixtures for tests. Every dimension here is invented for software tests and labelled
 // SYNTHETIC; none describes real hardware, and none of it is written into the repository's library/.
-import {mkdtemp, mkdir, writeFile, symlink, readFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {mkdtemp, mkdir, writeFile, readFile} from 'node:fs/promises';
+import {rmSync} from 'node:fs';
 import path from 'node:path';
-import {repoRoot, resolveRoots} from './roots.mjs';
+import {resolveRoots, testRootsDir} from './roots.mjs';
 import {hash, json} from './job-files.mjs';
 import {JUDGMENTS, componentDigest, renderGolden, releaseComponent, loadComponent, librarySources, componentSources} from './library.mjs';
 import {runWorkflow} from './workflow.mjs';
 import {partRender} from './build-job.mjs';
 import {executeTool} from './agent-tools.mjs';
 import {syntheticPng, drawnPng} from './test-fidelity-fixture.mjs';
-import {projectPoint} from '../../../generators/shared/appearance.mjs';
+import {projectPoint} from '../generators/shared/appearance.mjs';
 import {LAYOUT, jobPaths, libraryPaths, resourceFile, workFile} from './paths.mjs';
 
 export const SYNTHETIC_SOURCE = {id: 'synthetic-header-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC header drawing (test fixture, not real hardware)', locator: 'Synthetic sheet 1', license: 'redistributable', file: 'synthetic-header-drawing.txt'};
@@ -25,7 +25,7 @@ export async function writeLibrarySourceBytes(libraryRoot, id, bytes, extension 
   return {file, sha256: hash(bytes), bytes: bytes.length};
 }
 
-const header = `import {box, material, mesh, group} from '../../../kernel/geometry.mjs';
+const header = `import {box, material, mesh, group} from '#kernel/1/geometry.mjs';
 // SYNTHETIC test component: invented 2.54 mm grid, not a real connector.
 const PITCH = 2.54;
 const pinMaterial = material('synthetic-pin', [0.85, 0.65, 0.2], 1, 0.35);
@@ -92,7 +92,7 @@ export function build() {
       frame: {origin: 'pad centre', insertionAxis: [0, 1, 0]},
       supplierParts: [], mates: [], shapeTier: 'T2'
     },
-    mating: `import {cylinder, material, mesh, group} from '../../../kernel/geometry.mjs';
+    mating: `import {cylinder, material, mesh, group} from '#kernel/1/geometry.mjs';
 // SYNTHETIC test component: an invented plated pad, not a real mounting hole.
 const padMaterial = material('synthetic-pad', [0.8, 0.8, 0.75], 1, 0.4);
 
@@ -112,7 +112,7 @@ export function build() {
 // SYNTHETIC layouts beyond one grid. edge-slot is a two-sided edge-card slot with a key gap: four segments,
 // positions 1-7 on the -Z side and 8-14 on the +Z side, numbered continuously. Its 'unknown' population leaves
 // the contacts unmodelled. bare-socket is a receptacle whose contacts are not modelled at all.
-const slotPrefix = `import {box, material, mesh, group} from '../../../kernel/geometry.mjs';
+const slotPrefix = `import {box, material, mesh, group} from '#kernel/1/geometry.mjs';
 // SYNTHETIC test component: an invented 1 mm edge-card slot, not a real connector.
 const contactMaterial = material('synthetic-contact', [0.85, 0.65, 0.2], 1, 0.35);
 const housingMaterial = material('synthetic-housing', [0.05, 0.05, 0.06], 0, 0.8);
@@ -224,8 +224,8 @@ export const EVIDENCE_COMPONENTS = {
       frame: {origin: 'housing centre on the board top', insertionAxis: [0, 1, 0]},
       supplierParts: [], mates: [], shapeTier: 'T2'
     },
-    mating: `import {box, mesh, group} from '../../../kernel/geometry.mjs';
-import {hexMaterial} from '../../../kernel/profile.mjs';
+    mating: `import {box, mesh, group} from '#kernel/1/geometry.mjs';
+import {hexMaterial} from '#kernel/1/profile.mjs';
 // SYNTHETIC test component: every length comes from dims, the component.json dimension table.
 const pinMaterial = hexMaterial('synthetic-pin', '#d9a633', 1, 0.5);
 const housingMaterial = hexMaterial('synthetic-housing', '#111214');
@@ -268,14 +268,26 @@ async function writeComponentDir(dir, {component, mating}) {
   return dir;
 }
 
+// A temporary root for component or generator code, created in the repository's git-ignored tmp/ folder and removed
+// when the process exits. Node resolves '#kernel/...' through the nearest package.json and 'three' through the
+// node_modules/ folders above the importing file, so code outside the repository could resolve neither; inside tmp/
+// both resolve to the repository's kernel and its one three.js instance. Plain data stays in the system temp folder.
+const createdRoots = new Set();
+export async function tempRoot(prefix) {
+  await mkdir(testRootsDir, {recursive: true});
+  const root = await mkdtemp(path.join(testRootsDir, prefix));
+  if (!createdRoots.size) process.once('exit', () => { for (const dir of createdRoots) rmSync(dir, {recursive: true, force: true}); });
+  createdRoots.add(root);
+  return root;
+}
+
 // A temporary library and jobs root holding the synthetic candidate components and the synthetic library source.
-// The kernel is a symlink to the repository kernel, so component imports resolve to the same three.js module.
+// It is a tempRoot, so the components' '#kernel/1/...' imports resolve to the repository kernel and its three.js.
 export async function createLibrary() {
-  const root = await mkdtemp(path.join(tmpdir(), 'pc-library-test-'));
+  const root = await tempRoot('pc-library-test-');
   const libraryRoot = path.join(root, 'library'), jobsRoot = path.join(root, 'jobs'), library = libraryPaths(libraryRoot);
   await mkdir(library.sources, {recursive: true});
   await mkdir(jobsRoot, {recursive: true});
-  await symlink(path.join(repoRoot, 'library', 'kernel'), library.kernel, 'dir');
   const {sha256} = await writeLibrarySourceBytes(libraryRoot, SYNTHETIC_SOURCE.id, Buffer.from('SYNTHETIC header drawing for software tests; not real hardware'));
   await writeFile(library.sourceIndex, JSON.stringify({sources: [{...SYNTHETIC_SOURCE, sha256}]}, null, 2) + '\n');
   for (const [ref, definition] of Object.entries(FIXTURE_COMPONENTS)) await writeComponent(libraryRoot, ref, structuredClone(definition));

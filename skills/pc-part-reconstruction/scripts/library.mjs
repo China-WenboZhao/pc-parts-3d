@@ -10,7 +10,7 @@ import {imageInfo} from './image-info.mjs';
 import {rotateVector} from './transform.mjs';
 import {interfaceViews} from './render.mjs';
 import {CLOSEUP_MODES} from './review-vocabulary.mjs';
-import {statedKeying} from '../../../generators/shared/keying.mjs';
+import {statedKeying} from '../generators/shared/keying.mjs';
 import {genders, roles} from './asset-contract.mjs';
 import {TIERS, isTier, tierIndex} from './tiers.mjs';
 import {readGeometry, contactCentres} from './glb-reader.mjs';
@@ -19,13 +19,18 @@ import {checkRawMeasurement} from './measurements.mjs';
 import {DIMENSION_SOURCE_TIERS, derivedShapeTier, evidenceRulesApply, photoMeasureRecord, reconstructionIssues} from './policies.mjs';
 import {loadRubric, rubricIssues} from './rubric.mjs';
 import {jobPaths, libraryPaths, LIBRARY_LAYOUT} from './paths.mjs';
+import {KERNEL_VERSION, kernelDir, repoRoot} from './roots.mjs';
 
 // glb-export.mjs loads three.js. It is imported on first use, so importing this module (and, through it,
 // workflow.mjs and agent-tools.mjs) never loads three.js for jobs that do not build or release components.
 let exportModule = null;
-const glbExport = () => (exportModule ??= import('../../../generators/shared/glb-export.mjs'));
+const glbExport = () => (exportModule ??= import('../generators/shared/glb-export.mjs'));
 const exportGlb = async object => (await glbExport()).exportGlb(object);
-const threeRevision = async () => (await glbExport()).THREE.REVISION;
+
+// The kernel modules a 2.0.0 mating.mjs may import: the files of kernel/1, by the package.json imports specifier.
+export const KERNEL_IMPORTS = ['#kernel/' + KERNEL_VERSION + '/geometry.mjs', '#kernel/' + KERNEL_VERSION + '/profile.mjs'];
+const IMPORT_SPECIFIERS = /\b(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]/g;
+const importSpecifiers = text => [...text.matchAll(IMPORT_SPECIFIERS)].map(m => m[1] ?? m[2]);
 
 export const MAX_PARAM_COMBOS = 256;
 export const STATUSES = ['draft', 'candidate', 'released', 'deprecated'];
@@ -186,12 +191,12 @@ export function validateComponent(component, where) {
   return issues;
 }
 
-// mating.mjs may import only the library kernel and must not reach for clocks, randomness, I/O or the process.
+// mating.mjs may import only the geometry kernel, as '#kernel/<version>/<file>.mjs', and must not reach for clocks,
+// randomness, I/O or the process.
 export function scanMatingSource(text) {
   const issues = [];
-  for (const match of text.matchAll(/\b(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]/g)) {
-    const specifier = match[1] ?? match[2];
-    if (!/^\.\.\/\.\.\/\.\.\/kernel\/[\w.-]+\.mjs$/.test(specifier)) issues.push('mating.mjs may import only ../../../kernel/*.mjs, not ' + specifier);
+  for (const specifier of importSpecifiers(text)) {
+    if (!/^#kernel\/\d+\/[\w-]+\.mjs$/.test(specifier)) issues.push('mating.mjs may import only #kernel/<version>/*.mjs, not ' + specifier);
   }
   const forbidden = [[/\bimport\s*\(/, 'dynamic import'], [/\brequire\s*\(/, 'require'], [/\bprocess\b/, 'process'], [/\bDate\b/, 'Date'], [/Math\.random/, 'Math.random'], [/\bfetch\s*\(/, 'fetch'], [/\bglobalThis\b/, 'globalThis'], [/\bperformance\b/, 'performance']];
   for (const [pattern, what] of forbidden) if (pattern.test(text)) issues.push('mating.mjs must be pure; it uses ' + what);
@@ -386,9 +391,7 @@ export async function loadComponent(dir) {
   // Under the evidence rules, skip the actual import if mating.mjs cites a forbidden module: the import would throw
   // ERR_MODULE_NOT_FOUND, but the schema gate catches the issue from the source text without loading the module.
   if (evidenceRulesApply(component.version)) {
-    const forbidden = [...matingSource.matchAll(/\b(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]/g)]
-      .map(m => m[1] ?? m[2])
-      .find(spec => spec !== '../../../kernel/geometry.mjs' && spec !== '../../../kernel/profile.mjs');
+    const forbidden = importSpecifiers(matingSource).find(spec => !KERNEL_IMPORTS.includes(spec));
     if (forbidden) {
       const stub = msg => { throw Error(msg); };
       const stubMating = {build: () => stub('mating.mjs has a forbidden import; fix the schema issues first'), expected: () => stub('mating.mjs has a forbidden import; fix the schema issues first')};
@@ -413,14 +416,37 @@ export async function listFiles(dir, prefix = '') {
   return out;
 }
 
-export async function kernelHashes(libraryRoot) {
-  const dir = libraryPaths(libraryRoot).kernel, out = {};
-  for (const file of (await listFiles(dir)).filter(f => f.endsWith('.mjs'))) out[file] = hash(await readFile(path.join(dir, file)));
+// The hash of every module of one kernel version, keyed '<version>/<file>' (for example '1/geometry.mjs').
+export async function kernelHashes(dir = kernelDir()) {
+  const version = path.basename(dir), out = {};
+  for (const file of (await listFiles(dir)).filter(f => f.endsWith('.mjs'))) out[version + '/' + file] = hash(await readFile(path.join(dir, file)));
   return out;
 }
 
+// What a release pins besides its own files: the kernel/1 hashes, and the three.js the kernel imports, by the
+// version and integrity package-lock.json locks. installedThree is the version in node_modules/, which npm ci makes
+// equal to the locked one. Reads files only, so it never loads three.js. Tests pass copies of the kernel and repository.
+export async function releasePins({kernel = kernelDir(), repo = repoRoot} = {}) {
+  const lock = await json(path.join(repo, 'package-lock.json')).catch(() => ({}));
+  const locked = lock.packages?.['node_modules/three'] ?? {};
+  const installed = await json(path.join(repo, 'node_modules', 'three', 'package.json')).catch(() => ({}));
+  return {
+    kernel: await kernelHashes(kernel).catch(() => ({})),
+    three: {version: locked.version ?? null, integrity: locked.integrity ?? null},
+    installedThree: installed.version ?? null
+  };
+}
+
+// Why the three.js in node_modules/ cannot build a release: missing from package-lock.json, or not the locked version.
+function installedThreeIssues(pins) {
+  if (!pins.three.version || !pins.three.integrity) return ['package-lock.json pins no three.js version and integrity; run npm install'];
+  if (pins.installedThree !== pins.three.version) return ['node_modules has three.js ' + (pins.installedThree ?? 'missing') + ', not the ' + pins.three.version + ' package-lock.json pins; run npm ci'];
+  return [];
+}
+
 // Problems that make a released version unusable: changed files, changed content, changed kernel or three.js.
-export async function releaseRecordIssues(loaded, libraryRoot) {
+// pinRoots ({kernel, repo}) replaces the kernel/1 folder and the repository whose lockfile is read, for tests.
+export async function releaseRecordIssues(loaded, libraryRoot, pinRoots = {}) {
   let record;
   try {
     record = await json(path.join(loaded.dir, 'release.json'));
@@ -432,10 +458,15 @@ export async function releaseRecordIssues(loaded, libraryRoot) {
   const files = (await listFiles(loaded.dir)).filter(f => f !== 'component.json' && f !== 'release.json');
   for (const file of files) if (record.files?.[file] !== hash(await readFile(path.join(loaded.dir, file)))) issues.push(file + ' changed or was added since release');
   for (const file of Object.keys(record.files ?? {})) if (!files.includes(file)) issues.push(file + ' was removed since release');
-  const kernel = await kernelHashes(libraryRoot), recorded = Object.entries(record.kernel ?? {}), changed = recorded.filter(([f, d]) => kernel[f] !== d).map(([f]) => f);
-  if (!recorded.length || changed.length) issues.push('library/kernel changed since release (' + (changed.join(', ') || 'no kernel record') + '); release a new component version');
-  const revision = await threeRevision();
-  if (record.threeRevision !== revision) issues.push('three.js r' + revision + ' differs from r' + record.threeRevision + ' used at release');
+  const pins = await releasePins(pinRoots), recorded = Object.entries(record.kernel ?? {});
+  const changed = recorded.filter(([f, d]) => pins.kernel[f] !== d).map(([f]) => f);
+  if (!recorded.length || changed.length) issues.push('kernel changed since release (' + (changed.join(', ') || 'no kernel record') + '); release a new component version');
+  const three = record.three ?? {};
+  if (three.version !== pins.three.version || three.integrity !== pins.three.integrity) {
+    issues.push('three.js ' + pins.three.version + ' (' + pins.three.integrity + ') in package-lock.json differs from ' + three.version + ' (' + three.integrity + ') used at release');
+  }
+  // A lockfile without three.js is reported once, by the comparison above.
+  if (pins.three.version) issues.push(...installedThreeIssues(pins));
   let sourceIndex = {sources: []};
   try { sourceIndex = await json(libraryPaths(libraryRoot).sourceIndex); } catch {}
   for (const s of record.sources ?? []) {
@@ -939,16 +970,18 @@ export async function measuredDimensionIssues(component, entries, libraryRoot) {
 export async function releaseComponent({libraryRoot}, ref) {
   const loaded = await editableComponent(libraryRoot, ref);
   const gate = (id, issues) => ({id, status: issues.length ? 'fail' : 'pass', issues});
-  // Under the evidence rules mating.mjs is linted for literals (spec §7.2) and restricted to two kernel modules.
+  // Under the evidence rules mating.mjs is linted for literals (spec §7.2) and restricted to the two kernel/1 modules.
   const evidence = evidenceRulesApply(loaded.component.version);
   const schema = [...validateComponent(loaded.component, parseRef(ref)), ...scanMatingSource(loaded.matingSource), ...(evidence ? literalIssues(loaded.matingSource) : [])];
   if (evidence) {
-    for (const match of loaded.matingSource.matchAll(/\b(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]/g)) {
-      const spec = match[1] ?? match[2];
-      if (spec !== '../../../kernel/geometry.mjs' && spec !== '../../../kernel/profile.mjs') schema.push('mating.mjs imports \'' + spec + '\'; a 2.0.0 mating.mjs may import only ../../../kernel/geometry.mjs and ../../../kernel/profile.mjs');
+    for (const spec of importSpecifiers(loaded.matingSource)) {
+      if (!KERNEL_IMPORTS.includes(spec)) schema.push('mating.mjs imports \'' + spec + '\'; a 2.0.0 mating.mjs may import only ' + KERNEL_IMPORTS.join(' and '));
     }
   }
   if (loaded.component.status !== 'candidate') schema.push('status is ' + loaded.component.status + '; set it to candidate when the version is ready for release');
+  // The release pins the kernel and the locked three.js, so the three.js in node_modules/ must be the locked one.
+  const pins = await releasePins();
+  schema.push(...installedThreeIssues(pins));
   const golden = await goldenTest(loaded);
   const renders = await goldenRenderIssues(loaded);
   const sources = await librarySources({libraryRoot}, [...componentSources(loaded.component)]);
@@ -977,7 +1010,7 @@ export async function releaseComponent({libraryRoot}, ref) {
   const record = {
     schemaVersion: '1.0', component: ref, releasedAt: new Date().toISOString(),
     componentSha256: loaded.componentSha256, matingSha256: loaded.matingSha256,
-    files, kernel: await kernelHashes(libraryRoot), threeRevision: await threeRevision(),
+    files, kernel: pins.kernel, three: pins.three,
     golden: golden.combos, sources: [...sources.entries].map(([id, entry]) => ({id, sha256: entry.sha256, license: entry.license}))
   };
   await save(path.join(loaded.dir, 'release.json'), record);

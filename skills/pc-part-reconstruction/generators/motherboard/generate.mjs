@@ -2,8 +2,8 @@
 // shield and the placed component instances. A registered 'top' photo textures the board top and the feature tops,
 // a registered 'rear' photo textures the shield's outer face, and the photo bytes are embedded in the GLB unchanged.
 // Pure: same inputs give the same bytes. part_build resolves components, source receipts and image bytes beforehand.
-import {material, group} from '../../library/kernel/geometry.mjs';
-import {hexMaterial} from '../../library/kernel/profile.mjs';
+import {material, group} from '#kernel/1/geometry.mjs';
+import {hexMaterial} from '#kernel/1/profile.mjs';
 import {exportGlb} from '../shared/glb-export.mjs';
 import {embedImages} from '../shared/glb-images.mjs';
 import {viewUv} from '../shared/appearance.mjs';
@@ -12,7 +12,8 @@ import {validatePart, FEATURE_MATERIALS} from '../shared/part.mjs';
 import {assembleInstances, buildManifest, jsonBytes} from '../shared/assemble.mjs';
 import {assetId, assetJson, inventoryJson, modelJson} from '../shared/contract.mjs';
 
-export const generator = {id: 'motherboard', version: '0.3.0'};
+// 0.4.0: the outputs moved to the fixed job layout (output/, and model.json names output/model.glb).
+export const generator = {id: 'motherboard', version: '0.4.0'};
 // The motherboard kind rules, which part_build's measured gate runs against model.glb. They change no output.
 export {kindRules} from './kind-rules.mjs';
 

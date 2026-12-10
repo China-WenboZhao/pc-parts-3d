@@ -1,6 +1,6 @@
 // Browser viewer for any job: /viewer/?job=<repository-relative job path>[&interface=<id>]. Reads the job's
 // output/model.json, loads the GLB it names (output/model.glb), lists interfaces from node extras and shows each
-// interface's contacts. The job layout comes from paths.mjs. Uses the vendored three.js r180.
+// interface's contacts. The job layout comes from paths.mjs. Uses three.js 0.180.0 from node_modules/three (npm ci).
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';

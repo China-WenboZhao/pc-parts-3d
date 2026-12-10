@@ -8,18 +8,18 @@ import {fileURLToPath} from 'node:url';
 import {validateAsset} from './asset-contract.mjs';
 import {contactEvidence} from './model-evidence.mjs';
 import {readGeometry, bounds, readGlb, readAccessor} from './glb-reader.mjs';
-import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, syntheticAppearance, syntheticImages, releaseFixtures, createBuildJob, rewriteGlb, writeComponent, writeJobComponent, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER, registerFixturePhoto, measureFixturePlacements, LANDMARK_COMPONENTS, FIXTURE_OBSERVER, writeLibrarySourceBytes} from './test-library-fixture.mjs';
-import {validatePart} from '../../../generators/shared/part.mjs';
-import {placementQuaternion} from '../../../generators/shared/assemble.mjs';
-import {generate, generator, SIDE_MATERIALS} from '../../../generators/motherboard/generate.mjs';
-import {ATX, atxHoleCentres, measureAtx, kindRules} from '../../../generators/motherboard/kind-rules.mjs';
-import {FEATURE_MATERIALS} from '../../../generators/shared/part.mjs';
-import {homography, projectPoint, viewUv} from '../../../generators/shared/appearance.mjs';
-import {boardBody} from '../../../generators/shared/body.mjs';
-import {roundedRect, circle} from '../../../library/kernel/profile.mjs';
-import {embedImages} from '../../../generators/shared/glb-images.mjs';
-import {exportGlb} from '../../../generators/shared/glb-export.mjs';
-import {material, box, mesh, group} from '../../../library/kernel/geometry.mjs';
+import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_COMPONENTS, SEGMENTED_COMPONENTS, syntheticAppearance, syntheticImages, releaseFixtures, createBuildJob, rewriteGlb, writeComponent, writeJobComponent, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER, registerFixturePhoto, measureFixturePlacements, LANDMARK_COMPONENTS, FIXTURE_OBSERVER, writeLibrarySourceBytes, tempRoot} from './test-library-fixture.mjs';
+import {validatePart} from '../generators/shared/part.mjs';
+import {placementQuaternion} from '../generators/shared/assemble.mjs';
+import {generate, generator, SIDE_MATERIALS} from '../generators/motherboard/generate.mjs';
+import {ATX, atxHoleCentres, measureAtx, kindRules} from '../generators/motherboard/kind-rules.mjs';
+import {FEATURE_MATERIALS} from '../generators/shared/part.mjs';
+import {homography, projectPoint, viewUv} from '../generators/shared/appearance.mjs';
+import {boardBody} from '../generators/shared/body.mjs';
+import {roundedRect, circle} from '#kernel/1/profile.mjs';
+import {embedImages} from '../generators/shared/glb-images.mjs';
+import {exportGlb} from '../generators/shared/glb-export.mjs';
+import {material, box, mesh, group} from '#kernel/1/geometry.mjs';
 import {syntheticPng} from './test-fidelity-fixture.mjs';
 import {resolveRoots} from './roots.mjs';
 import {deprecateComponent} from './library.mjs';
@@ -83,7 +83,7 @@ await test('The motherboard generator writes five files, with identical bytes on
   assert.deepEqual(Object.keys(first), [L.glb, L.asset, L.inventory, L.model, L.manifest]);
   const again = await build();
   for (const name of Object.keys(first)) assert.deepEqual(again[name], first[name], name + ' differs between runs');
-  assert.deepEqual(generator, {id: 'motherboard', version: '0.3.0'});
+  assert.deepEqual(generator, {id: 'motherboard', version: '0.4.0'});
 });
 
 await test('The generated contract validates and every interface has its tagged contacts', async () => {
@@ -145,7 +145,7 @@ await test('Instances sit at their placement, and bottom-side parts face down', 
 await test('The build manifest pins the generator, part, components, cited sources and every output', async () => {
   const files = await build();
   const {[L.manifest]: manifest, [L.model]: model, [L.inventory]: inventory} = parsed(files);
-  assert.deepEqual(manifest.generator, {id: 'motherboard', version: '0.3.0'});
+  assert.deepEqual(manifest.generator, {id: 'motherboard', version: '0.4.0'});
   assert.deepEqual(manifest.part, {file: L.part, sha256: 'f'.repeat(64)});
   assert.deepEqual(manifest.components.map(c => c.ref), ['fan-header@1.0.0', 'mount-hole@1.0.0', 'pin-header@1.0.0']);
   assert.equal(manifest.components[0].componentSha256, components.get('fan-header@1.0.0').componentSha256);
@@ -795,7 +795,7 @@ await test('The generator textures the board top from the registered photo and p
     near(uvs[index], [(2 + (28 * x) / 120) / 32, (4 + (24 * z) / 100) / 32], 1e-6);
   }
   const {[L.manifest]: manifest} = parsed(files);
-  assert.deepEqual(manifest.generator, {id: 'motherboard', version: '0.3.0'});
+  assert.deepEqual(manifest.generator, {id: 'motherboard', version: '0.4.0'});
   assert.deepEqual(manifest.sources.map(s => s.id), ['manual', 'front', 'rear', 'side']);
   assert.equal(readGlb((await build())[L.glb]).gltf.images, undefined);
   // A perspective (keystone) registration is refused: the top image edge is much narrower than the bottom
@@ -1253,9 +1253,10 @@ await test('A tiered appearance verdict or detail with a malformed stamp fails t
 
 await test('A kind rule that throws, or a body with no vertices, fails the measured gate instead of throwing', async () => {
   // SYNTHETIC generator: the motherboard generator with three invented kind rules on the fixture library source.
-  const generatorsRoot = await mkdtemp(path.join(tmpdir(), 'pc-synthetic-generators-'));
+  // Generator code, so its root is a tempRoot in the repository's tmp/, where package imports resolve.
+  const generatorsRoot = await tempRoot('pc-synthetic-generators-');
   await mkdir(path.join(generatorsRoot, 'motherboard'));
-  const real = new URL('../../../generators/motherboard/generate.mjs', import.meta.url).href;
+  const real = new URL('../generators/motherboard/generate.mjs', import.meta.url).href;
   const rule = (id, applies, measure) => '{id: ' + JSON.stringify(id) + ", source: 'lib:synthetic-header-drawing', scope: 'SYNTHETIC boards', applies: " + applies + ', measure: ' + measure + '}';
   await writeFile(path.join(generatorsRoot, 'motherboard', 'generate.mjs'), [
     '// SYNTHETIC test generator: the motherboard generator with kind rules that fail in every way.',

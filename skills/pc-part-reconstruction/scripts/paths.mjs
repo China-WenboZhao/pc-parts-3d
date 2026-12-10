@@ -83,12 +83,12 @@ export const within = (folder, relative) => relative === folder || String(relati
 
 // The component library, relative to its root (library/ in the repository, a temporary folder in tests):
 //   components/<id>/<version>/   component versions
-//   kernel/                      the geometry modules components import
 //   sources/index.json           the library source index (library_source_import)
 //   sources/<id>.<ext>           each library source's bytes, beside the index, which names the file
+// The geometry kernel components import is code, not library data: skills/pc-part-reconstruction/kernel/<version>/,
+// imported as '#kernel/<version>/<file>' (package.json imports).
 export const LIBRARY_LAYOUT = Object.freeze({
   components: 'components',
-  kernel: 'kernel',
   sources: 'sources',
   sourceIndex: 'sources/index.json'
 });
