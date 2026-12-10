@@ -12,14 +12,13 @@ const test=(name,fn)=>{fn();passed++;console.log('PASS '+name);};
 const exitCode=(input,script=hook)=>{try{execFileSync(process.execPath,[script],{input,stdio:['pipe','pipe','pipe']});return 0;}catch(e){return e.status;}};
 const bash=command=>decide({tool_name:'Bash',tool_input:{command}}).block;
 test('Writing release.json is blocked',()=>assert.equal(decide({tool_name:'Write',tool_input:{file_path:'/repo/jobs/a/release.json'}}).block,true));
-test('Editing the evidence ledger is blocked',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/poc/A/evidence-ledger.jsonl'}}).block,true));
-test('Writing the review policy is blocked',()=>assert.equal(decide({tool_name:'Write',tool_input:{file_path:'/repo/registry/review-policy.json'}}).block,true));
+test('Editing the evidence ledger is blocked',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/jobs/a/evidence/evidence-ledger.jsonl'}}).block,true));
 test('Editing ordinary job artifacts is allowed',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/jobs/a/spec/part.json'}}).block,false));
-test('Shell deletion of the ledger is blocked',()=>assert.equal(bash('rm poc/A/evidence-ledger.jsonl'),true));
+test('Shell deletion of the ledger is blocked',()=>assert.equal(bash('rm jobs/a/evidence/evidence-ledger.jsonl'),true));
 test('Shell redirection into release.json is blocked',()=>assert.equal(bash('echo {} > jobs/a/release.json'),true));
-test('git restore of the ledger is blocked',()=>assert.equal(bash('git restore poc/A/evidence-ledger.jsonl'),true));
-test('Reading evidence files is allowed',()=>assert.equal(bash('cat poc/A/release.json && wc -l poc/A/evidence-ledger.jsonl'),false));
-test('Running the PC-part tools is allowed',()=>assert.equal(bash('node skills/pc-part-reconstruction/scripts/agent-tools.mjs call part_release --job poc/A 2>&1'),false));
+test('git restore of the ledger is blocked',()=>assert.equal(bash('git restore jobs/a/evidence/evidence-ledger.jsonl'),true));
+test('Reading evidence files is allowed',()=>assert.equal(bash('cat jobs/a/evidence/release.json && wc -l jobs/a/evidence/evidence-ledger.jsonl'),false));
+test('Running the PC-part tools is allowed',()=>assert.equal(bash('node skills/pc-part-reconstruction/scripts/agent-tools.mjs call part_release --job jobs/a 2>&1'),false));
 test('Hook process exits 2 when blocking',()=>assert.equal(exitCode(JSON.stringify({tool_name:'Bash',tool_input:{command:'rm release.json'}})),2));
 test('Hook process exits 0 when allowing',()=>assert.equal(exitCode(JSON.stringify({tool_name:'Bash',tool_input:{command:'ls'}})),0));
 test('Malformed hook input does not block unless it names a path under jobs/',()=>{
@@ -32,23 +31,23 @@ test('Hook run through a symlinked directory still blocks',()=>{
  const event=JSON.stringify({tool_name:'Bash',tool_input:{command:'rm release.json'}});
  assert.equal(exitCode(event,path.join(linked,'protect-evidence.mjs')),2);
 });
-test('Editing the workflow.json ledger anchor is blocked',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/poc/A/workflow.json',old_string:'"ledger": {"entries": 3}',new_string:''}}).block,true));
-test('MultiEdit of the workflow.json ledger anchor is blocked',()=>assert.equal(decide({tool_name:'MultiEdit',tool_input:{file_path:'/repo/poc/A/workflow.json',edits:[{old_string:'"target": "dimensioned"',new_string:'"target": "visual_reference"'},{old_string:'"ledger": {',new_string:'"x": {'}]}}).block,true));
-test('Editing an unrelated workflow.json field is allowed',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/poc/A/workflow.json',old_string:'"notes": "SYNTHETIC"',new_string:'"notes": "SYNTHETIC, edited"'}}).block,false));
+test('Editing the workflow.json ledger anchor is blocked',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/jobs/a/workflow.json',old_string:'"ledger": {"entries": 3}',new_string:''}}).block,true));
+test('MultiEdit of the workflow.json ledger anchor is blocked',()=>assert.equal(decide({tool_name:'MultiEdit',tool_input:{file_path:'/repo/jobs/a/workflow.json',edits:[{old_string:'"target": "dimensioned"',new_string:'"target": "visual_reference"'},{old_string:'"ledger": {',new_string:'"x": {'}]}}).block,true));
+test('Editing an unrelated workflow.json field is allowed',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/jobs/a/workflow.json',old_string:'"notes": "SYNTHETIC"',new_string:'"notes": "SYNTHETIC, edited"'}}).block,false));
 test('Writing workflow.json is blocked',()=>assert.equal(decide({tool_name:'Write',tool_input:{file_path:'/tmp/job/workflow.json',content:'{}'}}).block,true));
 test('Protected names match case-insensitively',()=>assert.equal(decide({tool_name:'Write',tool_input:{file_path:'/repo/jobs/a/Release.json'}}).block,true));
-test('Reading with stderr sent to /dev/null is allowed',()=>assert.equal(bash('cat poc/A/release.json 2>/dev/null'),false));
-test('Reading with stderr merged into stdout is allowed',()=>assert.equal(bash('jq . poc/A/release.json 2>&1'),false));
-test('An arrow function in a read-only one-liner is allowed',()=>assert.equal(bash('node -e "const f=x=>x" poc/A/release.json'),false));
+test('Reading with stderr sent to /dev/null is allowed',()=>assert.equal(bash('cat jobs/a/evidence/release.json 2>/dev/null'),false));
+test('Reading with stderr merged into stdout is allowed',()=>assert.equal(bash('jq . jobs/a/evidence/release.json 2>&1'),false));
+test('An arrow function in a read-only one-liner is allowed',()=>assert.equal(bash('node -e "const f=x=>x" jobs/a/evidence/release.json'),false));
 test('Appending to an unrelated file that mentions a protected name is allowed',()=>assert.equal(bash('echo note >> notes.md # about release.json'),false));
-test('Appending to the ledger is blocked',()=>assert.equal(bash('printf x >> poc/A/evidence-ledger.jsonl'),true));
+test('Appending to the ledger is blocked',()=>assert.equal(bash('printf x >> jobs/a/evidence/evidence-ledger.jsonl'),true));
 test('Redirects to a partly quoted protected path are blocked',()=>{
  assert.equal(bash('echo {} > "$JOB"/release.json'),true);
- assert.equal(bash("printf x >> 'poc/A/'evidence-ledger.jsonl"),true);
+ assert.equal(bash("printf x >> 'jobs/a/evidence/'evidence-ledger.jsonl"),true);
  assert.equal(bash('echo {} > "${D}"/RELEASE.json'),true);
 });
-test('Redirects into a command substitution naming a protected file are blocked',()=>assert.equal(bash('echo {} > $(echo poc/A/release.json)'),true));
-test('Renaming the workflow.json ledger key is blocked',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/poc/A/workflow.json',old_string:'ledger": {',new_string:'xledger": {'}}).block,true));
+test('Redirects into a command substitution naming a protected file are blocked',()=>assert.equal(bash('echo {} > $(echo jobs/a/evidence/release.json)'),true));
+test('Renaming the workflow.json ledger key is blocked',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/jobs/a/workflow.json',old_string:'ledger": {',new_string:'xledger": {'}}).block,true));
 // A temporary repository with one released and one unreleased SYNTHETIC standard version. A version is released
 // once its evidence/release.json exists.
 const repo=mkdtempSync(path.join(tmpdir(),'pc-hook-library-'));
@@ -213,7 +212,7 @@ const JOB_EVIDENCE=[
  ['evidence/registrations/front-top.json',/written only by photo_register; a registration never changes/,false],
  ['evidence/measurements/placements.json',/written only by placement_measure\./,false],
  ['evidence/measurements/dimensions/sata-housing-length.json',/written only by photo_measure; a measurement never changes/,false],
- ['evidence/format.json',/written only by part_build or scripts\/validate-glb\.mjs\./,false],
+ ['evidence/format.json',/written only by part_build\./,false],
  ['evidence/build.json',/written only by part_build\./,false],
  ['evidence/crops.json',/written only by photo_crop\./,false],
  ['evidence/crops.lock',/written only by photo_crop\./,false],

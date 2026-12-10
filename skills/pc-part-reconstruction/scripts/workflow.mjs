@@ -81,7 +81,7 @@ export async function audit(root,state,roots=resolveRoots()){
  try{const f=await json(await confined(root,model.value.formatReport));if(f?.modelSha256===glbHash)formatReceipt=f;}catch{}
  if(!formatReceipt&&glbBytes){try{formatReceipt=await validateGlb(glbBytes);}catch(e){formatIssues.push('The Khronos glTF Validator cannot run from node_modules ('+e.message+'); run npm ci, which installs '+VALIDATOR_PACKAGE);}}
  if(formatReceipt){const issue=receiptIssue(formatReceipt);if(issue)formatIssues.push(issue);}else if(!formatIssues.length)formatIssues.push('Matching Khronos glTF validation report required: no GLB to validate');
- add('format',formatIssues.length?'unknown':'pass',formatIssues,'Fix the model until the Khronos glTF Validator, which part_build and this gate run from node_modules, reports no errors or warnings for the current GLB; a hand-built job records its report with scripts/validate-glb.mjs in '+LAYOUT.format+', the report '+LAYOUT.model+' names');
+ add('format',formatIssues.length?'unknown':'pass',formatIssues,'Fix the model until the Khronos glTF Validator, which part_build and this gate run from node_modules, reports no errors or warnings for the current GLB');
  add('model',modelIssues.length?'fail':'pass',modelIssues,'Generate/revise only failing interfaces; tag actual contact meshes with interfaceId, featureType=contact and contactPosition; preserve mating nodes');
  gates.at(-1).scope='annotation_coverage_only';
  const dimensionIssues=[];

@@ -18,7 +18,7 @@ jobs/<kind>/<slug>/
     measurements/dimensions/<name>.json   step 6, photo_measure; a measurement never changes
     crops.json (and .lock)                steps 4-6, photo_crop: each crop's photo, box, scale and sha256
     build.json                            step 7, part_build: every build, its author stamp and the sha256 of each output
-    format.json                           step 7, the Khronos glTF Validator report part_build records (scripts/validate-glb.mjs for a hand-built job), named by output/model.json
+    format.json                           step 7, the Khronos glTF Validator report part_build records, named by output/model.json
     renders.json                          step 8, part_render index of the current GLB's captures
     review.json                           step 8, part_review verdicts (tiered); socket/dimension reviews and file hashes
     release.json                          step 9, part_release receipt, only after all gates pass; release_verify re-checks it
@@ -59,7 +59,7 @@ Dimensional reviews contain {interfaceId,name,modelValueMm,method,sourceIds}. Th
 
 Every contact mesh carries extras {interfaceId,featureType:contact,contactPosition}. Position numbers must be unique, within documented positions and absent from missingPositions. Counts match populated contacts; verified pinouts cover every populated contact. Contactless mounts declare zero positions/contacts. Preserve interface nodeName through export.
 
-The Khronos glTF Validator is the npm package gltf-validator, an exact-pinned devDependency that `npm ci` installs; nothing fetches it at run time. part_build validates every GLB it writes and records the hash-bound report in evidence/format.json. The format gate reads that report when it names the current GLB, and otherwise validates the current GLB itself, so no step waits for a manual command. For a hand-built job, run scripts/validate-glb.mjs JOB/output/model.glb JOB/evidence/format.json to record the report. Format validation and annotation coverage cannot establish shape, scale or physical fit by themselves.
+The Khronos glTF Validator is the npm package gltf-validator, an exact-pinned devDependency that `npm ci` installs; nothing fetches it at run time. part_build validates every GLB it writes and records the hash-bound report in evidence/format.json. The format gate reads that report when it names the current GLB, and otherwise validates the current GLB itself, for every target, so no step waits for a manual command. Format validation and annotation coverage cannot establish shape, scale or physical fit by themselves.
 
 ## Verification results
 | Gate | Acceptance |

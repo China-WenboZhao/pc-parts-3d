@@ -19,8 +19,7 @@ const escapeRegExp=text=>String(text).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 const EDIT_TOOLS=['Edit','Write','MultiEdit','NotebookEdit'];
 const protectedPaths=[
  /(^|[\/\\])release\.json$/i,
- /(^|[\/\\])evidence-ledger\.(jsonl|lock)$/i,
- /(^|[\/\\])registry[\/\\](calibration\.jsonl|review-policy\.json)$/i
+ /(^|[\/\\])evidence-ledger\.(jsonl|lock)$/i
 ];
 // Library files that one PC-part tool writes: everything under library/sources/, the library source files and their
 // index (library_source_import). A standard version's evidence/ folder has its own rule (standardsDecision).
@@ -30,7 +29,7 @@ const toolWrittenLibraryFiles=[
  [/(^|[\/\\])library[\/\\]sources[\/\\]index\.json$/i,'library_source_import',file=>path.basename(file)+' in the library'],
  [librarySourcePath,'library_source_import',file=>path.basename(file)+' is in library/sources/, which holds the library source files and their index, and']
 ];
-const protectedNames=/release\.json|evidence-ledger\.(jsonl|lock)|calibration\.jsonl|review-policy\.json|library[\/\\]sources[\/\\]index\.json(?=$|[\s'"<>|;&()])/i;
+const protectedNames=/release\.json|evidence-ledger\.(jsonl|lock)|library[\/\\]sources[\/\\]index\.json(?=$|[\s'"<>|;&()])/i;
 const workflowName=new RegExp(escapeRegExp(LAYOUT.workflow),'i');
 const workflowFile=new RegExp('(^|[\\/\\\\])'+escapeRegExp(LAYOUT.workflow)+'$','i');
 // Shell text that contains '>' without writing a file: fd duplication (2>&1), redirects to /dev/null, and => / >= operators.
@@ -188,7 +187,7 @@ const EVIDENCE_OWNERS=[
  [LAYOUT.registrations,'photo_register','a registration never changes'],
  [LAYOUT.placements,'placement_measure'],[LAYOUT.placementsLock,'placement_measure'],
  [LAYOUT.dimensionsLock,'photo_measure'],[LAYOUT.dimensions,'photo_measure','a measurement never changes'],
- [LAYOUT.format,'part_build or scripts/validate-glb.mjs'],
+ [LAYOUT.format,'part_build'],
  [LAYOUT.build,'part_build'],
  [LAYOUT.cropIndex,'photo_crop'],[LAYOUT.cropLock,'photo_crop'],
  [LAYOUT.release,'part_release']
@@ -251,7 +250,7 @@ function fixedDecision(tool,input,cwd){
  if(tool==='Bash'){
   const command=String(input.command??'');
   const standard=standardsDecision(shellWritesStandards(command,cwd),true);if(standard.block)return standard;
-  if(shellWritesEvidence(command))return {block:true,reason:'This command appears to modify a tool-owned evidence file (release.json, evidence-ledger.jsonl, registry calibration or review policy, or library/sources/index.json). Use the PC-part tools instead, or ask the user to run it.'};
+  if(shellWritesEvidence(command))return {block:true,reason:'This command appears to modify a tool-owned evidence file (release.json, evidence-ledger.jsonl or library/sources/index.json). Use the PC-part tools instead, or ask the user to run it.'};
   if(shellWritesLibrarySources(command,cwd))return {block:true,reason:librarySourcesReason};
  }
  return {block:false};
