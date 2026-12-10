@@ -215,6 +215,18 @@
       "url": "https://www.usb.org/sites/default/files/usb_20_20211008.zip",
       "file": "usb-2-0-specification.pdf",
       "importedAt": "2026-12-10T19:34:50.149Z"
+    },
+    {
+      "id": "cfr-47-68-500-2000",
+      "kind": "standard",
+      "title": "47 CFR 68.500 Specifications (Part 68 Subpart F, Connectors), Code of Federal Regulations, Title 47, Chapter I, revised as of October 1, 2000",
+      "locator": "47 CFR Ch. I (10-1-00 Edition), Volume 3, section 68.500, pp. 389-432 of the volume; the miniature 8-position series jack is paragraph (d), Figures 68.500(d)(2)(i) and (d)(3)(i), pp. 409-410",
+      "license": "restricted",
+      "sha256": "b1dba041089809aff87b39bbf03fa07b21342b77f1c7548acc37b15cce48bd1d",
+      "bytes": 723613,
+      "url": "https://www.govinfo.gov/content/pkg/CFR-2000-title47-vol3/pdf/CFR-2000-title47-vol3-sec68-500.pdf",
+      "file": "cfr-47-68-500-2000.pdf",
+      "importedAt": "2026-12-10T20:19:17.350Z"
     }
   ]
 }

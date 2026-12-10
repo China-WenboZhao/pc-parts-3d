@@ -15,15 +15,24 @@ single port, 8 position, shielded, reverse panel ground tabs, category 4, sheet 
 
 **Frame and what is not sourced.** Origin at the envelope centre, +z out of the cavity, +y up, +x to the right of a
 viewer facing the cavity. The drawing does not dimension the cavity, the mating contacts or the latch slot (note 2:
-the cavity conforms to FCC rules, Part 68 Subpart F, which is not in the library), so:
+the cavity conforms to FCC rules, Part 68 Subpart F), so:
 - the 8 contacts are the board terminals at the seating plane, not the mating contacts in the cavity;
 - the mating face is the housing front, the whole width of the shield, not the cavity opening;
-- there is no latch landmark; the keying is named latch-slot but has no position until a source for the cavity is
-  imported.
+- there is no latch landmark: its position is unknown (below).
 The drawing gives no pinout; pinoutRequired is false.
 
-**What varies between boards.** Integrated magnetics, LEDs in the front face, stacked USB ports above the jack, the
-shield shape and panel ground tabs, and whether the latch slot faces the board or away from it.
+**Latch slot: unknown position.** Part 68 Subpart F is in the library as lib:cfr-47-68-500-2000 (47 CFR 68.500,
+10-1-00 edition, the most recent govinfo.gov holds; the current eCFR has no section 68.500). Figure 68.500(d)(2)(i), the 8-position jack's mechanical
+specification, dimensions the latch slot inside the cavity: 4.0640 +/-0.1270 and 6.2992 +/-0.0762 wide, both centred
+on the opening width W (11.9126 REF) within 0.1270 (note 8), on the side of the opening away from the contacts, with a
+1.3970 minimum catch behind the front surface (note 1). It places the slot only relative to the cavity. TE C-5406298
+draws the cavity in its front view, slot toward the seating plane, but dimensions neither its height above the
+seating plane nor its sideways offset in the shield, and no other source in the library does. So the latch has no
+position in this frame, and the standard gives no latch landmark rather than guess one. It can be placed once a
+source, or a measurement of the job's jack, locates the cavity in the housing.
+
+**What varies between boards.** Integrated magnetics, LEDs in the front face, stacked USB ports below or above the
+jack, the shield shape and panel ground tabs, and whether the latch slot faces the board or away from it.
 
 **Modelling the job housing.** Draw the front face as the node mating-face in the plane z = envelopeDepth / 2, with
 the cavity as the photo shows it; keep everything inside the envelope; draw the 8 terminals at the standard's contact
