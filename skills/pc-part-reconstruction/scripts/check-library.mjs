@@ -91,12 +91,23 @@ await test('Default roots resolve from the repository and can be overridden, wit
   await readFile(path.join(repoRoot, 'AGENTS.md'));
 });
 
-await test('Source bytes, work/ images and the job GLB are tracked by git LFS; the library index, standards and job specs are not', async () => {
+await test('Source bytes are tracked by git LFS; the library index, standards and job specs are not; work/ and output/ are git-ignored', async () => {
   const attributes = file => execFileSync('git', ['check-attr', 'filter', 'diff', 'merge', '--', file], {cwd: repoRoot, encoding: 'utf8'});
-  const lfs = ['jobs/motherboard/synthetic-board/resources/manual.pdf', 'jobs/motherboard/synthetic-board/resources/front.png', 'library/sources/synthetic-drawing.pdf', 'library/sources/synthetic-page.html', 'jobs/motherboard/synthetic-board/work/crops/front-0-0-10-10.png', 'jobs/motherboard/synthetic-board/work/views/front-beauty.png', 'jobs/motherboard/synthetic-board/work/page.png', 'jobs/motherboard/synthetic-board/output/model.glb'];
+  const lfs = ['jobs/motherboard/synthetic-board/resources/manual.pdf', 'jobs/motherboard/synthetic-board/resources/front.png', 'library/sources/synthetic-drawing.pdf', 'library/sources/synthetic-page.html'];
   for (const file of lfs) assert.match(attributes(file), /filter: lfs\n.*diff: lfs\n.*merge: lfs/, file);
-  const plain = ['library/sources/index.json', 'library/standards/synthetic-header/1/standard.json', 'library/standards/synthetic-header/1/core.mjs', 'jobs/motherboard/synthetic-board/workflow.json', 'jobs/motherboard/synthetic-board/spec/part.json', 'jobs/motherboard/synthetic-board/spec/components/synthetic-header/component.json', 'jobs/motherboard/synthetic-board/spec/components/synthetic-header/model.mjs', 'jobs/motherboard/synthetic-board/work/workflow-report.json', 'jobs/motherboard/synthetic-board/output/model.json'];
+  const plain = ['library/sources/index.json', 'library/standards/synthetic-header/1/standard.json', 'library/standards/synthetic-header/1/core.mjs', 'jobs/motherboard/synthetic-board/workflow.json', 'jobs/motherboard/synthetic-board/spec/part.json', 'jobs/motherboard/synthetic-board/spec/components/synthetic-header/component.json', 'jobs/motherboard/synthetic-board/spec/components/synthetic-header/model.mjs', 'jobs/motherboard/synthetic-board/evidence/review.json'];
   for (const file of plain) assert.doesNotMatch(attributes(file), /lfs/, file);
+  // The tools regenerate work/ (photo_crop, part_render) and output/ (part_build), so neither is committed.
+  const ignored = file => {
+    try {
+      execFileSync('git', ['check-ignore', '-q', '--', file], {cwd: repoRoot});
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (const file of ['jobs/motherboard/synthetic-board/work/crops/front-0-0-10-10.png', 'jobs/motherboard/synthetic-board/work/workflow-report.json', 'jobs/motherboard/synthetic-board/output/model.glb', 'jobs/motherboard/synthetic-board/output/model.json']) assert.equal(ignored(file), true, file + ' is not git-ignored');
+  for (const file of ['jobs/motherboard/synthetic-board/workflow.json', 'jobs/motherboard/synthetic-board/spec/part.json', 'jobs/motherboard/synthetic-board/resources/front.png', 'jobs/motherboard/synthetic-board/evidence/review.json']) assert.equal(ignored(file), false, file + ' is git-ignored');
 });
 
 // ---- Standards ----
@@ -517,7 +528,7 @@ await test('Importing the tools, the gates or paths.mjs does not load three.js',
     const {seen, bare} = staticImports(path.join(repoRoot, file));
     assert.deepEqual([[...seen].map(repoRelative), [...bare]], [[file], []]);
   }
-  const entries = ['workflow.mjs', 'agent-tools.mjs', 'standards.mjs', 'job-models.mjs', 'job-review.mjs', 'tiered-gates.mjs', 'build-job.mjs', 'verdicts.mjs', 'sources.mjs', 'render.mjs', 'measured-checks.mjs', 'policies.mjs', 'photo.mjs', 'observations.mjs', 'registration.mjs', 'placements.mjs', 'landmarks.mjs', 'rubric.mjs', 'escapes.mjs', 'paths.mjs'];
+  const entries = ['workflow.mjs', 'agent-tools.mjs', 'standards.mjs', 'job-models.mjs', 'job-review.mjs', 'tiered-gates.mjs', 'build-job.mjs', 'verdicts.mjs', 'sources.mjs', 'render.mjs', 'measured-checks.mjs', 'policies.mjs', 'photo.mjs', 'observations.mjs', 'registration.mjs', 'placements.mjs', 'landmarks.mjs', 'rubric.mjs', 'escapes.mjs', 'procedure.mjs', 'role-brief.mjs', 'paths.mjs'];
   for (const entry of entries) {
     const {seen, bare} = staticImports(fileURLToPath(new URL('./' + entry, import.meta.url)));
     const reached = [...seen].map(repoRelative);

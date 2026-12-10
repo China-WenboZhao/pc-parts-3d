@@ -11,10 +11,12 @@ import {prepareFidelity,syntheticPng,drawnPng} from './test-fidelity-fixture.mjs
 import {validateAsset} from './asset-contract.mjs';
 import {hash} from './job-files.mjs';
 import {findings,readLedger,recordVerification,appendLocked} from './evidence-ledger.mjs';
-import {createLibrary,releaseStandards,reviewStandard,rubricAnswers,createBuildJob,syntheticPart,registerFixturePhoto,syntheticMeasurementRecord,SYNTHETIC_TOP,FIXTURE_AUTHOR,FIXTURE_OBSERVER,FIXTURE_MODELS,FIXTURE_STANDARDS,LANDMARK_MODELS,LANDMARK_STANDARDS,STANDARD_AUTHOR,AGENT_REVIEWER} from './test-library-fixture.mjs';
+import {createLibrary,releaseStandards,reviewStandard,rubricAnswers,createBuildJob,syntheticPart,registerFixturePhoto,syntheticMeasurementRecord,syntheticTopPhoto,writeJobModels,SYNTHETIC_RECEIPTS,SYNTHETIC_TOP,FIXTURE_AUTHOR,FIXTURE_OBSERVER,FIXTURE_MODELS,FIXTURE_STANDARDS,LANDMARK_MODELS,LANDMARK_STANDARDS,STANDARD_AUTHOR,AGENT_REVIEWER} from './test-library-fixture.mjs';
 import {resolveRoots} from './roots.mjs';
 import {restrictiveLicense,receiptLicense,MAX_SOURCE_BYTES,librarySources} from './sources.mjs';
-import {LAYOUT,STANDARD_LAYOUT,closeupFile,jobPaths,libraryPaths,resourceFile,workFile} from './paths.mjs';
+import {STAGES} from './procedure.mjs';
+import {ATX,INCH_MM,atxHoleCentres} from '../generators/motherboard/kind-rules.mjs';
+import {LAYOUT,STANDARD_LAYOUT,closeupFile,componentFile,jobPaths,libraryPaths,resourceFile,workFile} from './paths.mjs';
 const L=LAYOUT,SOURCE=resourceFile('cad','.step'),RENDER=workFile('render.png'),SECTION=workFile('section.csv');
 const cli=fileURLToPath(new URL('./agent-tools.mjs',import.meta.url)),oldCli=fileURLToPath(new URL('./workflow.mjs',import.meta.url));
 // Writes a job file, creating its folder first.
@@ -40,9 +42,9 @@ let passed=0;async function test(name,fn){const f=await fixture();await fn(f);pa
 // The library-component tools the standards replaced; none is in the catalog, and executeTool refuses each.
 const REMOVED_TOOLS=['component_render','component_review','component_release','component_deprecate','library_impact'];
 await test('Tool catalog exposes JSON schemas with no release override',async()=>{
- assert.equal(toolDefinitions.length,32);
+ assert.equal(toolDefinitions.length,33);
  assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);
- assert.equal(new Set(toolDefinitions.map(t=>t.name)).size,32);
+ assert.equal(new Set(toolDefinitions.map(t=>t.name)).size,33);
  assert.deepEqual(toolDefinitions.map(t=>t.name).filter(name=>name.startsWith('standard_')),['standard_render','standard_review','standard_release','standard_deprecate']);
  assert.deepEqual(toolDefinitions.map(t=>t.name).filter(name=>REMOVED_TOOLS.includes(name)||name.startsWith('component_')),[]);
  for(const name of REMOVED_TOOLS)await assert.rejects(executeTool(name,{component:'pin-header@1.0.0'}),{message:'Unknown tool: '+name});
@@ -1113,6 +1115,214 @@ await test('escape_record with componentRef naming a job model covers every inte
  assert.equal((await readLedger(job)).length,count);
  assert.deepEqual((await call('part_next',{})).escapes,{open:2,closed:0});
  assert.equal((await call('part_release',{})).released,false);
+});
+
+// ---- The nine-step procedure: part_next's step, role and tools, and role_brief ----
+
+const GAP_MODELS={...FIXTURE_MODELS,...LANDMARK_MODELS};
+// syntheticPart() with GAP1, the keyed gap-header model, at an empty spot of the SYNTHETIC top photo, as in check-build.
+const gapPart=()=>{const part=syntheticPart();part.instances.push({id:'GAP1',component:'gap-header',placement:{positionMm:[85.08,0,71.27],rotationDeg:0,side:'top'},evidence:structuredClone(part.instances[0].evidence)});return part;};
+const receiptBytes=r=>r.kind==='manufacturer_photo'?syntheticPng(32,32,r.id):Buffer.from('SYNTHETIC '+r.id+' for software tests; not real hardware');
+
+await test('part_next walks a tiered job through the nine steps, naming the role and the tools of each, and role_brief drives the observer and the reviewer',async()=>{
+ const roots=await createLibrary();
+ // The fixture standards are released; gap-header@1 stays a draft, so step 6 renders, reviews and releases it.
+ await releaseStandards(roots);
+ await mkdir(path.join(roots.jobsRoot,'motherboard'),{recursive:true});
+ const job=await mkdtemp(path.join(roots.jobsRoot,'motherboard','synthetic-board-')),paths=jobPaths(job);
+ const call=(tool,input={})=>executeTool(tool,{job,...input},{roots}),lib=(tool,input)=>executeTool(tool,input,{roots});
+ const next=async()=>{const r=await call('part_next');return {at:[r.stage,r.stageName,r.role,r.tools],reason:r.reason,done:r.done};};
+ const attach=(r,bytes)=>{const staged=workFile('staged-'+r.id+path.posix.extname(r.file));return save(job,staged,bytes).then(()=>call('source_attach',{id:r.id,kind:r.kind,file:staged,locator:r.locator,...(r.view?{view:r.view}:{})}));};
+ // 1. Request: no workflow.json.
+ assert.deepEqual((await next()).at,[1,'request','author',['part_init']]);
+ await call('part_init',{kind:'motherboard',manufacturer:'SYNTHETIC',name:'SYNTHETIC test board',target:'tiered',generator:'motherboard'});
+ // 2. Resources: the exact-part document, a photo of every whole-part view, and a PNG photo for the observer.
+ let step=await next();
+ assert.deepEqual(step.at,[2,'resources','author',['source_fetch','source_import','source_attach','library_source_import']]);
+ assert.match(step.reason,/^Fetch the sources: no manufacturer manual, drawing or CAD of the exact part; no manufacturer_photo with view front; /);
+ const [manual,...photos]=SYNTHETIC_RECEIPTS;
+ await attach(manual,receiptBytes(manual));
+ assert.doesNotMatch((await next()).reason,/manual/);
+ for(const r of photos)await attach(r,receiptBytes(r));
+ await attach({id:'top',kind:'manufacturer_photo',file:'top.png',view:'front',locator:'SYNTHETIC top photo, 0.5 mm per px'},syntheticTopPhoto());
+ // 3. Facts and inventory: knowledge.json, and part.json naming each interface and its job model, with no positions.
+ step=await next();
+ assert.deepEqual(step.at,[3,'facts and inventory','author',[]]);
+ assert.ok(step.reason.includes(L.knowledge+' is missing; '+L.part+' is missing'),step.reason);
+ await save(job,L.knowledge,JSON.stringify({assetId:'synthetic-synthetic-test-board',facts:[{id:'gap1-pins',subject:'GAP1',predicate:'pin_count',value:9,status:'verified',sourceIds:['manual'],conditions:['SYNTHETIC test only']}]}));
+ const part=gapPart(),unplaced=structuredClone(part);
+ for(const i of unplaced.instances){delete i.placement;delete i.evidence.position;}
+ await save(job,L.part,JSON.stringify({...unplaced,inventory:{complete:false,sources:['manual']}}));
+ for(const [name,{component}] of Object.entries(GAP_MODELS))await save(job,componentFile(name,'component'),JSON.stringify(component));
+ assert.match((await next()).reason,/inventory\.complete is not true/);
+ await save(job,L.part,JSON.stringify(unplaced));
+ // 4. Observe: the check points and every landmark, blind, before anything is placed.
+ step=await next();
+ assert.deepEqual(step.at,[4,'observe','observer',['role_brief','photo_crop','photo_observe']]);
+ assert.match(step.reason,/^Mark these blind before any model is placed: mounting-hole \(at least 2 on one front photo\); GAP1 key; GAP1 missing_contact:10\. /);
+ const observer=await call('role_brief',{role:'observer'});
+ assert.deepEqual(observer.tasks.photos.map(p=>[p.sourceId,p.widthPx,p.heightPx]),[['front',32,32],['top',SYNTHETIC_TOP.width,SYNTHETIC_TOP.height]]);
+ assert.deepEqual(observer.tasks.checkPoints,[{subject:'mounting-hole',photoView:'front',what:'the centre of a plated mounting hole of the board',max:null,bound:null,pending:true}]);
+ assert.deepEqual(observer.tasks.interfaces,[{interfaceId:'GAP1',ready:true,standard:'gap-header@1',title:'SYNTHETIC gap-header (test fixture, not real hardware)',landmarks:[{subject:'GAP1 key',kind:'key',photoView:'front',pending:true},{subject:'GAP1 missing_contact:10',kind:'missing_contact',photoView:'front',pending:true}]}]);
+ const crop=await call('photo_crop',{sourceId:'top',boxPx:[0,0,SYNTHETIC_TOP.width,SYNTHETIC_TOP.height]});
+ const observe=(subject,imagePx)=>call('photo_observe',{sourceId:'top',subject,imagePx,crop:crop.file,...FIXTURE_OBSERVER});
+ await observe('mounting-hole',[20,20]);
+ assert.match((await next()).reason,/mounting-hole \(at least 2/);
+ await observe('mounting-hole',[240,200]);
+ await observe('GAP1 missing_contact:10',[190,155]);
+ step=await next();
+ assert.deepEqual([step.at[0],step.reason.split('. ')[0]],[4,'Mark these blind before any model is placed: GAP1 key']);
+ await observe('GAP1 key',[170,150]);
+ assert.deepEqual((await call('role_brief',{role:'observer'})).tasks.interfaces[0].landmarks.map(l=>l.pending),[false,false]);
+ // 5. Register and place: the board corners, checked against the observer's holes, then each housing measured.
+ step=await next();
+ assert.deepEqual(step.at,[5,'register and place','author',['photo_crop','photo_register','placement_measure']]);
+ assert.match(step.reason,/no accepted top registration: register the front photo the observer marked with photo_register, .*checked against the mounting-hole marks/);
+ const drawing=(name,boardMm,what)=>({name,boardMm,sourceId:'manual',locator:'SYNTHETIC board drawing p.2: '+what});
+ const corner=(name,boardMm,imagePx)=>({...drawing(name,boardMm,'board outline'),imagePx});
+ const registration=await call('photo_register',{id:'top-board',sourceId:'top',target:'top',...FIXTURE_AUTHOR,points:[corner('A',[0,0],[10,10]),corner('B',[120,0],[250,10]),corner('C',[120,100],[250,210]),corner('D',[0,100],[10,210])],checkPoints:[drawing('MH1',[5,5],'mounting holes'),drawing('MH2',[115,95],'mounting holes')]});
+ assert.equal(registration.status,'accepted');
+ assert.match((await next()).reason,/^Register the photos and place the parts: JHDR1 has no placement/);
+ // A housing drawn in the photo is measured on its box; GAP1, which is not, on a 4 x 4 mm square at 0.5 mm per px.
+ for(const instance of part.instances){
+  const [x,,z]=instance.placement.positionMm,c=[10+2*x,10+2*z],box=SYNTHETIC_TOP.boxes[instance.id]??[c[0]-4,c[1]-4,c[0]+4,c[1]+4];
+  const measured=await call('placement_measure',{interfaceId:instance.id,registrationId:registration.id,cornersPx:[[box[0],box[1]],[box[2],box[1]],[box[2],box[3]],[box[0],box[3]]],...FIXTURE_AUTHOR});
+  instance.evidence.position={tier:'T0',sources:['top'],locator:'SYNTHETIC top photo, placement_measure '+measured.id,measurementId:measured.id};
+ }
+ await save(job,L.part,JSON.stringify(part));
+ // 6. Model: the author renders the draft standard and writes the job models; a separate reviewer judges the standard; the author releases it.
+ step=await next();
+ assert.deepEqual(step.at,[6,'model','author',['standard_render','photo_measure']]);
+ assert.match(step.reason,/^Model the parts: gap-header@1: .*; write spec\/components\/pin-header-2x5\/model\.mjs, /);
+ await lib('standard_render',{standard:'gap-header@1'});
+ assert.deepEqual((await next()).at,[6,'model','author',['photo_measure']]);
+ await writeJobModels(job,GAP_MODELS);
+ step=await next();
+ assert.deepEqual(step.at,[6,'model','reviewer',['role_brief','standard_review']]);
+ assert.match(step.reason,/^Model the parts: gap-header@1 needs verdicts on dimension:pitch, .*polarization\. Dispatch a separate reviewer/);
+ const standardBrief=await call('role_brief',{role:'reviewer'});
+ assert.deepEqual([standardBrief.tasks.built,standardBrief.tasks.standards.map(s=>[s.standard,s.ready,s.judgments.length,s.mount])],[false,[['gap-header@1',true,7,false]]]);
+ assert.match(standardBrief.text,/^# Reviewer brief: SYNTHETIC test board\n[^]*\nRubric, standard dimension:\n  Answer each rubric item in rubric: \{<itemId>: <answer>\}:\n  - R-DIM-1: /);
+ await reviewStandard(roots.libraryRoot,'gap-header@1',{record:input=>lib('standard_review',input)});
+ assert.deepEqual((await next()).at,[6,'model','author',['standard_release']]);
+ assert.equal((await lib('standard_release',{standard:'gap-header@1'})).released,true);
+ // 7. Build: part_build runs the gates; the format gate wants the validator's report.
+ assert.deepEqual((await next()).at,[7,'build','author',['part_build']]);
+ const built=await call('part_build',{reason:'SYNTHETIC first build'});
+ assert.deepEqual([built.standardIssues,built.conformanceIssues],[[],[]]);
+ step=await next();
+ assert.deepEqual(step.at,[7,'build','author',[]]);
+ assert.match(step.reason,/^format: .*validate-glb\.mjs /);
+ await save(job,L.format,JSON.stringify({tool:'Khronos glTF Validator',errors:0,warnings:0,modelSha256:hash(await readFile(paths.glb)),note:'MOCK SYNTHETIC TEST'}));
+ // 8. Review: the author renders close-ups, views and overlays; then the reviewer judges from role_brief.
+ step=await next();
+ assert.deepEqual(step.at,[8,'review','author',['part_render']]);
+ assert.match(step.reason,/^Render for the reviewer: close-ups of JHDR1; FAN1; MH1; MH2; GAP1 \(part_render\); the whole-part views front, side, rear_io/);
+ await call('part_render');
+ await call('part_render',{views:['front','side','rear_io']});
+ assert.deepEqual([(await next()).reason],['Render for the reviewer: overlays on the registered photos (part_render with mode overlay)']);
+ await call('part_render',{mode:'overlay'});
+ step=await next();
+ assert.deepEqual(step.at,[8,'review','reviewer',['role_brief','part_review']]);
+ const brief=await call('role_brief',{role:'reviewer'});
+ assert.deepEqual([brief.tasks.built,brief.tasks.instances.map(i=>[i.interfaceId,i.keyed,i.features.join()])],[true,[['JHDR1',false,'type,position,orientation'],['FAN1',true,'type,position,orientation'],['MH1',false,'type,position,orientation'],['MH2',false,'type,position,orientation'],['GAP1',true,'type,position,orientation']]]);
+ assert.deepEqual(brief.tasks.instances.find(i=>i.interfaceId==='GAP1').renders,[...CLOSEUPS.map(mode=>closeupFile('GAP1',mode)),L.overlays+'/GAP1-top-board.png']);
+ assert.deepEqual(brief.tasks.models.map(m=>[m.component,m.placedBy.join()]),[['fan-4pin','FAN1'],['gap-header','GAP1'],['mount-pad','MH1,MH2'],['pin-header-2x5','JHDR1']]);
+ assert.deepEqual([brief.tasks.appearance.features.length,brief.tasks.appearance.details.length,brief.tasks.appearance.views.length],[5,4,6]);
+ const review=input=>call('part_review',{status:'pass',reason:'SYNTHETIC '+input.feature+' compared with the photo',reviewer:AGENT_REVIEWER.id,session:AGENT_REVIEWER.session,...input});
+ const instanceVerdict=async(i,feature,extra={})=>review({target:'instance',feature,interfaceIds:[i.interfaceId],referenceSourceIds:['top'],renderFiles:i.renders,rubric:await rubricAnswers('instance',feature,i.keyed),...extra});
+ // A failed verdict sends the job back to the author.
+ const gap=brief.tasks.instances.find(i=>i.interfaceId==='GAP1');
+ await instanceVerdict(gap,'orientation',{status:'fail',reason:'SYNTHETIC the key sits at the other end'});
+ step=await next();
+ assert.deepEqual(step.at,[8,'review','author',['part_build','observation_resolve']]);
+ assert.match(step.reason,/the reviewer failed GAP1\/orientation \(SYNTHETIC the key sits at the other end\)/);
+ // The reviewer judges again, one part per verdict, from the brief's renders.
+ for(const i of brief.tasks.instances)for(const feature of i.features)await instanceVerdict(i,feature);
+ for(const m of brief.tasks.models)await review({target:'model',feature:'housing',component:m.component,features:GAP_MODELS[m.component].component.housingProfile.features,referenceSourceIds:['front'],rubric:await rubricAnswers('model','housing',true)});
+ const byView=brief.tasks.photos;
+ for(const feature of brief.tasks.appearance.features)await review({target:'appearance',feature,referenceSourceIds:[byView.front[0],byView.side[0],byView.rear_io[0]],rubric:await rubricAnswers('appearance',feature,false)});
+ for(const feature of brief.tasks.appearance.details)await review({target:'detail',feature,referenceSourceIds:['front'],implementedBy:'body',rubric:await rubricAnswers('detail',feature,false)});
+ const judged=await call('role_brief',{role:'reviewer'});
+ assert.deepEqual([judged.tasks.instances,judged.tasks.models,judged.tasks.appearance.features,judged.tasks.appearance.details],[[],[],[],[]]);
+ // 9. Release.
+ step=await next();
+ assert.deepEqual([...step.at,step.done],[9,'release','author',['part_release'],undefined]);
+ const released=await call('part_release');
+ assert.equal(released.released,true,released.next);
+ step=await next();
+ assert.deepEqual([...step.at,step.done],[9,'release','author',['release_verify'],true]);
+ // A defect the user reports becomes an escape: the author fixes and resolves it, then a reviewer closes it.
+ const escape=await call('escape_record',{interfaceId:'GAP1',feature:'pinLayout',foundBy:{type:'human',id:'synthetic-user'},description:'SYNTHETIC the real header has its gap in the other row',rootCause:{step:'landmark',explanation:'SYNTHETIC no landmark compared the row of the gap'},sourceIds:['top']});
+ step=await next();
+ assert.deepEqual(step.at,[8,'review','author',['part_build','observation_resolve']]);
+ assert.ok(step.reason.includes(escape.findings[0]+' GAP1/pinLayout: escape-1: SYNTHETIC the real header has its gap in the other row'),step.reason);
+ await save(job,SECTION,'SYNTHETIC gap row checked against the top photo');
+ await call('observation_resolve',{findingId:escape.findings[0],note:'SYNTHETIC the gap row checked against the top photo',sourceIds:['top'],artifactFiles:[SECTION]});
+ step=await next();
+ assert.deepEqual(step.at,[8,'review','reviewer',['role_brief','escape_close']]);
+ const closing=await call('role_brief',{role:'reviewer'});
+ assert.deepEqual(closing.tasks.escapes.map(e=>[e.escapeId,e.closable]),[['escape-1',true]]);
+ assert.match(closing.text,/`escape-1` \(GAP1\/pinLayout, found by human synthetic-user\): SYNTHETIC the real header has its gap in the other row\. Close it with escape_close/);
+ await call('escape_close',{escapeId:'escape-1',prevention:{kind:'rubric',ref:'R-ORIENT-1'},demonstration:{note:'SYNTHETIC R-ORIENT-1 counts the contacts per row in the photo and the render, which shows the gap row'},reviewer:AGENT_REVIEWER.id,session:AGENT_REVIEWER.session});
+ // Nothing was rebuilt, so the release describes the current files again once the escape is closed.
+ step=await next();
+ assert.deepEqual([...step.at,step.done],[9,'release','author',['release_verify'],true]);
+});
+
+await test('The observer brief names an ATX board\'s nine mounting holes and every landmark subject, and holds no number of a placement or of the ATX hole coordinates',async()=>{
+ const roots=await createLibrary();
+ // An ATX board: the outline of ATX 3.1, a mounting pad on every ATX hole location, the parts of gapPart().
+ const part=gapPart(),depth=INCH_MM*ATX.boardIn.depth,width=INCH_MM*ATX.boardIn.width,centres=atxHoleCentres({rearEdgeMm:0,slotEdgeMm:depth});
+ part.identity.formFactor='ATX';
+ part.body.outlineMm={...part.body.outlineMm,width,depth};
+ part.instances=part.instances.filter(i=>!['MH1','MH2'].includes(i.id));
+ for(const [letter,[x,z]] of Object.entries(centres))part.instances.push({id:'MH_'+letter,component:'mount-pad',placement:{positionMm:[x,0,z],rotationDeg:0,side:'top'},evidence:structuredClone(part.instances[0].evidence)});
+ const job=await createBuildJob(roots,{part,models:GAP_MODELS,measure:false});
+ const brief=await executeTool('role_brief',{job,role:'observer'},{roots});
+ assert.ok(brief.text.includes('`mounting-hole` on the front photo: the centre of a plated mounting hole of the board. Mark every one you can see, at most 9 (one per ATX hole location).'),brief.text);
+ assert.ok(brief.text.includes('`GAP1 key` (key), `GAP1 missing_contact:10` (gap)'),brief.text);
+ assert.deepEqual(brief.tasks.checkPoints.map(s=>[s.subject,s.max]),[['mounting-hole',Object.keys(ATX.holesIn).length]]);
+ // No number of a placement, the outline or the ATX rule's hole table, datum and centres, in the text or the task list.
+ const forbidden=new Set([
+  ...part.instances.flatMap(i=>[...i.placement.positionMm,i.placement.rotationDeg]),width,depth,
+  ...Object.values(ATX.holesIn).flat(),...Object.values(ATX.datumIn),...Object.values(ATX.boardIn),
+  ...Object.values(centres).flat().flatMap(v=>[v,Number(v.toFixed(1)),Number(v.toFixed(2))])
+ ].map(Math.abs).filter(v=>v!==0));
+ const numbers=text=>(text.split(job).join('').match(/\d+(?:\.\d+)?/g)??[]).map(Number);
+ assert.ok(numbers(JSON.stringify(part.instances)).some(v=>forbidden.has(v)),'the check finds the placements in part.json');
+ for(const text of [brief.text,JSON.stringify(brief.tasks)])assert.deepEqual(numbers(text).filter(v=>forbidden.has(v)),[]);
+ assert.doesNotMatch(JSON.stringify(brief.tasks),/positionMm|rotationDeg|localMm|boardMm|imagePx|render|overlay/);
+});
+
+await test('part_review refuses a reviewer who shares the id or the session of an author stamp',async()=>{
+ const built=await builtJob();
+ const verdict=async extra=>({target:'instance',feature:'type',status:'pass',reason:'SYNTHETIC type matches the front photo',reviewer:AGENT_REVIEWER.id,session:AGENT_REVIEWER.session,referenceSourceIds:['front'],interfaceIds:['JHDR1'],rubric:await rubricAnswers('instance','type',false),...extra});
+ const before=await bytesOrNull(built.paths.review);
+ const separate=' with the author stamp in '+L.registrations+'/top-board.json; a reviewer must be a separate agent with its own session';
+ await assert.rejects(built.call('part_review',await verdict({reviewer:FIXTURE_AUTHOR.author})),{message:'The reviewer shares id '+FIXTURE_AUTHOR.author+separate});
+ await assert.rejects(built.call('part_review',await verdict({session:FIXTURE_AUTHOR.session})),{message:'The reviewer shares session '+FIXTURE_AUTHOR.session+separate});
+ assert.deepEqual(await bytesOrNull(built.paths.review),before);
+ assert.equal((await built.call('part_review',await verdict())).verdict.status,'pass');
+});
+
+await test('role_brief briefs only an observer or a reviewer of a tiered job, and part_next gives a hand-built target no step',async({job})=>{
+ await assert.rejects(executeTool('role_brief',{job,role:'author'}),{message:'role must be observer or reviewer; the author works from SKILL.md and part_next'});
+ await assert.rejects(executeTool('role_brief',{job,role:'observer'}),{message:'role_brief runs only for target tiered'});
+ const next=await executeTool('part_next',{job});
+ assert.deepEqual([next.stage,next.stageName,next.role,next.tools],[null,null,'author',[]]);
+ assert.ok(Array.isArray(next.repairQueue));
+});
+
+await test('SKILL.md lists the nine steps of part_next with every tool of each',async()=>{
+ const skill=await readFile(fileURLToPath(new URL('../SKILL.md',import.meta.url)),'utf8');
+ assert.deepEqual(STAGES.map(s=>s.stage),[1,2,3,4,5,6,7,8,9]);
+ for(const s of STAGES){
+  const row=skill.split('\n').find(line=>line.startsWith('| '+s.stage+' |'));
+  assert.ok(row,'SKILL.md has no row for step '+s.stage);
+  assert.ok(row.toLowerCase().includes(s.name),'step '+s.stage+' is not named '+s.name+': '+row);
+  for(const tool of s.tools)assert.match(row,new RegExp('\\b'+tool+'\\b'),'step '+s.stage+' does not name '+tool);
+ }
 });
 
 // Last, so a stale instruction file is reported after every code test has run.
