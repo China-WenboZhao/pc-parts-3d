@@ -14,6 +14,7 @@ import {librarySources, measurementReceipt} from './sources.mjs';
 import {readGeometry} from './glb-reader.mjs';
 import {statedKeying} from '../generators/shared/keying.mjs';
 import {variantKey} from '../generators/shared/variants.mjs';
+import {tierIndex} from '../generators/shared/tiers.mjs';
 import {DIMENSION_SOURCE_TIERS, dimensionSourceIssue, lowestTier, photoMeasureRecord} from './policies.mjs';
 import {codeIssues, conformanceIssues, exportGlb, forbiddenImports, frameQuaternion, jsonDigest, resolveStandard, standardInterface, validateParams} from './standards.mjs';
 import {LAYOUT, MODEL_LAYOUT, componentFile, dimensionFile} from './paths.mjs';
@@ -71,6 +72,22 @@ async function lookEvidence(root, state, look) {
     }
   }
   return {issues, tiers};
+}
+
+// The job receipts a job model's look dimensions cite at T2 or better: those whose kind gives the tier, a drawing, CAD
+// or a standard, which no tool can check. The reviewer confirms each is what its kind says in the model's housing
+// verdict (rubric R-SOURCE-1); a no fails the housing. model: component.json. Returns [{id, kind, title, file, url,
+// origin, dimensions: ['look <name> at <locator>']}], by ID. No model.mjs is loaded.
+export async function dimensionSources(root, state, model) {
+  const {tiers} = await lookEvidence(root, state, model?.look);
+  const receipts = new Map((state?.sources ?? []).map(s => [s.id, s])), found = new Map();
+  for (const [name, d] of entries(model?.look)) {
+    const receipt = receipts.get(d?.sourceId);
+    if (!receipt || tierIndex(tiers[name]) < tierIndex('T2')) continue;
+    if (!found.has(receipt.id)) found.set(receipt.id, {id: receipt.id, kind: receipt.kind, title: receipt.title ?? null, file: receipt.file, url: receipt.url ?? null, origin: receipt.origin ?? null, dimensions: []});
+    found.get(receipt.id).dimensions.push('look ' + name + ' at ' + d.locator);
+  }
+  return [...found.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
 // The component.json rules that need only the job's receipts: colours read from photos, and the housing features

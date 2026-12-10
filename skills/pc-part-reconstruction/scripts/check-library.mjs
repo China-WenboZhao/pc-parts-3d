@@ -23,7 +23,7 @@ import {
 } from './test-library-fixture.mjs';
 import {imageInfo} from './image-info.mjs';
 import {statedKeying} from '../generators/shared/keying.mjs';
-import {loadRubric, rubricBrief} from './rubric.mjs';
+import {applicableItems, loadRubric, refutedSources, rubricBrief, rubricIssues} from './rubric.mjs';
 import {LIBRARY_LAYOUT, STANDARD_LAYOUT, dimensionFile, jobPaths, libraryPaths, resourceFile} from './paths.mjs';
 
 let passed = 0;
@@ -508,8 +508,25 @@ await test('The review rubric loads with unique item IDs, gives each brief, and 
   assert.equal(new Set(items.map(item => item.id)).size, items.length);
   assert.deepEqual([...new Set(items.map(i => i.target))], ['instance', 'model', 'standard']);
   assert.equal(rubricBrief(items, {target: 'standard', feature: 'polarization'}), 'Answer each rubric item in rubric: {<itemId>: <answer>}:\n- R-POLAR-1 (only for a part with landmarks or a keying): Where is each key, gap or ramp in the source, and where in the standard renders?');
-  assert.deepEqual(rubricBrief(items, {target: 'model', feature: 'housing'}).split('\n').slice(1).map(line => line.split(':')[0]), ['- R-HOUSING-1', '- R-VARIANT-1']);
+  assert.deepEqual(rubricBrief(items, {target: 'model', feature: 'housing'}).split('\n').slice(1).map(line => line.split(':')[0]), ['- R-HOUSING-1', '- R-VARIANT-1', '- R-SOURCE-1 (once for each source the brief lists for this part']);
   assert.equal(rubricBrief(items, {target: 'standard', feature: 'cavity'}), 'The review rubric has no items for standard cavity.');
+  // R-SOURCE-1 applies only to a model whose look dimensions cite a source at T2, and is answered once per source,
+  // yes or no first; a no is a refuted source.
+  const housing = sources => ({target: 'model', feature: 'housing', keyed: false, sources});
+  assert.deepEqual(applicableItems(items, housing([])).map(i => i.id), ['R-HOUSING-1', 'R-VARIANT-1']);
+  assert.deepEqual(applicableItems(items, housing(['drawing'])).map(i => i.id), ['R-HOUSING-1', 'R-VARIANT-1', 'R-SOURCE-1']);
+  const words = {'R-HOUSING-1': 'SYNTHETIC block, mating-face', 'R-VARIANT-1': 'SYNTHETIC same variant'};
+  assert.deepEqual(rubricIssues(items, housing(['drawing']), words), ['Answer rubric item R-SOURCE-1: ' + items.find(i => i.id === 'R-SOURCE-1').question]);
+  assert.deepEqual(rubricIssues(items, housing(['drawing']), {...words, 'R-SOURCE-1': 'yes, SYNTHETIC a drawing'}), ['rubric item R-SOURCE-1 needs {<sourceId>: "yes, ..." or "no, ..."}, one answer for each source: drawing']);
+  assert.deepEqual(rubricIssues(items, housing(['drawing', 'cad']), {...words, 'R-SOURCE-1': {drawing: 'maybe', photo: 'yes, SYNTHETIC'}}), [
+    'rubric item R-SOURCE-1 answers drawing without yes or no and what the source is',
+    'rubric item R-SOURCE-1 answers photo, which no dimension of this part cites at T2 or better',
+    'rubric item R-SOURCE-1: answer cad, yes or no, and say what it is'
+  ]);
+  const answered = {...words, 'R-SOURCE-1': {drawing: 'yes, SYNTHETIC the maker\'s dimensioned drawing', cad: 'No: SYNTHETIC a forum photo of a board, not CAD'}};
+  assert.deepEqual(rubricIssues(items, housing(['drawing', 'cad']), answered), []);
+  assert.deepEqual(refutedSources(items, answered), ['cad']);
+  assert.deepEqual(refutedSources(items, words), []);
   const dir = await tempRoot('pc-rubric-test-');
   const rubricFile = async value => {
     const file = path.join(dir, 'review-rubric.json');
@@ -519,7 +536,7 @@ await test('The review rubric loads with unique item IDs, gives each brief, and 
   await assert.rejects(loadRubric(await rubricFile('{SYNTHETIC not json')), /The review rubric .*review-rubric\.json cannot be read: /);
   await assert.rejects(loadRubric(await rubricFile({items: 5})), {message: 'The review rubric needs an items list'});
   const item = {id: 'R-SYNTHETIC-1', target: 'instance', feature: 'type', appliesWhen: 'always', question: 'SYNTHETIC question'};
-  await assert.rejects(loadRubric(await rubricFile({items: [{...item, target: 'component'}]})), {message: 'Rubric item 1 needs id R-<NAME>-<n>, target instance|model|standard, feature, appliesWhen always|keyed and a question'});
+  await assert.rejects(loadRubric(await rubricFile({items: [{...item, target: 'component'}]})), {message: 'Rubric item 1 needs id R-<NAME>-<n>, target instance|model|standard, feature, appliesWhen always|keyed|cited and a question'});
   await assert.rejects(loadRubric(await rubricFile({items: [item, item]})), {message: 'Rubric item R-SYNTHETIC-1 is listed twice'});
 });
 

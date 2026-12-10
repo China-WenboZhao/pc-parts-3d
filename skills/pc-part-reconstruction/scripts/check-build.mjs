@@ -665,13 +665,13 @@ await test('A model of an unreleased standard builds and reviews, but the standa
 
 await test('An open T2 finding does not block release; an open T1 finding blocks it', async () => {
   const job = await reviewedJob();
-  await executeTool('observation_record', {job, interfaceId: 'JHDR1', feature: 'dimensions', verdict: 'defect', note: 'SYNTHETIC housing 0.2 mm too long'});
+  const finding = await executeTool('observation_record', {job, interfaceId: 'JHDR1', feature: 'dimensions', verdict: 'defect', note: 'SYNTHETIC housing 0.2 mm too long'});
   let report = await verify(job);
   assert.equal(report.ready, true, JSON.stringify(report.gates.filter(g => g.status !== 'pass')));
   // The measured T0 placement already holds JHDR1 at T1, so the T2 cap changes nothing (check-tiers tests the cap).
   assert.equal(report.tiers.tiers.interfaces.JHDR1, 'T1');
   assert.deepEqual(report.tiers.details.JHDR1.cappedBy, []);
-  assert.match(gateOf(report, 'findings').capping[0], /finding-1: JHDR1\/dimensions caps the tier/);
+  assert.ok(gateOf(report, 'findings').capping[0].startsWith(finding.payload.id + ': JHDR1/dimensions caps the tier'), gateOf(report, 'findings').capping[0]);
   await executeTool('observation_record', {job, interfaceId: 'FAN1', feature: 'keying', verdict: 'defect', note: 'SYNTHETIC ramp on the wrong side'});
   report = await verify(job);
   assert.equal(report.ready, false);
@@ -1054,8 +1054,9 @@ const writeKnowledge = async job => {
   await writeJson(path.join(job, L.knowledge), {assetId: asset.assetId, facts: [{id: 'jhdr1-pins', subject: 'JHDR1', predicate: 'pin_count', value: 10, status: 'verified', sourceIds: ['manual'], conditions: ['SYNTHETIC test only']}]});
   return asset;
 };
-// An answer to every rubric item of the verdict's target and feature, as a reviewer gives them.
-const rubricAnswers = async ({target, feature}) => Object.fromEntries((await loadRubric()).filter(item => item.target === target && item.feature === feature).map(item => [item.id, 'SYNTHETIC answer to ' + item.id]));
+// An answer to every rubric item of the verdict's target and feature, as a reviewer gives them. The fixture models'
+// look dimensions cite no source at T2, so no item asked once per source (appliesWhen cited) applies.
+const rubricAnswers = async ({target, feature}) => Object.fromEntries((await loadRubric()).filter(item => item.target === target && item.feature === feature && item.appliesWhen !== 'cited').map(item => [item.id, 'SYNTHETIC answer to ' + item.id]));
 const partReview = async (job, input) => executeTool('part_review', {job, status: 'pass', reason: 'SYNTHETIC ' + input.feature + ' compared with the photo', reviewer: 'synthetic-reviewer', session: 'synthetic-session-4', rubric: await rubricAnswers(input), ...input}, {roots: released});
 
 await test('part_review records stamped verdicts on current renders, and the review and appearance gates pass on them alone', async () => {

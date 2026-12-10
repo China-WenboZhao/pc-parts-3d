@@ -17,8 +17,11 @@ import {findings, readLedger} from './evidence-ledger.mjs';
 import {loadRubric, rubricBrief} from './rubric.mjs';
 import {APPEARANCE_FEATURES, DETAIL_KINDS, SEEN_AS, wholePartViews} from './review-vocabulary.mjs';
 import {INSTANCE_REVIEW_FEATURES} from './tiered-gates.mjs';
+import {dimensionSources} from './job-models.mjs';
+import {librarySources} from './sources.mjs';
 import {variantKey} from '../generators/shared/variants.mjs';
-import {LAYOUT, componentFile} from './paths.mjs';
+import {tierIndex} from '../generators/shared/tiers.mjs';
+import {LAYOUT, componentFile, librarySourceFile} from './paths.mjs';
 
 export const BRIEF_ROLES = ['observer', 'reviewer'];
 export const briefTemplate = role => fileURLToPath(new URL('../agents/' + role + '.md', import.meta.url));
@@ -116,7 +119,8 @@ async function jobTasks(root, state, roots) {
     if (!pending(c.name + '/housing')) continue;
     const component = await confined(root, componentFile(c.name, 'component')).then(json).catch(() => null);
     const placedBy = asset.interfaces.filter(i => i.component === c.name).map(i => i.id);
-    models.push({component: c.name, implements: c.implements, placedBy, declared: (component?.housingProfile?.features ?? []).map(f => f?.name).filter(Boolean), renders: captures.filter(r => r.framing === 'interface' && placedBy.includes(r.interfaceId)).map(r => r.renderFile)});
+    const sources = (await dimensionSources(root, state, component)).map(s => s.id);
+    models.push({component: c.name, implements: c.implements, placedBy, declared: (component?.housingProfile?.features ?? []).map(f => f?.name).filter(Boolean), sources, renders: captures.filter(r => r.framing === 'interface' && placedBy.includes(r.interfaceId)).map(r => r.renderFile)});
   }
   const appearance = {
     features: APPEARANCE_FEATURES.filter(f => pending('appearance/' + f)),
@@ -144,8 +148,39 @@ function instancesText(job, items) {
 
 function modelsText(job, items) {
   if (!job.built || !job.models.length) return 'None pending.';
-  const lines = job.models.map(m => code(m.component) + ' (implements ' + code(m.implements) + '), placed by ' + m.placedBy.map(code).join(', ') + ': list every housing feature you see in the photos, the receipts you saw it in, and the node that draws it, or null. component.json declares: ' + (m.declared.join(', ') || 'none') + '. Close-ups: ' + (m.renders.join(', ') || 'none yet') + '.');
+  const lines = job.models.map(m => code(m.component) + ' (implements ' + code(m.implements) + '), placed by ' + m.placedBy.map(code).join(', ') + ': list every housing feature you see in the photos, the receipts you saw it in, and the node that draws it, or null. component.json declares: ' + (m.declared.join(', ') || 'none') + '. ' + (m.sources.length ? 'Answer R-SOURCE-1 for ' + m.sources.map(code).join(', ') + ', listed under Sources. ' : '') + 'Close-ups: ' + (m.renders.join(', ') || 'none yet') + '.');
   return [bullets(lines), rubricSection(items, 'model', 'housing')].join('\n\n');
+}
+
+// Every source a dimension of this job cites at T2 or better, the tier its kind gives, with its kind and origin: the
+// job receipts the job models' look dimensions cite, which each model's housing verdict confirms (R-SOURCE-1), and
+// the library sources the dimensions of its standards cite, which a standard's review confirms before its release.
+async function sourceTasks(root, state, ctx) {
+  const sources = new Map();
+  const add = (source, citation, judgedIn) => {
+    if (!sources.has(source.id)) sources.set(source.id, {...source, citedBy: [], judgedIn: []});
+    const entry = sources.get(source.id);
+    entry.citedBy.push(citation);
+    if (!entry.judgedIn.includes(judgedIn)) entry.judgedIn.push(judgedIn);
+  };
+  for (const [name, model] of ctx.models) {
+    if (!model.component) continue;
+    for (const {dimensions, ...source} of await dimensionSources(root, state, model.component)) for (const d of dimensions) add(source, code(name) + ' ' + d, 'R-SOURCE-1 of the ' + code(name) + ' housing verdict');
+  }
+  for (const standard of jobStandards(ctx)) {
+    const cited = Object.entries(standard.standard.dimensions ?? {}).filter(([, d]) => typeof d?.source === 'string' && tierIndex(d.tier) >= tierIndex('T2'));
+    const {entries} = await librarySources(ctx.roots, [...new Set(cited.map(([, d]) => d.source))]);
+    for (const [name, d] of cited) {
+      const entry = entries.get(d.source);
+      add({id: d.source, kind: entry?.kind ?? null, title: entry?.title ?? null, file: entry ? 'library/' + librarySourceFile(entry.file) : null, url: entry?.url ?? null, origin: null}, code(standard.ref) + ' dimension ' + name + ' at ' + d.locator, standard.released ? 'the review of ' + code(standard.ref) + ' before its release; if it is not what its kind says, say so in your reply' : 'R-DIM-1 of each ' + code(standard.ref) + ' dimension verdict that cites it');
+    }
+  }
+  return [...sources.values()].sort((a, b) => a.id.localeCompare(b.id));
+}
+
+function sourcesText(sources) {
+  if (!sources.length) return 'None: no dimension of this job cites a source at T2 or better.';
+  return ['A manufacturer_drawing, manufacturer_cad or standard gives the dimensions citing it T2, and the author chose the kind when recording the source. Check each one from its file and its origin URL.', bullets(sources.map(s => code(s.id) + ': kind ' + (s.kind ?? 'unknown') + (s.title ? ', "' + s.title + '"' : '') + '; file ' + (s.file ?? 'missing') + '; origin URL ' + (s.url ?? 'none recorded') + (s.origin ? ', imported from ' + s.origin : '') + '. Cited by ' + s.citedBy.join('; ') + '. Judged in ' + s.judgedIn.join('; ') + '.'))].join('\n\n');
 }
 
 function appearanceText(job) {
@@ -181,13 +216,13 @@ function escapesText(escapes) {
 async function reviewerBrief(root, state, roots) {
   const ctx = await jobContext(root, state, roots);
   const items = await loadRubric();
-  const standards = await standardTasks(ctx), job = await jobTasks(root, state, roots), escapes = await escapeTasks(root, state);
+  const standards = await standardTasks(ctx), job = await jobTasks(root, state, roots), sources = await sourceTasks(root, state, ctx), escapes = await escapeTasks(root, state);
   const text = fillBrief(await readFile(briefTemplate('reviewer'), 'utf8'), {
     part: partName(state), job: root,
-    standards: standardsText(standards, items), instances: instancesText(job, items), models: modelsText(job, items),
+    standards: standardsText(standards, items), instances: instancesText(job, items), sources: sourcesText(sources), models: modelsText(job, items),
     appearance: appearanceText(job), escapes: escapesText(escapes)
   });
-  return {role: 'reviewer', job: root, text, tasks: {tools: ['standard_review', 'part_review', 'escape_close'], standards, ...job, escapes}};
+  return {role: 'reviewer', job: root, text, tasks: {tools: ['standard_review', 'part_review', 'escape_close'], standards, ...job, sources, escapes}};
 }
 
 // role_brief {job, role}.

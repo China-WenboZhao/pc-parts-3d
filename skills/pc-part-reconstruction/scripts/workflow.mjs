@@ -3,7 +3,7 @@
 // writes the release record. agent-tools.mjs is the only CLI. Nothing here calls an AI service.
 import {readFile,mkdir,stat} from 'node:fs/promises';
 import {confined,hash,json,save} from './job-files.mjs';
-import {findings,openFindings,findingsGate,snapshot,readLedger,recordVerification,INITIAL_REVISION_BUDGET} from './evidence-ledger.mjs';
+import {findings,openFindings,findingsGate,snapshot,readLedger,recordVerification,receiptBindingIssues,INITIAL_REVISION_BUDGET} from './evidence-ledger.mjs';
 import path from 'node:path';
 import {validateAsset} from './asset-contract.mjs';
 import {parseGlb,contactEvidence} from './model-evidence.mjs';
@@ -45,6 +45,9 @@ export async function audit(root,state,roots=resolveRoots()){
  // Every receipt's bytes are at its file, resources/<id>.<ext>, and match its sha256; a physical_measurement is the
  // job's own photo_measure record, and a record is no other kind (measurementReceipt).
  for(const r of state.sources??[]){try{const bytes=await receiptBytes(root,r);receiptIds.add(r.id);const measured=await measurementReceipt(root,r,bytes);if(measured.issue)referenceIssues.push(measured.issue);}catch(e){referenceIssues.push(e.message);}}
+ // Every receipt matches the binding its source tool appended to the evidence ledger, so a kind, license, sha256 or
+ // file changed by hand in workflow.json is caught (evidence-ledger.mjs receiptBindingIssues).
+ try{referenceIssues.push(...receiptBindingIssues(await readLedger(root),state.sources));}catch(e){referenceIssues.push('Source receipts cannot be checked against the evidence ledger: '+e.message);}
  const library=await libraryReceiptIds(roots,a);referenceIssues.push(...library.issues);
  for(const id of new Set([...verifiedSourceIds(a),...verifiedSourceIds(knowledge?.value)]))if(!receiptIds.has(id)&&!library.ids.has(id))referenceIssues.push('Verified claim lacks a current local source receipt: '+id);
  if(new Set((state.sources??[]).map(s=>s.id)).size!==state.sources.length)referenceIssues.push('Duplicate source receipt IDs');

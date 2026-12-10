@@ -49,10 +49,27 @@ export async function readLedger(root){
  for(const line of text.split('\n').filter(Boolean)){
   const entry=JSON.parse(line),{entryHash,...body}=entry;
   if(entry.sequence!==entries.length+1||entry.previousHash!==previousHash||entryHash!==hash(JSON.stringify(body)))throw Error('Evidence ledger chain is invalid; preserve it and investigate before release');
-  if(!['observation','resolution','verification','budget','escape'].includes(entry.type))throw Error('Unknown evidence ledger entry type');
+  if(!['observation','resolution','verification','budget','escape','source'].includes(entry.type))throw Error('Unknown evidence ledger entry type');
   entries.push(entry);previousHash=entryHash;
  }
  return entries;
+}
+// A source receipt's binding: the fields that decide what the bytes are and what may be done with them. source_fetch,
+// source_attach and source_import append it to the ledger as a source entry when they write the receipt, and the
+// references gate refuses a receipt that differs from its binding, so a kind, license, sha256 or file changed by hand
+// in workflow.json is caught.
+export const RECEIPT_BINDING=['id','kind','sha256','license','file'];
+export const receiptBinding=receipt=>Object.fromEntries(RECEIPT_BINDING.map(f=>[f,receipt?.[f]??null]));
+// Why each receipt in sources differs from its last source entry in the ledger, or has none.
+export function receiptBindingIssues(entries,sources){
+ const issues=[];
+ for(const receipt of Array.isArray(sources)?sources:[]){
+  const bound=entries.findLast(e=>e.type==='source'&&e.payload?.id===receipt?.id);
+  if(!bound){issues.push('Source '+receipt?.id+' has no binding in the evidence ledger: only source_fetch, source_attach and source_import record a receipt; ask the user to restore workflow.json, or record the bytes again under a new ID');continue;}
+  const changed=RECEIPT_BINDING.filter(f=>JSON.stringify(receipt[f]??null)!==JSON.stringify(bound.payload[f]??null));
+  if(changed.length)issues.push('Source '+receipt.id+' changed by hand since '+(bound.payload.tool??'its source tool')+' recorded it (evidence ledger entry '+bound.sequence+'): '+changed.map(f=>f+' is '+JSON.stringify(receipt[f]??null)+', not '+JSON.stringify(bound.payload[f]??null)).join('; ')+'; a receipt never changes: ask the user to restore it, or record the bytes again under a new ID');
+ }
+ return issues;
 }
 async function optionalBytes(root,file){try{return await readFile(await confined(root,file));}catch(e){if(e.code==='ENOENT')return null;throw e;}}
 export async function snapshot(root,state){

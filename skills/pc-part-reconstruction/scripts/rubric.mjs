@@ -8,8 +8,12 @@ import {isMain} from './job-files.mjs';
 
 export const RUBRIC_FILE = fileURLToPath(new URL('../references/review-rubric.json', import.meta.url));
 export const RUBRIC_TARGETS = ['instance', 'model', 'standard'];
-export const APPLIES_WHEN = ['always', 'keyed'];
+// keyed: only for a part with landmarks or a stated keying. cited: only for a part whose dimensions cite sources at T2
+// or better for their kind; it is answered once per source, {<sourceId>: "yes, ..." or "no, ..."}.
+export const APPLIES_WHEN = ['always', 'keyed', 'cited'];
 const ITEM_ID = /^R-[A-Z]+-\d+$/;
+// A per-source answer: yes or no first, then what the reviewer found.
+const SOURCE_ANSWER = /^\s*(yes|no)\b\W*\w/i;
 
 // The rubric items, each {id, target, feature, appliesWhen, question}, with unique IDs. Throws on a malformed file.
 export async function loadRubric(file = RUBRIC_FILE) {
@@ -32,14 +36,27 @@ export async function loadRubric(file = RUBRIC_FILE) {
 }
 
 // The items a verdict must answer: those of its target and feature that apply. keyed: whether the judged part has
-// landmarks or states a keying.
-export function applicableItems(items, {target, feature, keyed}) {
-  return items.filter(item => item.target === target && item.feature === feature && (item.appliesWhen === 'always' || keyed));
+// landmarks or states a keying; sources: the IDs of the sources its dimensions cite at T2 or better.
+export function applicableItems(items, {target, feature, keyed, sources = []}) {
+  return items.filter(item => item.target === target && item.feature === feature && (item.appliesWhen === 'always' || (item.appliesWhen === 'keyed' && keyed) || (item.appliesWhen === 'cited' && sources.length > 0)));
 }
 
-// The refusals for a verdict's answers {<itemId>: <answer>}: every applicable item answered in words, and no answer
-// to an item that is not in the rubric or belongs to another target or feature. An answer to a keyed item of the same
-// feature, given for a symmetric part, is kept.
+// The refusals of a cited item's answer: one answer per source in sources, each starting yes or no.
+function sourceAnswerIssues(item, answer, sources) {
+  const form = 'rubric item ' + item.id + ' needs {<sourceId>: "yes, ..." or "no, ..."}, one answer for each source: ' + (sources.join(', ') || 'none is cited');
+  if (!answer || typeof answer !== 'object' || Array.isArray(answer)) return [form];
+  const issues = [];
+  for (const [id, text] of Object.entries(answer)) {
+    if (!sources.includes(id)) issues.push('rubric item ' + item.id + ' answers ' + id + ', which no dimension of this part cites at T2 or better');
+    else if (typeof text !== 'string' || !SOURCE_ANSWER.test(text)) issues.push('rubric item ' + item.id + ' answers ' + id + ' without yes or no and what the source is');
+  }
+  for (const id of sources) if (!Object.hasOwn(answer, id)) issues.push('rubric item ' + item.id + ': answer ' + id + ', yes or no, and say what it is');
+  return issues;
+}
+
+// The refusals for a verdict's answers {<itemId>: <answer>}: every applicable item answered in words, a cited item
+// once per source, and no answer to an item that is not in the rubric or belongs to another target or feature. An
+// answer to a keyed item of the same feature, given for a symmetric part, is kept.
 export function rubricIssues(items, verdict, answers) {
   if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return ['rubric must be a JSON object'];
   const issues = [];
@@ -47,17 +64,30 @@ export function rubricIssues(items, verdict, answers) {
     const item = items.find(i => i.id === id);
     if (!item) issues.push('rubric item ' + id + ' is not in the review rubric');
     else if (item.target !== verdict.target || item.feature !== verdict.feature) issues.push('rubric item ' + id + ' is for ' + item.target + ' ' + item.feature + ', not ' + verdict.target + ' ' + verdict.feature);
+    else if (item.appliesWhen === 'cited') issues.push(...sourceAnswerIssues(item, answer, verdict.sources ?? []));
     else if (typeof answer !== 'string' || !answer.trim()) issues.push('rubric item ' + id + ' needs an answer in words');
   }
   for (const item of applicableItems(items, verdict)) if (!Object.hasOwn(answers, item.id)) issues.push('Answer rubric item ' + item.id + ': ' + item.question);
   return issues;
 }
 
+// The sources a verdict's answers say no for: each is not what its kind says, so it gives no tier.
+export function refutedSources(items, answers) {
+  const refuted = new Set();
+  for (const item of items.filter(i => i.appliesWhen === 'cited')) {
+    const answer = answers?.[item.id];
+    if (answer && typeof answer === 'object') for (const [id, text] of Object.entries(answer)) if (typeof text === 'string' && /^\s*no\b/i.test(text)) refuted.add(id);
+  }
+  return [...refuted].sort();
+}
+
+const WHEN = {keyed: ' (only for a part with landmarks or a keying)', cited: ' (once for each source the brief lists for this part: {<sourceId>: "yes, ..." or "no, ..."})'};
+
 // The rubric section of a reviewer brief for one target and feature, generated from the items.
 export function rubricBrief(items, {target, feature}) {
   const own = items.filter(item => item.target === target && item.feature === feature);
   if (!own.length) return 'The review rubric has no items for ' + target + ' ' + feature + '.';
-  return ['Answer each rubric item in rubric: {<itemId>: <answer>}:', ...own.map(item => '- ' + item.id + (item.appliesWhen === 'keyed' ? ' (only for a part with landmarks or a keying)' : '') + ': ' + item.question)].join('\n');
+  return ['Answer each rubric item in rubric: {<itemId>: <answer>}:', ...own.map(item => '- ' + item.id + (WHEN[item.appliesWhen] ?? '') + ': ' + item.question)].join('\n');
 }
 
 if (isMain(import.meta.url)) {

@@ -8,6 +8,7 @@ import {readFile, access} from 'node:fs/promises';
 import path from 'node:path';
 import {confined, hash, json} from './job-files.mjs';
 import {librarySources, receiptBytes} from './sources.mjs';
+import {readLedger, receiptBindingIssues} from './evidence-ledger.mjs';
 import {imageInfo} from './image-info.mjs';
 import {readObservations} from './observations.mjs';
 import {readRegistrations} from './landmarks.mjs';
@@ -164,10 +165,11 @@ export async function checkPointLimit(root, state, roots, subject) {
 }
 
 // Step 2: the exact-part document, a photo of every whole-part view, a PNG photo of every view the observer marks,
-// and every receipt's bytes intact.
+// and every receipt's bytes intact and its fields as its source tool bound them in the evidence ledger.
 async function resourcesStep(ctx, tasks) {
   const {root, state} = ctx, sources = state.sources ?? [], issues = [];
   for (const receipt of sources) await receiptBytes(root, receipt).catch(e => issues.push(e.message));
+  await readLedger(root).then(entries => issues.push(...receiptBindingIssues(entries, sources)), e => issues.push('Source receipts cannot be checked against the evidence ledger: ' + e.message));
   if (!sources.some(r => DOCUMENT_KINDS.includes(r.kind))) issues.push('no manufacturer manual, drawing or CAD of the exact part');
   for (const view of wholePartViews(state.part.kind)) if (!sources.some(r => r.kind === 'manufacturer_photo' && r.view === view)) issues.push('no manufacturer_photo with view ' + view);
   for (const target of tasks.targets) if (!photosOf(ctx, target).length) issues.push('no PNG manufacturer_photo with view ' + PHOTO_VIEW[target] + ' for the observer; photo_crop reads PNG only, so save a PNG copy in ' + LAYOUT.work + '/ and source_attach it');

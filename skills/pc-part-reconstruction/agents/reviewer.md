@@ -11,12 +11,16 @@ Job: `{{job}}`.
 - Judge a keyed part, one with landmarks or a stated keying, in a verdict of its own: it can be turned or mirrored, so it never shares a verdict.
 - Record fail with the concrete defect: what you saw, where, and what the source shows. A pass is a claim you checked, never a default.
 - If a render you need is missing or stale, stop and say so; the author renders again.
+- A source's kind gives its dimensions their tier, and the author chose the kind. Open every source listed under Sources from its file and its origin URL, and check that it is what its kind says.
 
 ## Standards
 {{standards}}
 
 ## Instances
 {{instances}}
+
+## Sources
+{{sources}}
 
 ## Job models
 {{models}}

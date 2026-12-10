@@ -176,8 +176,10 @@ export async function writeStandard(libraryRoot, ref, {standard, core, note: tex
 }
 
 // The answers to every rubric item a verdict on target and feature must give.
-export async function rubricAnswers(target, feature, keyed) {
-  return Object.fromEntries(applicableItems(await loadRubric(), {target, feature, keyed}).map(item => [item.id, 'SYNTHETIC answer to ' + item.id]));
+// sources: the IDs of the sources the part's dimensions cite at T2 or better, each answered yes for a cited item.
+export async function rubricAnswers(target, feature, keyed, sources = []) {
+  const answer = item => (item.appliesWhen === 'cited' ? Object.fromEntries(sources.map(id => [id, 'yes, SYNTHETIC ' + id + ' is what its kind says'])) : 'SYNTHETIC answer to ' + item.id);
+  return Object.fromEntries(applicableItems(await loadRubric(), {target, feature, keyed, sources}).map(item => [item.id, answer(item)]));
 }
 
 // Record a verdict for every judgment of an unreleased standard, as a separate reviewer: a dimension is read from its
@@ -398,29 +400,30 @@ export async function fixtureComponents({libraryRoot, jobsRoot}, models = FIXTUR
 const receiptBytes = receipt => (receipt.kind === 'manufacturer_photo' ? syntheticPng(32, 32, receipt.id) : Buffer.from('SYNTHETIC ' + receipt.id + ' for software tests; not real hardware'));
 
 // Stage each SYNTHETIC receipt's bytes in work/, where an agent may write, and attach it: source_attach copies it
-// into resources/<id>.<ext>, the receipt's file, which only the source tools write.
-async function attachSyntheticReceipts(job, attach) {
+// into resources/<id>.<ext>, the receipt's file, which only the source tools write. license: each receipt's, when given.
+async function attachSyntheticReceipts(job, attach, license) {
   for (const receipt of SYNTHETIC_RECEIPTS) {
     const staged = workFile('staged-' + path.posix.basename(receipt.file));
     await mkdir(path.dirname(jobPaths(job).file(staged)), {recursive: true});
     await writeFile(jobPaths(job).file(staged), receiptBytes(receipt));
-    await attach({id: receipt.id, kind: receipt.kind, file: staged, locator: receipt.locator, ...(receipt.view ? {view: receipt.view} : {})});
+    await attach({id: receipt.id, kind: receipt.kind, file: staged, locator: receipt.locator, ...(receipt.view ? {view: receipt.view} : {}), ...(license ? {license} : {})});
   }
 }
 
 // A SYNTHETIC tiered build job under jobsRoot/motherboard/: initialised with the motherboard generator, its
 // receipts attached as part_init and source_attach do, its job models and part.json written. Nothing is built yet.
-export async function createBuildJob(roots, {part = syntheticPart(), models = FIXTURE_MODELS, measure = true} = {}) {
+// license: the license every receipt is attached with; none, restricted, by default.
+export async function createBuildJob(roots, {part = syntheticPart(), models = FIXTURE_MODELS, measure = true, license} = {}) {
   const {jobsRoot} = roots;
   await mkdir(path.join(jobsRoot, 'motherboard'), {recursive: true});
   const job = await mkdtemp(path.join(jobsRoot, 'motherboard', 'synthetic-board-'));
   await initJob(job, {kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC test board', generator: 'motherboard'}, resolveRoots(roots));
   const paths = jobPaths(job);
-  await attachSyntheticReceipts(job, input => attachJobSource(job, input));
+  await attachSyntheticReceipts(job, input => attachJobSource(job, input), license);
   await mkdir(paths.spec, {recursive: true});
   await writeJobModels(job, models);
   await writeFile(paths.part, JSON.stringify(part, null, 2) + '\n');
-  if (measure) await measureFixturePlacements(job, {roots});
+  if (measure) await measureFixturePlacements(job, {roots, license});
   return job;
 }
 
@@ -450,11 +453,12 @@ export function syntheticMeasurementRecord(name, distanceMm, uncertaintyMm = 0.0
 // Register the SYNTHETIC top photo of a build job through the tools, the way the workflow does: attach it as the
 // receipt 'top', crop it, mark the two mounting holes as the observer, then register the four board corners as the
 // author, with the holes as check points. Both cite the synthetic board drawing, the receipt 'manual'.
-export async function registerFixturePhoto(job, {roots, id = 'top-board'} = {}) {
+// license: the photo receipt's, when given.
+export async function registerFixturePhoto(job, {roots, id = 'top-board', license} = {}) {
   const call = (tool, args) => executeTool(tool, {job, ...args}, {roots});
   await mkdir(jobPaths(job).work, {recursive: true});
   await writeFile(jobPaths(job).workFile('synthetic-top.png'), syntheticTopPhoto());
-  await call('source_attach', {id: 'top', kind: 'manufacturer_photo', file: workFile('synthetic-top.png'), locator: 'SYNTHETIC top photo, 0.5 mm per px', view: 'front'});
+  await call('source_attach', {id: 'top', kind: 'manufacturer_photo', file: workFile('synthetic-top.png'), locator: 'SYNTHETIC top photo, 0.5 mm per px', view: 'front', ...(license ? {license} : {})});
   const crop = await call('photo_crop', {sourceId: 'top', boxPx: [0, 0, SYNTHETIC_TOP.width, SYNTHETIC_TOP.height]});
   for (const imagePx of [[20, 20], [240, 200]]) await call('photo_observe', {sourceId: 'top', subject: 'mounting-hole', imagePx, crop: crop.file, ...FIXTURE_OBSERVER});
   const drawing = (name, boardMm, what) => ({name, boardMm, sourceId: 'manual', locator: 'SYNTHETIC board drawing p.2: ' + what});
@@ -471,8 +475,8 @@ export async function registerFixturePhoto(job, {roots, id = 'top-board'} = {}) 
 // photo is measured on its housing; any other is marked as a 4 x 4 mm square centred on its position, which has no
 // long axis, so its rotation is not checked. An instance whose position cites a standard is left to its kind rule.
 // Returns {registration, placements: {interfaceId: measurement}}.
-export async function measureFixturePlacements(job, {roots} = {}) {
-  const registration = await registerFixturePhoto(job, {roots});
+export async function measureFixturePlacements(job, {roots, license} = {}) {
+  const registration = await registerFixturePhoto(job, {roots, license});
   const state = JSON.parse(await readFile(jobPaths(job).workflow, 'utf8'));
   const standards = new Set((state.sources ?? []).filter(s => s.kind === 'standard').map(s => s.id));
   const file = jobPaths(job).part, part = JSON.parse(await readFile(file, 'utf8')), placements = {};

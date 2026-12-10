@@ -11,18 +11,21 @@
 // session with an author stamp (registrations, placements, photo measurements, the part_build author in build.json)
 // or with the author of a standard version a job model implements is refused.
 // Instance and model verdicts answer the review rubric items of their feature (references/review-rubric.json), and
-// an interface with landmarks or a stated keying is judged in a verdict of its own (spec §8.3 and §8.4).
+// an interface with landmarks or a stated keying is judged in a verdict of its own (spec §8.3 and §8.4). A housing
+// verdict also answers, for each receipt the model's look dimensions cite at T2 or better, whether it is what its
+// kind says (R-SOURCE-1); a pass with a no is refused, and the fail takes the tier from every interface placing the
+// model, as any failed housing does.
 import {readFile, readdir, mkdir} from 'node:fs/promises';
 import path from 'node:path';
 import {confined, hash, json, save, withFileLock} from './job-files.mjs';
 import {parseStandardRef} from './standards.mjs';
 import {readGlb} from './glb-reader.mjs';
 import {effectiveVerdict} from './verdicts.mjs';
-import {modelKeyed, resolveModel} from './job-models.mjs';
+import {dimensionSources, modelKeyed, resolveModel} from './job-models.mjs';
 import {INSTANCE_REVIEW_FEATURES, MODEL_REVIEW_FEATURES, modelReview} from './tiered-gates.mjs';
 import {currentRenders} from './build-job.mjs';
 import {APPEARANCE_FEATURES, CLOSEUP_MODES, DETAIL_KINDS, VIEW_MODES, wholePartViews} from './review-vocabulary.mjs';
-import {loadRubric, rubricIssues} from './rubric.mjs';
+import {loadRubric, refutedSources, rubricIssues} from './rubric.mjs';
 import {jobStamps, reviewerIndependenceIssue} from './policies.mjs';
 import {resolveRoots} from './roots.mjs';
 import {LAYOUT, STANDARD_LAYOUT, closeupFile, componentFile, libraryPaths, viewFile} from './paths.mjs';
@@ -120,10 +123,15 @@ function housingFeatureIssues({features, status, receipts, declared, instanceIds
   return issues;
 }
 
-// The refusals of a verdict's rubric answers; keyed applies the items for a part with landmarks or a keying.
-async function rubricRefusal(input, keyed) {
-  const issues = rubricIssues(await loadRubric(), {target: input.target, feature: input.feature, keyed}, input.rubric ?? {});
+// The refusals of a verdict's rubric answers; keyed applies the items for a part with landmarks or a keying, sources
+// (the IDs its dimensions cite at T2 or better) the items answered once per source. A pass is refused when an answer
+// says a source is not what its kind says (R-SOURCE-1): the dimensions citing it lose their tier, so the verdict fails.
+async function rubricRefusal(input, {keyed = false, sources = []} = {}) {
+  const items = await loadRubric();
+  const issues = rubricIssues(items, {target: input.target, feature: input.feature, keyed, sources}, input.rubric ?? {});
   if (issues.length) throw Error(issues.join('; '));
+  const refuted = refutedSources(items, input.rubric);
+  if (input.status === 'pass' && refuted.length) throw Error(input.feature + ' cannot pass: the rubric answers no for ' + refuted.join(', ') + ', so ' + (refuted.length > 1 ? 'they are' : 'it is') + ' not what ' + (refuted.length > 1 ? 'their kinds say' : 'its kind says') + ' and the dimensions citing ' + (refuted.length > 1 ? 'them' : 'it') + ' have no tier; record fail. The author then cites a source that is what its kind says, or measures the dimension with photo_measure, and runs part_build again');
 }
 
 function pending(review, asset, kind) {
@@ -217,7 +225,7 @@ export async function recordPartVerdict(root, input, roots = resolveRoots()) {
       const instanceIds = ((await partInstances(root)) ?? []).filter(i => i?.component === name).map(i => i.id);
       if (typeof name !== 'string' || !instanceIds.length) throw Error('component must name a job model that part.json instances place; ' + (name ?? 'none given') + ' is not one');
       const resolved = await resolveModel(root, name, roots, state);
-      await rubricRefusal(input, modelKeyed(resolved));
+      await rubricRefusal(input, {keyed: modelKeyed(resolved), sources: (await dimensionSources(root, state, resolved.model)).map(s => s.id)});
       const nodes = new Set((readGlb(glb).gltf.nodes ?? []).map(n => n.name));
       const declared = (resolved.model.housingProfile?.features ?? []).map(f => f?.name).filter(n => typeof n === 'string');
       const issues = housingFeatureIssues({features: input.features, status: input.status, receipts, declared, instanceIds, nodes});
@@ -243,7 +251,7 @@ export async function recordPartVerdict(root, input, roots = resolveRoots()) {
       // One part per verdict: a part with landmarks or a keying can be turned or mirrored, so it is judged alone.
       const asymmetric = await asymmetricInterfaces(root, roots, state, asset, ids);
       if (ids.length > 1 && asymmetric.length) throw Error('One part per verdict: ' + asymmetric.map(a => a.id + ' has ' + a.what).join('; ') + '. Judge each of them in a part_review verdict of its own; only symmetric parts may share one');
-      await rubricRefusal(input, asymmetric.length > 0);
+      await rubricRefusal(input, {keyed: asymmetric.length > 0});
       for (const id of ids) {
         const files = input.renderFiles ?? CLOSEUP_MODES.map(mode => closeupFile(id, mode));
         await citeCloseups(id, files);
@@ -260,7 +268,7 @@ export async function recordPartVerdict(root, input, roots = resolveRoots()) {
       }
     } else {
       // The rubric has no appearance or detail items, so answers given here can only be for another verdict.
-      if (input.rubric !== undefined) await rubricRefusal(input, false);
+      if (input.rubric !== undefined) await rubricRefusal(input);
       const fresh = next.appearance?.modelSha256 === hashes.modelSha256;
       const appearance = (next.appearance = fresh ? next.appearance : {modelSha256: hashes.modelSha256, features: {}, verdicts: {}, comparisons: [], details: []});
       // A review.json written outside part_review may lack these fields; start them empty.

@@ -7,7 +7,7 @@ import {readFile, writeFile, mkdir, realpath, stat} from 'node:fs/promises';
 import path from 'node:path';
 import {confined, hash, json, save} from './job-files.mjs';
 import {imageInfo} from './image-info.mjs';
-import {updateWorkflow} from './evidence-ledger.mjs';
+import {appendLocked, receiptBinding} from './evidence-ledger.mjs';
 import {licenseOf} from '../generators/shared/receipts.mjs';
 import {repoRoot as defaultRepoRoot} from './roots.mjs';
 import {LAYOUT, LIBRARY_LAYOUT, dimensionFile, libraryPaths, librarySourceFile, resourceFile} from './paths.mjs';
@@ -290,21 +290,23 @@ const jobReceipt = (input, file, bytes, extra) => ({
   view: input.view ?? null, sha256: hash(bytes), bytes: bytes.length, retrievedAt: new Date().toISOString(), ...extra
 });
 
-// Write the bytes to the receipt's file and record the receipt, both under the workflow lock. The bytes were read
-// unlocked, so the ID is re-checked against the on-disk state first; checkSameBytes refuses loosening the license
-// of bytes another receipt records. A physical_measurement must be the job's photo_measure record, and a record no
-// other kind (measurementReceipt).
-async function recordJobSource(root, receipt, bytes, {checkSameBytes = false} = {}) {
+// Write the bytes to the receipt's file and record the receipt, both under the workflow lock, with its binding
+// ({id, kind, sha256, license, file}, evidence-ledger.mjs receiptBinding) appended to the evidence ledger in the same
+// write, so the audit catches a receipt changed by hand. The bytes were read unlocked, so the ID is re-checked
+// against the on-disk state first; checkSameBytes refuses loosening the license of bytes another receipt records. A
+// physical_measurement must be the job's photo_measure record, and a record no other kind (measurementReceipt).
+// tool: the source tool that records it, named in the binding.
+async function recordJobSource(root, receipt, bytes, tool, {checkSameBytes = false} = {}) {
   const {issue} = await measurementReceipt(root, receipt, bytes);
   if (issue) throw Error(issue);
-  await updateWorkflow(root, async current => {
+  await appendLocked(root, async (entries, current) => {
     assertNewSource(current, receipt.id);
     if (checkSameBytes) {
       const existing = current.sources.find(s => s.sha256 === receipt.sha256);
       if (existing) licenseLoosen(existing.id, existing.license, receipt.license);
     }
     await writeSourceBytes(await confined(root, receipt.file, false), bytes, receipt.file);
-    current.sources.push(receipt);
+    return {type: 'source', data: {...receiptBinding(receipt), tool}, mutate: state => state.sources.push(receipt)};
   });
   return receipt;
 }
@@ -318,7 +320,7 @@ export async function fetchJobSource(root, input, fetchImpl = fetch) {
   const extension = sourceExtension(name, contentType, bytes);
   if (extension === '.pdf' && bytes.subarray(0, 4).toString('latin1') !== '%PDF') throw Error('PDF URL returned non-PDF bytes');
   if (input.kind === 'manufacturer_photo' && !(bytes.subarray(0, 4).toString('hex') === '89504e47' || bytes.subarray(0, 2).toString('hex') === 'ffd8' || bytes.subarray(8, 12).toString('latin1') === 'WEBP')) throw Error('Photo source did not return PNG/JPEG/WebP bytes');
-  return recordJobSource(root, jobReceipt(input, resourceFile(input.id, extension), bytes, input.license ? {license: input.license} : {}), bytes);
+  return recordJobSource(root, jobReceipt(input, resourceFile(input.id, extension), bytes, input.license ? {license: input.license} : {}), bytes, 'source_fetch');
 }
 
 // source_attach: copy a file already inside the job into resources/<id>.<ext>, the extension its name's. A file that
@@ -329,7 +331,7 @@ export async function attachJobSource(root, input) {
   assertNewSource(await json(await confined(root, LAYOUT.workflow)), input.id);
   const bytes = await readFile(await confined(root, input.file));
   const file = resourceFile(input.id, sourceExtension(input.file, null, bytes));
-  return recordJobSource(root, jobReceipt(input, file, bytes, input.license ? {license: input.license} : {}), bytes);
+  return recordJobSource(root, jobReceipt(input, file, bytes, input.license ? {license: input.license} : {}), bytes, 'source_attach');
 }
 
 // source_import: copy a local file into resources/<id>.<ext>, the extension its name's, and record its receipt.
@@ -344,7 +346,7 @@ export async function importJobSource(root, input, {libraryRoot, repoRoot}) {
     if (libEntry) licenseLoosen('lib:' + libEntry.id, libEntry.license, input.license);
   }
   const receipt = jobReceipt(input, resourceFile(input.id, sourceExtension(name, null, bytes)), bytes, {license: input.license ?? 'restricted', origin: input.origin ?? null});
-  return recordJobSource(root, receipt, bytes, {checkSameBytes: true});
+  return recordJobSource(root, receipt, bytes, 'source_import', {checkSameBytes: true});
 }
 
 // Copy a local file, or fetch an HTTPS URL when no path is given (spec §7.4), into library/sources/<id>.<ext>, and add
