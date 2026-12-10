@@ -1,0 +1,14 @@
+{
+  "name": "mega-pc-assistant",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "imports": {
+    "#kernel/*": "./skills/pc-part-reconstruction/kernel/*"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  }
+}
