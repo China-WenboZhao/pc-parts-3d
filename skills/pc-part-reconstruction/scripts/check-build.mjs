@@ -583,7 +583,7 @@ await test('Without a current housing verdict for its job model an interface lac
   assert.equal(report.ready, false);
   assert.deepEqual(report.tiers.tiers.interfaces, {JHDR1: 'T1', FAN1: null, MH1: 'T1', MH2: 'T1'});
   assert.deepEqual(report.tiers.details.FAN1.missing.T0, ['socket.housingProfile not passed']);
-  assert.deepEqual(gateOf(report, 'tiers').issues, ['FAN1 is below T0, below the release floor T1', 'FAN1 needs for T0: socket.housingProfile not passed']);
+  assert.deepEqual(gateOf(report, 'tiers').issues, ['FAN1 has no tier, below the release floor T1', 'FAN1 needs for T0: socket.housingProfile not passed']);
   // A verdict on another component.json or model.mjs is not current: both mounts lose the judgment.
   const stale = await readJson(file);
   stale.models.find(m => m.component === 'mount-pad').modelSha256 = '0'.repeat(64);

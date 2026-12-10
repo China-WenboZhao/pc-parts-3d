@@ -167,16 +167,18 @@ export function drawMarks(image, marks) {
   return image;
 }
 
-export const CROP_DIR = LAYOUT.crops, CROP_INDEX = LAYOUT.cropIndex;
-
 // The crop records photo_crop wrote, by file: {file, sourceId, sourceSha256, boxPx, gridStepPx, scale, sha256, widthPx, heightPx}.
+// Only a missing index is empty: a damaged one is refused, so photo_crop never rewrites it without its earlier records.
 export async function cropIndex(root) {
+  let index;
   try {
-    const index = await json(await confined(root, CROP_INDEX));
-    return new Map((index.crops ?? []).map(c => [c.file, c]));
-  } catch {
-    return new Map();
+    index = await json(await confined(root, LAYOUT.cropIndex));
+  } catch (e) {
+    if (e.code === 'ENOENT') return new Map();
+    throw Error(LAYOUT.cropIndex + ' cannot be read (' + e.message + '); restore it from git');
   }
+  if (!Array.isArray(index?.crops)) throw Error(LAYOUT.cropIndex + ' has no crops list; restore it from git');
+  return new Map(index.crops.map(c => [c.file, c]));
 }
 
 // The receipt and bytes of a photo receipt, checked against its sha256. Only PNG photos can be cropped.
@@ -200,10 +202,9 @@ export function cropPng(photo, box, scale) {
 
 // photo_crop: write work/crops/<sourceId>-<x0>-<y0>-<x1>-<y1>.png and record it in evidence/crops.json (paths.mjs),
 // which is committed, so a fresh clone can cut the crop again.
-export async function photoCrop(root, {sourceId, boxPx, scale}) {
+export async function photoCrop(root, {sourceId, boxPx: box, scale}) {
   const {receipt, bytes} = await photoReceipt(root, sourceId);
   const photo = decodePng(bytes);
-  const box = boxPx;
   if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isInteger) || box[0] < 0 || box[1] < 0 || box[0] >= box[2] || box[1] >= box[3] || box[2] > photo.width || box[3] > photo.height) {
     throw Error('boxPx must be four integers [x0, y0, x1, y1] with 0 <= x0 < x1 <= ' + photo.width + ' and 0 <= y0 < y1 <= ' + photo.height);
   }
@@ -213,12 +214,12 @@ export async function photoCrop(root, {sourceId, boxPx, scale}) {
   const {png, gridStepPx: step, widthPx, heightPx} = cropPng(photo, box, factor);
   const file = cropFile(sourceId, box);
   const record = {file, sourceId, sourceSha256: receipt.sha256, boxPx: box, gridStepPx: step, scale: factor, sha256: hash(png), widthPx, heightPx};
-  await mkdir(await confined(root, CROP_DIR, false), {recursive: true});
+  await mkdir(await confined(root, LAYOUT.crops, false), {recursive: true});
   await mkdir(await confined(root, LAYOUT.evidence, false), {recursive: true});
   return withFileLock(await confined(root, LAYOUT.cropLock, false), 'The crop index of ' + root + ' is locked; retry', async () => {
     await saveBytes(await confined(root, file, false), png);
     const crops = [...(await cropIndex(root)).values()].filter(c => c.file !== file);
-    await save(await confined(root, CROP_INDEX, false), {crops: [...crops, record].sort((a, b) => a.file.localeCompare(b.file))});
+    await save(await confined(root, LAYOUT.cropIndex, false), {crops: [...crops, record].sort((a, b) => a.file.localeCompare(b.file))});
     return {...record, note: 'Grid lines every ' + step + ' full-image px; a line at N marks the left or top edge of pixel N. Read coordinates off the rulers.'};
   });
 }

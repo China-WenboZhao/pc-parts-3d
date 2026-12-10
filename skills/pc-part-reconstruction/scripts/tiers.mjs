@@ -95,7 +95,7 @@ export function partTiers({appearancePassed, interfaces, requiredTiers}) {
   const appearance = appearancePassed ? 'T0' : null;
   const belowFloor = [];
   if (tierIndex(appearance) < tierIndex(RELEASE_FLOOR.appearance)) belowFloor.push('appearance below ' + RELEASE_FLOOR.appearance);
-  for (const [id, tier] of Object.entries(interfaces)) if (tierIndex(tier) < tierIndex(RELEASE_FLOOR.interfaces)) belowFloor.push(id + ' is ' + (tier ?? 'below T0') + ', below the release floor ' + RELEASE_FLOOR.interfaces);
+  for (const [id, tier] of Object.entries(interfaces)) if (tierIndex(tier) < tierIndex(RELEASE_FLOOR.interfaces)) belowFloor.push(id + (tier ? ' is ' + tier : ' has no tier') + ', below the release floor ' + RELEASE_FLOOR.interfaces);
   const tierGap = {};
   if (requiredTiers?.appearance && tierIndex(appearance) < tierIndex(requiredTiers.appearance)) tierGap.appearance = {required: requiredTiers.appearance, achieved: appearance};
   for (const [id, tier] of Object.entries(interfaces)) {

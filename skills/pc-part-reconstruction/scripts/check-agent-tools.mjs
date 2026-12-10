@@ -545,6 +545,10 @@ await test('photo_crop writes the same gridded crop of a PNG photo every time, a
   await assert.rejects(executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110, 64], scale: 2}), /scale 2 enlarges the box to 160 px; use at least 6 for 480 px on the longer side/);
   await assert.rejects(executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110.5, 64]}), /boxPx\[2\] must be an integer/);
   await assert.rejects(executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110]}), /boxPx must have 4 items/);
+  // A crop index that does not parse is refused, not rewritten with only the new record.
+  await writeFile(path.join(job, L.cropIndex), '{"crops": [');
+  await assert.rejects(executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110, 64]}), /evidence\/crops\.json cannot be read .*; restore it from git/);
+  assert.equal(await readFile(path.join(job, L.cropIndex), 'utf8'), '{"crops": [');
 });
 await test('photo_observe records blind observations read off photo_crop crops, bound to the photo, and refuses foreign crops, points outside the crop and an observer who is an author', async ({job}) => {
   // A SYNTHETIC photo: a dark 2 x 5 header housing with light pins, and no pin at the top right.
@@ -776,6 +780,11 @@ await test('escape_close records the gate, test or rubric item that would have c
  await refused({...close,demonstration:{artifactFiles:[SECTION]}},'demonstration needs a note on how the prevention catches the original defect');
  await refused({...close,escapeId:'escape-9'},'Unknown escape escape-9; escape_record names them escape-<n>');
  await refused({...close,reviewer:'synthetic-checker'},'The reviewer who closes escape-1 must not be synthetic-checker, who found it');
+ // A reviewer who holds an author stamp of the job, by id or by session, does not close an escape.
+ await writeFile(path.join(job,L.build),JSON.stringify({builds:[{author:{type:'agent',id:'synthetic-author',session:'synthetic-author-session',role:'author'}}]}));
+ await refused({...close,reviewer:'synthetic-author'},'The reviewer shares id synthetic-author with the author stamp in '+L.build+'; a reviewer must be a separate agent with its own session');
+ await refused({...close,session:'synthetic-author-session'},'The reviewer shares session synthetic-author-session with the author stamp in '+L.build+'; a reviewer must be a separate agent with its own session');
+ await rm(path.join(job,L.build));
  assert.equal((await executeTool('part_release',{job})).released,false);
  const closed=await executeTool('escape_close',close);
  assert.deepEqual([closed.action,closed.escapeId,closed.prevention],['close','escape-1',{kind:'test',ref:'Saved defects block both shared tools and the original CLI',file:'skills/pc-part-reconstruction/scripts/check-agent-tools.mjs'}]);

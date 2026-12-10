@@ -159,7 +159,7 @@ export async function executeTool(name,input,context={}){
  if(name==='observation_record')return recordObservation(root,state,args);
  if(name==='observation_resolve')return resolveObservation(root,state,args);
  if(name==='escape_record')return escapeRecord(root,args);
- if(name==='escape_close')return escapeClose(root,args,{gateIds:(await audit(root,state,roots)).gates.map(g=>g.id),repoRoot:roots.repoRoot});
+ if(name==='escape_close')return escapeClose(root,args,{gateIds:async()=>(await audit(root,state,roots)).gates.map(g=>g.id),repoRoot:roots.repoRoot});
  if(name==='part_verify')return verified(root,state,roots);
  if(name==='part_release'){try{const report=await verified(root,state,roots);if(!report.ready)return {released:false,status:report.status,next:report.next,verificationId:report.verificationId};return runWorkflow('release',root,{},roots);}catch(e){return {released:false,status:'needs_review',next:e.message};}}
  if(name==='release_verify')return releaseStatus(root,state);

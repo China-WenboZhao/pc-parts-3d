@@ -92,6 +92,12 @@ export function independenceIssues(stamp, stamps) {
   return [...new Set(issues)];
 }
 
+// A reviewer (part_review, escape_close) who shares an id or a session with an author stamp is refused: the issue, or null.
+export function reviewerIndependenceIssue(stamps, reviewer, session) {
+  const author = stamps.find(s => s.role === 'author' && (s.id === reviewer || s.session === session));
+  return author ? 'The reviewer shares ' + (author.id === reviewer ? 'id ' + reviewer : 'session ' + session) + ' with the author stamp in ' + author.file + '; a reviewer must be a separate agent with its own session' : null;
+}
+
 // No earlier model counts as evidence (spec §2.1). sourceIds: the IDs cited; receipts: [{id, kind}] job receipts or
 // library sources. what: the claim, such as 'TPM position' or 'registration point A'.
 export function reconstructionIssues(sourceIds, receipts, what) {

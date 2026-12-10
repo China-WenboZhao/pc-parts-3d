@@ -44,7 +44,7 @@ export async function missingRegenerable(root) {
   const part = await bytesAt(root, LAYOUT.part);
   const built = build && part && hash(part) === build.partSha256;
   if (built) for (const name of BUILD_OUTPUTS) if (!await exists(root, name)) missing.push(name);
-  for (const file of (await cropIndex(root)).keys()) if (!await exists(root, file)) missing.push(file);
+  for (const file of (await cropIndex(root).catch(() => new Map())).keys()) if (!await exists(root, file)) missing.push(file);
   const renders = await readJson(root, LAYOUT.renders);
   if (built && renders?.modelSha256 === build.modelSha256) for (const capture of Array.isArray(renders.captures) ? renders.captures : []) if (!await exists(root, capture.renderFile)) missing.push(capture.renderFile);
   return missing;

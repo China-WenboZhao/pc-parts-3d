@@ -9,6 +9,7 @@ import path from 'node:path';
 import {confined, json} from './job-files.mjs';
 import {OBSERVATION_FEATURES, appendLocked, evidenceFiles, readLedger, snapshot} from './evidence-ledger.mjs';
 import {loadRubric} from './rubric.mjs';
+import {jobStamps, reviewerIndependenceIssue} from './policies.mjs';
 import {LAYOUT} from './paths.mjs';
 
 export const ESCAPE_STEPS = ['registration', 'placement', 'landmark', 'component-shape', 'component-dimensions', 'inventory', 'knowledge', 'review', 'other'];
@@ -98,7 +99,8 @@ async function preventionWhere(prevention, {gateIds, repoRoot}) {
   const {kind, ref} = prevention;
   if (kind === 'gate') {
     if (['escapes', 'findings'].includes(ref)) throw Error('prevention gate ' + ref + ' only reports defects already recorded; name a gate that checks the model, a test or a rubric item');
-    if (!gateIds.includes(ref)) throw Error('prevention gate ' + ref + ' is not a gate the audit runs on this job; it runs ' + gateIds.join(', '));
+    const ids = await gateIds();
+    if (!ids.includes(ref)) throw Error('prevention gate ' + ref + ' is not a gate the audit runs on this job; it runs ' + ids.join(', '));
     return {};
   }
   if (kind === 'rubric') {
@@ -117,8 +119,9 @@ async function preventionWhere(prevention, {gateIds, repoRoot}) {
   throw Error('prevention test "' + ref + '" is not a test in any check-*.mjs file; write the test first');
 }
 
-// escape_close: the prevention and its demonstration, confirmed by a reviewer who did not find the escape. gateIds:
-// the gates the audit runs on this job; repoRoot: the repository whose check scripts a test prevention names.
+// escape_close: the prevention and its demonstration, confirmed by a reviewer who did not find the escape and holds
+// no author stamp of the job. gateIds: an async function giving the gates the audit runs on this job, called only for
+// a gate prevention; repoRoot: the repository whose check scripts a test prevention names.
 export async function escapeClose(root, input, {gateIds, repoRoot}) {
   const state = await json(await confined(root, LAYOUT.workflow));
   const prevention = input.prevention;
@@ -126,6 +129,8 @@ export async function escapeClose(root, input, {gateIds, repoRoot}) {
   const demonstration = input.demonstration;
   if (!words(demonstration?.note)) throw Error('demonstration needs a note on how the prevention catches the original defect');
   if (!words(input.reviewer) || !words(input.session)) throw Error('The closing reviewer needs reviewer and session');
+  const shared = reviewerIndependenceIssue(await jobStamps(root), input.reviewer, input.session);
+  if (shared) throw Error(shared);
   const where = await preventionWhere(prevention, {gateIds, repoRoot});
   const evidence = await evidenceFiles(root, state, [], demonstration.artifactFiles ?? []);
   const entry = await appendLocked(root, entries => {

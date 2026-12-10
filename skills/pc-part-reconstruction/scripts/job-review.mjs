@@ -23,7 +23,7 @@ import {INSTANCE_REVIEW_FEATURES, MODEL_REVIEW_FEATURES, modelReview} from './ti
 import {currentRenders} from './build-job.mjs';
 import {APPEARANCE_FEATURES, CLOSEUP_MODES, DETAIL_KINDS, VIEW_MODES, wholePartViews} from './review-vocabulary.mjs';
 import {loadRubric, rubricIssues} from './rubric.mjs';
-import {jobStamps} from './policies.mjs';
+import {jobStamps, reviewerIndependenceIssue} from './policies.mjs';
 import {resolveRoots} from './roots.mjs';
 import {LAYOUT, STANDARD_LAYOUT, closeupFile, componentFile, libraryPaths, viewFile} from './paths.mjs';
 
@@ -171,8 +171,8 @@ export async function recordPartVerdict(root, input, roots = resolveRoots()) {
   if (input.features !== undefined && input.target !== 'model') throw Error('features belong to a model housing verdict only');
   // Independence: a reviewer who shares an id or a session with an author stamp of the job, the build author in
   // evidence/build.json among them, or with the author of a standard version a job model implements, is refused.
-  const author = [...await jobStamps(root), ...await standardAuthors(root, roots)].find(s => s.role === 'author' && (s.id === input.reviewer || s.session === input.session));
-  if (author) throw Error('The reviewer shares ' + (author.id === input.reviewer ? 'id ' + input.reviewer : 'session ' + input.session) + ' with the author stamp in ' + author.file + '; a reviewer must be a separate agent with its own session');
+  const shared = reviewerIndependenceIssue([...await jobStamps(root), ...await standardAuthors(root, roots)], input.reviewer, input.session);
+  if (shared) throw Error(shared);
   const {glb, hashes} = await reviewedHashes(root);
   const receipts = new Map((state.sources ?? []).map(s => [s.id, s]));
   const cited = input.referenceSourceIds ?? [];
