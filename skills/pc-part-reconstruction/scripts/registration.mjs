@@ -48,6 +48,7 @@ export function fitHomography(from, to) {
       }
     }
   }
+  // Undo the normalisation: H = B^-1 * H' * A, every matrix a row-major 3 x 3.
   const fitted = mul3(b.inverse, mul3([...solve8(normal), 1], a.forward));
   return fitted.map(value => value / fitted[8]);
 }

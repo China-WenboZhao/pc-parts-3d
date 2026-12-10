@@ -9,7 +9,7 @@ import {placementMatrix} from './measured-checks.mjs';
 import {transformPoint} from './transform.mjs';
 import {OBSERVATIONS_FILE, observationsOf, readObservations} from './observations.mjs';
 import {REGISTRATION_DIR, mmPerPx, readRegistration} from './registration.mjs';
-import {onPlane, projectPoint} from '../generators/shared/appearance.mjs';
+import {APPEARANCE_TARGETS, onPlane, projectPoint} from '../generators/shared/appearance.mjs';
 import {SEEN_AS} from './review-vocabulary.mjs';
 
 export const LANDMARK_LIMIT_MIN_PX = 3;
@@ -76,7 +76,7 @@ export function judgeLandmark({interfaceId, landmark, points, registrations, obs
 }
 
 // Every registration in registrations/, as [{id, registration, sha256}], read as photo_register wrote it. A registration
-// that no longer matches its photo is pushed to issues, and is not used.
+// that no longer matches its photo, or is malformed, is pushed to issues, and is not used.
 export async function readRegistrations(root, state, issues) {
   let names = [];
   try {
@@ -91,7 +91,7 @@ export async function readRegistrations(root, state, issues) {
       const result = await readRegistration(root, id, state);
       const reg = result.registration;
       const wellFormed = Array.isArray(reg?.homography) && reg.homography.length === 9 && reg.homography.every(Number.isFinite)
-        && ['top', 'rear'].includes(reg?.target)
+        && APPEARANCE_TARGETS.includes(reg?.target)
         && typeof reg?.sourceId === 'string';
       if (!wellFormed) {
         issues.push('Registration ' + id + ' is malformed, so it is not used');

@@ -172,8 +172,9 @@ export async function placementIssues({root, state, resolved, geometry, kindRule
   }
   const placements = new Map(recorded.map(p => [p.id, p]));
   const registrations = new Map();
+  // A registration's sha256, or the reason it cannot be read.
   const registrationSha = async id => {
-    if (!registrations.has(id)) registrations.set(id, await readRegistration(root, id, state).then(r => r.sha256, () => null));
+    if (!registrations.has(id)) registrations.set(id, await readRegistration(root, id, state).then(r => ({sha256: r.sha256}), e => ({error: e.message})));
     return registrations.get(id);
   };
   for (const instance of resolved.part.instances) {
@@ -195,7 +196,12 @@ export async function placementIssues({root, state, resolved, geometry, kindRule
       fail('position cites placement measurement ' + m.id + ', which measures ' + m.interfaceId);
       continue;
     }
-    if (await registrationSha(m.registrationId) !== m.registrationSha256) {
+    const registration = await registrationSha(m.registrationId);
+    if (registration.error) {
+      fail('placement measurement ' + m.id + ' cites registration ' + m.registrationId + ', which cannot be read: ' + registration.error);
+      continue;
+    }
+    if (registration.sha256 !== m.registrationSha256) {
       fail('placement measurement ' + m.id + ' was made on another version of registration ' + m.registrationId + '; measure it again');
       continue;
     }

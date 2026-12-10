@@ -68,7 +68,14 @@ await test('Kernel helpers build boxes, axis cylinders, merged geometry and name
   near([c.boundingBox.min.x, c.boundingBox.max.x], [-5, 5]);
   const merged = merge([box([1, 1, 1]), box([1, 1, 1], [3, 0, 0])]);
   assert.equal(merged.attributes.position.count, 48);
-  assert.throws(() => merge([box([1, 1, 1]), box([1, 1, 1]).deleteAttribute('uv')]), /could not be merged/);
+  // three.js logs its own failure with console.error before merge throws; keep the expected failure out of the output.
+  const report = console.error;
+  console.error = () => {};
+  try {
+    assert.throws(() => merge([box([1, 1, 1]), box([1, 1, 1]).deleteAttribute('uv')]), /could not be merged/);
+  } finally {
+    console.error = report;
+  }
   const node = mesh('pin1', b, gold, {featureType: 'contact'});
   assert.equal(node.name, 'pin1');
   assert.equal(node.userData.featureType, 'contact');

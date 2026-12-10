@@ -1492,6 +1492,12 @@ await test('part_build checks each position against its placement measurement, a
   assert.match(broken.issues[0], /^evidence\/measurements\/placements\.json cannot be read: /);
   assert.deepEqual(broken.failed, ['JHDR1', 'FAN1', 'MH1', 'MH2']);
   await writeFile(placementsFile, recorded);
+  // A registration that cannot be read is reported as such, not as a registration made on another version.
+  const registrationId = JSON.parse(recorded).placements[0].registrationId;
+  const registrationAt = path.join(job, L.registrations, registrationId + '.json'), registration = await readFile(registrationAt);
+  await writeFile(registrationAt, '{SYNTHETIC not json');
+  assert.match((await check(() => {})).issues.find(i => i.startsWith('JHDR1 ')), new RegExp('^JHDR1 placement measurement pm-1 cites registration ' + registrationId + ', which cannot be read: '));
+  await writeFile(registrationAt, registration);
   // In the build: the stated T2 is a measured issue, and the placement counts as T0.
   await writeJson(file, {...measuredPart, instances: measuredPart.instances.map(i => (i.id === 'JHDR1' ? {...i, evidence: {...i.evidence, position: {...i.evidence.position, tier: 'T2'}}} : i))});
   const gates = await gatesOf(job);
