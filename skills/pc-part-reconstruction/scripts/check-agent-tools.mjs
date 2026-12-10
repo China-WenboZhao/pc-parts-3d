@@ -1,251 +1,286 @@
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,readFile,readdir,unlink,access,symlink,mkdir,open,rm} from 'node:fs/promises';
+import {mkdtemp,writeFile,readFile,readdir,unlink,access,symlink,mkdir,open,rm,cp} from 'node:fs/promises';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {executeTool,toolDefinitions} from './agent-tools.mjs';
 import {photoObserve} from './observations.mjs';
-import {audit,runWorkflow} from './workflow.mjs';
-import {prepareFidelity,syntheticPng,drawnPng} from './test-fidelity-fixture.mjs';
+import {audit} from './workflow.mjs';
+import {syntheticPng,drawnPng} from './test-fidelity-fixture.mjs';
 import {validateAsset} from './asset-contract.mjs';
 import {hash} from './job-files.mjs';
 import {findings,readLedger,recordVerification,appendLocked} from './evidence-ledger.mjs';
-import {createLibrary,tempRoot,releaseStandards,reviewStandard,rubricAnswers,createBuildJob,syntheticPart,registerFixturePhoto,syntheticMeasurementRecord,syntheticTopPhoto,writeJobModels,SYNTHETIC_RECEIPTS,SYNTHETIC_TOP,FIXTURE_AUTHOR,FIXTURE_OBSERVER,FIXTURE_MODELS,FIXTURE_STANDARDS,LANDMARK_MODELS,LANDMARK_STANDARDS,STANDARD_AUTHOR,AGENT_REVIEWER,scratchDirsInRepository} from './test-library-fixture.mjs';
+import {createLibrary,tempRoot,releaseStandards,reviewStandard,rubricAnswers,createBuildJob,reviewedBuildJob,copyJob,rewriteGlb,syntheticPart,registerFixturePhoto,syntheticMeasurementRecord,syntheticTopPhoto,writeJobModels,SYNTHETIC_RECEIPTS,SYNTHETIC_TOP,FIXTURE_AUTHOR,FIXTURE_OBSERVER,FIXTURE_MODELS,FIXTURE_STANDARDS,LANDMARK_MODELS,LANDMARK_STANDARDS,STANDARD_AUTHOR,AGENT_REVIEWER,scratchDirsInRepository} from './test-library-fixture.mjs';
 import {resolveRoots} from './roots.mjs';
 import {restrictiveLicense,receiptLicense,MAX_SOURCE_BYTES,librarySources} from './sources.mjs';
 import {STAGES} from './procedure.mjs';
 import {ATX,INCH_MM,atxHoleCentres} from '../generators/motherboard/kind-rules.mjs';
 import {LAYOUT,STANDARD_LAYOUT,closeupFile,componentFile,jobPaths,libraryPaths,resourceFile,workFile} from './paths.mjs';
-const L=LAYOUT,SOURCE=resourceFile('cad','.step'),RENDER=workFile('render.png'),SECTION=workFile('section.csv');
-const cli=fileURLToPath(new URL('./agent-tools.mjs',import.meta.url)),oldCli=fileURLToPath(new URL('./workflow.mjs',import.meta.url));
+// SOURCE: the bare job's CAD receipt; MANUAL: the reviewed job's manual receipt. RENDER and PROOF: two part_render
+// close-ups of FAN1, which renders.json records, cited as a finding's evidence and as its resolution's.
+const L=LAYOUT,SOURCE=resourceFile('cad','.step'),MANUAL=SYNTHETIC_RECEIPTS[0].file,RENDER=closeupFile('FAN1','oblique'),PROOF=closeupFile('FAN1','mating_face'),SECTION=workFile('section.csv');
+const cli=fileURLToPath(new URL('./agent-tools.mjs',import.meta.url));
 // Writes a job file, creating its folder first.
 const save=async(job,rel,bytes)=>{await mkdir(path.dirname(path.join(job,rel)),{recursive:true});await writeFile(path.join(job,rel),bytes);};
+// One library for the suite, the fixture standards released in it, and one reviewed SYNTHETIC tiered job built in it
+// that passes every gate. Each test that needs a job gets its own copy.
+const LIB=await createLibrary();
+await releaseStandards(LIB);
+const R=resolveRoots(LIB),TEMPLATE=await reviewedBuildJob(LIB);
+// Every tool call runs against that library unless the test gives its own roots.
+const run=(name,input,context={})=>executeTool(name,input,{roots:LIB,...context});
+const stateOf=async job=>JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8'));
+// The audit part_next and part_release run, and one of its gates.
+const check=async(job,state)=>audit(job,state??await stateOf(job),R);
+const gateOf=async(job,id,state)=>(await check(job,state)).gates.find(g=>g.id===id);
+// A copy of the reviewed job: {job, put, asset, review, state}.
 async function fixture(){
- const job=await tempRoot('pc-agent-tools-test-'),put=async(n,v)=>save(job,n,JSON.stringify(v)),field=value=>({value,status:'verified',sourceIds:['cad']});
- await executeTool('part_init',{job,kind:'fan',manufacturer:'Synthetic',name:'SYNTHETIC test header'});
- const source=Buffer.from('SYNTHETIC CAD FIXTURE — NOT REAL HARDWARE'),render=syntheticPng(64,64,'review render');await save(job,SOURCE,source);await save(job,RENDER,render);await save(job,SECTION,'SYNTHETIC measurement,10');
- await executeTool('source_attach',{job,id:'cad',kind:'manufacturer_cad',file:SOURCE,locator:'Synthetic drawing for software tests'});
- const asset={schemaVersion:'1.0',assetId:'synthetic',identity:{manufacturer:'Synthetic',model:'SYNTHETIC test header'},coordinateFrame:{units:'mm',handedness:'right'},sources:[{id:'cad',kind:'manufacturer_cad',file:SOURCE,locator:'SYNTHETIC fixture'}],interfaces:[{id:'fan',nodeName:'interface:fan',label:'Synthetic male header',family:'pc-fan',key:'test',matingRole:'board_header',identityStatus:'verified',sourceIds:['cad'],contacts:{gender:field('male_pin'),positions:field(4),populated:field(4),layout:{rows:1,columns:4,status:'verified',sourceIds:['cad']},modeledCount:4,pin1:{status:'verified',sourceIds:['cad']},pinout:{status:'verified',view:'synthetic mating face',sourceIds:['cad'],pins:[1,2,3,4].map(position=>({position,function:'test',direction:'input',sourceIds:['cad']}))}},polarization:{code:'test',status:'verified',sourceIds:['cad']},electrical:{},geometry:{status:'verified',sourceIds:['cad'],complete:true,criticalDimensions:[{name:'width',value:10,unit:'mm',status:'verified',toleranceMm:.1,sourceIds:['cad'],raw:{value:1,unit:'cm',locator:'Synthetic test fixture'}}]},frame:{positionMm:[0,0,0],quaternion:[0,0,0,1],status:'verified',sourceIds:['cad']},insertion:{outwardNormal:[0,0,1],status:'verified',sourceIds:['cad']},keepOut:{status:'verified',sourceIds:['cad'],volumes:[{}]},checks:[]}],claims:{mechanicalFit:'unknown',assemblyReady:false}};
- const inventory={complete:true,interfaces:[{id:'fan',sourceIds:['cad']}]},knowledge={assetId:'synthetic',facts:[{id:'f',subject:'fan',predicate:'pin_count',value:4,status:'verified',sourceIds:['cad'],conditions:['Synthetic test only']}]};
- const g={asset:{version:'2.0'},nodes:[{name:'interface:fan'},...[1,2,3,4].map(position=>({mesh:0,extras:{interfaceId:'fan',featureType:'contact',contactPosition:position}}))],meshes:[{}]};let j=Buffer.from(JSON.stringify(g));j=Buffer.concat([j,Buffer.alloc((4-j.length%4)%4,32)]);const h=Buffer.alloc(20);h.writeUInt32LE(0x46546c67);h.writeUInt32LE(2,4);h.writeUInt32LE(20+j.length,8);h.writeUInt32LE(j.length,12);h.writeUInt32LE(0x4e4f534a,16);const glb=Buffer.concat([h,j]);await save(job,L.glb,glb);
- await put(L.asset,asset);await put(L.inventory,inventory);await put(L.knowledge,knowledge);await put(L.model,{glb:L.glb,units:'metres',formatReport:L.format});await put(L.format,{tool:'Khronos glTF Validator',errors:0,warnings:0,modelSha256:hash(glb),note:'MOCK validator report; not actual Khronos validation'});
- const review={modelSha256:hash(glb),assetSha256:hash(await readFile(path.join(job,L.asset))),inventorySha256:hash(await readFile(path.join(job,L.inventory))),knowledgeSha256:hash(await readFile(path.join(job,L.knowledge))),renderSha256:{[RENDER]:hash(render)},sockets:[{interfaceId:'fan',features:Object.fromEntries(['type','contactGender','pinCount','pinLayout','keying','opening','position','orientation'].map(k=>[k,{status:'pass',reason:'SYNTHETIC REVIEW ASSERTION'}])),referenceSourceIds:['cad'],renderFiles:[RENDER]}],dimensions:[{interfaceId:'fan',name:'width',modelValueMm:10,method:'Synthetic software fixture',sourceIds:['cad']}]};await put(L.review,review);
- const initial=JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8'));Object.assign(review,await prepareFidelity(job,initial));
- await executeTool('model_revision',{job,reason:'Synthetic fixture model'});
- const state=JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8'));return {job,put,asset,review,state};
+ const job=await copyJob(LIB,TEMPLATE),put=async(n,v)=>save(job,n,JSON.stringify(v));
+ const read=async rel=>JSON.parse(await readFile(path.join(job,rel),'utf8'));
+ return {job,put,asset:await read(L.asset),review:await read(L.review),state:await read(L.workflow)};
 }
-async function writeGlb(file,g){let j=Buffer.from(JSON.stringify(g));j=Buffer.concat([j,Buffer.alloc((4-j.length%4)%4,32)]);const h=Buffer.alloc(20);h.writeUInt32LE(0x46546c67);h.writeUInt32LE(2,4);h.writeUInt32LE(20+j.length,8);h.writeUInt32LE(j.length,12);h.writeUInt32LE(0x4e4f534a,16);const bytes=Buffer.concat([h,j]);await writeFile(file,bytes);return bytes;}
-const defect=job=>({job,interfaceId:'fan',feature:'pinCount',verdict:'defect',note:'Synthetic mismatch between documented and rendered pins',sourceIds:['cad'],artifactFiles:[RENDER]});
-const resolve=(job,id)=>({job,findingId:id,note:'Synthetic correction checked in the section artifact',sourceIds:['cad'],artifactFiles:[SECTION]});
-let passed=0;async function test(name,fn){const f=await fixture();await fn(f);passed++;console.log('PASS '+name);}
+// A job with only workflow.json and the SYNTHETIC CAD receipt cad, for the source and photo tools.
+async function bare(){
+ const job=await tempRoot('pc-agent-tools-test-');
+ await run('part_init',{job,kind:'motherboard',manufacturer:'SYNTHETIC',name:'SYNTHETIC test board',generator:'motherboard'});
+ await save(job,SOURCE,Buffer.from('SYNTHETIC CAD FIXTURE — NOT REAL HARDWARE'));
+ await run('source_attach',{job,id:'cad',kind:'manufacturer_cad',file:SOURCE,locator:'Synthetic drawing for software tests'});
+ return {job};
+}
+// A copy of the suite's library, the released standards with it, for a test that changes the library.
+async function ownLibrary(){
+ const root=await tempRoot('pc-library-copy-'),roots={root,libraryRoot:path.join(root,'library'),jobsRoot:path.join(root,'jobs')};
+ await cp(LIB.libraryRoot,roots.libraryRoot,{recursive:true});
+ await mkdir(roots.jobsRoot,{recursive:true});
+ return roots;
+}
+// Each receipt of a job stated redistributable; tests write workflow.json directly, outside the hook. asset.json
+// lists each cited source's license, so part_build regenerates it, the GLB unchanged, and the review, which binds
+// asset.json by hash, is bound to the new contract: no verdict depends on a license.
+async function redistributable(job){
+ const state=await stateOf(job);
+ for(const s of state.sources)s.license='redistributable';
+ await writeFile(path.join(job,'workflow.json'),JSON.stringify(state,null,2)+'\n');
+ const rebuilt=await run('part_build',{job,reason:'SYNTHETIC receipts stated redistributable',...FIXTURE_AUTHOR});
+ assert.equal(rebuilt.revision,null);
+ const reviewFile=path.join(job,L.review),review=JSON.parse(await readFile(reviewFile,'utf8'));
+ review.assetSha256=hash(await readFile(path.join(job,L.asset)));
+ await writeFile(reviewFile,JSON.stringify(review,null,2)+'\n');
+ return stateOf(job);
+}
+// A changed housing colour of fan-4pin, so the next part_build makes a new GLB.
+async function recolourFan(job){
+ const file=path.join(job,componentFile('fan-4pin','component')),component=JSON.parse(await readFile(file,'utf8'));
+ component.colors.housing.hex='#ebebe2';
+ await writeFile(file,JSON.stringify(component,null,2)+'\n');
+}
+const defect=job=>({job,interfaceId:'FAN1',feature:'pinCount',verdict:'defect',note:'Synthetic mismatch between documented and rendered pins',sourceIds:['manual'],artifactFiles:[RENDER]});
+const resolve=(job,id)=>({job,findingId:id,note:'Synthetic correction checked in the mating-face close-up',sourceIds:['manual'],artifactFiles:[PROOF]});
+// make: the job a test starts from; fixture by default, bare, or null for none. A test that takes no argument gets none.
+let passed=0;async function test(name,fn,make=fixture){const f=make&&fn.length?await make():{};await fn(f);passed++;console.log('PASS '+name);}
 await test('Tool catalog exposes JSON schemas with no release override',async()=>{
- assert.equal(toolDefinitions.length,34);
+ assert.equal(toolDefinitions.length,29);
  assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);
- assert.equal(new Set(toolDefinitions.map(t=>t.name)).size,34);
+ assert.equal(new Set(toolDefinitions.map(t=>t.name)).size,29);
  assert.deepEqual(toolDefinitions.map(t=>t.name).filter(name=>name.startsWith('standard_')),['standard_render','standard_review','standard_release','standard_deprecate']);
+ // part_init needs a generator: every job is generated.
+ assert.deepEqual(toolDefinitions.find(t=>t.name==='part_init').inputSchema.required,['job','kind','manufacturer','name','generator']);
  await assert.rejects(executeTool('no_such_tool',{}),{message:'Unknown tool: no_such_tool'});
-});
-await test('A silent revision-budget increase fails integrity',async({job})=>{
- await executeTool('part_verify',{job});
- const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
+},null);
+await test('A silent revision-budget increase fails integrity, before any verification is logged',async({job})=>{
+ const file=path.join(job,'workflow.json'),current=await stateOf(job);
+ assert.equal((await readLedger(job)).length,0);
  current.maxModelRevisions=5;
  await writeFile(file,JSON.stringify(current,null,2)+'\n');
- const gate=(await audit(job,current)).gates.find(g=>g.id==='findings');
+ const gate=await gateOf(job,'findings',current);
  assert.equal(gate.integrityError,true);
  assert.match(gate.issues[0],/exceeds the logged budget 3/);
  assert.match(gate.issues[0],/restore maxModelRevisions to 3, then call budget_extend with a reason/);
 });
 await test('Removing recorded model revisions fails integrity',async({job})=>{
- await executeTool('part_verify',{job});
- const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
+ assert.equal((await run('part_release',{job})).released,true);
+ const file=path.join(job,'workflow.json'),current=await stateOf(job);
  current.revisions=[];
  await writeFile(file,JSON.stringify(current,null,2)+'\n');
- const gate=(await audit(job,current)).gates.find(g=>g.id==='findings');
+ const gate=await gateOf(job,'findings',current);
  assert.equal(gate.integrityError,true);
  assert.match(gate.issues.join(' '),/revisions were removed/);
 });
 await test('A logged budget extension raises the budget without failing integrity',async({job})=>{
- await executeTool('part_verify',{job});
- const r=await executeTool('budget_extend',{job,additional:2,reason:'Synthetic reviewer approved two more attempts'});
+ const r=await run('budget_extend',{job,additional:2,reason:'Synthetic reviewer approved two more attempts'});
  assert.deepEqual([r.from,r.to],[3,5]);
- const current=JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8'));
+ const current=await stateOf(job);
  assert.equal(current.maxModelRevisions,5);
- assert.equal((await audit(job,current)).gates.find(g=>g.id==='findings').status,'pass');
+ assert.equal((await gateOf(job,'findings',current)).status,'pass');
 });
-await test('A newly initialized job resumes before an asset exists',async()=>{const job=await tempRoot('pc-new-job-');await executeTool('part_init',{job,kind:'gpu',manufacturer:'Synthetic',name:'Unknown dimensions'});const r=await executeTool('part_next',{job});assert.equal(r.ready,false);assert.equal(r.status,'needs_evidence');});
-await test('Existing state and unknown arguments cannot be overwritten',async({job})=>{await assert.rejects(executeTool('part_init',{job,kind:'fan',manufacturer:'S',name:'Overwrite'}),/Job exists/);await assert.rejects(executeTool('part_release',{job,approved:true}),/Unknown argument/);});
-await test('Interface inspection reads actual tagged meshes and contact role',async({job})=>{const r=await executeTool('interface_inspect',{job,interfaceId:'fan'});assert.equal(r.modeledContacts.count,4);assert.equal(r.interface.contacts.gender.value,'male_pin');assert.equal(r.obligations.length,8);});
-await test('Knowledge query retains conditions and evidence',async({job})=>{const r=await executeTool('knowledge_query',{job,query:'pin_count'});assert.equal(r.facts[0].value,4);assert.deepEqual(r.facts[0].sourceIds,['cad']);assert.ok(r.facts[0].conditions.length);});
-await test('Supported synthetic inputs can pass checks, without a fit claim',async({job})=>{const r=await executeTool('part_verify',{job});assert.equal(r.ready,true);assert.ok(r.ledgerHead);assert.equal((await readLedger(job))[0].type,'verification');});
-await test('Saved defects block both shared tools and the original CLI',async({job})=>{await executeTool('observation_record',defect(job));const r=await executeTool('part_release',{job});assert.equal(r.released,false);assert.equal((await runWorkflow('release',job)).released,false);for(const args of [[cli,'call','part_release','--job',job],[oldCli,'release',job]]){let status;try{execFileSync(process.execPath,args,{windowsHide:true,stdio:'pipe'});}catch(e){status=e.status;}assert.equal(status,2);}await assert.rejects(access(path.join(job,L.release)));});
-await test('A supporting note cannot close a saved defect',async({job})=>{await executeTool('observation_record',defect(job));await executeTool('observation_record',{...defect(job),verdict:'supported',note:'Looks good is not a resolution'});assert.equal((await executeTool('part_next',{job})).openFindings.length,1);});
-await test('Unknown observations stay open across processes',async({job})=>{await executeTool('observation_record',{...defect(job),verdict:'unknown',note:'Need exact key dimensions'});const r=JSON.parse(execFileSync(process.execPath,[cli,'call','part_next','--job',job],{windowsHide:true,encoding:'utf8'}));assert.equal(r.result.openFindings[0].id,'finding-1');});
-await test('Empty proof cannot close a finding',async({job})=>{const e=await executeTool('observation_record',defect(job));await assert.rejects(executeTool('observation_resolve',{...resolve(job,e.payload.id),sourceIds:[],artifactFiles:[]}),/Supporting evidence/);});
-await test('Unknown sources and escaping artifacts are rejected',async({job})=>{await assert.rejects(executeTool('observation_record',{...defect(job),sourceIds:['invented']}),/Unknown source/);await assert.rejects(executeTool('observation_record',{...defect(job),artifactFiles:['../outside.png']}),/escapes job/);});
-await test('Cited current correction evidence closes an open finding',async({job})=>{const e=await executeTool('observation_record',defect(job));await executeTool('observation_resolve',resolve(job,e.payload.id));assert.equal((await findings(job,JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8')))).items[0].resolved,true);const released=await executeTool('part_release',{job});assert.equal(released.released,true);assert.ok(released.inputSha256);assert.ok(released.evidenceLedgerHead);assert.ok(released.inputs[RENDER]);});
-await test('Changing the GLB reopens a prior resolution',async({job})=>{const e=await executeTool('observation_record',defect(job));await executeTool('observation_resolve',resolve(job,e.payload.id));await writeFile(path.join(job,L.glb),Buffer.from('changed'));const r=await executeTool('part_next',{job});assert.equal(r.openFindings[0].resolutionStale,true);assert.equal(r.ready,false);});
-await test('Changing supplemental proof reopens a resolution',async({job})=>{const e=await executeTool('observation_record',defect(job));await executeTool('observation_resolve',resolve(job,e.payload.id));await writeFile(path.join(job,SECTION),'changed');assert.equal((await executeTool('part_next',{job})).openFindings.length,1);});
-await test('Changed source bytes cannot support a resolution',async({job})=>{const e=await executeTool('observation_record',defect(job));await writeFile(path.join(job,SOURCE),'changed');await assert.rejects(executeTool('observation_resolve',resolve(job,e.payload.id)),/Source bytes changed/);});
-await test('Hash-chain damage blocks release rather than resetting history',async({job,state})=>{await executeTool('observation_record',defect(job));const file=path.join(job,L.ledger),text=await readFile(file,'utf8');await writeFile(file,text.replace('Synthetic mismatch','Tampered mismatch'));const r=await audit(job,state);assert.equal(r.gates.find(g=>g.id==='findings').status,'fail');assert.equal((await runWorkflow('release',job)).released,false);});
-await test('An active ledger writer is respected',async({job})=>{await writeFile(path.join(job,L.ledgerLock),'test writer');await assert.rejects(executeTool('observation_record',defect(job)),/locked/);await unlink(path.join(job,L.ledgerLock));assert.equal((await readLedger(job)).length,0);});
-await test('Verification history does not make unchanged evidence stale',async({job})=>{const e=await executeTool('observation_record',defect(job));await executeTool('observation_resolve',resolve(job,e.payload.id));await executeTool('part_verify',{job});await executeTool('part_verify',{job});assert.equal((await executeTool('part_next',{job})).openFindings.length,0);});
-await test('Handoff export preserves hashes and unresolved findings',async({job})=>{await executeTool('observation_record',defect(job));const r=await executeTool('handoff_export',{job});assert.equal(r.findings[0].blocking,true);assert.ok(r.artifacts.files[L.glb]);assert.equal(r.sourceReceipts[0].id,'cad');});
-await test('Render replacement invalidates the socket review',async({job})=>{await writeFile(path.join(job,RENDER),'replaced');const r=await executeTool('part_verify',{job});assert.ok(r.gates.find(g=>g.id==='review').issues.some(s=>s.includes('render hash')));assert.equal(r.ready,false);});
-await test('Review citations cannot reference an invented source',async({job,put,review})=>{review.sockets[0].referenceSourceIds=['invented'];await put(L.review,review);assert.equal((await executeTool('part_verify',{job})).ready,false);});
-await test('Revision budget prevents more speculative model attempts',async({job,put,state,review})=>{review.sockets[0].features.keying.status='fail';await put(L.review,review);state.revisions=[{},{},{}];await put('workflow.json',state);assert.equal((await executeTool('part_next',{job})).stopModelGeneration,true);await assert.rejects(executeTool('model_revision',{job,reason:'one more guess'}),/budget exhausted/);});
-await test('Malformed contracts become failed gates',async({job,put})=>{await put(L.asset,{schemaVersion:'1.0'});const r=await executeTool('part_verify',{job});assert.equal(r.ready,false);assert.equal(r.gates[0].id,'semantics');});
-await test('Pair assessment retains an incompatible gender result',async({job})=>{const r=await executeTool('mating_assess',{job,interfaceId:'fan',otherJob:job,otherInterfaceId:'fan'});assert.equal(r.status,'incompatible');});
+await test('A newly initialized job resumes before an asset exists',async()=>{const job=await tempRoot('pc-new-job-');await run('part_init',{job,kind:'motherboard',manufacturer:'Synthetic',name:'Unknown dimensions',generator:'motherboard'});const r=await run('part_next',{job});assert.equal(r.ready,false);assert.equal(r.status,'needs_evidence');},null);
+await test('Existing state and unknown arguments cannot be overwritten',async({job})=>{await assert.rejects(run('part_init',{job,kind:'motherboard',manufacturer:'S',name:'Overwrite',generator:'motherboard'}),/Job exists/);await assert.rejects(run('part_release',{job,approved:true}),/Unknown argument/);},bare);
+await test('Knowledge query retains conditions and evidence',async({job})=>{const r=await run('knowledge_query',{job,query:'pin_count'});assert.equal(r.facts[0].value,10);assert.deepEqual(r.facts[0].sourceIds,['manual']);assert.ok(r.facts[0].conditions.length);});
+await test('A reviewed synthetic job releases and logs its verification, without a fit claim',async({job})=>{const r=await run('part_release',{job});assert.equal(r.released,true,r.next);const [entry]=await readLedger(job);assert.deepEqual([entry.type,entry.payload.ready,entry.entryHash],['verification',true,r.evidenceLedgerHead]);assert.match(r.note,/no fit claim/);});
+await test('Saved defects block part_release, in process and through the CLI',async({job})=>{await run('observation_record',defect(job));const r=await run('part_release',{job});assert.equal(r.released,false);let status;try{execFileSync(process.execPath,[cli,'call','part_release','--job',job],{windowsHide:true,stdio:'pipe'});}catch(e){status=e.status;}assert.equal(status,2);await assert.rejects(access(path.join(job,L.release)));});
+await test('A supporting note cannot close a saved defect',async({job})=>{await run('observation_record',defect(job));await run('observation_record',{...defect(job),verdict:'supported',note:'Looks good is not a resolution'});assert.equal((await run('part_next',{job})).openFindings.length,1);});
+await test('Unknown observations stay open across processes',async({job})=>{await run('observation_record',{...defect(job),verdict:'unknown',note:'Need exact key dimensions'});const r=JSON.parse(execFileSync(process.execPath,[cli,'call','part_next','--job',job],{windowsHide:true,encoding:'utf8'}));assert.equal(r.result.openFindings[0].id,'finding-1');});
+await test('Empty proof cannot close a finding',async({job})=>{const e=await run('observation_record',defect(job));await assert.rejects(run('observation_resolve',{...resolve(job,e.payload.id),sourceIds:[],artifactFiles:[]}),/Supporting evidence/);});
+await test('Unknown sources and escaping artifacts are rejected',async({job})=>{await assert.rejects(run('observation_record',{...defect(job),sourceIds:['invented']}),/Unknown source/);await assert.rejects(run('observation_record',{...defect(job),artifactFiles:['../outside.png']}),/escapes job/);});
+await test('Cited current correction evidence closes an open finding',async({job})=>{const e=await run('observation_record',defect(job));await run('observation_resolve',resolve(job,e.payload.id));assert.equal((await findings(job,await stateOf(job))).items[0].resolved,true);const released=await run('part_release',{job});assert.equal(released.released,true,released.next);assert.ok(released.inputSha256);assert.ok(released.evidenceLedgerHead);assert.ok(released.inputs[RENDER]);});
+await test('Changing the GLB reopens a prior resolution',async({job})=>{const e=await run('observation_record',defect(job));await run('observation_resolve',resolve(job,e.payload.id));await writeFile(path.join(job,L.glb),Buffer.from('changed'));const r=await run('part_next',{job});assert.equal(r.openFindings[0].resolutionStale,true);assert.equal(r.ready,false);});
+await test('Changing supplemental proof reopens a resolution',async({job})=>{const e=await run('observation_record',defect(job));await run('observation_resolve',resolve(job,e.payload.id));await writeFile(path.join(job,PROOF),'changed');assert.equal((await run('part_next',{job})).openFindings.length,1);});
+await test('Changed source bytes cannot support a resolution',async({job})=>{const e=await run('observation_record',defect(job));await writeFile(path.join(job,MANUAL),'changed');await assert.rejects(run('observation_resolve',resolve(job,e.payload.id)),/Source bytes changed/);});
+await test('Hash-chain damage blocks release rather than resetting history',async({job,state})=>{await run('observation_record',defect(job));const file=path.join(job,L.ledger),text=await readFile(file,'utf8');await writeFile(file,text.replace('Synthetic mismatch','Tampered mismatch'));assert.equal((await gateOf(job,'findings',state)).status,'fail');assert.equal((await run('part_release',{job})).released,false);});
+await test('An active ledger writer is respected',async({job})=>{await writeFile(path.join(job,L.ledgerLock),'test writer');await assert.rejects(run('observation_record',defect(job)),/locked/);await unlink(path.join(job,L.ledgerLock));assert.equal((await readLedger(job)).length,0);});
+await test('Verification history does not make unchanged evidence stale',async({job})=>{const e=await run('observation_record',defect(job));await run('observation_resolve',resolve(job,e.payload.id));await run('part_release',{job});await run('part_release',{job});assert.equal((await run('part_next',{job})).openFindings.length,0);});
+await test('Render replacement invalidates the instance review',async({job})=>{await writeFile(path.join(job,RENDER),'replaced');const r=await check(job);assert.ok(r.gates.find(g=>g.id==='review').issues.some(s=>s.includes('render hash')));assert.equal(r.ready,false);});
+await test('Review citations cannot reference an invented source',async({job,put,review})=>{review.sockets[0].referenceSourceIds=['invented'];await put(L.review,review);const r=await check(job);assert.equal(r.ready,false);assert.ok(r.gates.find(g=>g.id==='review').issues.includes('Unknown/changed instance review source: invented'));});
+await test('Revision budget prevents more speculative model attempts',async({job,put,state,review})=>{
+ review.appearance.features.referenceLikeness={status:'fail',reason:'SYNTHETIC generic boxes lose source detail',reviewer:AGENT_REVIEWER};await put(L.review,review);
+ state.revisions=[...state.revisions,{},{}];await put('workflow.json',state);
+ assert.equal((await run('part_next',{job})).stopModelGeneration,true);
+ // A new GLB needs revision budget: part_build refuses it and writes nothing.
+ await recolourFan(job);
+ const glb=await readFile(path.join(job,L.glb));
+ await assert.rejects(run('part_build',{job,reason:'one more guess',...FIXTURE_AUTHOR}),/Revision budget exhausted \(3 of 3\); nothing was written/);
+ assert.deepEqual(await readFile(path.join(job,L.glb)),glb);
+});
+await test('Malformed contracts become failed gates',async({job,put})=>{await put(L.asset,{schemaVersion:'1.0'});const r=await check(job);assert.equal(r.ready,false);assert.equal(r.gates[0].id,'semantics');});
+await test('Pair assessment retains an incompatible gender result',async({job})=>{const r=await run('mating_assess',{job,interfaceId:'FAN1',otherJob:job,otherInterfaceId:'FAN1'});assert.equal(r.status,'incompatible');});
 
-await test('A different manufacturer cannot pass exact-part identity',async({job,put,asset})=>{asset.identity.manufacturer='Other manufacturer';await put(L.asset,asset);assert.equal((await executeTool('part_verify',{job})).gates.find(g=>g.id==='identity').status,'fail');});
-await test('A known revision must match the reconstructed part',async({job,put,state,asset})=>{state.part.revision='2';asset.identity.revision='1';await put('workflow.json',state);await put(L.asset,asset);assert.equal((await executeTool('part_verify',{job})).gates.find(g=>g.id==='identity').status,'fail');});
-await test('A verified pinout must cover every populated contact',async({asset})=>{asset.interfaces[0].contacts.pinout.pins.pop();assert.equal(validateAsset(asset).valid,false);});
+await test('A different manufacturer cannot pass exact-part identity',async({job,put,asset})=>{asset.identity.manufacturer='Other manufacturer';await put(L.asset,asset);assert.equal((await gateOf(job,'identity')).status,'fail');});
+await test('A known revision must match the reconstructed part',async({job,put,state,asset})=>{state.part.revision='2';asset.identity.revision='1';await put('workflow.json',state);await put(L.asset,asset);assert.equal((await gateOf(job,'identity')).status,'fail');});
+await test('A verified pinout must cover every populated contact',async({asset})=>{assert.equal(validateAsset(asset).valid,true);asset.interfaces[0].contacts.pinout.pins.pop();assert.equal(validateAsset(asset).valid,false);});
 await test('Missing positions cannot be duplicated or populated',async({asset})=>{asset.interfaces[0].contacts.layout.missingPositions=[4,4];assert.equal(validateAsset(asset).valid,false);});
-await test('Tagged contact numbers must be valid documented positions',async({job})=>{const file=path.join(job,L.glb),bytes=await readFile(file),g=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));g.nodes[4].extras.contactPosition=99;await writeGlb(file,g);const r=await executeTool('part_verify',{job});assert.equal(r.gates.find(g=>g.id==='model').status,'fail');});
-await test('Critical connector review cannot be waived as not applicable',async({job,put,review})=>{review.sockets[0].features.contactGender={status:'not_applicable',reason:'Skipped inspection'};await put(L.review,review);assert.equal((await executeTool('part_verify',{job})).gates.find(g=>g.id==='review').status,'fail');});
-await test('Inventory citations must identify actual sources',async({job,put})=>{await put(L.inventory,{complete:true,interfaces:[{id:'fan',sourceIds:['invented']}]});assert.equal((await executeTool('part_verify',{job})).gates.find(g=>g.id==='inventory').status,'fail');});
-await test('Dimensional reviews cannot use invented source IDs',async({job,put,review})=>{review.dimensions[0].sourceIds=['invented'];await put(L.review,review);assert.equal((await executeTool('part_verify',{job})).gates.find(g=>g.id==='review').status,'fail');});
-await test('Verified facts require a current local source receipt',async({job,put,asset})=>{asset.sources.push({id:'external',kind:'manufacturer_manual',url:'https://example.invalid/manual.pdf',locator:'Synthetic external source'});await put(L.asset,asset);await put(L.knowledge,{assetId:asset.assetId,facts:[{id:'f',subject:'fan',predicate:'pin_count',value:4,status:'verified',sourceIds:['external']}]});assert.notEqual((await executeTool('part_verify',{job})).gates.find(g=>g.id==='references').status,'pass');});
-await test('Invalid quality targets cannot produce a ready job',async({job,put,state})=>{state.target='perfect';await put('workflow.json',state);assert.equal((await executeTool('part_verify',{job})).ready,false);});
-await test('Damaged history still produces a useful safe resume response',async({job})=>{await executeTool('observation_record',defect(job));const file=path.join(job,L.ledger),text=await readFile(file,'utf8');await writeFile(file,text.replace('Synthetic mismatch','Tampered mismatch'));const r=await executeTool('part_next',{job});assert.equal(r.ready,false);assert.equal(r.stopModelGeneration,true);assert.match(r.historyError,/ledger chain/);});
-await test('Inspection distinguishes contract evidence from modeled coverage',async({job})=>{const r=await executeTool('interface_inspect',{job,interfaceId:'fan'});assert.equal(r.obligations.find(c=>c.id.endsWith('/pinCount')).evidenceStatus,'verified');assert.equal(r.obligations.find(c=>c.id.endsWith('/pinCount')).status,undefined);assert.equal(r.modeledContacts.annotationCoverage,'pass');});
-await test('Contactless mounts do not require electrical pin evidence',async({job,put,asset,review})=>{
- const i=asset.interfaces[0];i.matingRole='mount';i.family='mount';i.contacts={gender:{value:'unknown',status:'unknown',sourceIds:[]},positions:{value:0,status:'verified',sourceIds:['cad']},populated:{value:0,status:'verified',sourceIds:['cad']},layout:{rows:0,columns:0,status:'unknown',sourceIds:[]},modeledCount:0,pin1:{status:'unknown',sourceIds:[]},pinout:{status:'unknown',sourceIds:[],pins:[]}};i.polarization={code:null,status:'unknown',sourceIds:[]};await put(L.asset,asset);
- const g={asset:{version:'2.0'},nodes:[{name:'interface:fan',mesh:0}],meshes:[{}]};const glb=await writeGlb(path.join(job,L.glb),g);await put(L.format,{tool:'Khronos glTF Validator',errors:0,warnings:0,modelSha256:hash(glb),note:'MOCK'});review.assetSha256=hash(await readFile(path.join(job,L.asset)));review.modelSha256=hash(glb);for(const f of ['contactGender','pinCount','pinLayout','keying'])review.sockets[0].features[f]={status:'not_applicable',reason:'Contactless mechanical mount'};await put(L.review,review);await prepareFidelity(job,JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8')));await executeTool('model_revision',{job,reason:'Synthetic contactless mount model'});const r=await executeTool('part_verify',{job});assert.equal(r.ready,true,JSON.stringify(r.gates.filter(g=>g.status!=='pass')));
-});
+await test('Tagged contact numbers must be valid documented positions',async({job})=>{const file=path.join(job,L.glb);await writeFile(file,rewriteGlb(await readFile(file),g=>{g.nodes.find(n=>n.extras?.featureType==='contact').extras.contactPosition=99;}));assert.equal((await gateOf(job,'model')).status,'fail');});
+await test('An instance review verdict cannot be waived as not applicable',async({job,put,review})=>{review.sockets[0].features.type={status:'not_applicable',reason:'Skipped inspection',reviewer:AGENT_REVIEWER};await put(L.review,review);assert.equal((await gateOf(job,'review')).status,'fail');});
+await test('Inventory citations must identify actual sources',async({job,put})=>{const inventory=JSON.parse(await readFile(path.join(job,L.inventory),'utf8'));inventory.interfaces[0].sourceIds=['invented'];await put(L.inventory,inventory);assert.equal((await gateOf(job,'inventory')).status,'fail');});
+await test('Verified facts require a current local source receipt',async({job,put,asset})=>{asset.sources.push({id:'external',kind:'manufacturer_manual',url:'https://example.invalid/manual.pdf',locator:'Synthetic external source'});await put(L.asset,asset);await put(L.knowledge,{assetId:asset.assetId,facts:[{id:'f',subject:'FAN1',predicate:'pin_count',value:4,status:'verified',sourceIds:['external']}]});assert.notEqual((await gateOf(job,'references')).status,'pass');});
+await test('An unsupported quality target fails configuration and cannot produce a ready job',async({job,put,state})=>{state.target='perfect';await put('workflow.json',state);const r=await check(job);assert.equal(r.ready,false);assert.match(r.gates[0].issues.join('; '),/^Unsupported quality target "perfect": every job is target tiered, generated by part_build/);});
+await test('Damaged history still produces a useful safe resume response',async({job})=>{await run('observation_record',defect(job));const file=path.join(job,L.ledger),text=await readFile(file,'utf8');await writeFile(file,text.replace('Synthetic mismatch','Tampered mismatch'));const r=await run('part_next',{job});assert.equal(r.ready,false);assert.equal(r.stopModelGeneration,true);assert.match(r.historyError,/ledger chain/);});
 
-await test('Sidecar source paths must stay inside the declared job',async({job,put,asset})=>{asset.sources[0].file='../outside.step';await put(L.asset,asset);assert.notEqual((await executeTool('part_verify',{job})).gates.find(g=>g.id==='references').status,'pass');});
+await test('Sidecar source paths must stay inside the declared job',async({job,put,asset})=>{asset.sources[0].file='../outside.step';await put(L.asset,asset);assert.notEqual((await gateOf(job,'references')).status,'pass');});
 await test('Deleting the evidence ledger cannot clear saved findings',async({job})=>{
- await executeTool('observation_record',defect(job));
+ await run('observation_record',defect(job));
  await unlink(path.join(job,L.ledger));
- const state=JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8'));
- const gate=(await audit(job,state)).gates.find(g=>g.id==='findings');
+ const gate=await gateOf(job,'findings');
  assert.equal(gate.status,'fail');
  assert.equal(gate.integrityError,true);
  assert.match(gate.issues[0],/deleted or truncated/);
  assert.match(gate.action,/never edit or remove the workflow.json ledger anchor; a lost ledger must be restored by the user/);
- assert.equal((await executeTool('part_release',{job})).released,false);
+ assert.equal((await run('part_release',{job})).released,false);
 });
 await test('Truncating the evidence ledger is detected',async({job})=>{
- await executeTool('observation_record',defect(job));
- await executeTool('observation_record',{...defect(job),note:'Second synthetic defect'});
+ await run('observation_record',defect(job));
+ await run('observation_record',{...defect(job),note:'Second synthetic defect'});
  const file=path.join(job,L.ledger),[first]=(await readFile(file,'utf8')).split('\n');
  await writeFile(file,first+'\n');
- const r=await executeTool('part_next',{job});
+ const r=await run('part_next',{job});
  assert.match(r.historyError??'',/deleted or truncated/);
  assert.equal(r.stopModelGeneration,true);
 });
 await test('New evidence cannot be appended onto a deleted ledger',async({job})=>{
- await executeTool('observation_record',defect(job));
+ await run('observation_record',defect(job));
  await unlink(path.join(job,L.ledger));
- await assert.rejects(executeTool('observation_record',defect(job)),/refusing to append/);
+ await assert.rejects(run('observation_record',defect(job)),/refusing to append/);
 });
 await test('Jobs without a ledger anchor keep working and gain one on the next entry',async({job})=>{
- await executeTool('observation_record',defect(job));
- const file=path.join(job,'workflow.json'),state=JSON.parse(await readFile(file,'utf8'));
+ await run('observation_record',defect(job));
+ const file=path.join(job,'workflow.json'),state=await stateOf(job);
  delete state.ledger;
  await writeFile(file,JSON.stringify(state,null,2)+'\n');
- assert.equal((await executeTool('part_next',{job})).totalOpenFindings,1);
- await executeTool('part_verify',{job});
- assert.equal(JSON.parse(await readFile(file,'utf8')).ledger?.entries,2);
+ assert.equal((await run('part_next',{job})).totalOpenFindings,1);
+ // part_release logs a verification even when it refuses, here for the open finding.
+ assert.equal((await run('part_release',{job})).released,false);
+ assert.equal((await stateOf(job)).ledger?.entries,2);
 });
 await test('An anchor that lags behind the ledger is tolerated',async({job})=>{
- const first=await executeTool('observation_record',defect(job));
- await executeTool('observation_record',{...defect(job),note:'Second synthetic defect'});
- const file=path.join(job,'workflow.json'),state=JSON.parse(await readFile(file,'utf8'));
+ const first=await run('observation_record',defect(job));
+ await run('observation_record',{...defect(job),note:'Second synthetic defect'});
+ const file=path.join(job,'workflow.json'),state=await stateOf(job);
  state.ledger={entries:1,head:first.entryHash};
  await writeFile(file,JSON.stringify(state,null,2)+'\n');
- const r=await executeTool('part_next',{job});
+ const r=await run('part_next',{job});
  assert.equal(r.historyError,null);
  assert.equal(r.totalOpenFindings,2);
 });
 await test('Release verification reports no release before one exists',async({job})=>{
- assert.equal((await executeTool('release_verify',{job})).present,false);
+ assert.equal((await run('release_verify',{job})).present,false);
 });
 await test('Release verification confirms an unchanged release',async({job})=>{
- assert.equal((await executeTool('part_release',{job})).released,true);
- const r=await executeTool('release_verify',{job});
+ assert.equal((await run('part_release',{job})).released,true);
+ const r=await run('release_verify',{job});
  assert.equal(r.current,true);
  assert.deepEqual(r.changedFiles,[]);
 });
 await test('Later verification does not make a release stale',async({job})=>{
- await executeTool('part_release',{job});
- await executeTool('part_verify',{job});
- assert.equal((await executeTool('release_verify',{job})).current,true);
+ await run('part_release',{job});
+ await recordVerification(job,await stateOf(job),await check(job));
+ assert.equal((await readLedger(job)).length,2);
+ assert.equal((await run('release_verify',{job})).current,true);
 });
 await test('Changed inputs after release are reported as stale',async({job})=>{
- await executeTool('part_release',{job});
+ await run('part_release',{job});
  await writeFile(path.join(job,RENDER),'changed render');
- const r=await executeTool('release_verify',{job});
+ const r=await run('release_verify',{job});
  assert.equal(r.current,false);
  assert.ok(r.changedFiles.includes(RENDER));
- assert.equal((await executeTool('part_next',{job})).release.current,false);
+ assert.equal((await run('part_next',{job})).release.current,false);
 });
-await test('CLIs still run through a symlinked directory',async()=>{
+await test('The tool CLI still runs through a symlinked directory',async()=>{
  const linked=path.join(await tempRoot('pc-cli-link-'),'scripts');
  await symlink(path.dirname(cli),linked,'dir');
- const run=(file,...args)=>{try{return {status:0,out:execFileSync(process.execPath,[path.join(linked,file),...args],{encoding:'utf8',stdio:'pipe'})};}catch(e){return {status:e.status,out:e.stdout+e.stderr};}};
- assert.equal(JSON.parse(run('agent-tools.mjs','list').out).tools.length,toolDefinitions.length);
- assert.match(run('workflow.mjs').out,/Commands:/);
- const contract=run('asset-contract.mjs');
- assert.equal(contract.status,2);
- assert.match(contract.out,/Usage/);
-});
+ const out=execFileSync(process.execPath,[path.join(linked,'agent-tools.mjs'),'list'],{encoding:'utf8',stdio:'pipe'});
+ assert.equal(JSON.parse(out).tools.length,toolDefinitions.length);
+},null);
 const lockLedger=job=>writeFile(path.join(job,L.ledgerLock),'test writer');
-await test('A held ledger lock stops model_revision without changing workflow.json',async({job})=>{
- const file=path.join(job,L.glb),bytes=await readFile(file),g=JSON.parse(bytes.toString('utf8',20,20+bytes.readUInt32LE(12)));
- g.asset.generator='Synthetic second revision';
- await writeGlb(file,g);
+await test('A held ledger lock stops part_build without changing workflow.json',async({job})=>{
+ await recolourFan(job);
  const before=await readFile(path.join(job,'workflow.json'),'utf8');
  await lockLedger(job);
- await assert.rejects(executeTool('model_revision',{job,reason:'Synthetic repair'}),/locked/);
+ await assert.rejects(run('part_build',{job,reason:'Synthetic repair',...FIXTURE_AUTHOR}),/locked/);
  assert.equal(await readFile(path.join(job,'workflow.json'),'utf8'),before);
 });
 await test('A held ledger lock stops source_attach without changing workflow.json',async({job})=>{
  await writeFile(path.join(job,'manual.pdf'),'%PDF SYNTHETIC manual');
  const before=await readFile(path.join(job,'workflow.json'),'utf8');
  await lockLedger(job);
- await assert.rejects(executeTool('source_attach',{job,id:'manual',kind:'manufacturer_manual',file:'manual.pdf',locator:'Synthetic page 1'}),/locked/);
+ await assert.rejects(run('source_attach',{job,id:'manual',kind:'manufacturer_manual',file:'manual.pdf',locator:'Synthetic page 1'}),/locked/);
  assert.equal(await readFile(path.join(job,'workflow.json'),'utf8'),before);
-});
+},bare);
 await test('Verification logs the on-disk budget and revision count, not a stale caller state',async({job,state})=>{
  const stale={...state,maxModelRevisions:9,revisions:[...state.revisions,{modelSha256:'stale'}]};
- await recordVerification(job,stale,await audit(job,state));
+ await recordVerification(job,stale,await check(job,state));
  const logged=(await readLedger(job)).at(-1).payload;
  assert.equal(logged.revisionCount,1);
  assert.equal(logged.maxModelRevisions,3);
 });
 await test('budget_extend saves the new budget and a matching anchor together',async({job})=>{
- await executeTool('part_verify',{job});
- await executeTool('budget_extend',{job,additional:1,reason:'Synthetic reviewer approved one more attempt'});
- const current=JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8')),last=(await readLedger(job)).at(-1);
+ await run('budget_extend',{job,additional:1,reason:'Synthetic reviewer approved one more attempt'});
+ const current=await stateOf(job),last=(await readLedger(job)).at(-1);
  assert.equal(last.type,'budget');
  assert.equal(current.maxModelRevisions,4);
  assert.deepEqual(current.ledger,{entries:last.sequence,head:last.entryHash});
 });
 await test('budget_extend refuses a budget that is not a positive integer',async({job})=>{
- const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
+ const file=path.join(job,'workflow.json'),current=await stateOf(job);
  current.maxModelRevisions='3';
  await writeFile(file,JSON.stringify(current,null,2)+'\n');
- await assert.rejects(executeTool('budget_extend',{job,additional:1,reason:'Synthetic reviewer approved one more attempt'}),/positive integer/);
+ await assert.rejects(run('budget_extend',{job,additional:1,reason:'Synthetic reviewer approved one more attempt'}),/positive integer/);
  assert.equal((await readLedger(job)).length,0);
 });
 await test('A malformed ledger anchor fails integrity',async({job})=>{
- await executeTool('observation_record',defect(job));
- const file=path.join(job,'workflow.json'),current=JSON.parse(await readFile(file,'utf8'));
+ await run('observation_record',defect(job));
+ const file=path.join(job,'workflow.json'),current=await stateOf(job);
  current.ledger={entries:0,head:5};
  await writeFile(file,JSON.stringify(current,null,2)+'\n');
- const gate=(await audit(job,current)).gates.find(g=>g.id==='findings');
+ const gate=await gateOf(job,'findings',current);
  assert.equal(gate.integrityError,true);
  assert.match(gate.issues.join(' '),/malformed/);
 });
 await test('A same-length replacement ledger does not match its anchor',async({job})=>{
- await executeTool('observation_record',defect(job));
+ await run('observation_record',defect(job));
  const other=await fixture();
- await executeTool('observation_record',{...defect(other.job),note:'A different synthetic defect in another job'});
+ await run('observation_record',{...defect(other.job),note:'A different synthetic defect in another job'});
  await writeFile(path.join(job,L.ledger),await readFile(path.join(other.job,L.ledger)));
  assert.equal((await readLedger(job)).length,1);
- const state=JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8'));
- const gate=(await audit(job,state)).gates.find(g=>g.id==='findings');
+ const gate=await gateOf(job,'findings');
  assert.equal(gate.integrityError,true);
  assert.match(gate.issues.join(' '),/does not match its anchor/);
 });
@@ -261,7 +296,7 @@ await test('Standard tools render, review, release and deprecate a fixture stand
   assert.equal(released.released, true, (released.issues ?? []).join('; '));
   assert.deepEqual(released.gates.map(g => [g.id, g.status]), [['schema', 'pass'], ['selfTest', 'pass'], ['renders', 'pass'], ['review', 'pass'], ['sources', 'pass']]);
   assert.equal((await call('standard_deprecate', {standard, reason: 'SYNTHETIC superseded'})).deprecated, true);
-});
+}, null);
 
 await test('A refused standard release returns released false, and the CLI reports tool errors with exit 1', async ({job}) => {
   const roots = await createLibrary();
@@ -286,20 +321,19 @@ await test('A refused standard release returns released false, and the CLI repor
   // A successful call exits 0 with {ok, tool, result}.
   const resumed = call('part_next', {job});
   assert.deepEqual([resumed.status, Object.keys(resumed.out), resumed.out.ok, resumed.out.tool, resumed.out.result.jobDirectory], [0, ['ok', 'tool', 'result'], true, 'part_next', path.resolve(job)]);
-});
+}, bare);
 
 await test('Library tools take no job or root arguments', async () => {
   await assert.rejects(executeTool('standard_release', {standard: 'pin-header@1', job: '/tmp'}), /Unknown argument: job/);
   await assert.rejects(executeTool('standard_render', {standard: 'pin-header@1', libraryRoot: '/tmp'}), /Unknown argument: libraryRoot/);
   await assert.rejects(executeTool('standard_deprecate', {standard: 'pin-header@1'}), /Missing required argument: reason/);
   await assert.rejects(executeTool('standard_review', {standard: 'pin-header@1', judgment: 'contactLayout', status: 'pass', reason: 'SYNTHETIC', reviewer: 'synthetic-reviewer', session: 'synthetic-session-1', job: '/tmp'}), /Unknown argument: job/);
-});
+}, null);
 
 const importDir = () => tempRoot('pc-import-test-');
-const stateOf = async job => JSON.parse(await readFile(path.join(job, 'workflow.json'), 'utf8'));
 
 await test('source_import copies the bytes to resources/<id>.<ext>, records a receipt naming that file, and the references gate checks it', async ({job}) => {
-  const roots = await createLibrary();
+  const roots = await ownLibrary();
   const photo = syntheticPng(32, 32, 'SYNTHETIC imported photo'), file = path.join(await importDir(), 'photo.png');
   await writeFile(file, photo);
   const receipt = await executeTool('source_import', {job, id: 'old-photo', kind: 'manufacturer_photo', path: file, locator: 'SYNTHETIC photo from an old commit', title: 'SYNTHETIC old photo', view: 'front', sha256: hash(photo), origin: 'SYNTHETIC git abc1234 photo.png'}, {roots});
@@ -309,7 +343,7 @@ await test('source_import copies the bytes to resources/<id>.<ext>, records a re
   const references = async () => (await audit(job, await stateOf(job), resolveRoots(roots))).gates.find(g => g.id === 'references');
   assert.equal((await references()).status, 'pass', (await references()).issues.join('; '));
   // An observation citing the receipt binds its file and hash.
-  const entry = await executeTool('observation_record', {job, interfaceId: 'fan', feature: 'position', verdict: 'unknown', note: 'SYNTHETIC position needs the imported photo', sourceIds: ['old-photo'], artifactFiles: [RENDER]}, {roots});
+  const entry = await executeTool('observation_record', {job, interfaceId: 'FAN1', feature: 'position', verdict: 'unknown', note: 'SYNTHETIC position needs the imported photo', sourceIds: ['old-photo'], artifactFiles: [RENDER]}, {roots});
   assert.deepEqual(entry.payload.evidence.sources, [{id: 'old-photo', file: resourceFile('old-photo', '.png'), sha256: hash(photo)}]);
   assert.equal((await findings(job, await stateOf(job))).items[0].current, true);
   await writeFile(path.join(job, receipt.file), 'SYNTHETIC changed bytes');
@@ -330,16 +364,17 @@ await test('source_import copies the bytes to resources/<id>.<ext>, records a re
 });
 
 await test('A release records the most restrictive input license, and receipts carry the license they were given', async ({job}) => {
-  const roots = await createLibrary();
+  const roots = await ownLibrary();
   const file = path.join(await importDir(), 'notes.txt');
   await writeFile(file, 'SYNTHETIC imported notes');
   await executeTool('source_import', {job, id: 'notes', kind: 'manufacturer_manual', path: file, locator: 'SYNTHETIC notes p.1', license: 'redistributable'}, {roots});
-  const attached = await executeTool('source_attach', {job, id: 'section', kind: 'physical_measurement', file: SECTION, locator: 'SYNTHETIC section', license: 'redistributable'});
+  await writeFile(path.join(job, 'section.pdf'), '%PDF SYNTHETIC section drawing');
+  const attached = await executeTool('source_attach', {job, id: 'section', kind: 'manufacturer_drawing', file: 'section.pdf', locator: 'SYNTHETIC section', license: 'redistributable'});
   assert.equal(attached.license, 'redistributable');
-  await assert.rejects(executeTool('source_attach', {job, id: 'section-2', kind: 'physical_measurement', file: SECTION, locator: 'x', license: 'open'}), /license must be restricted or redistributable/);
+  await assert.rejects(executeTool('source_attach', {job, id: 'section-2', kind: 'manufacturer_drawing', file: 'section.pdf', locator: 'x', license: 'open'}), /license must be restricted or redistributable/);
   const released = await executeTool('part_release', {job}, {roots});
   assert.equal(released.released, true, released.next);
-  // The fixture's CAD receipt was attached without a license, so it counts as restricted.
+  // The fixture's receipts were attached without a license, so they count as restricted.
   assert.equal(released.license, 'restricted');
   assert.equal(restrictiveLicense([{license: 'redistributable'}, {license: 'redistributable'}]), 'redistributable');
   assert.equal(restrictiveLicense([{license: 'redistributable'}, {}]), 'restricted');
@@ -365,7 +400,7 @@ await test('library_source_import copies the bytes to library/sources/<id>.<ext>
 });
 
 await test('release_verify and evidence currency detect a deleted or changed source file in resources/', async ({job}) => {
-  const roots = await createLibrary();
+  const roots = await ownLibrary();
   const photo = syntheticPng(32, 32, 'SYNTHETIC imported photo');
   const tmpFile = path.join(await importDir(), 'imported.png');
   await writeFile(tmpFile, photo);
@@ -375,7 +410,7 @@ await test('release_verify and evidence currency detect a deleted or changed sou
   assert.equal(released.released, true, released.next);
   assert.equal(released.inputs[receipt.file], hash(photo));
   assert.equal((await executeTool('release_verify', {job}, {roots})).current, true);
-  const obs = await executeTool('observation_record', {job, interfaceId: 'fan', feature: 'position', verdict: 'unknown', note: 'SYNTHETIC imported evidence', sourceIds: ['imported'], artifactFiles: [RENDER]}, {roots});
+  const obs = await executeTool('observation_record', {job, interfaceId: 'FAN1', feature: 'position', verdict: 'unknown', note: 'SYNTHETIC imported evidence', sourceIds: ['imported'], artifactFiles: [RENDER]}, {roots});
   const current = async () => (await findings(job, await stateOf(job))).items.find(f => f.id === obs.payload.id).current;
   assert.equal(await current(), true);
   // A deleted source file: the release no longer describes the inputs, and the observation is stale.
@@ -411,16 +446,13 @@ await test('License loosening on re-import is refused; same license under a new 
   await writeFile(f2, bytes);
   await executeTool('library_source_import', {id: 'lib-restr', kind: 'manufacturer_drawing', title: 'SYNTHETIC', locator: 'p.1', license: 'restricted', path: f2}, {roots: roots2});
   const job2 = await tempRoot('pc-lib-restr-test-');
-  await executeTool('part_init', {job: job2, kind: 'fan', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC lib license test'}, {roots: roots2});
+  await executeTool('part_init', {job: job2, kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC lib license test', generator: 'motherboard'}, {roots: roots2});
   await assert.rejects(executeTool('source_import', {job: job2, id: 'redist-attempt', kind: 'manufacturer_manual', path: f2, locator: 'p.1', license: 'redistributable'}, {roots: roots2}), /already recorded as restricted/);
-});
+}, bare);
 
 await test('A release with only redistributable sources records license redistributable', async ({job}) => {
-  const file = path.join(job, 'workflow.json');
-  const state = JSON.parse(await readFile(file, 'utf8'));
-  state.sources.find(s => s.id === 'cad').license = 'redistributable';
-  await writeFile(file, JSON.stringify(state, null, 2) + '\n');
-  const released = await executeTool('part_release', {job});
+  await redistributable(job);
+  const released = await run('part_release', {job});
   assert.equal(released.released, true, released.next);
   assert.equal(released.license, 'redistributable');
 });
@@ -441,34 +473,15 @@ await test('standard_review records agent verdicts through the tool, and standar
   // A connector's contact layout always applies.
   await executeTool('standard_render', {standard: 'pin-header@1'}, {roots});
   await assert.rejects(executeTool('standard_review', {standard: 'pin-header@1', judgment: 'contactLayout', status: 'not_applicable', reason: 'SYNTHETIC', reviewer: 'synthetic-reviewer', session: 'synthetic-session-3', rubric: await rubricAnswers('standard', 'contactLayout', false)}, {roots}), {message: 'contactLayout cannot be not_applicable for pin-header@1'});
-});
-await test('acceptance_record keeps a script report by hash as a verification entry, and refuses a report without a status', async ({job}) => {
-  await writeFile(path.join(job, 'check.mjs'), '// SYNTHETIC acceptance script for software tests\n');
-  await writeFile(path.join(job, 'acceptance.json'), JSON.stringify({status: 'pass', summary: 'SYNTHETIC 4 of 4 contacts within 0.05 mm'}));
-  const entry = await executeTool('acceptance_record', {job, id: 'synthetic-regression', scriptFile: 'check.mjs', reportFile: 'acceptance.json', sourceIds: ['cad']});
-  assert.equal(entry.type, 'verification');
-  assert.deepEqual(entry.payload.acceptance, {id: 'synthetic-regression', status: 'pass', summary: 'SYNTHETIC 4 of 4 contacts within 0.05 mm', script: 'check.mjs', report: 'acceptance.json'});
-  assert.deepEqual(entry.payload.evidence.artifacts.map(a => a.file), ['check.mjs', 'acceptance.json']);
-  assert.equal(entry.payload.evidence.artifacts[1].sha256, hash(await readFile(path.join(job, 'acceptance.json'))));
-  assert.equal((await readLedger(job)).at(-1).entryHash, entry.entryHash);
-  // An acceptance entry is evidence, not a release: part_release still verifies afresh, and succeeds.
-  assert.equal((await executeTool('part_release', {job})).released, true);
-  await writeFile(path.join(job, 'acceptance.json'), JSON.stringify({summary: 'SYNTHETIC report without a status'}));
-  await assert.rejects(executeTool('acceptance_record', {job, id: 'synthetic-regression-2', scriptFile: 'check.mjs', reportFile: 'acceptance.json', sourceIds: ['cad']}), /The acceptance report needs status pass or fail and a summary/);
-  await assert.rejects(executeTool('acceptance_record', {job, id: 'Synthetic Regression', scriptFile: 'check.mjs', reportFile: 'acceptance.json', sourceIds: ['cad']}), /Acceptance id must be lowercase letters, digits and hyphens/);
-  await assert.rejects(executeTool('acceptance_record', {job, id: 'synthetic-regression-3', scriptFile: 'check.mjs', reportFile: 'missing.json', sourceIds: ['cad']}), /Acceptance report missing\.json is missing or not JSON/);
-});
+}, null);
 await test('A receipt stated redistributable whose bytes are a restricted library source releases as restricted', async ({job}) => {
-  const roots = await createLibrary();
+  const roots = await ownLibrary();
   const file = path.join(await importDir(), 'shared-drawing.pdf');
   await writeFile(file, 'SYNTHETIC drawing bytes shared by a job receipt and a library source');
   await executeTool('source_import', {job, id: 'drawing', kind: 'manufacturer_drawing', path: file, locator: 'SYNTHETIC sheet 1', license: 'redistributable'}, {roots});
   await executeTool('library_source_import', {id: 'synthetic-shared-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC shared drawing', locator: 'SYNTHETIC sheet 1', license: 'restricted', path: file}, {roots});
-  // Every receipt says redistributable; tests write workflow.json directly, outside the hook.
-  const workflowFile = path.join(job, 'workflow.json');
-  const state = JSON.parse(await readFile(workflowFile, 'utf8'));
-  state.sources.find(s => s.id === 'cad').license = 'redistributable';
-  await writeFile(workflowFile, JSON.stringify(state, null, 2) + '\n');
+  // Every receipt says redistributable.
+  const state = await redistributable(job);
   const released = await executeTool('part_release', {job}, {roots});
   assert.equal(released.released, true, released.next);
   assert.equal(released.license, 'restricted');
@@ -497,9 +510,8 @@ await test('source_import reads only regular files up to 100 MiB, never from a h
   await handle.close();
   await assert.rejects(importPath('oversized', big), /Source exceeds 100 MiB limit/);
   assert.equal(MAX_SOURCE_BYTES, 100 * 1024 * 1024);
-  const state = JSON.parse(await readFile(path.join(job, 'workflow.json'), 'utf8'));
-  assert.deepEqual(state.sources.map(s => s.id), ['cad']);
-});
+  assert.deepEqual((await stateOf(job)).sources.map(s => s.id), ['cad']);
+}, bare);
 
 await test('Imports ignore the hidden directories in the repository root\'s own path, and check every name below it', async ({job}) => {
   // A SYNTHETIC repository checked out under a dot-directory, as a worktree under .claude/worktrees or .worktrees is.
@@ -521,7 +533,7 @@ await test('Imports ignore the hidden directories in the repository root\'s own 
   const entry = await executeTool('library_source_import', {id: 'synthetic-worktree-manual', kind: 'manufacturer_manual', title: 'SYNTHETIC worktree manual', locator: 'SYNTHETIC p.1', license: 'restricted', path: path.join(repoRoot, 'inputs', 'x.pdf')}, {roots});
   assert.equal(entry.id, 'lib:synthetic-worktree-manual');
   await assert.rejects(executeTool('library_source_import', {id: 'synthetic-worktree-env', kind: 'manufacturer_manual', title: 'SYNTHETIC', locator: 'SYNTHETIC', license: 'restricted', path: path.join(repoRoot, '.env')}, {roots}), /Refusing to import .*\.env/);
-});
+}, bare);
 await test('photo_crop writes the same gridded crop of a PNG photo every time, and refuses JPEGs, boxes off the photo and too little enlargement', async ({job}) => {
   // A SYNTHETIC photo: a dark 2 x 5 header housing with light pins, and no pin at the top right.
   const rects = [{box: [40, 30, 100, 54], color: [30, 30, 34]}];
@@ -548,7 +560,7 @@ await test('photo_crop writes the same gridded crop of a PNG photo every time, a
   await writeFile(path.join(job, L.cropIndex), '{"crops": [');
   await assert.rejects(executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110, 64]}), /evidence\/crops\.json cannot be read .*; restore it from git/);
   assert.equal(await readFile(path.join(job, L.cropIndex), 'utf8'), '{"crops": [');
-});
+}, bare);
 await test('photo_observe records blind observations read off photo_crop crops, bound to the photo, and refuses foreign crops, points outside the crop and an observer who is an author', async ({job}) => {
   // A SYNTHETIC photo: a dark 2 x 5 header housing with light pins, and no pin at the top right.
   const rects = [{box: [40, 30, 100, 54], color: [30, 30, 34]}];
@@ -590,7 +602,7 @@ await test('photo_observe records blind observations read off photo_crop crops, 
   await assert.rejects(photoObserve(job, {sourceId: 'photo', subject: 'JHDR1 missing_contact:9', imagePx: [96, 37, 1], crop: crop.file, ...observer}, roots), /imagePx must be \[x, y\] in full-image pixels/);
   await assert.rejects(photoObserve(job, {sourceId: 'photo', subject: 'JHDR1 missing_contact:9', imagePx: [96, Number.NaN], crop: crop.file, ...observer}, roots), /imagePx must be \[x, y\] in full-image pixels/);
   assert.deepEqual(await stored(), ['obs-1', 'obs-2']);
-});
+}, bare);
 await test('photo_register fits the board corners, accepts the registration only when an independent observer\'s holes land on it, and refuses reconstructions, crossed points and perspective', async ({job}) => {
   // A SYNTHETIC 80 x 60 mm board photographed at 0.5 mm per px, with four light holes.
   const holes = [[40, 35], [160, 35], [40, 115], [160, 115]];
@@ -627,7 +639,7 @@ await test('photo_register fits the board corners, accepts the registration only
   await assert.rejects(register({}), /Registration top-board already exists; registrations never change, so register under a new id/);
   // Once the job has an author, that agent can no longer observe.
   await assert.rejects(executeTool('photo_observe', {job, sourceId: 'board', subject: 'mounting-hole', imagePx: [40, 35], crop: crop.file, observer: 'synthetic-author', session: 'synthetic-observe-2'}), /The observer shares id synthetic-author with the author stamp in evidence\/registrations\/top-board\.json/);
-});
+}, bare);
 await test('placement_measure maps housing corners through the registration to a centre, a long axis, a size and an uncertainty', async ({job}) => {
   await writeFile(path.join(job, 'manual.txt'), 'SYNTHETIC board drawing for software tests');
   await executeTool('source_attach', {job, id: 'manual', kind: 'manufacturer_manual', file: 'manual.txt', locator: 'SYNTHETIC board drawing'});
@@ -651,7 +663,7 @@ await test('placement_measure maps housing corners through the registration to a
   await assert.rejects(measure({registrationId: 'elsewhere'}), /Registration elsewhere is not in evidence\/registrations\//);
   await assert.rejects(measure({author: FIXTURE_OBSERVER.observer}), /The author shares id synthetic-observer with the observer stamp in evidence\/observations\.json/);
   assert.deepEqual(JSON.parse(await readFile(path.join(job, L.placements), 'utf8')).placements.map(p => [p.id, p.interfaceId]), [['pm-1', 'JHDR1'], ['pm-2', 'FAN1'], ['pm-3', 'MH1'], ['pm-4', 'TILT1']]);
-});
+}, bare);
 await test('photo_measure measures one distance on a registered photo once, and a standard dimension cites it through library_source_import', async ({job}) => {
   await writeFile(path.join(job, 'manual.txt'), 'SYNTHETIC board drawing for software tests');
   await executeTool('source_attach', {job, id: 'manual', kind: 'manufacturer_manual', file: 'manual.txt', locator: 'SYNTHETIC board drawing'});
@@ -674,7 +686,7 @@ await test('photo_measure measures one distance on a registered photo once, and 
   const roots = resolveRoots(await createLibrary());
   const entry = await executeTool('library_source_import', {id: 'synthetic-jhdr1-housing-length', kind: 'physical_measurement', title: 'SYNTHETIC JHDR1 housing length measured on top-board', locator: 'distanceMm', license: 'redistributable', path: path.join(job, file)}, {roots});
   assert.deepEqual([entry.id, entry.kind, entry.sha256], ['lib:synthetic-jhdr1-housing-length', 'physical_measurement', hash(await readFile(path.join(job, file)))]);
-});
+}, bare);
 await test('library_source_import fetches an HTTPS URL when no path is given, within the 100 MiB cap, and the license defaults to restricted', async () => {
   const roots = await createLibrary();
   const bytes = Buffer.from('%PDF SYNTHETIC drawing fetched for software tests; not real hardware');
@@ -716,33 +728,33 @@ await test('library_source_import fetches an HTTPS URL when no path is given, wi
   // A refused import adds nothing.
   const index = JSON.parse(await readFile(path.join(roots.libraryRoot, 'sources', 'index.json'), 'utf8'));
   assert.deepEqual(index.sources.map(s => s.id), ['synthetic-header-drawing', 'synthetic-fetched-drawing', 'synthetic-redirected-drawing']);
-});
-await test('escape_record keeps a defect found after the workflow passed it, with its root cause and a linked defect on each interface it covers, and an open escape blocks release',async({job,put,asset})=>{
- const escape={job,interfaceId:'fan',feature:'pinLayout',foundBy:{type:'human',id:'synthetic-user'},description:'SYNTHETIC the real header has its key on the other side',rootCause:{step:'landmark',explanation:'SYNTHETIC no landmark compared the key with the photo'},sourceIds:['cad'],artifactFiles:[RENDER]};
- const recorded=await executeTool('escape_record',escape);
- assert.deepEqual([recorded.escape.action,recorded.escape.id,recorded.escape.interfaceId,recorded.escape.interfaceIds,recorded.findings,recorded.sequence],['record','escape-1','fan',['fan'],['finding-2'],1]);
+}, null);
+await test('escape_record keeps a defect found after the workflow passed it, with its root cause and a linked defect on each interface it covers, and an open escape blocks release',async({job})=>{
+ const escape={job,interfaceId:'FAN1',feature:'pinLayout',foundBy:{type:'human',id:'synthetic-user'},description:'SYNTHETIC the real header has its key on the other side',rootCause:{step:'landmark',explanation:'SYNTHETIC no landmark compared the key with the photo'},sourceIds:['manual'],artifactFiles:[RENDER]};
+ const recorded=await run('escape_record',escape);
+ assert.deepEqual([recorded.escape.action,recorded.escape.id,recorded.escape.interfaceId,recorded.escape.interfaceIds,recorded.findings,recorded.sequence],['record','escape-1','FAN1',['FAN1'],['finding-2'],1]);
  assert.deepEqual(recorded.escape.rootCause,{step:'landmark',explanation:'SYNTHETIC no landmark compared the key with the photo'});
  const entries=await readLedger(job);
  assert.deepEqual(entries.map(e=>e.type),['escape','observation']);
  assert.deepEqual([entries[1].payload.id,entries[1].payload.verdict,entries[1].payload.escapeId,entries[1].payload.note],['finding-2','defect','escape-1','escape-1: SYNTHETIC the real header has its key on the other side']);
- const gates=async()=>{const report=await audit(job,JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8')));return Object.fromEntries(report.gates.map(g=>[g.id,g]));};
+ const gates=async()=>Object.fromEntries((await check(job)).gates.map(g=>[g.id,g]));
  let gate=await gates();
- assert.deepEqual(Object.keys(gate).slice(Object.keys(gate).indexOf('findings')),['findings','escapes']);
- assert.deepEqual(gate.escapes.issues,['escape-1: fan/pinLayout found by human synthetic-user — SYNTHETIC the real header has its key on the other side']);
- assert.deepEqual(gate.findings.issues,['finding-2: fan/pinLayout defect — escape-1: SYNTHETIC the real header has its key on the other side']);
- assert.equal((await executeTool('part_release',{job})).released,false);
+ const order=Object.keys(gate);
+ assert.deepEqual(order.slice(order.indexOf('findings'),order.indexOf('findings')+2),['findings','escapes']);
+ assert.deepEqual(gate.escapes.issues,['escape-1: FAN1/pinLayout found by human synthetic-user — SYNTHETIC the real header has its key on the other side']);
+ assert.deepEqual(gate.findings.issues,['finding-2: FAN1/pinLayout defect — escape-1: SYNTHETIC the real header has its key on the other side']);
+ assert.equal((await run('part_release',{job})).released,false);
  // Resolving the linked finding records the repair; the escape stays open until its prevention is recorded.
- await executeTool('observation_resolve',resolve(job,'finding-2'));
+ await run('observation_resolve',resolve(job,'finding-2'));
  gate=await gates();
  assert.deepEqual([gate.findings.status,gate.escapes.status],['pass','fail']);
- assert.equal((await executeTool('part_release',{job})).released,false);
- assert.deepEqual((await executeTool('part_next',{job})).escapes,{open:1,closed:0});
- assert.deepEqual((await executeTool('handoff_export',{job})).escapes,{open:1,closed:0});
+ assert.equal((await run('part_release',{job})).released,false);
+ assert.deepEqual((await run('part_next',{job})).escapes,{open:1,closed:0});
  // Each refusal writes nothing.
  const before=(await readLedger(job)).length;
  const {interfaceId,...unplaced}=escape;
- const refused=(input,message)=>assert.rejects(executeTool('escape_record',input),{message});
- await refused({...escape,componentRef:'synthetic-header'},'Give interfaceId, the interface with the defect, or componentRef, the component whose interfaces in this job all have it; not both');
+ const refused=(input,message)=>assert.rejects(run('escape_record',input),{message});
+ await refused({...escape,componentRef:'fan-4pin'},'Give interfaceId, the interface with the defect, or componentRef, the component whose interfaces in this job all have it; not both');
  await refused(unplaced,'Give interfaceId, the interface with the defect, or componentRef, the component whose interfaces in this job all have it; not both');
  await refused({...escape,interfaceId:'synthetic-missing'},'Unknown interface ID: synthetic-missing');
  await refused({...unplaced,componentRef:'synthetic-header'},'No interface of this job uses synthetic-header');
@@ -752,73 +764,71 @@ await test('escape_record keeps a defect found after the workflow passed it, wit
  await refused({...escape,rootCause:{step:'luck',explanation:'SYNTHETIC'}},'rootCause must be {step, explanation}, with step one of registration, placement, landmark, component-shape, component-dimensions, inventory, knowledge, review, other');
  await refused({...escape,sourceIds:['invented']},'Unknown source ID: invented');
  assert.equal((await readLedger(job)).length,before);
- // componentRef covers every interface whose contract places that job model.
- await put(L.asset,{...asset,interfaces:asset.interfaces.map(i=>({...i,component:'synthetic-header'}))});
- const byComponent=await executeTool('escape_record',{...unplaced,componentRef:'synthetic-header',feature:'keying'});
- assert.deepEqual([byComponent.escape.id,byComponent.escape.componentRef,byComponent.escape.interfaceIds,byComponent.findings],['escape-2','synthetic-header',['fan'],['finding-'+(before+2)]]);
- assert.deepEqual((await gates()).escapes.issues.at(-1),'escape-2: synthetic-header/keying found by human synthetic-user — SYNTHETIC the real header has its key on the other side');
+ // componentRef covers every interface that places that job model.
+ const byComponent=await run('escape_record',{...unplaced,componentRef:'fan-4pin',feature:'keying'});
+ assert.deepEqual([byComponent.escape.id,byComponent.escape.componentRef,byComponent.escape.interfaceIds,byComponent.findings],['escape-2','fan-4pin',['FAN1'],['finding-'+(before+2)]]);
+ assert.deepEqual((await gates()).escapes.issues.at(-1),'escape-2: fan-4pin/keying found by human synthetic-user — SYNTHETIC the real header has its key on the other side');
  // A chain-valid escape entry without foundBy makes the gate fail rather than throwing.
- await appendLocked(job,()=>({type:'escape',data:{action:'record',id:'escape-malformed',interfaceIds:['fan'],feature:'type'}}));
+ await appendLocked(job,()=>({type:'escape',data:{action:'record',id:'escape-malformed',interfaceIds:['FAN1'],feature:'type'}}));
  gate=await gates();
  assert.equal(gate.escapes.status,'fail');
  assert.ok(gate.escapes.issues[0].startsWith('The escapes cannot be read:'));
 });
 await test('escape_close records the gate, test or rubric item that would have caught an escape, confirmed by a reviewer who did not find it, and then release can pass',async({job})=>{
- const record=feature=>executeTool('escape_record',{job,interfaceId:'fan',feature,foundBy:{type:'agent',id:'synthetic-checker'},description:'SYNTHETIC the render shows three pins and the drawing four',rootCause:{step:'review',explanation:'SYNTHETIC the reviewer did not count the pins'}});
+ const record=feature=>run('escape_record',{job,interfaceId:'FAN1',feature,foundBy:{type:'agent',id:'synthetic-checker'},description:'SYNTHETIC the render shows three pins and the drawing four',rootCause:{step:'review',explanation:'SYNTHETIC the reviewer did not count the pins'}});
  const first=await record('pinCount');
- await executeTool('observation_resolve',resolve(job,first.findings[0]));
- const close={job,escapeId:'escape-1',prevention:{kind:'test',ref:'Saved defects block both shared tools and the original CLI'},demonstration:{note:'SYNTHETIC the test saves a pinCount defect, and part_release refuses',artifactFiles:[SECTION]},reviewer:'synthetic-closer',session:'synthetic-session-close'};
- const refused=(input,message)=>assert.rejects(executeTool('escape_close',input),{message});
+ await run('observation_resolve',resolve(job,first.findings[0]));
+ const close={job,escapeId:'escape-1',prevention:{kind:'test',ref:'Saved defects block part_release, in process and through the CLI'},demonstration:{note:'SYNTHETIC the test saves a pinCount defect, and part_release refuses',artifactFiles:[PROOF]},reviewer:'synthetic-closer',session:'synthetic-session-close'};
+ const refused=(input,message)=>assert.rejects(run('escape_close',input),{message});
  const {prevention,...unprevented}=close;
  await refused(unprevented,'Missing required argument: prevention');
  await refused({...close,prevention:{kind:'luck',ref:'SYNTHETIC'}},'prevention must be {kind: gate|test|rubric, ref}: the gate, test or rubric item that would have caught the defect');
  await refused({...close,prevention:{kind:'test',ref:'SYNTHETIC missing test'}},'prevention test "SYNTHETIC missing test" is not a test in any check-*.mjs file; write the test first');
- await refused({...close,prevention:{kind:'gate',ref:'synthetic-gate'}},'prevention gate synthetic-gate is not a gate the audit runs on this job; it runs identity, references, inventory, semantics, format, model, measurements, review, knowledge, appearance, socket_geometry, findings, escapes');
+ await refused({...close,prevention:{kind:'gate',ref:'synthetic-gate'}},'prevention gate synthetic-gate is not a gate the audit runs on this job; it runs identity, references, inventory, semantics, format, model, review, knowledge, appearance, findings, escapes, standards, conformance, measured, rebuild, tiers');
  await refused({...close,prevention:{kind:'gate',ref:'escapes'}},'prevention gate escapes only reports defects already recorded; name a gate that checks the model, a test or a rubric item');
  await refused({...close,prevention:{kind:'rubric',ref:'R-SYNTHETIC-1'}},'prevention rubric item R-SYNTHETIC-1 is not in references/review-rubric.json');
- await refused({...close,demonstration:{artifactFiles:[SECTION]}},'demonstration needs a note on how the prevention catches the original defect');
+ await refused({...close,demonstration:{artifactFiles:[PROOF]}},'demonstration needs a note on how the prevention catches the original defect');
  await refused({...close,escapeId:'escape-9'},'Unknown escape escape-9; escape_record names them escape-<n>');
  await refused({...close,reviewer:'synthetic-checker'},'The reviewer who closes escape-1 must not be synthetic-checker, who found it');
  // A reviewer who holds an author stamp of the job, by id or by session, does not close an escape.
- await writeFile(path.join(job,L.build),JSON.stringify({builds:[{author:{type:'agent',id:'synthetic-author',session:'synthetic-author-session',role:'author'}}]}));
- await refused({...close,reviewer:'synthetic-author'},'The reviewer shares id synthetic-author with the author stamp in '+L.build+'; a reviewer must be a separate agent with its own session');
- await refused({...close,session:'synthetic-author-session'},'The reviewer shares session synthetic-author-session with the author stamp in '+L.build+'; a reviewer must be a separate agent with its own session');
- await rm(path.join(job,L.build));
- assert.equal((await executeTool('part_release',{job})).released,false);
- const closed=await executeTool('escape_close',close);
- assert.deepEqual([closed.action,closed.escapeId,closed.prevention],['close','escape-1',{kind:'test',ref:'Saved defects block both shared tools and the original CLI',file:'skills/pc-part-reconstruction/scripts/check-agent-tools.mjs'}]);
- assert.deepEqual([closed.demonstration.evidence.artifacts.map(a=>a.file),closed.reviewer],[[SECTION],{type:'agent',id:'synthetic-closer',session:'synthetic-session-close'}]);
+ const stamped=L.registrations+'/top-board.json';
+ await refused({...close,reviewer:FIXTURE_AUTHOR.author},'The reviewer shares id '+FIXTURE_AUTHOR.author+' with the author stamp in '+stamped+'; a reviewer must be a separate agent with its own session');
+ await refused({...close,session:FIXTURE_AUTHOR.session},'The reviewer shares session '+FIXTURE_AUTHOR.session+' with the author stamp in '+stamped+'; a reviewer must be a separate agent with its own session');
+ assert.equal((await run('part_release',{job})).released,false);
+ const closed=await run('escape_close',close);
+ assert.deepEqual([closed.action,closed.escapeId,closed.prevention],['close','escape-1',{kind:'test',ref:'Saved defects block part_release, in process and through the CLI',file:'skills/pc-part-reconstruction/scripts/check-agent-tools.mjs'}]);
+ assert.deepEqual([closed.demonstration.evidence.artifacts.map(a=>a.file),closed.reviewer],[[PROOF],{type:'agent',id:'synthetic-closer',session:'synthetic-session-close'}]);
  await refused(close,'escape-1 is already closed; an escape closes once');
  // A gate the audit runs and a rubric item close escapes too.
  for(const [n,feature,kind,ref] of [[2,'pinLayout','gate','model'],[3,'orientation','rubric','R-ORIENT-1']]){
   const escape=await record(feature);
-  await executeTool('observation_resolve',resolve(job,escape.findings[0]));
-  assert.deepEqual((await executeTool('escape_close',{...close,escapeId:'escape-'+n,prevention:{kind,ref}})).prevention,{kind,ref});
+  await run('observation_resolve',resolve(job,escape.findings[0]));
+  assert.deepEqual((await run('escape_close',{...close,escapeId:'escape-'+n,prevention:{kind,ref}})).prevention,{kind,ref});
  }
- assert.deepEqual((await executeTool('part_next',{job})).escapes,{open:0,closed:3});
- const released=await executeTool('part_release',{job});
+ assert.deepEqual((await run('part_next',{job})).escapes,{open:0,closed:3});
+ const released=await run('part_release',{job});
  assert.equal(released.released,true,released.next);
 });
 await test('A release is not current once an open escape or an open blocking defect is recorded after it',async({job})=>{
- assert.equal((await executeTool('part_release',{job})).released,true);
- const verify=()=>executeTool('release_verify',{job});
- await executeTool('observation_record',defect(job));
+ assert.equal((await run('part_release',{job})).released,true);
+ const verify=()=>run('release_verify',{job});
+ await run('observation_record',defect(job));
  let r=await verify();
  assert.deepEqual([r.current,r.changedFiles,r.problems],[false,[],['Finding finding-2 was recorded after the release and is an open blocking defect']]);
  // A resolved finding no longer blocks, so the release is current again.
- await executeTool('observation_resolve',resolve(job,'finding-2'));
+ await run('observation_resolve',resolve(job,'finding-2'));
  assert.equal((await verify()).current,true);
- const escape=await executeTool('escape_record',{job,interfaceId:'fan',feature:'keying',foundBy:{type:'human',id:'synthetic-user'},description:'SYNTHETIC the released header has its key on the other side',rootCause:{step:'review',explanation:'SYNTHETIC the reviewer did not compare the key with the drawing'}});
+ const escape=await run('escape_record',{job,interfaceId:'FAN1',feature:'keying',foundBy:{type:'human',id:'synthetic-user'},description:'SYNTHETIC the released header has its key on the other side',rootCause:{step:'review',explanation:'SYNTHETIC the reviewer did not compare the key with the drawing'}});
  const escapeOpen='Escape escape-1 was recorded after the release and is open; an open escape blocks release';
  r=await verify();
  assert.deepEqual([r.current,r.problems],[false,[escapeOpen,'Finding '+escape.findings[0]+' was recorded after the release and is an open blocking defect']]);
- assert.equal((await executeTool('part_next',{job})).release.current,false);
+ assert.equal((await run('part_next',{job})).release.current,false);
  let status;try{execFileSync(process.execPath,[cli,'call','release_verify','--job',job],{windowsHide:true,stdio:'pipe'});}catch(e){status=e.status;}
  assert.equal(status,2);
  // The repair resolves the linked finding; the escape stays open until its prevention is recorded.
- await executeTool('observation_resolve',resolve(job,escape.findings[0]));
+ await run('observation_resolve',resolve(job,escape.findings[0]));
  assert.deepEqual((await verify()).problems,[escapeOpen]);
- await executeTool('escape_close',{job,escapeId:'escape-1',prevention:{kind:'gate',ref:'model'},demonstration:{note:'SYNTHETIC the model gate compares the key with the contract'},reviewer:'synthetic-closer',session:'synthetic-session-close'});
+ await run('escape_close',{job,escapeId:'escape-1',prevention:{kind:'gate',ref:'model'},demonstration:{note:'SYNTHETIC the model gate compares the key with the contract'},reviewer:'synthetic-closer',session:'synthetic-session-close'});
  assert.equal((await verify()).current,true);
 });
 await test('library_source_import gives kind physical_measurement only to a photo_measure record, and a photo_measure record no other kind',async()=>{
@@ -836,7 +846,7 @@ await test('library_source_import gives kind physical_measurement only to a phot
  // A refused import adds nothing.
  const index=JSON.parse(await readFile(path.join(roots.libraryRoot,'sources','index.json'),'utf8'));
  assert.deepEqual(index.sources.map(s=>s.id),['synthetic-header-drawing','synthetic-pitch']);
-});
+},null);
 await test('source_fetch follows at most five redirects, checking HTTPS on every hop, and refuses the sixth',async({job})=>{
  // No test opens a connection: the global fetch is replaced while this test runs, and the tool gets a stand-in.
  const realFetch=globalThis.fetch;
@@ -854,11 +864,11 @@ await test('source_fetch follows at most five redirects, checking HTTPS on every
   // Plain HTTP and a failed download are refused as library_source_import refuses them.
   await assert.rejects(executeTool('source_fetch',{...input,id:'plain',url:'http://example.invalid/drawing.pdf'},{fetch:redirects(0)}),{message:'url http://example.invalid/drawing.pdf is not HTTPS; source_fetch and library_source_import fetch only HTTPS URLs'});
   await assert.rejects(executeTool('source_fetch',{...input,id:'missing'},{fetch:async()=>new Response('SYNTHETIC not found',{status:404})}),{message:'Download HTTP 404 for https://example.invalid/drawing.pdf'});
-  assert.deepEqual(JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8')).sources.map(s=>s.id),['cad','fetched']);
+  assert.deepEqual((await stateOf(job)).sources.map(s=>s.id),['cad','fetched']);
  }finally{
   globalThis.fetch=realFetch;
  }
-});
+},bare);
 await test('source_fetch names its file resources/<id>.<ext> from the URL\'s file name, else the content type, else .bin, and source_attach copies a job file there',async({job})=>{
  const realFetch=globalThis.fetch;
  globalThis.fetch=async()=>{throw Error('SYNTHETIC: no test opens a connection');};
@@ -885,7 +895,7 @@ await test('source_fetch names its file resources/<id>.<ext> from the URL\'s fil
  await save(job,resourceFile('squatter','.png'),'SYNTHETIC other bytes');
  await assert.rejects(executeTool('source_attach',{job,id:'squatter',kind:'manufacturer_manual',file:workFile('page-15.png'),locator:'SYNTHETIC'}),{message:'resources/squatter.png already exists with other bytes; source files are never overwritten'});
  assert.deepEqual((await stateOf(job)).sources.map(s=>s.id),['cad','gallery-front','press','blob','layout']);
-});
+},bare);
 await test('A refused placement_measure or photo_measure leaves no measurements directory',async({job})=>{
  await writeFile(path.join(job,'manual.txt'),'SYNTHETIC board drawing for software tests');
  await executeTool('source_attach',{job,id:'manual',kind:'manufacturer_manual',file:'manual.txt',locator:'SYNTHETIC board drawing'});
@@ -894,7 +904,7 @@ await test('A refused placement_measure or photo_measure leaves no measurements 
  await assert.rejects(executeTool('placement_measure',{job,interfaceId:'JHDR1',registrationId:'top-board',cornersPx:[[45,27],[55,27],[55,53],[45,53]],...observerAsAuthor}),/The author shares id synthetic-observer with the observer stamp/);
  await assert.rejects(executeTool('photo_measure',{job,registrationId:'top-board',aPx:[45,27],bPx:[45,53],name:'jhdr1-housing-length',note:'SYNTHETIC JHDR1 housing length',...observerAsAuthor}),/The author shares id synthetic-observer with the observer stamp/);
  await assert.rejects(access(path.join(job,L.measurements)),{code:'ENOENT'});
-});
+},bare);
 
 // ---- Library standards, job models and their reviews ----
 
@@ -965,7 +975,7 @@ await test('standard_render, standard_review and standard_release release the SY
  await refused({},frozen);
  await assert.rejects(call('standard_render',{standard}),{message:frozen});
  await assert.rejects(call('standard_release',{standard}),{message:frozen});
-});
+},null);
 
 await test('standard_deprecate refuses an unreleased version and deprecates a released one, after which a job model implementing it fails the standards gate',async()=>{
  const roots=await createLibrary(),call=(tool,input)=>executeTool(tool,input,{roots});
@@ -973,7 +983,7 @@ await test('standard_deprecate refuses an unreleased version and deprecates a re
  await releaseStandards(roots);
  const job=await createBuildJob(roots),built=await call('part_build',{job,reason:'SYNTHETIC first build',...FIXTURE_AUTHOR});
  assert.deepEqual([built.standardIssues,built.conformanceIssues],[[],[]]);
- const standardsGate=async()=>(await call('part_verify',{job})).gates.find(g=>g.id==='standards');
+ const standardsGate=async()=>(await audit(job,await stateOf(job),resolveRoots(roots))).gates.find(g=>g.id==='standards');
  assert.deepEqual([(await standardsGate()).status,(await standardsGate()).issues],['pass',[]]);
  assert.deepEqual(await call('standard_deprecate',{standard:'pin-header@1',reason:'SYNTHETIC pitch found wrong'}),{deprecated:true,standard:'pin-header@1',reason:'SYNTHETIC pitch found wrong'});
  await assert.rejects(call('standard_deprecate',{standard:'pin-header@1',reason:'SYNTHETIC again'}),{message:'pin-header@1 is already deprecated'});
@@ -985,7 +995,7 @@ await test('standard_deprecate refuses an unreleased version and deprecates a re
  const rebuilt=await call('part_build',{job,reason:'SYNTHETIC rebuild after the deprecation',...FIXTURE_AUTHOR});
  assert.deepEqual([rebuilt.built,rebuilt.revision,rebuilt.standardIssues],[true,null,blocked]);
  assert.equal((await call('part_release',{job})).released,false);
-});
+},null);
 
 // A housing verdict on fan-4pin, the fixture's fan header with a polarizing ramp, by the fixture's separate reviewer.
 const FAN_FEATURES=[{name:'housing block',seenIn:['front'],modelledAs:'mating-face'},{name:'polarizing ramp',seenIn:['front'],modelledAs:'polarizing-ramp'}];
@@ -1101,14 +1111,14 @@ await test('An instance verdict judges a part with a keying or landmarks alone, 
 });
 
 await test('escape_record with componentRef naming a job model covers every interface that places it',async()=>{
- const {job,call}=await builtJob();
+ const {job,call,roots}=await builtJob();
  const escape={feature:'opening',foundBy:{type:'human',id:'synthetic-user'},description:'SYNTHETIC the photo shows a plated ring the pad model lacks',rootCause:{step:'component-shape',explanation:'SYNTHETIC the housing review did not compare the pad with the photo'},sourceIds:['front']};
  const before=(await readLedger(job)).length;
  const recorded=await call('escape_record',{...escape,componentRef:'mount-pad'});
  const findingIds=['finding-'+(before+2),'finding-'+(before+3)];
  assert.deepEqual([recorded.escape.id,recorded.escape.componentRef,recorded.escape.interfaceIds,'interfaceId' in recorded.escape,recorded.findings],['escape-1','mount-pad',['MH1','MH2'],false,findingIds]);
  assert.deepEqual((await readLedger(job)).slice(before).map(e=>[e.type,e.payload.interfaceId??null,e.payload.escapeId??null]),[['escape',null,null],['observation','MH1','escape-1'],['observation','MH2','escape-1']]);
- const gates=Object.fromEntries((await call('part_verify',{})).gates.map(g=>[g.id,g]));
+ const gates=Object.fromEntries((await audit(job,await stateOf(job),resolveRoots(roots))).gates.map(g=>[g.id,g]));
  assert.deepEqual(gates.escapes.issues,['escape-1: mount-pad/opening found by human synthetic-user — '+escape.description]);
  assert.deepEqual(gates.findings.issues,findingIds.map((id,k)=>id+': '+['MH1','MH2'][k]+'/opening defect — escape-1: '+escape.description));
  // A model placed once covers its one interface; a model the job does not place, or a standard reference, is refused and writes nothing.
@@ -1140,7 +1150,7 @@ await test('part_next walks a tiered job through the nine steps, naming the role
  const attach=(r,bytes)=>{const staged=workFile('staged-'+r.id+path.posix.extname(r.file));return save(job,staged,bytes).then(()=>call('source_attach',{id:r.id,kind:r.kind,file:staged,locator:r.locator,...(r.view?{view:r.view}:{})}));};
  // 1. Request: no workflow.json.
  assert.deepEqual((await next()).at,[1,'request','author',['part_init']]);
- await call('part_init',{kind:'motherboard',manufacturer:'SYNTHETIC',name:'SYNTHETIC test board',target:'tiered',generator:'motherboard'});
+ await call('part_init',{kind:'motherboard',manufacturer:'SYNTHETIC',name:'SYNTHETIC test board',generator:'motherboard'});
  // 2. Resources: the exact-part document, a photo of every whole-part view, and a PNG photo for the observer.
  let step=await next();
  assert.deepEqual(step.at,[2,'resources','author',['source_fetch','source_import','source_attach','library_source_import']]);
@@ -1419,7 +1429,7 @@ await test('part_build records its author stamp in evidence/build.json; part_rev
  assert.equal(JSON.parse(await readFile(built.paths.build,'utf8')).builds.length,2);
 });
 
-await test('gltf-validator is an exact-pinned devDependency; part_build records its report, and the format gate validates the current GLB itself when no current report exists',async()=>{
+await test('gltf-validator is an exact-pinned devDependency; part_build records its report, and the format gate runs the validator on the current GLB itself, never trusting a report on file',async()=>{
  const repo=fileURLToPath(new URL('../../../',import.meta.url));
  const pkg=JSON.parse(await readFile(path.join(repo,'package.json'),'utf8')),lock=JSON.parse(await readFile(path.join(repo,'package-lock.json'),'utf8'));
  const pinned=pkg.devDependencies?.['gltf-validator'];
@@ -1433,19 +1443,22 @@ await test('gltf-validator is an exact-pinned devDependency; part_build records 
  // With no report on file, the gate runs the validator on the current GLB itself.
  await unlink(built.paths.format);
  assert.deepEqual([(await gate()).status,(await gate()).issues],['pass',[]]);
- // A GLB the validator faults fails the gate, with no report on file and no MOCK report.
- await writeGlb(built.paths.glb,{asset:{version:'2.0'},nodes:[{name:'interface:fan',mesh:0}],meshes:[{}]});
+ // A GLB the validator faults fails the gate, even beside a clean report that names its hash.
+ const faulty=rewriteGlb(await readFile(built.paths.glb),g=>{g.meshes.push({});});
+ await writeFile(built.paths.glb,faulty);
+ await writeFile(built.paths.format,JSON.stringify({...report,modelSha256:hash(faulty),note:'SYNTHETIC forged clean report'}));
  const faulted=await gate();
  assert.equal(faulted.status,'unknown');
  assert.match(faulted.issues.join('; '),/^GLB format validator has errors\/warnings or wrong tool: [1-9]\d* errors, \d+ warnings \(/);
 });
 
-await test('role_brief briefs only an observer or a reviewer of a tiered job, and part_next gives a hand-built target no step',async({job})=>{
- await assert.rejects(executeTool('role_brief',{job,role:'author'}),{message:'role must be observer or reviewer; the author works from SKILL.md and part_next'});
- await assert.rejects(executeTool('role_brief',{job,role:'observer'}),{message:'role_brief runs only for target tiered'});
- const next=await executeTool('part_next',{job});
- assert.deepEqual([next.stage,next.stageName,next.role,next.tools],[null,null,'author',[]]);
- assert.ok(Array.isArray(next.repairQueue));
+await test('role_brief briefs only an observer or a reviewer of a tiered job, and part_next gives an unsupported target the configuration step',async({job,put,state})=>{
+ await assert.rejects(run('role_brief',{job,role:'author'}),{message:'role must be observer or reviewer; the author works from SKILL.md and part_next'});
+ state.target='synthetic-old';await put('workflow.json',state);
+ await assert.rejects(run('role_brief',{job,role:'observer'}),{message:'role_brief runs only for target tiered'});
+ const next=await run('part_next',{job});
+ assert.deepEqual([next.stage,next.stageName,next.role],[1,'request','author']);
+ assert.match(next.reason,/^configuration: Unsupported quality target "synthetic-old"/);
 });
 
 await test('SKILL.md lists the nine steps of part_next with every tool of each',async()=>{

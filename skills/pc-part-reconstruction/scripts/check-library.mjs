@@ -125,7 +125,7 @@ await test('Source bytes are tracked by git LFS; the library index, standards an
       return false;
     }
   };
-  for (const file of ['jobs/motherboard/synthetic-board/work/crops/front-0-0-10-10.png', 'jobs/motherboard/synthetic-board/work/workflow-report.json', 'jobs/motherboard/synthetic-board/output/model.glb', 'jobs/motherboard/synthetic-board/output/model.json']) assert.equal(ignored(file), true, file + ' is not git-ignored');
+  for (const file of ['jobs/motherboard/synthetic-board/work/crops/front-0-0-10-10.png', 'jobs/motherboard/synthetic-board/work/views/front-beauty.png', 'jobs/motherboard/synthetic-board/output/model.glb', 'jobs/motherboard/synthetic-board/output/model.json']) assert.equal(ignored(file), true, file + ' is not git-ignored');
   for (const file of ['jobs/motherboard/synthetic-board/workflow.json', 'jobs/motherboard/synthetic-board/spec/part.json', 'jobs/motherboard/synthetic-board/resources/front.png', 'jobs/motherboard/synthetic-board/evidence/review.json']) assert.equal(ignored(file), false, file + ' is git-ignored');
 });
 

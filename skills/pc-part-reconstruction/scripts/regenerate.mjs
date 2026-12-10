@@ -139,7 +139,7 @@ export async function partRegenerate(root, roots) {
   if (glb && format) cite(LAYOUT.format, LAYOUT.glb, format.modelSha256, hash(glb));
   for (const o of await readObservations(root).catch(() => [])) if (o?.crop) cite(LAYOUT.observations + ' ' + o.id, o.crop, o.cropSha256, regenerated(o.crop));
   const review = await readJson(root, LAYOUT.review);
-  const reviewCaptures = [...(review?.appearance?.comparisons ?? []), ...(review?.socketGeometry ?? []).flatMap(s => s.captures ?? [])].filter(c => typeof c?.renderFile === 'string');
+  const reviewCaptures = (review?.appearance?.comparisons ?? []).filter(c => typeof c?.renderFile === 'string');
   if (glb && review?.modelSha256 === hash(glb)) {
     for (const [file, sha256] of Object.entries(review.renderSha256 ?? {})) cite(LAYOUT.review, file, sha256, await shaNow(file));
     for (const c of reviewCaptures) cite(LAYOUT.review, c.renderFile, c.renderSha256, await shaNow(c.renderFile));

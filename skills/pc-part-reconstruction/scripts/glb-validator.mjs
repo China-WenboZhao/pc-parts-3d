@@ -1,7 +1,7 @@
 // The Khronos glTF Validator, the npm package gltf-validator: an exact-pinned devDependency (package.json), installed
 // by npm ci and loaded from node_modules on first use, never on import. part_build validates every GLB it writes and
-// records the receipt in evidence/format.json (paths.mjs LAYOUT.format); the format gate validates the current GLB
-// itself when no current receipt exists, for every target, so no step waits for a manual command. No three.js and no
+// records the receipt in evidence/format.json (paths.mjs LAYOUT.format) for the record; the format gate validates the
+// current GLB itself every time and reads no receipt, so no step waits for a manual command. No three.js and no
 // network: the validator reads only the bytes it is given.
 import {createRequire} from 'node:module';
 import {hash} from './job-files.mjs';

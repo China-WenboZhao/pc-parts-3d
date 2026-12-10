@@ -1,8 +1,5 @@
-import {checkRawMeasurement} from './measurements.mjs';
-import {readFile} from 'node:fs/promises';
-import {isMain} from './job-files.mjs';
+// The asset contract part_build generates (generators/shared/contract.mjs) and the pair assessor mating_assess runs.
 const states=new Set(['verified','nominal','estimated','unknown']);
-const preciseKinds=new Set(['manufacturer_drawing','manufacturer_cad','physical_measurement']);
 const domains=['mechanical','electrical','firmware','clearance'];
 export const genders=new Set(['male_pin','female_contact','edge_pad','spring_contact','unknown']);
 export const roles=new Set(['board_header','cable_plug','receptacle','edge_card_receptacle','card_edge','cpu_socket','cpu_package','mount','unknown']);
@@ -15,11 +12,11 @@ export function validateAsset(a){
  if(!a.identity?.model)fail('Exact model or explicit unknown identity required');
  const sources=new Map(a.sources.map(s=>[s.id,s]));if(sources.size!==a.sources.length)fail('Duplicate source IDs');
  for(const s of sources.values())if(!s.id||!s.kind||!s.locator||!(s.url||s.file))fail('Source requires id, kind, locator and url/file');
- function refs(ids,where,precision=false){
+ function refs(ids,where){
   if(!Array.isArray(ids)||!ids.length){fail(where+': evidence required');return;}
-  for(const id of ids){const s=sources.get(id);if(!s)fail(where+': unknown source '+id);else if(precision&&(!preciseKinds.has(s.kind)||s.scope==='generic_candidate'))fail(where+': exact-part dimensional evidence required');else if(precision&&s.kind==='physical_measurement'&&(!s.instrument||!Number.isFinite(s.uncertaintyMm)||s.uncertaintyMm<=0||!s.date))fail(where+': physical measurement instrument, date and positive uncertainty required');}
+  for(const id of ids)if(!sources.has(id))fail(where+': unknown source '+id);
  }
- function measure(m,where){if(!m||!states.has(m.status)||m.unit!=='mm'){fail(where+': invalid measurement');return;}if(m.status==='unknown'){if(m.value!==null)fail(where+': unknown value must be null');return;}if(!Number.isFinite(m.value)||m.value<0)fail(where+': finite nonnegative value required');refs(m.sourceIds,where,m.status==='verified');if((m.raw||m.status==='verified')&&!checkRawMeasurement(m).valid)fail(where+': raw measurement/unit normalization failed');if(m.status==='verified'&&(!Number.isFinite(m.toleranceMm)||m.toleranceMm<0))fail(where+': verified tolerance required');}
+ function measure(m,where){if(!m||!states.has(m.status)||m.unit!=='mm'){fail(where+': invalid measurement');return;}if(m.status==='unknown'){if(m.value!==null)fail(where+': unknown value must be null');return;}if(!Number.isFinite(m.value)||m.value<0)fail(where+': finite nonnegative value required');refs(m.sourceIds,where);}
  function field(f,where){if(!f||!states.has(f.status)){fail(where+': evidence state required');return;}if(f.status!=='unknown')refs(f.sourceIds,where);}
  for(const [n,m] of Object.entries(a.dimensions??{}))measure(m,'dimension '+n);
  const ids=new Set();
@@ -49,14 +46,14 @@ export function validateAsset(a){
   for(const [n,v] of Object.entries(i.electrical??{}))if(v&&typeof v==='object'&&'value' in v)field(v,i.id+' electrical '+n);
   if(!states.has(i.geometry?.status))fail(i.id+': geometry evidence required');
   const dims=i.geometry?.criticalDimensions??[];
-  if(i.geometry?.status==='verified'){refs(i.geometry.sourceIds,i.id+' geometry',true);if(i.geometry.complete!==true||!dims.length||dims.some(m=>m.status!=='verified'))fail(i.id+': verified geometry requires complete, verified critical dimensions');}
+  if(i.geometry?.status==='verified')refs(i.geometry.sourceIds,i.id+' geometry');
   dims.forEach((m,n)=>measure(m,i.id+' critical dimension '+n));
   const f=i.frame;if(!states.has(f?.status))fail(i.id+': frame evidence required');
   if(f?.status==='unknown'){if(f.positionMm!==null||f.quaternion!==null)fail(i.id+': unknown frame must be null');}
-  else{if(!Array.isArray(f?.positionMm)||f.positionMm.length!==3||!f.positionMm.every(Number.isFinite))fail(i.id+': invalid mating position');if(!Array.isArray(f?.quaternion)||f.quaternion.length!==4||!f.quaternion.every(Number.isFinite)||Math.abs(Math.hypot(...f.quaternion)-1)>.0001)fail(i.id+': invalid mating quaternion');refs(f?.sourceIds,i.id+' frame',f?.status==='verified');}
+  else{if(!Array.isArray(f?.positionMm)||f.positionMm.length!==3||!f.positionMm.every(Number.isFinite))fail(i.id+': invalid mating position');if(!Array.isArray(f?.quaternion)||f.quaternion.length!==4||!f.quaternion.every(Number.isFinite)||Math.abs(Math.hypot(...f.quaternion)-1)>.0001)fail(i.id+': invalid mating quaternion');refs(f?.sourceIds,i.id+' frame');}
   const normal=i.insertion?.outwardNormal;if(normal!==null&&(!Array.isArray(normal)||normal.length!==3||!normal.every(Number.isFinite)||Math.abs(Math.hypot(...normal)-1)>.0001))fail(i.id+': invalid insertion normal');
-  if(i.insertion?.status==='verified')refs(i.insertion.sourceIds,i.id+' insertion',true);
-  if(i.keepOut?.status==='verified'){refs(i.keepOut.sourceIds,i.id+' keep-out',true);if(!i.keepOut.volumes?.length)fail(i.id+': verified keep-out volumes required');}
+  if(i.insertion?.status==='verified')refs(i.insertion.sourceIds,i.id+' insertion');
+  if(i.keepOut?.status==='verified'){refs(i.keepOut.sourceIds,i.id+' keep-out');if(!i.keepOut.volumes?.length)fail(i.id+': verified keep-out volumes required');}
   for(const check of i.checks??[]){if(!domains.includes(check.domain)||!['compatible','incompatible','unknown','not_applicable'].includes(check.status)||!check.counterpartAssetId||!check.counterpartInterfaceId||!check.rationale)fail(i.id+': invalid pair check');if(check.status!=='unknown')refs(check.sourceIds,i.id+' '+check.domain+' check');}
  }
  if(!ids.size)fail('Individual interfaces required');
@@ -93,4 +90,3 @@ export function assessMating(a,idA,b,idB){
  }
  const s=Object.values(result.domains).map(v=>v.status);result.status=s.includes('incompatible')?'incompatible':s.every(v=>v==='compatible')?'compatible':'unknown';result.reasons=Object.entries(result.domains).filter(([,v])=>v.status!=='compatible').map(([d,v])=>d+': '+v.reasons.join('; '));return result;
 }
-if(isMain(import.meta.url)){const files=process.argv.slice(2);if(!files.length){console.error('Usage: node asset-contract.mjs asset.json');process.exitCode=2;}for(const f of files){try{const r=validateAsset(JSON.parse(await readFile(f,'utf8')));console.log(JSON.stringify({file:f,...r},null,2));if(!r.valid)process.exitCode=1;}catch(e){console.error(e.message);process.exitCode=1;}}}

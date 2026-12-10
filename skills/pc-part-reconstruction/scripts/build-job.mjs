@@ -325,7 +325,7 @@ export async function readBuilds(root) {
 // the GLB is new. A new GLB needs revision budget; without it the build is refused and nothing is written.
 // A GLB already recorded (an identical rebuild, or a revert) writes outputs without a new revision. Every build is
 // stamped with its author and recorded in evidence/build.json, and the Khronos glTF Validator's receipt of the GLB
-// is written to evidence/format.json, which the format gate reads.
+// is written to evidence/format.json for the record; the format gate runs the validator on the GLB itself.
 export async function partBuild(root, roots, {reason, author, session}) {
   root = path.resolve(root);
   const stamp = stampOf({agent: author, session}, 'author');

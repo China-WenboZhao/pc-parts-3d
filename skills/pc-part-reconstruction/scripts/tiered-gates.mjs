@@ -1,5 +1,5 @@
-// Audit pieces for target "tiered": generated jobs whose interfaces earn quality tiers (design spec section 3).
-// workflow.mjs calls these at fixed points of its audit; the dimensioned and visual_reference targets never do.
+// Audit pieces for target "tiered", the target of every job: generated jobs whose interfaces earn quality tiers
+// (design spec section 3). workflow.mjs calls these at fixed points of its audit.
 import {readFile} from 'node:fs/promises';
 import {confined, hash} from './job-files.mjs';
 import {imageInfo} from './image-info.mjs';
@@ -21,10 +21,10 @@ export function tieredConfigurationIssues(state) {
   return issues;
 }
 
-// part_init for target tiered: the generator must load, and the job starts at the release floor.
+// part_init: the generator must load, and the job starts at the release floor.
 export async function tieredInit(state, opts, roots) {
-  if (!opts.generator) throw Error('Target tiered needs --generator, such as motherboard');
-  if (!GENERATOR_ID.test(opts.generator)) throw Error('Cannot load generator ' + opts.generator + ': --generator must name a directory under skills/pc-part-reconstruction/generators/');
+  if (!opts.generator) throw Error('part_init needs generator, a directory under skills/pc-part-reconstruction/generators/, such as motherboard');
+  if (!GENERATOR_ID.test(opts.generator)) throw Error('Cannot load generator ' + opts.generator + ': generator must name a directory under skills/pc-part-reconstruction/generators/');
   await loadGenerator(roots.generatorsRoot, opts.generator);
   state.build = {generator: opts.generator};
   state.requiredTiers = {...RELEASE_FLOOR};

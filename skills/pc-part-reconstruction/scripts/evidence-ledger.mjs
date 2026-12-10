@@ -27,12 +27,15 @@ export function anchorIssues(entries,state){
  return [];
 }
 
-// Raise the revision budget only through a logged budget entry, and never remove recorded revisions.
+// The revision budget part_init writes; budget_extend raises it.
+export const INITIAL_REVISION_BUDGET=3;
+// Raise the revision budget only through a logged budget entry, and never remove recorded revisions. The allowed
+// budget is the last budget entry's, else the one the first verification logged, else the one part_init writes.
 export function budgetIssues(entries,state){
  const issues=[];
  const budgets=entries.filter(e=>e.type==='budget');
  const baseline=entries.find(e=>e.type==='verification'&&Number.isInteger(e.payload?.maxModelRevisions));
- const allowed=budgets.length?budgets.at(-1).payload.to:baseline?.payload.maxModelRevisions;
+ const allowed=budgets.length?budgets.at(-1).payload.to:baseline?.payload.maxModelRevisions??INITIAL_REVISION_BUDGET;
  if(Number.isInteger(allowed)&&state?.maxModelRevisions>allowed)issues.push('Revision budget '+state.maxModelRevisions+' exceeds the logged budget '+allowed+'; restore maxModelRevisions to '+allowed+', then call budget_extend with a reason');
  const logged=entries.map(e=>e.payload?.revisionCount).filter(Number.isInteger);
  const recorded=logged.length?Math.max(...logged):0,current=(state?.revisions??[]).length;
@@ -67,7 +70,7 @@ export async function snapshot(root,state){
  let model,review;try{model=await json(await confined(root,LAYOUT.model));}catch{}try{review=await json(await confined(root,LAYOUT.review));}catch{}
  if(model?.glb)await add(model.glb);if(model?.formatReport)await add(model.formatReport);
  for(const entry of [...(review?.sockets??[]),...(Array.isArray(review?.models)?review.models:[])])for(const file of entry?.renderFiles??[])await add(file);
- for(const c of [...(review?.appearance?.comparisons??[]),...(review?.socketGeometry??[]).flatMap(s=>s.captures??[])])if(c.renderFile)await add(c.renderFile);
+ for(const c of review?.appearance?.comparisons??[])if(c?.renderFile)await add(c.renderFile);
  const sorted=Object.fromEntries(Object.entries(inputs).sort(([a],[b])=>a.localeCompare(b)));
  return {sha256:hash(JSON.stringify(sorted)),files:sorted};
 }
@@ -165,31 +168,6 @@ export function findingsGate(memory, blocks = null) {
 export async function recordVerification(root,state,report){
  const binding=await snapshot(root,state);
  return appendLocked(root,(entries,current)=>({type:'verification',data:{binding,status:report.status,ready:report.ready,maxModelRevisions:current.maxModelRevisions,revisionCount:(current.revisions??[]).length,gates:report.gates.map(g=>({id:g.id,status:g.status,issues:g.issues})),note:'Software checks and recorded reviews only; no physical certification or universal fit guarantee'}}));
-}
-
-// acceptance_record: the result of a job-specific acceptance script, such as a regression check against an earlier
-// model. The script writes a JSON report with status pass|fail and a summary; the ledger keeps the report, the
-// script and the cited sources by hash, in a verification entry with an acceptance payload. Anyone can re-run the
-// script against the same inputs and compare. It never changes a gate: release still needs part_verify.
-export async function recordAcceptance(root, state, input) {
- if (typeof input.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(input.id)) throw Error('Acceptance id must be lowercase letters, digits and hyphens');
- let report;
- try {
-  report = await json(await confined(root, input.reportFile));
- } catch (e) {
-  throw Error('Acceptance report ' + input.reportFile + ' is missing or not JSON: ' + e.message);
- }
- if (!['pass', 'fail'].includes(report?.status) || typeof report.summary !== 'string' || !report.summary.trim()) throw Error('The acceptance report needs status pass or fail and a summary');
- const evidence = await evidenceFiles(root, state, input.sourceIds, [input.scriptFile, input.reportFile], true);
- const binding = await snapshot(root, state);
- return appendLocked(root, (entries, current) => ({
-  type: 'verification',
-  data: {
-   acceptance: {id: input.id, status: report.status, summary: report.summary, script: input.scriptFile, report: input.reportFile},
-   evidence, binding, maxModelRevisions: current.maxModelRevisions, revisionCount: (current.revisions ?? []).length,
-   note: 'A job-specific acceptance script; software checks only, no physical certification'
-  }
- }));
 }
 export async function extendBudget(root,input){
  if(!Number.isInteger(input.additional)||input.additional<1||input.additional>10)throw Error('additional must be an integer from 1 to 10');

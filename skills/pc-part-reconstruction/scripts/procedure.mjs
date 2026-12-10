@@ -46,7 +46,7 @@ const finite3 = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFini
 const step = (stage, role, reason, tools, files = []) => ({stage, stageName: STAGES[stage - 1].name, role, reason, tools, ...(files.length ? {files} : {})});
 
 // Step 1 for a directory with no workflow.json.
-export const requestStep = root => step(1, 'author', 'No ' + LAYOUT.workflow + ' in ' + root + ': start the job with part_init, giving the part\'s kind, manufacturer and full name, target tiered and its generator', ['part_init']);
+export const requestStep = root => step(1, 'author', 'No ' + LAYOUT.workflow + ' in ' + root + ': start the job with part_init, giving the part\'s kind, manufacturer and full name and its generator', ['part_init']);
 
 // The standard a job model implements, read from component.json without model.mjs, and the landmarks its params give.
 async function modelStandard(root, name, roots) {
@@ -400,7 +400,6 @@ async function gateStep(ctx, report, memory) {
 
 // The job's step for part_next. report: the audit; memory: the evidence ledger's findings.
 export async function procedureStep({root, state, roots, report, memory}) {
-  if (state.target !== 'tiered') return {stage: null, stageName: null, role: 'author', reason: 'Target ' + state.target + ' is hand-built: the nine-step procedure covers target tiered; follow the repair queue', tools: []};
   if (report.gates.some(g => g.id === 'configuration')) return gateStep({root, state, roots}, report, memory);
   const ctx = await jobContext(root, state, roots);
   const tasks = observationTasks(ctx);

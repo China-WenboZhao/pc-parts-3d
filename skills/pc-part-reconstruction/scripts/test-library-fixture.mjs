@@ -1,6 +1,6 @@
 // Synthetic library standards and job models for tests. Every dimension here is invented for software tests and
 // labelled SYNTHETIC; none describes real hardware, and none of it is written into the repository's library/.
-import {mkdtemp, mkdir, writeFile, readFile, access} from 'node:fs/promises';
+import {mkdtemp, mkdir, writeFile, readFile, access, cp} from 'node:fs/promises';
 import {rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -9,7 +9,8 @@ import {hash} from './job-files.mjs';
 import {loadStandard, recordStandardVerdict, releaseStandard, renderStandard, standardJudgments, standardKeyed} from './standards.mjs';
 import {conformance, resolveModel} from './job-models.mjs';
 import {applicableItems, loadRubric} from './rubric.mjs';
-import {runWorkflow} from './workflow.mjs';
+import {initJob} from './workflow.mjs';
+import {attachJobSource} from './sources.mjs';
 import {partRender} from './build-job.mjs';
 import {executeTool} from './agent-tools.mjs';
 import {syntheticPng, drawnPng} from './test-fidelity-fixture.mjs';
@@ -408,14 +409,14 @@ async function attachSyntheticReceipts(job, attach) {
 }
 
 // A SYNTHETIC tiered build job under jobsRoot/motherboard/: initialised with the motherboard generator, its
-// receipts attached through the workflow, its job models and part.json written. Nothing is built yet.
+// receipts attached as part_init and source_attach do, its job models and part.json written. Nothing is built yet.
 export async function createBuildJob(roots, {part = syntheticPart(), models = FIXTURE_MODELS, measure = true} = {}) {
   const {jobsRoot} = roots;
   await mkdir(path.join(jobsRoot, 'motherboard'), {recursive: true});
   const job = await mkdtemp(path.join(jobsRoot, 'motherboard', 'synthetic-board-'));
-  await runWorkflow('init', job, {kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC test board', target: 'tiered', generator: 'motherboard'}, resolveRoots(roots));
+  await initJob(job, {kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC test board', generator: 'motherboard'}, resolveRoots(roots));
   const paths = jobPaths(job);
-  await attachSyntheticReceipts(job, input => runWorkflow('attach-source', job, input));
+  await attachSyntheticReceipts(job, input => attachJobSource(job, input));
   await mkdir(paths.spec, {recursive: true});
   await writeJobModels(job, models);
   await writeFile(paths.part, JSON.stringify(part, null, 2) + '\n');
@@ -557,10 +558,30 @@ export async function reviewTieredJob(job, {reviewer = AGENT_REVIEWER, overrides
   return review;
 }
 
+// A built and reviewed SYNTHETIC tiered job under jobsRoot/motherboard/ that passes every gate, once the fixture
+// standards are released in roots: createBuildJob, part_build stamped by the fixture author, and reviewTieredJob.
+// A suite makes it once and gives each test its own copy with copyJob.
+export async function reviewedBuildJob(roots, options = {}) {
+  const job = await createBuildJob(roots, options);
+  const built = await executeTool('part_build', {job, reason: 'SYNTHETIC first build', ...FIXTURE_AUTHOR}, {roots});
+  if (built.standardIssues.length || built.conformanceIssues.length) throw Error('The fixture job does not build cleanly: ' + built.next);
+  await reviewTieredJob(job, options);
+  return job;
+}
+
+// A copy of a job directory under jobsRoot/motherboard/, for one test to change. Every job path is relative, so the
+// copy audits and releases as the original does.
+export async function copyJob({jobsRoot}, job) {
+  await mkdir(path.join(jobsRoot, 'motherboard'), {recursive: true});
+  const copy = await mkdtemp(path.join(jobsRoot, 'motherboard', 'synthetic-copy-'));
+  await cp(job, copy, {recursive: true});
+  return copy;
+}
+
 // The whole SYNTHETIC library loop through agent tools, the way an agent runs it. Every fixture standard is
 // rendered, reviewed by a separate agent and released. Then a tiered job at `job` is initialised, its receipts are
-// attached, its job models and part.json are written, and the job is built, reviewed, verified and released.
-// steps records part_next after each job step. The end-to-end test and the viewer test both use this.
+// attached, its job models and part.json are written, and the job is built, reviewed and released.
+// steps records part_next after each job step. check-build's end-to-end test uses this.
 export async function runSyntheticLoop(roots, job) {
   const call = (name, input) => executeTool(name, input, {roots});
   const steps = [];
@@ -574,7 +595,7 @@ export async function runSyntheticLoop(roots, job) {
     await reviewStandard(roots.libraryRoot, ref, {record: input => call('standard_review', input)});
     standards.push({ref, renders: rendered.renders.length, release: await call('standard_release', {standard: ref})});
   }
-  await call('part_init', {job, kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC test board', target: 'tiered', generator: 'motherboard'});
+  await call('part_init', {job, kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC test board', generator: 'motherboard'});
   const paths = jobPaths(job);
   await attachSyntheticReceipts(job, input => call('source_attach', {job, ...input}));
   await next('attached');
@@ -587,7 +608,6 @@ export async function runSyntheticLoop(roots, job) {
   await next('built');
   await reviewTieredJob(job);
   await next('reviewed');
-  const verify = await call('part_verify', {job});
   const release = await call('part_release', {job});
-  return {standards, build, verify, release, steps};
+  return {standards, build, release, steps};
 }

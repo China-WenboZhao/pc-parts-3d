@@ -8,7 +8,7 @@
 //   spec/           what the author agent derives: part.json, knowledge.json, components/<name>/ (the job models)
 //   evidence/       tool-written records that a gate or a ledger binding checks, release.json among them; never edited
 //                   by hand, and committed
-//   work/           regenerable by a tool from other files: crops, close-ups, views, overlays, reports
+//   work/           regenerable by a tool from other files: crops, close-ups, views, overlays
 //   output/         the deliverables part_build writes: model.glb, model.json, asset.json, inventory.json,
 //                   build-manifest.json
 //   scripts/        job-specific checks, if any
@@ -50,8 +50,6 @@ export const LAYOUT = Object.freeze({
   closeups: 'work/closeups',
   views: 'work/views',
   overlays: 'work/overlays',
-  report: 'work/workflow-report.json',
-  handoff: 'work/workflow-handoff.json',
   output: 'output',
   glb: 'output/model.glb',
   model: 'output/model.json',

@@ -46,7 +46,7 @@ export async function escapesGate(root) {
   }
 }
 
-// For part_next and handoff_export: how many escapes are open and closed. It never throws.
+// For part_next: how many escapes are open and closed. It never throws.
 export async function escapeCounts(root) {
   try {
     const state = escapeState(await readLedger(root));

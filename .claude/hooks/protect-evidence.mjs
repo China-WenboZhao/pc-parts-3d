@@ -177,7 +177,7 @@ function standardsDecision(hits,shell){
 // source files in resources/. A directory is a job when it holds workflow.json. Each file has one owner, [file or
 // folder, tool, note], named in the refusal; a folder as a whole, and any file in it without a listed owner, belongs
 // to the PC-part tools.
-const LEDGER_TOOLS='observation_record, observation_resolve, escape_record, escape_close, acceptance_record, part_verify, part_release and budget_extend';
+const LEDGER_TOOLS='observation_record, observation_resolve, escape_record, escape_close, part_release and budget_extend';
 const EVIDENCE_OWNERS=[
  [LAYOUT.resources,'source_fetch, source_attach or source_import','a source file never changes'],
  [LAYOUT.ledger,LEDGER_TOOLS],[LAYOUT.ledgerLock,LEDGER_TOOLS],
@@ -242,7 +242,7 @@ function fixedDecision(tool,input,cwd){
  if(EDIT_TOOLS.includes(tool)){
   const file=editedFile(input);
   const standard=standardsDecision(standardVersions(file,cwd),false);if(standard.block)return standard;
-  if(protectedPaths.some(p=>p.test(file)))return {block:true,reason:path.basename(file)+' is written only by the PC-part tools (part_release, observation_record, observation_resolve, part_verify, budget_extend). Use the tool, or ask the user to change it by hand.'};
+  if(protectedPaths.some(p=>p.test(file)))return {block:true,reason:path.basename(file)+' is written only by the PC-part tools (part_release, observation_record, observation_resolve, budget_extend). Use the tool, or ask the user to change it by hand.'};
   const resolved=path.resolve(cwd,file);
   const libraryFile=toolWrittenLibraryFiles.find(([pattern])=>pattern.test(resolved));
   if(libraryFile)return {block:true,reason:libraryFile[2](file)+' is written only by '+libraryFile[1]+'. Use the tool, or ask the user to change it by hand.'};
