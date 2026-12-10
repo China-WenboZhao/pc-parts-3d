@@ -190,6 +190,7 @@ const EVIDENCE_OWNERS=[
  [LAYOUT.dimensionsLock,'photo_measure'],[LAYOUT.dimensions,'photo_measure','a measurement never changes'],
  [LAYOUT.format,'part_build or scripts/validate-glb.mjs'],
  [LAYOUT.build,'part_build'],
+ [LAYOUT.cropIndex,'photo_crop'],[LAYOUT.cropLock,'photo_crop'],
  [LAYOUT.release,'part_release']
 ];
 const ownerOf=relative=>{const entry=EVIDENCE_OWNERS.find(([file])=>within(file,relative));return {tool:entry?.[1]??'the PC-part tools',note:entry?.[2]??null};};

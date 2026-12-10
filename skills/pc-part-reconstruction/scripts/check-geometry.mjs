@@ -10,7 +10,7 @@ import {rectangle, circle, roundedRect, extrude, roundedRing, block, squarePost,
 import {exportGlb} from '../generators/shared/glb-export.mjs';
 import {IDENTITY, quatFromAxisAngle, quatMultiply, rotateVector, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance} from './transform.mjs';
 import {readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb-reader.mjs';
-import {encodePng, renderTriangles, interfaceViews} from './render.mjs';
+import {encodePng, renderTriangles, interfaceViews, zlibDeflate} from './render.mjs';
 import {imageInfo} from './image-info.mjs';
 import {deflateSync} from 'node:zlib';
 import {decodePng as decodePhoto, gridStep, gridLines, griddedCrop, LABEL_MARGIN} from './photo.mjs';
@@ -225,6 +225,24 @@ await test('PNG output is a real image of the viewport size with the given pixel
   const image = decodePng(png);
   assert.deepEqual(image.pixel(0, 0), [255, 0, 0]);
   assert.deepEqual(image.pixel(2, 1), [0, 0, 200]);
+});
+
+await test('PNG bytes do not depend on the zlib a Node build links: a fixed image has one golden sha256, and the stream inflates back', async () => {
+  // The same pixels gave other bytes through node:zlib on Node 22 (zlib 1.3.1) and a Homebrew Node 26 (zlib 1.2.12);
+  // render.mjs compresses with its own deterministic deflate, so a fresh clone on any Node regenerates the same files.
+  const w = 64, h = 48, rgb = Buffer.alloc(w * h * 3);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 3;
+    rgb[i] = x < 32 ? 240 : (x * 7) & 255;
+    rgb[i + 1] = y < 24 ? 16 : (x * y) & 255;
+    rgb[i + 2] = (x + y) % 5 ? 128 : 0;
+  }
+  const png = encodePng(w, h, rgb);
+  assert.equal(hash(png), '7deccf10740fd643e038fee12b41a4e9a1ccd62ba1179097ff53a5b0f7e6d272');
+  assert.deepEqual(decodePhoto(png), {width: w, height: h, rgb});
+  const source = await readFile(new URL('./render.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /from 'node:zlib'/);
+  for (const data of [Buffer.alloc(0), Buffer.from([7]), Buffer.alloc(70000, 9), Buffer.from(Array.from({length: 5000}, (_, k) => (k * k) % 251))]) assert.deepEqual(inflateSync(zlibDeflate(data, 7)), data);
 });
 
 await test('The z-buffer keeps the nearest surface whatever the draw order', async () => {

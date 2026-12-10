@@ -16,20 +16,21 @@ jobs/<kind>/<slug>/
     registrations/<id>.json               step 5, photo_register; a registration never changes
     measurements/placements.json          step 5, placement_measure: measured housing placements
     measurements/dimensions/<name>.json   step 6, photo_measure; a measurement never changes
+    crops.json (and .lock)                steps 4-6, photo_crop: each crop's photo, box, scale and sha256
     build.json                            step 7, part_build: every build, its author stamp and the sha256 of each output
     format.json                           step 7, the Khronos glTF Validator report part_build records (scripts/validate-glb.mjs for a hand-built job), named by output/model.json
     renders.json                          step 8, part_render index of the current GLB's captures
     review.json                           step 8, part_review verdicts (tiered); socket/dimension reviews and file hashes
     release.json                          step 9, part_release receipt, only after all gates pass; release_verify re-checks it
     evidence-ledger.jsonl (and .lock)     investigation memory (observation_*, escape_*, part_verify, ...)
-  work/                                   regenerable and git-ignored
-    crops/<source>-<box>.png              steps 4-6, photo_crop gridded crops, listed in work/crops/index.json
+  work/                                   regenerable and git-ignored; part_regenerate rebuilds the crops and renders the evidence records
+    crops/<source>-<box>.png              steps 4-6, photo_crop gridded crops, recorded in evidence/crops.json
     closeups/<interface>-<mode>.png       step 8, part_render close-ups
     views/<view>-<mode>.png               step 8, part_render whole-part views
     overlays/<interface>-<registration>.png  step 8, part_render mode overlay
     workflow-report.json                  latest verification
     workflow-handoff.json                 the agent saves handoff_export.result here
-  output/                                 deliverables, git-ignored
+  output/                                 deliverables, git-ignored; part_regenerate rebuilds them from the last build in evidence/build.json
     model.glb                             step 7, part_build (tiered), with asset.json, inventory.json, model.json and build-manifest.json
   scripts/                                optional job checks, such as an acceptance or regression check
 ~~~

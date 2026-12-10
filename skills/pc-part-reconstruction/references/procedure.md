@@ -16,7 +16,7 @@ scripts/procedure.mjs derives the step from the job's files and the audit's gate
    - Step 4: every check point the kind rule counts is accounted for on one photo, its marks plus its hidden records equal to the count (nine mounting holes on an ATX board, else one per mount of the inventory; a set with no count needs two marks), and every landmark subject is marked or recorded hidden.
    - Step 5: every marked view has an accepted registration, and every instance has a placement measured by placement_measure or given by a kind rule.
    - Step 6: every model.mjs exists, and every standard is rendered, reviewed and released.
-   - Step 7: output/ is built.
+   - Step 7: output/ is built. Before step 3's check, a file evidence/ records in the git-ignored output/ or work/ that is missing sends the job to part_regenerate.
 2. **Then the earliest failing gate.** Each gate sends the job back to a step:
    - configuration: step 1;
    - references: step 2;
@@ -122,6 +122,8 @@ part_build takes your author id and session, records them with the build in evid
 - **format:** the validator found errors or warnings in the GLB, or is not installed; fix the job model, or run `npm ci`, then build again.
 - **conformance:** fix the job model, then build again.
 - **measured:** correct part.json or the model from the measurement. A landmark miss says whether a 180° turn or mirrored numbering matches the photo.
+
+**After a fresh clone,** output/ and work/ are missing, since git ignores them. part_next names part_regenerate before any other step. It rebuilds them from the committed files and checks each one's sha256 against evidence/build.json, evidence/crops.json and evidence/renders.json. A mismatch is reported and not written; investigate it before going on, since the evidence no longer describes what the tools make.
 
 ## 8. Review
 - **Render.** The author runs part_render three times: close-ups; then `views`, for the whole part; then `mode: overlay`. part_next asks for each one that is missing.

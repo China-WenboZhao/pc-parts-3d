@@ -1,8 +1,90 @@
 // Deterministic software renderer for review and golden images: orthographic or perspective camera,
 // z-buffered triangles, flat Lambert shading from the material base colour, PNG output.
-// Bytes are identical for identical input on the same Node build (PNG compression uses node:zlib).
-import {deflateSync} from 'node:zlib';
+// Bytes are identical for identical input on every Node build: the PNG data is compressed by zlibDeflate below, not
+// by node:zlib, whose output changes with the zlib library a Node build links (1.3.1 in Node 22, the system 1.2.12 in
+// a Homebrew Node 26 give different bytes for the same pixels). part_regenerate depends on it.
 import {CLOSEUP_MODES, PART_VIEWS, VIEW_MODES} from './review-vocabulary.mjs';
+
+// A zlib stream (RFC 1950) of one fixed-Huffman deflate block (RFC 1951), by a greedy LZ77 whose candidates are the
+// previous pixel (distance 3), the pixel above (distance stride, when given) and the last place the next three bytes
+// occurred. The same algorithm on the same bytes gives the same stream everywhere; flat renders compress well.
+const LENGTH_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+const LENGTH_EXTRA = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+const DISTANCE_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+const DISTANCE_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+const MAX_MATCH = 258, MAX_DISTANCE = 32768, HASH_BITS = 15;
+const codeIndex = (bases, value) => {
+  let i = bases.length - 1;
+  while (bases[i] > value) i--;
+  return i;
+};
+
+export function zlibDeflate(data, stride = 0) {
+  const out = [0x78, 0x01];
+  let bits = 0, count = 0;
+  const put = (value, n) => {
+    bits |= value << count;
+    count += n;
+    while (count >= 8) {
+      out.push(bits & 0xff);
+      bits >>>= 8;
+      count -= 8;
+    }
+  };
+  // A Huffman code goes most significant bit first.
+  const code = (value, n) => {
+    let reversed = 0;
+    for (let k = 0; k < n; k++) reversed |= ((value >> k) & 1) << (n - 1 - k);
+    put(reversed, n);
+  };
+  const literal = symbol => {
+    if (symbol < 144) code(0x30 + symbol, 8);
+    else if (symbol < 256) code(0x190 + symbol - 144, 9);
+    else if (symbol < 280) code(symbol - 256, 7);
+    else code(0xc0 + symbol - 280, 8);
+  };
+  put(1, 1);
+  put(1, 2);
+  const head = new Int32Array(1 << HASH_BITS).fill(-1);
+  const hashAt = i => ((data[i] << 10) ^ (data[i + 1] << 5) ^ data[i + 2]) & ((1 << HASH_BITS) - 1);
+  const matchLength = (i, distance) => {
+    const limit = Math.min(MAX_MATCH, data.length - i);
+    let n = 0;
+    while (n < limit && data[i + n] === data[i + n - distance]) n++;
+    return n;
+  };
+  let i = 0;
+  while (i < data.length) {
+    let best = 0, bestDistance = 0;
+    if (i + 2 < data.length) {
+      const last = head[hashAt(i)];
+      for (const distance of [3, stride, last >= 0 ? i - last : 0]) {
+        if (distance < 1 || distance > MAX_DISTANCE || distance > i) continue;
+        const n = matchLength(i, distance);
+        if (n > best) [best, bestDistance] = [n, distance];
+      }
+    }
+    const step = best >= 3 ? best : 1;
+    for (let k = i; k < i + step && k + 2 < data.length; k++) head[hashAt(k)] = k;
+    if (best >= 3) {
+      const l = codeIndex(LENGTH_BASE, best), d = codeIndex(DISTANCE_BASE, bestDistance);
+      literal(257 + l);
+      put(best - LENGTH_BASE[l], LENGTH_EXTRA[l]);
+      code(d, 5);
+      put(bestDistance - DISTANCE_BASE[d], DISTANCE_EXTRA[d]);
+    } else literal(data[i]);
+    i += step;
+  }
+  literal(256);
+  if (count) out.push(bits & 0xff);
+  let a = 1, b = 0;
+  for (const byte of data) {
+    a = (a + byte) % 65521;
+    b = (b + a) % 65521;
+  }
+  out.push(b >>> 8, b & 0xff, a >>> 8, a & 0xff);
+  return Buffer.from(out);
+}
 
 const crcTable = Array.from({length: 256}, (_, n) => {
   let c = n;
@@ -35,7 +117,7 @@ export function encodePng(width, height, rgb) {
   const raw = Buffer.alloc((width * 3 + 1) * height);
   for (let y = 0; y < height; y++) rgb.copy(raw, y * (width * 3 + 1) + 1, y * width * 3, (y + 1) * width * 3);
   const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  return Buffer.concat([signature, chunk('IHDR', header), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([signature, chunk('IHDR', header), chunk('IDAT', zlibDeflate(raw, width * 3 + 1)), chunk('IEND', Buffer.alloc(0))]);
 }
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];

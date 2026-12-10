@@ -190,7 +190,16 @@ export async function photoReceipt(root, sourceId) {
   return {state, receipt, bytes};
 }
 
-// photo_crop: write work/crops/<sourceId>-<x0>-<y0>-<x1>-<y1>.png and list it in work/crops/index.json (paths.mjs).
+// The gridded crop photo_crop cuts from a decoded photo for box at scale: {png, gridStepPx, widthPx, heightPx}.
+// part_regenerate cuts a recorded crop again through it, so the bytes are the ones photo_crop wrote.
+export function cropPng(photo, box, scale) {
+  const step = gridStep(box);
+  const image = griddedCrop(photo, box, step, scale);
+  return {png: encodePng(image.width, image.height, image.rgb), gridStepPx: step, widthPx: image.width, heightPx: image.height};
+}
+
+// photo_crop: write work/crops/<sourceId>-<x0>-<y0>-<x1>-<y1>.png and record it in evidence/crops.json (paths.mjs),
+// which is committed, so a fresh clone can cut the crop again.
 export async function photoCrop(root, {sourceId, boxPx, scale}) {
   const {receipt, bytes} = await photoReceipt(root, sourceId);
   const photo = decodePng(bytes);
@@ -198,15 +207,14 @@ export async function photoCrop(root, {sourceId, boxPx, scale}) {
   if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isInteger) || box[0] < 0 || box[1] < 0 || box[0] >= box[2] || box[1] >= box[3] || box[2] > photo.width || box[3] > photo.height) {
     throw Error('boxPx must be four integers [x0, y0, x1, y1] with 0 <= x0 < x1 <= ' + photo.width + ' and 0 <= y0 < y1 <= ' + photo.height);
   }
-  const step = gridStep(box);
   const longer = Math.max(box[2] - box[0], box[3] - box[1]), least = Math.ceil(MIN_CROP_PX / longer);
   const factor = scale ?? least;
   if (factor < least) throw Error('scale ' + factor + ' enlarges the box to ' + factor * longer + ' px; use at least ' + least + ' for ' + MIN_CROP_PX + ' px on the longer side');
-  const image = griddedCrop(photo, box, step, factor);
-  const png = encodePng(image.width, image.height, image.rgb);
+  const {png, gridStepPx: step, widthPx, heightPx} = cropPng(photo, box, factor);
   const file = cropFile(sourceId, box);
-  const record = {file, sourceId, sourceSha256: receipt.sha256, boxPx: box, gridStepPx: step, scale: factor, sha256: hash(png), widthPx: image.width, heightPx: image.height};
+  const record = {file, sourceId, sourceSha256: receipt.sha256, boxPx: box, gridStepPx: step, scale: factor, sha256: hash(png), widthPx, heightPx};
   await mkdir(await confined(root, CROP_DIR, false), {recursive: true});
+  await mkdir(await confined(root, LAYOUT.evidence, false), {recursive: true});
   return withFileLock(await confined(root, LAYOUT.cropLock, false), 'The crop index of ' + root + ' is locked; retry', async () => {
     await saveBytes(await confined(root, file, false), png);
     const crops = [...(await cropIndex(root)).values()].filter(c => c.file !== file);

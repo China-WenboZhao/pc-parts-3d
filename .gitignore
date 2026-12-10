@@ -2,7 +2,7 @@
 node_modules/
 
 # Job artifacts and outputs, regenerable by the tools from spec/, resources/ and evidence/:
-# work/ by photo_crop and part_render, output/ by part_build
+# work/ by photo_crop and part_render, output/ by part_build; part_regenerate rebuilds both after a fresh clone
 jobs/**/work/
 jobs/**/output/
 

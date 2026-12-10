@@ -27,4 +27,4 @@ Push only when the user asks.
 1. Before pushing, confirm that the remote repository is private. jobs/**/resources/ and library/sources/ hold restricted manufacturer bytes.
 2. Those bytes are git LFS objects, and no LFS pre-push hook is installed. So after `git push`, run `git lfs push origin main`.
 
-Job work/ and output/ folders are git-ignored. The tools regenerate them: photo_crop and part_render write work/, and part_build writes output/. Everything a release rests on is committed: workflow.json, resources/, spec/ and evidence/, the release record evidence/release.json included.
+Job work/ and output/ folders are git-ignored. The tools regenerate them: photo_crop and part_render write work/, and part_build writes output/. After a fresh clone, part_next names part_regenerate, which rebuilds both from the evidence and checks every file's sha256 against evidence/build.json, evidence/crops.json and evidence/renders.json. Everything a release rests on is committed: workflow.json, resources/, spec/ and evidence/, the release record evidence/release.json included.

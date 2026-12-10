@@ -12,7 +12,8 @@
 //   output/         the deliverables part_build writes: model.glb, model.json, asset.json, inventory.json,
 //                   build-manifest.json
 //   scripts/        job-specific checks, if any
-// work/ and output/ are git-ignored: a fresh clone regenerates them from the rest.
+// work/ and output/ are git-ignored: a fresh clone regenerates them from the rest with part_regenerate, which checks
+// each file against the sha256 evidence/ records (build.json, crops.json, renders.json).
 //
 // LAYOUT holds job-relative paths, always with '/' separators: the form ledger bindings, receipts and tool arguments
 // use. jobPaths(jobDir) gives the same paths under one job directory.
@@ -41,10 +42,11 @@ export const LAYOUT = Object.freeze({
   format: 'evidence/format.json',
   build: 'evidence/build.json',
   release: 'evidence/release.json',
+  // The crop records, committed so a fresh clone can cut each crop again (part_regenerate); the PNGs are in work/.
+  cropIndex: 'evidence/crops.json',
+  cropLock: 'evidence/crops.lock',
   work: 'work',
   crops: 'work/crops',
-  cropIndex: 'work/crops/index.json',
-  cropLock: 'work/crops/index.lock',
   closeups: 'work/closeups',
   views: 'work/views',
   overlays: 'work/overlays',

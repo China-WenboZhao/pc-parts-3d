@@ -548,7 +548,7 @@ await test('Importing the tools, the gates or paths.mjs does not load three.js',
     const {seen, bare} = staticImports(path.join(repoRoot, file));
     assert.deepEqual([[...seen].map(repoRelative), [...bare]], [[file], []]);
   }
-  const entries = ['workflow.mjs', 'agent-tools.mjs', 'standards.mjs', 'job-models.mjs', 'job-review.mjs', 'tiered-gates.mjs', 'build-job.mjs', 'verdicts.mjs', 'sources.mjs', 'render.mjs', 'measured-checks.mjs', 'policies.mjs', 'photo.mjs', 'observations.mjs', 'registration.mjs', 'placements.mjs', 'landmarks.mjs', 'rubric.mjs', 'escapes.mjs', 'procedure.mjs', 'role-brief.mjs', 'resolve-hooks.mjs', 'paths.mjs'];
+  const entries = ['workflow.mjs', 'agent-tools.mjs', 'standards.mjs', 'job-models.mjs', 'job-review.mjs', 'tiered-gates.mjs', 'build-job.mjs', 'verdicts.mjs', 'sources.mjs', 'render.mjs', 'measured-checks.mjs', 'policies.mjs', 'photo.mjs', 'observations.mjs', 'registration.mjs', 'placements.mjs', 'landmarks.mjs', 'rubric.mjs', 'escapes.mjs', 'procedure.mjs', 'role-brief.mjs', 'resolve-hooks.mjs', 'regenerate.mjs', 'glb-validator.mjs', 'paths.mjs'];
   for (const entry of entries) {
     const {seen, bare} = staticImports(fileURLToPath(new URL('./' + entry, import.meta.url)));
     const reached = [...seen].map(repoRelative);

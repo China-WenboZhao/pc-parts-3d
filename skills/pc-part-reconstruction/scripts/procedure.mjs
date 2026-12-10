@@ -14,6 +14,7 @@ import {readRegistrations} from './landmarks.mjs';
 import {MIN_CHECK_POINTS} from './registration.mjs';
 import {readPlacements} from './placements.mjs';
 import {currentRenders, loadGenerator} from './build-job.mjs';
+import {missingRegenerable} from './regenerate.mjs';
 import {INSTANCE_REVIEW_FEATURES, modelReview, tieredReviewFreshness} from './tiered-gates.mjs';
 import {renderIssues, resolveStandard, standardInterface, standardJudgments, validateParams} from './standards.mjs';
 import {effectiveVerdict} from './verdicts.mjs';
@@ -29,7 +30,7 @@ export const STAGES = Object.freeze([
   {stage: 4, name: 'observe', role: 'observer', tools: ['role_brief', 'photo_crop', 'photo_observe']},
   {stage: 5, name: 'register and place', role: 'author', tools: ['photo_crop', 'photo_register', 'placement_measure']},
   {stage: 6, name: 'model', role: 'author', tools: ['photo_measure', 'standard_render', 'standard_review', 'standard_release']},
-  {stage: 7, name: 'build', role: 'author', tools: ['part_build']},
+  {stage: 7, name: 'build', role: 'author', tools: ['part_build', 'part_regenerate']},
   {stage: 8, name: 'review', role: 'reviewer', tools: ['part_render', 'role_brief', 'part_review', 'observation_resolve', 'escape_record', 'escape_close']},
   {stage: 9, name: 'release', role: 'author', tools: ['part_release', 'release_verify']}
 ]);
@@ -293,6 +294,13 @@ async function modelStep(ctx) {
 }
 
 // Step 7 before the first build.
+// A fresh clone, or a deleted work/ or output/: the evidence records files the git-ignored folders no longer hold.
+// part_regenerate rebuilds them from the evidence and checks every sha256, before any other step reads them.
+async function regenerateStep(ctx) {
+  const missing = await missingRegenerable(ctx.root);
+  return missing.length ? step(7, 'author', 'Regenerate what the evidence records: ' + list(missing) + (missing.length === 1 ? ' is' : ' are') + ' missing. part_regenerate rebuilds ' + LAYOUT.output + '/ and ' + LAYOUT.work + '/ from the committed files and checks each sha256 against ' + LAYOUT.build + ', ' + LAYOUT.cropIndex + ' and ' + LAYOUT.renders, ['part_regenerate']) : null;
+}
+
 async function buildStep(ctx) {
   const built = await exists(path.join(ctx.root, LAYOUT.glb)) && await exists(path.join(ctx.root, LAYOUT.asset));
   return built ? null : step(7, 'author', 'Build the board with part_build, which writes ' + LAYOUT.output + '/ and runs every automatic gate', ['part_build']);
@@ -397,7 +405,7 @@ export async function procedureStep({root, state, roots, report, memory}) {
   if (report.gates.some(g => g.id === 'configuration')) return gateStep({root, state, roots}, report, memory);
   const ctx = await jobContext(root, state, roots);
   const tasks = observationTasks(ctx);
-  for (const check of [() => resourcesStep(ctx, tasks), () => specStep(ctx), () => observeStep(tasks), () => placeStep(ctx, tasks), () => modelStep(ctx), () => buildStep(ctx)]) {
+  for (const check of [() => resourcesStep(ctx, tasks), () => regenerateStep(ctx), () => specStep(ctx), () => observeStep(tasks), () => placeStep(ctx, tasks), () => modelStep(ctx), () => buildStep(ctx)]) {
     const found = await check();
     if (found) return found;
   }

@@ -78,8 +78,8 @@ await test('The job layout puts every file in its folder, and jobPaths places it
  assert.deepEqual(FOLDERS.map(f=>L[f]),FOLDERS);
  for(const [key,relative] of Object.entries(L))assert.ok(relative===L.workflow||FOLDERS.some(f=>relative===f||relative.startsWith(f+'/')),key+' '+relative);
  assert.deepEqual(['part','knowledge','components'].map(k=>L[k].split('/')[0]),['spec','spec','spec']);
- assert.deepEqual(['ledger','review','renders','observations','registrations','placements','dimensions','format','build','release'].map(k=>L[k].split('/')[0]),Array(10).fill('evidence'));
- assert.deepEqual(['crops','cropIndex','closeups','views','overlays','report','handoff'].map(k=>L[k].split('/')[0]),Array(7).fill('work'));
+ assert.deepEqual(['ledger','review','renders','observations','registrations','placements','dimensions','format','build','release','cropIndex','cropLock'].map(k=>L[k].split('/')[0]),Array(12).fill('evidence'));
+ assert.deepEqual(['crops','closeups','views','overlays','report','handoff'].map(k=>L[k].split('/')[0]),Array(6).fill('work'));
  assert.deepEqual(['glb','model','asset','inventory','manifest'].map(k=>L[k].split('/')[0]),Array(5).fill('output'));
  // The release record is committed with the evidence; output/ holds only what part_build regenerates.
  assert.equal(L.release,'evidence/release.json');

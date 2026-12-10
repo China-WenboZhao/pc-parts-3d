@@ -215,6 +215,8 @@ const JOB_EVIDENCE=[
  ['evidence/measurements/dimensions/sata-housing-length.json',/written only by photo_measure; a measurement never changes/,false],
  ['evidence/format.json',/written only by part_build or scripts\/validate-glb\.mjs\./,false],
  ['evidence/build.json',/written only by part_build\./,false],
+ ['evidence/crops.json',/written only by photo_crop\./,false],
+ ['evidence/crops.lock',/written only by photo_crop\./,false],
  ['evidence/notes.md',/written only by the PC-part tools\./,false],
  ['evidence/registrations/notes.md',/written only by photo_register/,false],
  ['resources/manual.pdf',/resources\/ folder and is written only by source_fetch, source_attach or source_import; a source file never changes\./,false],
@@ -267,7 +269,7 @@ test('Paths to job evidence are normalised before matching',()=>{
  assert.equal(exitCode(JSON.stringify({tool_name:'Write',cwd:repo,tool_input:{file_path:'jobs/fan/synthetic-legacy/evidence/review.json',content:'{}'}})),2);
 });
 test('A job\'s spec/, work/, scripts/ and generated outputs stay editable, and so do evidence/ and resources/ folders outside a job',()=>{
- for(const job of [tieredJob,legacyJob])for(const file of ['spec/part.json','spec/knowledge.json','spec/components/local-fan/component.json','spec/components/local-fan/model.mjs','work/closeups/J1-oblique.png','work/crops/index.json','work/staged-manual.pdf','scripts/check-regression.mjs','output/model.glb','output/model.json']){
+ for(const job of [tieredJob,legacyJob])for(const file of ['spec/part.json','spec/knowledge.json','spec/components/local-fan/component.json','spec/components/local-fan/model.mjs','work/closeups/J1-oblique.png','work/crops/top-0-0-260-220.png','work/staged-manual.pdf','scripts/check-regression.mjs','output/model.glb','output/model.json']){
   const target=path.join(job,file),rel=path.relative(repo,target);
   assert.equal(decide({tool_name:'Write',tool_input:{file_path:target,content:'{}'}}).block,false,'Write '+rel);
   assert.equal(bashInRepo('echo {} > '+rel),false,'redirect '+rel);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,readFile,readdir,unlink,access,symlink,mkdir,open} from 'node:fs/promises';
+import {mkdtemp,writeFile,readFile,readdir,unlink,access,symlink,mkdir,open,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -42,9 +42,9 @@ let passed=0;async function test(name,fn){const f=await fixture();await fn(f);pa
 // The library-component tools the standards replaced; none is in the catalog, and executeTool refuses each.
 const REMOVED_TOOLS=['component_render','component_review','component_release','component_deprecate','library_impact'];
 await test('Tool catalog exposes JSON schemas with no release override',async()=>{
- assert.equal(toolDefinitions.length,33);
+ assert.equal(toolDefinitions.length,34);
  assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);
- assert.equal(new Set(toolDefinitions.map(t=>t.name)).size,33);
+ assert.equal(new Set(toolDefinitions.map(t=>t.name)).size,34);
  assert.deepEqual(toolDefinitions.map(t=>t.name).filter(name=>name.startsWith('standard_')),['standard_render','standard_review','standard_release','standard_deprecate']);
  assert.deepEqual(toolDefinitions.map(t=>t.name).filter(name=>REMOVED_TOOLS.includes(name)||name.startsWith('component_')),[]);
  for(const name of REMOVED_TOOLS)await assert.rejects(executeTool(name,{component:'pin-header@1.0.0'}),{message:'Unknown tool: '+name});
@@ -537,7 +537,7 @@ await test('photo_crop writes the same gridded crop of a PNG photo every time, a
   const bytes = await readFile(path.join(job, crop.file));
   assert.equal(hash(bytes), crop.sha256);
   const photoSha256 = hash(await readFile(path.join(job, 'photo.png')));
-  assert.deepEqual(JSON.parse(await readFile(path.join(job, 'work/crops/index.json'), 'utf8')).crops.map(c => [c.file, c.sourceSha256 === photoSha256]), [['work/crops/photo-30-20-110-64.png', true]]);
+  assert.deepEqual(JSON.parse(await readFile(path.join(job, L.cropIndex), 'utf8')).crops.map(c => [c.file, c.sourceSha256 === photoSha256]), [['work/crops/photo-30-20-110-64.png', true]]);
   const again = await executeTool('photo_crop', {job, sourceId: 'photo', boxPx: [30, 20, 110, 64]});
   assert.equal(again.sha256, crop.sha256);
   await writeFile(path.join(job, 'photo.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 16, 0, 16, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
@@ -1266,6 +1266,50 @@ await test('part_next walks a tiered job through the nine steps, naming the role
  // Nothing was rebuilt, so the release describes the current files again once the escape is closed.
  step=await next();
  assert.deepEqual([...step.at,step.done],[9,'release','author',['release_verify'],true]);
+ // A fresh clone: work/ and output/ are git-ignored, so they are gone. part_next sends the job to part_regenerate,
+ // which rebuilds them byte for byte from the committed files and writes nothing under evidence/.
+ const evidenceHashes=async()=>Object.fromEntries(await Promise.all((await readdir(paths.evidence,{recursive:true,withFileTypes:true})).filter(d=>d.isFile()).map(async d=>{const file=path.join(d.parentPath??d.path,d.name);return [path.relative(job,file),hash(await readFile(file))];})));
+ const committed=await evidenceHashes();
+ await rm(paths.work,{recursive:true,force:true});
+ await rm(paths.output,{recursive:true,force:true});
+ step=await next();
+ assert.deepEqual(step.at,[7,'build','author',['part_regenerate']]);
+ assert.match(step.reason,/^Regenerate what the evidence records: output\/model\.glb; output\/asset\.json; /);
+ const regenerated=await call('part_regenerate');
+ assert.deepEqual([regenerated.files.filter(f=>!f.matches),regenerated.references.filter(r=>!r.matches)],[[],[]]);
+ // The section the author saved in work/ to resolve the escape's finding is written by no tool, so the clone lacks it:
+ // part_regenerate says so, and the release is not current until its bytes are back.
+ assert.equal(regenerated.current,false);
+ assert.deepEqual(regenerated.unregenerable.map(u=>[u.file,u.record]),[[SECTION,L.ledger+' resolution '+escape.findings[0]]]);
+ assert.deepEqual(regenerated.issues,[SECTION+', which '+L.ledger+' resolution '+escape.findings[0]+' cites, lies in git-ignored work/ and no tool regenerates it; restore its bytes, or cite a committed file instead']);
+ assert.equal(regenerated.release.current,false);
+ await save(job,SECTION,'SYNTHETIC gap row checked against the top photo');
+ const restored=await call('part_regenerate');
+ assert.deepEqual([restored.current,restored.issues,restored.written],[true,[],[]],restored.next);
+ // Every kind of file came back: the build outputs, the observer's crop, and the close-ups, views and overlays.
+ const byRecord={};
+ for(const f of regenerated.files)(byRecord[f.record.split(' ')[0]]??=[]).push(f);
+ assert.deepEqual(Object.keys(byRecord).sort(),[L.build,L.cropIndex,L.renders].sort());
+ assert.deepEqual([byRecord[L.build].length,byRecord[L.cropIndex].map(f=>f.file)],[5,[crop.file]]);
+ assert.deepEqual(new Set(byRecord[L.renders].map(f=>f.file.split('/')[1])),new Set(['closeups','views','overlays']));
+ assert.deepEqual(regenerated.written,regenerated.files.map(f=>f.file));
+ for(const f of regenerated.files)assert.equal(hash(await readFile(path.join(job,f.file))),f.expected,f.file);
+ assert.ok(regenerated.references.some(r=>r.record.startsWith(L.observations))&&regenerated.references.some(r=>r.record===L.review),'the observations and the review cite regenerated files');
+ assert.deepEqual(await evidenceHashes(),committed);
+ assert.deepEqual([restored.release.current,(await call('release_verify')).current],[true,true]);
+ step=await next();
+ assert.deepEqual([...step.at,step.done],[9,'release','author',['release_verify'],true]);
+ // A crop that no longer matches its record is reported and not written, and the observations citing it with it.
+ const crops=await readFile(paths.cropIndex);
+ await writeFile(paths.cropIndex,crops.toString('utf8').replace(crop.sha256,'0'.repeat(64)));
+ await rm(path.join(job,crop.file));
+ const stale=await call('part_regenerate');
+ assert.equal(stale.current,false);
+ assert.deepEqual(stale.files.filter(f=>!f.matches).map(f=>[f.file,f.sha256,f.expected,f.written]),[[crop.file,crop.sha256,'0'.repeat(64),false]]);
+ assert.ok(stale.references.filter(r=>!r.matches).every(r=>r.record.startsWith(L.observations)&&r.file===crop.file));
+ assert.match(stale.next,/^Regeneration does not reproduce the evidence; no mismatching file was written/);
+ await assert.rejects(access(path.join(job,crop.file)));
+ await writeFile(paths.cropIndex,crops);
 });
 
 // An ATX board: the outline of ATX 3.1, a mounting pad on every ATX hole location, the parts of gapPart().
