@@ -8,7 +8,7 @@ import {confined, json, save, withFileLock} from './job-files.mjs';
 import {mmPerPx, readRegistration} from './registration.mjs';
 import {independenceIssues, jobStamps, stampIssues, stampOf} from './policies.mjs';
 import {invertRigid, transformPoint} from './transform.mjs';
-import {projectPoint} from '../generators/shared/appearance.mjs';
+import {onPlane, projectPoint} from '../generators/shared/appearance.mjs';
 import {LAYOUT, dimensionFile} from './paths.mjs';
 
 export const PLACEMENTS_FILE = LAYOUT.placements;
@@ -200,10 +200,9 @@ export async function placementIssues({root, state, resolved, geometry, kindRule
       continue;
     }
     if (position.tier !== 'T0') fail('position is measured on a photo, so its tier is T0, not ' + position.tier);
-    const [x, y, z] = instance.placement.positionMm;
-    const onPlane = m.target === 'rear' ? [z, -y] : [x, z];
-    const offset = Math.hypot(onPlane[0] - m.centreMm[0], onPlane[1] - m.centreMm[1]);
-    if (offset > POSITION_TOLERANCE_MM) fail('position ' + (m.target === 'rear' ? '(z, -y)' : '(x, z)') + ' [' + onPlane.map(v => round(v)).join(', ') + '] is ' + offset.toFixed(4) + ' mm from placement measurement ' + m.id + ' centre [' + m.centreMm.join(', ') + '] (tolerance ' + POSITION_TOLERANCE_MM + ' mm)');
+    const planar = onPlane(m.target, instance.placement.positionMm);
+    const offset = Math.hypot(planar[0] - m.centreMm[0], planar[1] - m.centreMm[1]);
+    if (offset > POSITION_TOLERANCE_MM) fail('position ' + (m.target === 'rear' ? '(z, -y)' : '(x, z)') + ' [' + planar.map(v => round(v)).join(', ') + '] is ' + offset.toFixed(4) + ' mm from placement measurement ' + m.id + ' centre [' + m.centreMm.join(', ') + '] (tolerance ' + POSITION_TOLERANCE_MM + ' mm)');
     if (m.target === 'top' && m.axisDeg !== null && geometry) {
       const axis = footprintAxis(geometry, instance.id);
       if (!axis) fail('has no instance node in model.glb to measure its long axis');

@@ -19,3 +19,7 @@ export const APPEARANCE_FEATURES = ['silhouette', 'componentPlacement', 'surface
 
 // The appearance details, each implemented by a GLB node or material and shown in a cited photo.
 export const DETAIL_KINDS = ['markings', 'surfacePattern', 'smallComponents', 'materialFinish'];
+
+// What the observer marks for each landmark kind (standards.mjs LANDMARK_KINDS), in the landmark gate's messages and
+// the observer's brief.
+export const SEEN_AS = {missing_contact: 'gap', contact: 'contact', key: 'key', latch: 'latch', polarizing_wall: 'polarizing wall', notch: 'notch'};

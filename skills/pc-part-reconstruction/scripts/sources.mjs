@@ -28,14 +28,17 @@ export function receiptLicense(receipt, librarySources = []) {
   return restrictiveLicense([receipt, ...sameBytes]);
 }
 
-// The entries of library/sources/index.json; none while the index does not exist.
+// The entries of library/sources/index.json; none while the index does not exist. An index that cannot be read is
+// refused, so library_source_import never rewrites it without its earlier entries.
 export async function librarySourceEntries(libraryRoot) {
+  let index;
   try {
-    return (await json(libraryPaths(libraryRoot).sourceIndex)).sources ?? [];
+    index = await json(libraryPaths(libraryRoot).sourceIndex);
   } catch (e) {
     if (e.code === 'ENOENT') return [];
-    throw e;
+    throw Error(inLibrary(LIBRARY_LAYOUT.sourceIndex) + ' is unreadable: ' + e.message);
   }
+  return Array.isArray(index?.sources) ? index.sources : [];
 }
 
 export function licenseIssue(license) {
@@ -217,8 +220,9 @@ async function responseBytes(response) {
   return bytes;
 }
 
-// Bytes of an HTTPS URL to import (spec §7.4): HTTPS on every hop (fetchFollowingHttps), at most MAX_SOURCE_BYTES, and
-// checked against the expected hash when one is given. fetchImpl replaces the global fetch for tests.
+// Bytes of an HTTPS URL for source_fetch and library_source_import (spec §7.4): HTTPS on every hop
+// (fetchFollowingHttps), at most MAX_SOURCE_BYTES, and checked against the expected hash when one is given.
+// fetchImpl replaces the global fetch for tests.
 async function fetchBytes(input, fetchImpl = fetch) {
   let url;
   try {
@@ -226,7 +230,7 @@ async function fetchBytes(input, fetchImpl = fetch) {
   } catch {
     throw Error('url must be an absolute HTTPS URL: ' + input.url);
   }
-  if (url.protocol !== 'https:') throw Error('url ' + input.url + ' is not HTTPS; library_source_import fetches only HTTPS URLs');
+  if (url.protocol !== 'https:') throw Error('url ' + input.url + ' is not HTTPS; source_fetch and library_source_import fetch only HTTPS URLs');
   const response = await fetchFollowingHttps(url, input.url, fetchImpl);
   if (!response.ok) throw Error('Download HTTP ' + response.status + ' for ' + input.url);
   const bytes = await responseBytes(response);
@@ -283,12 +287,8 @@ async function recordJobSource(root, receipt, bytes, {checkSameBytes = false} = 
 export async function fetchJobSource(root, input, fetchImpl = fetch) {
   checkJobSourceInput(input, '--id, --kind and --locator required');
   assertNewSource(await json(await confined(root, LAYOUT.workflow)), input.id);
-  const url = new URL(input.url);
-  if (url.protocol !== 'https:') throw Error('Fetch requires HTTPS');
-  const response = await fetchFollowingHttps(url, input.url, fetchImpl);
-  if (!response.ok) throw Error('Download HTTP ' + response.status);
-  const bytes = await responseBytes(response);
-  const extension = sourceExtension(path.posix.basename(url.pathname), response.headers.get('content-type'), bytes);
+  const {bytes, name, contentType} = await fetchBytes(input, fetchImpl);
+  const extension = sourceExtension(name, contentType, bytes);
   if (extension === '.pdf' && bytes.subarray(0, 4).toString('latin1') !== '%PDF') throw Error('PDF URL returned non-PDF bytes');
   if (input.kind === 'manufacturer_photo' && !(bytes.subarray(0, 4).toString('hex') === '89504e47' || bytes.subarray(0, 2).toString('hex') === 'ffd8' || bytes.subarray(8, 12).toString('latin1') === 'WEBP')) throw Error('Photo source did not return PNG/JPEG/WebP bytes');
   return recordJobSource(root, jobReceipt(input, resourceFile(input.id, extension), bytes, input.license ? {license: input.license} : {}), bytes);
@@ -330,19 +330,14 @@ export async function importLibrarySource({libraryRoot, repoRoot, fetchImpl}, in
   if (!LICENSES.includes(license)) throw Error('license must be restricted or redistributable');
   if (input.path === undefined && input.url === undefined) throw Error('Give path, a local file to import, or url, an HTTPS URL to fetch');
   const library = libraryPaths(libraryRoot);
-  let index = {sources: []};
-  try {
-    index = await json(library.sourceIndex);
-  } catch (e) {
-    if (e.code !== 'ENOENT') throw Error(inLibrary(LIBRARY_LAYOUT.sourceIndex) + ' is unreadable: ' + e.message);
-  }
-  if (index.sources.some(s => s.id === input.id)) throw Error('Library source lib:' + input.id + ' already exists; library sources are permanent; use a new ID for new content');
+  const sources = await librarySourceEntries(libraryRoot);
+  if (sources.some(s => s.id === input.id)) throw Error('Library source lib:' + input.id + ' already exists; library sources are permanent; use a new ID for new content');
   const {bytes, sha256, name, contentType} = input.path !== undefined ? await importBytes(input, repoRoot) : await fetchBytes(input, fetchImpl);
   // A physical_measurement gives a dimension T1, so it must be a photo_measure record, and a record no other kind.
   const measurement = photoMeasureRecord(bytes);
   if (input.kind === 'physical_measurement' && (!measurement.record || measurement.issues.length)) throw Error('A physical_measurement library source must be a photo_measure record, ' + LAYOUT.dimensions + '/<name>.json as photo_measure writes it' + (measurement.issues.length ? ': ' + measurement.issues.join('; ') : ''));
   if (input.kind !== 'physical_measurement' && measurement.record) throw Error('These bytes are a photo_measure record; import them as kind physical_measurement, which gives T1, not as ' + input.kind);
-  const existingBySha = (index.sources ?? []).find(s => s.sha256 === sha256);
+  const existingBySha = sources.find(s => s.sha256 === sha256);
   if (existingBySha) licenseLoosen('lib:' + existingBySha.id, existingBySha.license, license);
   const file = input.id + sourceExtension(name, contentType, bytes);
   await writeSourceBytes(library.sourceFile(file), bytes, inLibrary(librarySourceFile(file)));
@@ -350,7 +345,6 @@ export async function importLibrarySource({libraryRoot, repoRoot, fetchImpl}, in
     id: input.id, kind: input.kind, title: input.title, locator: input.locator, license, sha256, bytes: bytes.length,
     ...(input.url ? {url: input.url} : {}), file, importedAt: new Date().toISOString()
   };
-  index.sources.push(entry);
-  await save(library.sourceIndex, index);
+  await save(library.sourceIndex, {sources: [...sources, entry]});
   return {...entry, id: 'lib:' + input.id};
 }

@@ -9,6 +9,9 @@
 //   down, as in the photo. These are the local (x, z) of the e48523c rear I/O basis.
 export const APPEARANCE_TARGETS = ['top', 'rear'];
 
+// A board point [x, y, z] on a target plane: (x, z) for the top, (z, -y) for the rear.
+export const onPlane = (target, [x, y, z]) => (target === 'rear' ? [z, -y] : [x, z]);
+
 // Twice the signed area of triangle a, b, c.
 const area2 = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 
@@ -33,7 +36,12 @@ export function homography(from, to) {
     rows.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u]);
     rows.push([0, 0, 0, x, y, 1, -v * x, -v * y, v]);
   }
-  // Gaussian elimination with partial pivoting on the 8 x 9 augmented matrix.
+  return [...solve8(rows), 1];
+}
+
+// The eight unknowns h0..h7 of a homography from an 8 x 9 augmented matrix, by Gauss-Jordan elimination with partial
+// pivoting, in place. homography solves the four-point system and registration.mjs fitHomography its normal equations.
+export function solve8(rows) {
   for (let col = 0; col < 8; col++) {
     let pivot = col;
     for (let r = col + 1; r < 8; r++) if (Math.abs(rows[r][col]) > Math.abs(rows[pivot][col])) pivot = r;
@@ -45,7 +53,7 @@ export function homography(from, to) {
       for (let c = col; c < 9; c++) rows[r][c] -= factor * rows[col][c];
     }
   }
-  return [...rows.map((row, i) => row[8] / row[i]), 1];
+  return rows.map((row, i) => row[8] / row[i]);
 }
 
 // Apply a homography to one point [x, y].

@@ -6,12 +6,11 @@
 import {mkdir, readFile} from 'node:fs/promises';
 import {confined, hash, save, withFileLock} from './job-files.mjs';
 import {imageInfo} from './image-info.mjs';
-import {librarySources} from './sources.mjs';
+import {SOURCE_ID, librarySources} from './sources.mjs';
 import {readObservations, observationsOf} from './observations.mjs';
 import {photoReceipt} from './photo.mjs';
 import {independenceIssues, jobStamps, reconstructionIssues, stampIssues, stampOf} from './policies.mjs';
-import {SOURCE_ID} from './sources.mjs';
-import {APPEARANCE_TARGETS, checkPointOrientation, homography, interpolationError, projectPoint} from '../generators/shared/appearance.mjs';
+import {APPEARANCE_TARGETS, checkPointOrientation, homography, interpolationError, projectPoint, solve8} from '../generators/shared/appearance.mjs';
 import {LAYOUT, registrationFile, registrationLock} from './paths.mjs';
 
 export const REGISTRATION_DIR = LAYOUT.registrations;
@@ -49,18 +48,7 @@ export function fitHomography(from, to) {
       }
     }
   }
-  for (let col = 0; col < 8; col++) {
-    let pivot = col;
-    for (let r = col + 1; r < 8; r++) if (Math.abs(normal[r][col]) > Math.abs(normal[pivot][col])) pivot = r;
-    if (Math.abs(normal[pivot][col]) < 1e-12) throw Error('registration points give a singular homography');
-    [normal[col], normal[pivot]] = [normal[pivot], normal[col]];
-    for (let r = 0; r < 8; r++) {
-      if (r === col) continue;
-      const factor = normal[r][col] / normal[col][col];
-      for (let c = col; c < 9; c++) normal[r][c] -= factor * normal[col][c];
-    }
-  }
-  const fitted = mul3(b.inverse, mul3([...normal.map((row, i) => row[8] / row[i]), 1], a.forward));
+  const fitted = mul3(b.inverse, mul3([...solve8(normal), 1], a.forward));
   return fitted.map(value => value / fitted[8]);
 }
 

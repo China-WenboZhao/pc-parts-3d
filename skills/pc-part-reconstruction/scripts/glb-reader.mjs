@@ -13,7 +13,7 @@ export function readGlb(bytes) {
     throw Error('Invalid GLB header or size');
   }
   const jsonLength = bytes.readUInt32LE(12);
-  if (bytes.readUInt32LE(16) !== 0x4e4f534a || 20 + jsonLength > bytes.length) throw Error('Invalid GLB JSON chunk');
+  if (bytes.readUInt32LE(16) !== 0x4e4f534a || jsonLength % 4 || 20 + jsonLength > bytes.length) throw Error('Invalid GLB JSON chunk');
   const gltf = JSON.parse(bytes.toString('utf8', 20, 20 + jsonLength));
   let bin = Buffer.alloc(0);
   const binStart = 20 + jsonLength;

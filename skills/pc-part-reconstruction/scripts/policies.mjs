@@ -7,6 +7,7 @@
 import path from 'node:path';
 import {readFile, readdir} from 'node:fs/promises';
 import {STAMP_FILES} from './paths.mjs';
+import {TIERS, tierIndex} from '../generators/shared/tiers.mjs';
 
 export const ROLES = ['author', 'observer'];
 export const RECONSTRUCTION = 'reconstruction';
@@ -107,10 +108,9 @@ export function reconstructionIssues(sourceIds, receipts, what) {
 // Source order for dimensions (spec §2.2): the tier each source kind gives a dimension. A photo_measure record gives
 // physical_measurement's T1.
 export const DIMENSION_SOURCE_TIERS = {manufacturer_drawing: 'T2', manufacturer_cad: 'T2', standard: 'T2', physical_measurement: 'T1'};
-const TIER_ORDER = ['T0', 'T1', 'T2', 'T3'];
 
 // The lowest of some tiers; null for none.
-export const lowestTier = tiers => (tiers.length ? TIER_ORDER[tiers.map(t => TIER_ORDER.indexOf(t)).reduce((a, b) => Math.min(a, b))] : null);
+export const lowestTier = tiers => (tiers.length ? TIERS[tiers.map(tierIndex).reduce((a, b) => Math.min(a, b))] : null);
 
 // Why a dimension citing a source of this kind cannot have a tier, or null: a reconstruction is no evidence, and
 // other kinds give no dimension tier. what: the claim, such as 'dimension pitch'.

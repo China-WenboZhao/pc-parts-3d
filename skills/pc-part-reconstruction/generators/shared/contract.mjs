@@ -8,8 +8,7 @@ import {citedSourceIds} from './part.mjs';
 import {statedKeying} from './keying.mjs';
 import {contactCell, contactTotal} from './layout.mjs';
 import {licenseOf} from './receipts.mjs';
-const TIERS = ['T0', 'T1', 'T2', 'T3'];
-const tierIndex = tier => TIERS.indexOf(tier);
+import {tierIndex} from './tiers.mjs';
 const identityState = tier => (tierIndex(tier) >= 1 ? 'verified' : 'estimated');
 const geometryState = (shapeTier, placementTier) => (Math.min(tierIndex(shapeTier), tierIndex(placementTier)) >= 2 ? 'nominal' : 'estimated');
 

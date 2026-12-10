@@ -704,7 +704,7 @@ await test('library_source_import fetches an HTTPS URL when no path is given, wi
   assert.deepEqual([moved.sha256, moved.url], [hash(bytes2), 'https://example.invalid/drawing.pdf']);
   assert.deepEqual(hops, ['https://example.invalid/drawing.pdf', 'https://example.invalid/final.pdf']);
   const fetchFrom = (extra, fetch = serve(bytes)) => executeTool('library_source_import', {...input, id: 'synthetic-refused', ...extra}, {roots, fetch});
-  await assert.rejects(fetchFrom({url: 'http://example.invalid/drawing.pdf'}), /url http:\/\/example\.invalid\/drawing\.pdf is not HTTPS; library_source_import fetches only HTTPS URLs/);
+  await assert.rejects(fetchFrom({url: 'http://example.invalid/drawing.pdf'}), /url http:\/\/example\.invalid\/drawing\.pdf is not HTTPS; source_fetch and library_source_import fetch only HTTPS URLs/);
   await assert.rejects(fetchFrom({url: 'drawing.pdf'}), /url must be an absolute HTTPS URL: drawing\.pdf/);
   await assert.rejects(fetchFrom({}, async () => new Response('SYNTHETIC not found', {status: 404})), /Download HTTP 404 for https:\/\/example\.invalid\/drawing\.pdf/);
   await assert.rejects(fetchFrom({}, async () => new Response(null, {status: 302, headers: {location: 'http://example.invalid/drawing.pdf'}})), /redirected to http:\/\/example\.invalid\/drawing\.pdf, which is not HTTPS/);
@@ -852,9 +852,9 @@ await test('source_fetch follows at most five redirects, checking HTTPS on every
   await assert.rejects(executeTool('source_fetch',{...input,id:'too-far'},{fetch:redirects(6)}),{message:'url https://example.invalid/drawing.pdf redirects too often or without a Location; give the final HTTPS URL'});
   assert.equal(requested.length,6);
   await assert.rejects(executeTool('source_fetch',{...input,id:'downgraded'},{fetch:async()=>new Response(null,{status:301,headers:{location:'http://example.invalid/drawing.pdf'}})}),{message:'url https://example.invalid/drawing.pdf redirected to http://example.invalid/drawing.pdf, which is not HTTPS'});
-  // The existing refusals keep their messages.
-  await assert.rejects(executeTool('source_fetch',{...input,id:'plain',url:'http://example.invalid/drawing.pdf'},{fetch:redirects(0)}),{message:'Fetch requires HTTPS'});
-  await assert.rejects(executeTool('source_fetch',{...input,id:'missing'},{fetch:async()=>new Response('SYNTHETIC not found',{status:404})}),{message:'Download HTTP 404'});
+  // Plain HTTP and a failed download are refused as library_source_import refuses them.
+  await assert.rejects(executeTool('source_fetch',{...input,id:'plain',url:'http://example.invalid/drawing.pdf'},{fetch:redirects(0)}),{message:'url http://example.invalid/drawing.pdf is not HTTPS; source_fetch and library_source_import fetch only HTTPS URLs'});
+  await assert.rejects(executeTool('source_fetch',{...input,id:'missing'},{fetch:async()=>new Response('SYNTHETIC not found',{status:404})}),{message:'Download HTTP 404 for https://example.invalid/drawing.pdf'});
   assert.deepEqual(JSON.parse(await readFile(path.join(job,'workflow.json'),'utf8')).sources.map(s=>s.id),['cad','fetched']);
  }finally{
   globalThis.fetch=realFetch;

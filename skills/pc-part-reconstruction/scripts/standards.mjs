@@ -8,7 +8,7 @@ import {readFile, readdir, access, mkdir, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {hash, json, save, withFileLock} from './job-files.mjs';
-import {librarySources, librarySourceBytes} from './sources.mjs';
+import {librarySources, librarySourceBytes, librarySourceEntries} from './sources.mjs';
 import {imageInfo} from './image-info.mjs';
 import {interfaceViews} from './render.mjs';
 import {CLOSEUP_MODES} from './review-vocabulary.mjs';
@@ -883,10 +883,9 @@ export async function releaseRecordIssues(loaded, libraryRoot, pinRoots = {}) {
   const three = record.three ?? {};
   if (three.version !== pins.three.version || three.integrity !== pins.three.integrity) issues.push('three.js ' + pins.three.version + ' (' + pins.three.integrity + ') in package-lock.json differs from ' + three.version + ' (' + three.integrity + ') used at release');
   if (pins.three.version) issues.push(...installedThreeIssues(pins));
-  let index = {sources: []};
-  try { index = await json(libraryPaths(libraryRoot).sourceIndex); } catch {}
+  const entries = await librarySourceEntries(libraryRoot).catch(() => []);
   for (const s of record.sources ?? []) {
-    const entry = (index.sources ?? []).find(e => 'lib:' + e.id === s.id);
+    const entry = entries.find(e => 'lib:' + e.id === s.id);
     if (!entry || entry.sha256 !== s.sha256 || entry.license !== s.license) issues.push('Library source ' + s.id + ' changed since release; release a new standard version');
   }
   return issues;

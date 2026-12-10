@@ -1,10 +1,8 @@
 // Shared GLB structure and per-contact annotation checks; these do not prove physical geometry.
-export function parseGlb(bytes) {
-  if (bytes.length < 28 || bytes.readUInt32LE(0) !== 0x46546c67 || bytes.readUInt32LE(4) !== 2 || bytes.readUInt32LE(8) !== bytes.length) throw Error('Invalid GLB header or size');
-  const length = bytes.readUInt32LE(12);
-  if (bytes.readUInt32LE(16) !== 0x4e4f534a || length % 4 || 20 + length > bytes.length) throw Error('Invalid GLB JSON chunk');
-  return JSON.parse(bytes.toString('utf8', 20, 20 + length));
-}
+import {readGlb} from './glb-reader.mjs';
+
+// The glTF JSON of GLB bytes, through the one GLB container reader.
+export const parseGlb = bytes => readGlb(bytes).gltf;
 
 export function contactEvidence(gltf, iface) {
   const tagged = (gltf.nodes ?? []).filter(n => n.extras?.interfaceId === iface.id && n.extras?.featureType === 'contact');

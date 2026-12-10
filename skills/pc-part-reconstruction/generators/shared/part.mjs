@@ -1,11 +1,11 @@
 // part.json structure shared by every generator. Each instance pins a job model by name; the standard's params live
 // in the model's component.json, so one model is one variant, checked by part_build (job-models.mjs).
 import {APPEARANCE_TARGETS, homography, checkPointOrientation} from './appearance.mjs';
+import {TIERS} from './tiers.mjs';
 
 export const SIDES = ['top', 'bottom'];
 // The side materials a body feature may name; the generator maps each to its e48523c build.js colour.
 export const FEATURE_MATERIALS = ['aluminum', 'can', 'epoxy', 'nickel'];
-const TIERS = ['T0', 'T1', 'T2', 'T3'];
 const INSTANCE_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
 const finite3 = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);

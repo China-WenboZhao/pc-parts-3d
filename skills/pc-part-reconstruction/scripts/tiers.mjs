@@ -1,9 +1,9 @@
 // Quality tiers (the tiers gate; references/agent-loop.md). Pure functions: the caller supplies which checks passed.
-export const TIERS = ['T0', 'T1', 'T2', 'T3'];
+import {TIERS, tierIndex} from '../generators/shared/tiers.mjs';
+
+export {TIERS, tierIndex};
 export const RELEASE_FLOOR = {appearance: 'T0', interfaces: 'T1'};
 
-// Tier index: -1 means no tier achieved.
-export const tierIndex = tier => TIERS.indexOf(tier);
 export const tierName = index => (index >= 0 ? TIERS[index] : null);
 export const isTier = value => TIERS.includes(value);
 

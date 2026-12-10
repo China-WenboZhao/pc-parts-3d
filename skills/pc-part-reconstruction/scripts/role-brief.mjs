@@ -15,7 +15,7 @@ import {asymmetricInterfaces} from './job-review.mjs';
 import {escapeState} from './escapes.mjs';
 import {findings, readLedger} from './evidence-ledger.mjs';
 import {loadRubric, rubricBrief} from './rubric.mjs';
-import {APPEARANCE_FEATURES, DETAIL_KINDS, wholePartViews} from './review-vocabulary.mjs';
+import {APPEARANCE_FEATURES, DETAIL_KINDS, SEEN_AS, wholePartViews} from './review-vocabulary.mjs';
 import {INSTANCE_REVIEW_FEATURES} from './tiered-gates.mjs';
 import {LAYOUT, componentFile} from './paths.mjs';
 
@@ -37,7 +37,6 @@ export function fillBrief(template, values) {
 
 const code = text => '`' + text + '`';
 const bullets = (lines, none) => (lines.length ? lines.map(line => '- ' + line).join('\n') : none);
-const SEEN_AS = {missing_contact: 'gap', contact: 'contact', key: 'key', latch: 'latch', polarizing_wall: 'polarizing wall', notch: 'notch'};
 // The part's full name: its model, led by the manufacturer unless the model already names it.
 const partName = ({part: {manufacturer, model}}) => (manufacturer && !String(model ?? '').toLowerCase().startsWith(String(manufacturer).toLowerCase()) ? manufacturer + ' ' : '') + (model ?? '');
 

@@ -17,9 +17,9 @@ import {independenceIssues, jobStamps, reconstructionIssues, reviewerStamps, sta
 import {receiptIssue, validateGlb} from './glb-validator.mjs';
 import {mmPerPx, readRegistration, registrationQuad} from './registration.mjs';
 import {placementIssues} from './placements.mjs';
-import {LANDMARK_LIMIT_MIN_PX, landmarkGate, landmarkPoints, onPlane, readRegistrations} from './landmarks.mjs';
+import {LANDMARK_LIMIT_MIN_PX, landmarkGate, landmarkPoints, readRegistrations} from './landmarks.mjs';
 import {MARK_COLORS, MIN_CROP_PX, decodePng, drawMarks, gridStep, griddedCrop, photoReceipt} from './photo.mjs';
-import {projectPoint} from '../generators/shared/appearance.mjs';
+import {onPlane, projectPoint} from '../generators/shared/appearance.mjs';
 import {wholePartViews} from './review-vocabulary.mjs';
 import {BUILD_OUTPUTS, LAYOUT, closeupFile, overlayFile, registrationFile, viewFile} from './paths.mjs';
 import {registerResolveHooks} from './resolve-hooks.mjs';

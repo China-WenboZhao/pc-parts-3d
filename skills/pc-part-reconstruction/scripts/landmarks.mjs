@@ -9,14 +9,11 @@ import {placementMatrix} from './measured-checks.mjs';
 import {transformPoint} from './transform.mjs';
 import {OBSERVATIONS_FILE, observationsOf, readObservations} from './observations.mjs';
 import {REGISTRATION_DIR, mmPerPx, readRegistration} from './registration.mjs';
-import {projectPoint} from '../generators/shared/appearance.mjs';
+import {onPlane, projectPoint} from '../generators/shared/appearance.mjs';
+import {SEEN_AS} from './review-vocabulary.mjs';
 
 export const LANDMARK_LIMIT_MIN_PX = 3;
-// What the observer marked, by landmark kind, for the messages.
-const SEEN_AS = {missing_contact: 'gap', contact: 'contact', key: 'key', latch: 'latch', polarizing_wall: 'polarizing wall', notch: 'notch'};
 
-// A board point [x, y, z] on a registration's target plane: (x, z) for the top, (z, -y) for the rear.
-export const onPlane = (target, [x, y, z]) => (target === 'rear' ? [z, -y] : [x, z]);
 
 // The board points of one landmark: as modelled, turned 180° about the instance's vertical axis, and with the contact
 // numbering mirrored, which reflects the landmark across the long axis of the standard's outline (local x or z,
