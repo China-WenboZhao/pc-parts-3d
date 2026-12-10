@@ -13,7 +13,7 @@ Measurement: {value:number|null, unit:"mm", status, toleranceMm:number|null, sou
 
 Sources: id, kind, title, url or file, locator, and license (restricted or redistributable). Kinds: manufacturer_manual, manufacturer_photo, manufacturer_drawing, manufacturer_cad, standard, physical_measurement, press_release, reconstruction (an earlier model's files, cited for what they show) and inference. A generated asset lists every source that part.json, its job models and their standards cite: job receipts by their IDs, with their files (resources/<id>.<ext>), and library sources as lib:<id>, with their sha256. Physical measurements include instrument, uncertaintyMm, date. Generic supplier evidence uses scope generic_candidate and cannot verify exact-part geometry.
 
-Interfaces: id, nodeName, label, matingRole, housing gender and contact gender, family, key, sourceIds;
+Interfaces: id, nodeName, label, matingRole, housing gender and contact gender, family, key (a generated contract states it as polarization.code), sourceIds;
 geometry {status, sourceIds, criticalDimensions:measurement[], complete:boolean, omittedFeatures:string[]};
 frame {positionMm:[3]|null, quaternion:[4]|null, status, sourceIds} with the origin at the mating datum, not the mesh centre;
 insertion {outwardNormal:[3]|null, status, sourceIds};

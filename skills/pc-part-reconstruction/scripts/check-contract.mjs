@@ -17,6 +17,9 @@ test('CHA_FAN1 is a male 1x4 header, not a female socket',()=>{const i=board.int
 test('Complete synthetic evidence can pass',()=>{const [a,b]=pair();assert.equal(assess(a,b).status,'compatible');});
 test('Male header cannot mate to male pins',()=>{const [a,b]=pair();b.interfaces[0].contacts.gender=field('male_pin');assert.equal(assess(a,b).status,'incompatible');});
 test('Female contacts cannot mate to female contacts',()=>{const [a,b]=pair();a.interfaces[0].contacts.gender=field('female_contact');assert.equal(assess(a,b).status,'incompatible');});
+test('Different keying rejects mechanically, stated as key or, as the generator writes it, as polarization.code',()=>{
+ for(const keyed of [(i,k)=>{i.key=k;},(i,k)=>{i.polarization={...i.polarization,code:k};}]){const [a,b]=pair();keyed(a.interfaces[0],'A');keyed(b.interfaces[0],'B');assert.equal(assess(a,b).domains.mechanical.status,'incompatible');}
+});
 test('Unknown contact gender never passes',()=>{const [a,b]=pair();b.interfaces[0].contacts.gender={value:'unknown',status:'unknown',sourceIds:[]};assert.equal(assess(a,b).status,'unknown');});
 test('EPS8 and PCIe8 do not match by pin count',()=>{const [a,b]=pair();for(const o of [a,b]){o.interfaces[0].contacts.positions=field(8);o.interfaces[0].contacts.populated=field(8);o.interfaces[0].contacts.layout={rows:2,columns:4,status:'verified',sourceIds:['test']};o.interfaces[0].contacts.pinout.pins=Array.from({length:8},(_,n)=>({position:n+1,function:'synthetic',direction:'reference',sourceIds:['test']}));assert.equal(validateAsset(o).valid,true);}a.interfaces[0].family='eps-cpu-power';b.interfaces[0].family='pcie-aux-power';assert.equal(assess(a,b).status,'incompatible');});
 test('Verified 5V fan and 12V header reject electrically',()=>{const [a,b]=pair();b.interfaces[0].electrical.voltageV=field(5);assert.equal(assess(a,b).domains.electrical.status,'incompatible');});
