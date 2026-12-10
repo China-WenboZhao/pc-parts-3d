@@ -11,6 +11,21 @@ node skills/pc-part-reconstruction/scripts/agent-tools.mjs call part_next --job 
 
 For a new part, call part_init with job, kind, manufacturer, name and optional revision/target. Default target: dimensioned. Target tiered with a generator (a directory under skills/pc-part-reconstruction/generators/, such as motherboard) creates a generated job; see [generated jobs](#generated-jobs-standards-and-job-models). The initializer writes workflow.json; the agent creates the remaining artifacts in the fixed job layout (scripts/paths.mjs). See [the path/format contract](workflow.md).
 
+part_next leads with the procedure step of [procedure.md](procedure.md), derived from the job's files and gates (scripts/procedure.mjs):
+- `stage` (1-9), `stageName`, `role` (author, observer or reviewer), `reason` and `tools`;
+- `files`, where the author writes a file;
+- `done: true`, once the release is current.
+
+A directory with no workflow.json is at stage 1. A hand-built target has stage null. The gates, the repair queue and the findings that follow are the detail.
+
+role_brief {job, role: observer|reviewer} returns {role, job, text, tasks}. Dispatch a separate subagent with `text`, which role_brief fills into agents/<role>.md from the job's state.
+- **The observer's brief** lists the PNG photos, the generator's check-point sets (its checkPoints(part), such as up to nine `mounting-hole`s on an ATX board) and every landmark subject `<interface ID> <landmark id>`. It holds no position, model, placement, measurement or render.
+- **The reviewer's brief** lists:
+  - each unreleased standard's pending judgments, with its dimension sources and renders;
+  - the job's pending instance, model, appearance and detail verdicts, each with its rubric items, renders and overlays;
+  - the parts judged alone;
+  - the open escapes that can be closed.
+
 Multi-argument calls use a JSON file or stdin (--input -):
 
 ~~~sh
@@ -24,7 +39,7 @@ node skills/pc-part-reconstruction/scripts/agent-tools.mjs call interface_inspec
 The tool catalog provides authoritative input schemas. Exit codes: 0 completed, 1 invalid input/tool error, 2 refused release. release_verify also exits 2 when a release exists but no longer describes the current files, or when an open escape or an open blocking defect was recorded after it, and names their IDs in result.problems; it exits 0 when no release exists, so consumers must check result.present. Always read result.ready and the gates; ok:true means the tool ran.
 
 ## Decide, act, verify
-1. Call part_next and inspect a named failing interface. Contract evidenceStatus describes the source assertion; modeledContacts.annotationCoverage checks exported contact IDs/counts. Neither alone establishes physical accuracy.
+1. Call part_next. For a tiered job, follow its step, role and tools. For a hand-built target, inspect a named failing interface. Contract evidenceStatus describes the source assertion; modeledContacts.annotationCoverage checks exported contact IDs/counts. Neither alone establishes physical accuracy.
 2. Establish a source-like appearance baseline and separately owned mating geometry using [the fidelity contract](appearance-and-interfaces.md). A blockout is intermediate. Capture controlled beauty/geometry comparisons and isolated socket views; appearance and socket_geometry are independent required gates. Select one concrete action using the table below. Create/update artifacts with ordinary research, coding, CAD and render tools.
 3. Save important defects/unknowns with observation_record. Cite source IDs and supporting artifact paths. A supported note does not close a defect.
 4. After each changed GLB, call model_revision with its specific repair, then part_verify. The model gate fails while the current GLB is not a recorded revision. The default budget is three recorded revisions; identical hashes are rejected. If a reviewer approves more attempts, call budget_extend with additional and reason. Editing maxModelRevisions or removing revisions by hand fails the integrity check once the job has a logged verification or budget entry.
@@ -54,7 +69,7 @@ The conformance gate builds every model twice and checks it against its standard
 
 part.json appearance.views registers a manufacturer photo receipt on a target surface with four imagePx and boardMm point pairs and a method saying how they were measured. part_build projects each photo through UVs onto its target, the board top with the body-feature tops or the rear shield, and embeds the image bytes in model.glb. The software renderer behind part_render does not sample textures, so judge the textured look in the viewer.
 
-part_render writes mating_face, oblique and geometry_only close-ups of each interface to work/closeups/<id>-<mode>.png. With views, it writes whole-part beauty and geometry_only views to work/views/<view>-<mode>.png: front, side and rear_io for a motherboard. evidence/renders.json indexes the captures of the current GLB. A separate reviewer agent, never the author of part.json, records verdicts on those captures with part_review, citing job source receipts:
+part_render writes mating_face, oblique and geometry_only close-ups of each interface to work/closeups/<id>-<mode>.png. With views, it writes whole-part beauty and geometry_only views to work/views/<view>-<mode>.png: front, side and rear_io for a motherboard. evidence/renders.json indexes the captures of the current GLB. A separate reviewer agent, never the author of part.json, records verdicts on those captures with part_review, citing job source receipts. part_review refuses a reviewer whose id or session matches an author stamp in the job's registrations, measurements or observations. The verdict targets are:
 - target instance: type, position and orientation per interface
 - target model: the housing of one job model (component: <name>), on the close-ups of the interfaces that place it, with features [{name, seenIn, modelledAs}]: every housing feature the reviewer sees in the photos, the job receipts it was seen in and the node that draws it, or null. A pass is refused while a feature is null or names a node model.glb lacks under an instance, and the list must hold every feature component.json declares
 - target appearance: silhouette, componentPlacement, surfaceDetail, materials and referenceLikeness, against one manufacturer_photo receipt per view
@@ -82,7 +97,7 @@ Every fact a generated model relies on comes from a tool that records its eviden
 - part_render with mode overlay draws, for each instance and each registered photo of a view that shows it, the photo around the instance as a gridded crop with the model's outline (cyan), contacts (yellow, contact 1 green) and landmarks (red rings at the landmark gate's limit), into work/overlays/<ID>-<registration>.png, listed in evidence/renders.json. An instance reviewer may cite overlays next to at least one close-up; never give an overlay to an observer.
 - photo_measure maps two points read off a photo_crop crop through an accepted registration and writes their distance once to evidence/measurements/dimensions/<name>.json, with the uncertainty, √2 × mm-per-px × √(1² + RMS²), the method and the author stamp. A measurement never changes; measure again under a new name. A job model's look dimension cites it as measurement <name>, at T1, within its distanceMm ± uncertaintyMm. A standard dimension cites it after library_source_import of that file as kind physical_measurement, which gives T1. library_source_import gives kind physical_measurement only to such a record, and such a record no other kind; standard_release refuses a dimension whose valueMm lies outside the record's distanceMm ± uncertaintyMm.
 - Every standard follows the evidence rules: each dimension cites a lib: source and states at most the tier its kind gives (T2 for a drawing, CAD or standard, T1 for a photo_measure record); a reconstruction, or a kind with no dimension tier, such as a photo, is refused; core.mjs and model.mjs may write no number other than 0, 1, 2 and 0.5 outside comments, no '#rrggbb' colour and no regular-expression literal; and the standard's tier is the lowest tier of its dimensions.
-- The review rubric, references/review-rubric.json (described in review-rubric.md), lists the questions a reviewer answers. part_review on targets instance and model, and standard_review, take rubric: {<itemId>: <answer>} and refuse a verdict that leaves an applicable item unanswered. Print the items of a verdict with node skills/pc-part-reconstruction/scripts/rubric.mjs <target> <feature> and put them in the reviewer brief. part_review judges an interface with landmarks or a stated keying in a verdict of its own; symmetric parts may share one.
+- The review rubric, references/review-rubric.json (described in review-rubric.md), lists the questions a reviewer answers. part_review on targets instance and model, and standard_review, take rubric: {<itemId>: <answer>} and refuse a verdict that leaves an applicable item unanswered. role_brief {role: reviewer} puts the items of every pending verdict in the reviewer's brief. To print one verdict's items, run node skills/pc-part-reconstruction/scripts/rubric.mjs <target> <feature>. part_review judges an interface with landmarks or a stated keying in a verdict of its own; symmetric parts may share one.
 - escape_record keeps an escape, a defect found after the workflow passed it, in the evidence ledger: who found it (foundBy type human for the user, agent or gate), the root-cause step, and a linked observation defect on each interface it covers, given as interfaceId or as componentRef for every interface placing that job model. The linked defect blocks release and caps the tier like any finding, so the user's observation outweighs an agent's passing verdict. escape_close records the prevention, a gate the audit runs, a test in a check-*.mjs file or a rubric item, with a note demonstrating that it catches the defect; the escapes and findings gates are refused as a prevention, because they only report defects already recorded; a reviewer agent who did not find the escape closes it. An open escape fails the escapes gate. Fixing the model is separate: resolve the linked findings with observation_resolve. part_next and handoff_export report escapes: {open, closed}.
 
 ## Session memory
@@ -93,4 +108,13 @@ An interrupted writer may leave evidence/evidence-ledger.lock; investigate, then
 handoff_export returns an evidence index, not source binaries or a release. Save its result in the job; when moving machines, copy the full job and verify locally. New sessions must recheck current files.
 
 ## Maintenance
+The skill holds the code:
+- **scripts/:** the tools and gates. They never load three.js when imported.
+- **generators/<kind>/:** the part generators and their kind rules.
+- **kernel/<version>/:** the geometry helpers.
+  - Standards, job models and generators import the kernel by its stable specifiers, '#kernel/1/geometry.mjs' and '#kernel/1/profile.mjs' (package.json imports), never by a relative path.
+  - kernel/1 is frozen once a standard is released, so new helpers go into kernel/2/.
+
+three.js comes from npm (`npm ci`). It is imported as 'three' or 'three/addons/...', and only in kernel/, generators/, viewer/, a standard's core.mjs and a job model's model.mjs. Test roots that hold standard, job model or generator code are created in the git-ignored tmp/ and removed on exit, so their imports resolve through the repository.
+
 Both CLI adapters share audit/runWorkflow; agent-tools.mjs exports executeTool and the tool catalog. An optional future adapter must reuse those checks. Library tools take their roots from the execution context; the CLI always uses the repository's library/ and jobs/. After tool, library or generator changes, run check-agent-tools.mjs, check-workflow.mjs, check-contract.mjs, check-library.mjs, check-geometry.mjs, check-tiers.mjs, check-build.mjs, check-viewer.mjs and .claude/hooks/check-protect-evidence.mjs. Tests include synthetic CAD/review/validator fixtures and prove software behavior, not hardware accuracy.

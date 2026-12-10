@@ -2,40 +2,40 @@
 One exact SKU/revision occupies one job directory, jobs/<kind>/<slug>. workflow.json is its manifest. Stored artifact paths and tool artifact-file arguments are relative to the job directory, including asset.sources, source receipts, model.json and review.json. Paths resolving outside the job are refused. Exceptions: job and mating_assess.otherJob name job directories; CLI --input names a request file. These accept absolute paths or paths relative to the host working directory.
 
 ## Folder contract
-Every job has the same layout, defined in scripts/paths.mjs; no other module names a job file, and workflow.json names no paths.
+Every job has the same layout, defined in scripts/paths.mjs. No other module names a job file, and workflow.json names no paths. The tree notes the step of SKILL.md's procedure that writes each file.
 ~~~text
 jobs/<kind>/<slug>/
-  workflow.json                           tool-managed: identity, target, source receipts, revisions, ledger anchor
-  resources/                              source bytes, one <id>.<ext> per receipt (source_fetch, source_attach, source_import); the hook blocks direct writes
+  workflow.json                           step 1, tool-managed: identity, target, source receipts, revisions, ledger anchor
+  resources/                              step 2: source bytes, one <id>.<ext> per receipt (source_fetch, source_attach, source_import); the hook blocks direct writes
   spec/                                   agent-written
-    part.json                             tiered: identity, body, inventory, appearance, placed instances and evidence
-    knowledge.json                        sourced facts and conditions
-    components/<name>/                    tiered: a job model, component.json (implements a library standard; params, look, colors, housingProfile) and model.mjs
+    knowledge.json                        step 3: sourced facts and conditions
+    part.json                             step 3 (identity, body, inventory, instances), step 5 (placements and their evidence)
+    components/<name>/                    step 3 component.json (implements a library standard; params, look, colors, housingProfile), step 6 model.mjs
   evidence/                               tool-written; the hook blocks direct writes for every target
+    observations.json                     step 4, photo_observe: the observer's blind marks
+    registrations/<id>.json               step 5, photo_register; a registration never changes
+    measurements/placements.json          step 5, placement_measure: measured housing placements
+    measurements/dimensions/<name>.json   step 6, photo_measure; a measurement never changes
+    format.json                           step 7, scripts/validate-glb.mjs report, named by output/model.json
+    renders.json                          step 8, part_render index of the current GLB's captures
+    review.json                           step 8, part_review verdicts (tiered); socket/dimension reviews and file hashes
     evidence-ledger.jsonl (and .lock)     investigation memory (observation_*, escape_*, part_verify, ...)
-    review.json                           part_review verdicts (tiered); socket/dimension reviews and file hashes
-    renders.json                          part_render index of the current GLB's captures
-    observations.json                     photo_observe: the observer's blind marks
-    registrations/<id>.json               photo_register; a registration never changes
-    measurements/placements.json          placement_measure: measured housing placements
-    measurements/dimensions/<name>.json   photo_measure; a measurement never changes
-    format.json                           scripts/validate-glb.mjs report, named by output/model.json
-  work/                                   regenerable
-    crops/<source>-<box>.png              photo_crop gridded crops, listed in work/crops/index.json
-    closeups/<interface>-<mode>.png       part_render close-ups
-    views/<view>-<mode>.png               part_render whole-part views
-    overlays/<interface>-<registration>.png  part_render mode overlay
+  work/                                   regenerable and git-ignored
+    crops/<source>-<box>.png              steps 4-6, photo_crop gridded crops, listed in work/crops/index.json
+    closeups/<interface>-<mode>.png       step 8, part_render close-ups
+    views/<view>-<mode>.png               step 8, part_render whole-part views
+    overlays/<interface>-<registration>.png  step 8, part_render mode overlay
     workflow-report.json                  latest verification
     workflow-handoff.json                 the agent saves handoff_export.result here
-  output/                                 deliverables
-    model.glb                             part_build (tiered), with asset.json, inventory.json, model.json and build-manifest.json
-    release.json                          part_release receipt, only after all gates pass
+  output/                                 deliverables, git-ignored
+    model.glb                             step 7, part_build (tiered), with asset.json, inventory.json, model.json and build-manifest.json
+    release.json                          step 9, part_release receipt, only after all gates pass
   scripts/                                optional job checks, such as an acceptance or regression check
 ~~~
 
 The initializer creates only workflow.json; the tools create the folders they write. For a dimensioned or visual_reference job the agent writes output/asset.json, output/inventory.json, output/model.json and output/model.glb. No tool writes such a job's evidence/review.json yet, and the hook blocks agent writes under evidence/, so in Claude Code the user writes it.
 
-Sources live beside their users. Every job source is a file in the job's resources/, named by its source ID: resources/<id>.<ext>. The extension comes from the original file name, else from a fetch's content type, else from the bytes' signature (PDF, PNG, JPEG, WebP), else .bin. source_fetch downloads into it, source_import copies a local file into it, and source_attach copies a file already in the job, such as a page rendered into work/, into it (a file already at resources/<id>.<ext> is hashed in place). A file already there with other bytes is refused, never overwritten. workflow.json's receipts are the one index; there is no separate sources list. Library sources live beside library/sources/index.json, at library/sources/<id>.<ext>, the file name each index entry records. Library standards live at library/standards/<id>/<version>/: standard.json, core.mjs, standard.md, renders/ (standard_render) and evidence/ (review.json from standard_review, release.json from standard_release, deprecation.json from standard_deprecate). Source bytes, work/ images and the job GLB are git LFS objects (.gitattributes): jobs/\*\*/resources/\*\*, library/sources/\*\* except index.json, jobs/\*\*/work/\*\*/\*.png and jobs/\*\*/output/model.glb.
+Sources live beside their users. Every job source is a file in the job's resources/, named by its source ID: resources/<id>.<ext>. The extension comes from the original file name, else from a fetch's content type, else from the bytes' signature (PDF, PNG, JPEG, WebP), else .bin. source_fetch downloads into it, source_import copies a local file into it, and source_attach copies a file already in the job, such as a page rendered into work/, into it (a file already at resources/<id>.<ext> is hashed in place). A file already there with other bytes is refused, never overwritten. workflow.json's receipts are the one index; there is no separate sources list. Library sources live beside library/sources/index.json, at library/sources/<id>.<ext>, the file name each index entry records. Library standards live at library/standards/<id>/<version>/: standard.json, core.mjs, standard.md, renders/ (standard_render) and evidence/ (review.json from standard_review, release.json from standard_release, deprecation.json from standard_deprecate). Source bytes are git LFS objects (.gitattributes): jobs/\*\*/resources/\*\* and library/sources/\*\* except index.json. A job's work/ and output/ are git-ignored (.gitignore), since the tools write them again.
 
 See [appearance and interface representations](appearance-and-interfaces.md) for mandatory model.layers and review.appearance/socketGeometry fields. These apply to both accuracy targets; missing fidelity reviews fail.
 
@@ -85,6 +85,6 @@ For tiered jobs the measurements gate does not apply. The review gate checks the
 
 Statuses: ready; needs_work; needs_evidence; needs_review (revision limit or damaged history). Invalid job configuration fails before artifact checks. visual_reference must be an explicitly requested target; its receipt cannot establish assembly readiness. No automatic downgrade is allowed.
 
-Release rechecks current inputs and records their hashes, the ledger head and the most restrictive license among the inputs. A receipt whose bytes are also a library source counts with the more restrictive of the two licenses. Consumers must recheck freshness with release_verify. It reports changed inputs and lost ledger history only; a defect or unknown recorded after release does not make it report current:false, so also check part_next's findings gate and its escapes counts. Reviews are evidence-backed assertions; scripts cannot authenticate judgments or replace physical metrology. Standalone release is separate from pair compatibility and path/collision verification.
+Release rechecks current inputs and records their hashes, the ledger head and the most restrictive license among the inputs. A receipt whose bytes are also a library source counts with the more restrictive of the two licenses. Consumers must recheck freshness with release_verify. It reports current:false for changed inputs, lost ledger history, and an open escape or open blocking defect recorded after the release, naming them in problems. Reviews are evidence-backed assertions; scripts cannot authenticate judgments or replace physical metrology. Standalone release is separate from pair compatibility and path/collision verification.
 
 For many jobs, run the classic workflow.mjs batch JOB_LIST.json with an array of job paths relative to that list. It audits jobs independently; the agent performs generation using [the execution loop](agent-loop.md).

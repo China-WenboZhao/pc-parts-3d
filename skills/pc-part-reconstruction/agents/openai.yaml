@@ -1,4 +1,4 @@
 interface:
   display_name: "PC Part Reconstruction"
   short_description: "Measured PC assets, connector evidence and fit gates"
-  default_prompt: "Use $pc-part-reconstruction. Resume the exact PC-part job with part_next, inspect failing interfaces, gather evidence or repair bounded artifacts, record findings, run part_verify, and preserve unknown fit/dimensions."
+  default_prompt: "Use $pc-part-reconstruction. Given a PC part's full name, run its job from part_next: act on the stage, role and tools it reports, dispatch the observer and the reviewer as separate subagents with role_brief, and call part_next again after each action until it reports done. Preserve evidence and unknowns, and stop to ask only where SKILL.md says to."

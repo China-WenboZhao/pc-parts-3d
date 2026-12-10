@@ -1,0 +1,176 @@
+# The procedure, step by step
+SKILL.md lists the nine steps. This file covers, for each step:
+- what it needs;
+- what good output looks like;
+- the mistakes to avoid;
+- when to stop.
+
+For each tool's inputs and rules, see [agent-loop.md](agent-loop.md). For the job layout and the gates, see [workflow.md](workflow.md).
+
+## How part_next picks the step
+scripts/procedure.mjs derives the step from the job's files and the audit's gates, so no agent has to remember where a job stands. It checks in this order:
+
+1. **The pre-checks of steps 2 to 7, from the files.**
+   - Step 2: the receipts' bytes are intact; there is an exact-part document, a photo of every whole-part view, and a PNG photo of every view the observer marks.
+   - Step 3: knowledge.json holds sourced facts; part.json matches workflow.json, its inventory is complete, and every instance names a job model whose component.json names a library standard.
+   - Step 4: every check-point set has at least two marks on one photo, and every landmark subject is marked or recorded hidden.
+   - Step 5: every marked view has an accepted registration, and every instance has a placement measured by placement_measure or given by a kind rule.
+   - Step 6: every model.mjs exists, and every standard is rendered, reviewed and released.
+   - Step 7: output/ is built.
+2. **Then the earliest failing gate.** Each gate sends the job back to a step:
+   - configuration: step 1;
+   - references: step 2;
+   - identity, inventory, semantics and knowledge: step 3;
+   - standards and conformance: step 6;
+   - model, rebuild, format and measured: step 7.
+
+   An integrity error means stop and investigate.
+3. **Then the measured gate's unknowns.** Each sends the job back to the step that settles it:
+   - a landmark with no registered photo: step 5;
+   - a landmark not observed: step 4;
+   - a landmark hidden or ambiguous: step 2, for a sharper or unobstructed photo.
+4. **Last, the review, then the release.** Step 8 renders, has failures fixed, takes the reviewer's verdicts and closes escapes. Step 9 releases.
+
+`role` says who acts next. When it is observer or reviewer, call role_brief {job, role} and dispatch a fresh subagent with the brief's `text`. The brief's fixed text is in [agents/observer.md](../agents/observer.md) and [agents/reviewer.md](../agents/reviewer.md); role_brief (scripts/role-brief.mjs) fills in the job's own tasks.
+
+## 1. Request
+Call part_init with:
+- job: jobs/<kind>/<slug>;
+- the kind;
+- the manufacturer;
+- name: the exact model, with its variant, as the manufacturer prints it;
+- the revision, if one is printed;
+- target: tiered;
+- the generator (for example, motherboard).
+
+A job that already exists is resumed with part_next, never started again.
+
+## 2. Resources
+- **Look in the library first.** library/sources/index.json and library/standards/ may already hold the standard for a connector, with its drawing. A `lib:` source is cited as it is.
+- **Then fetch the exact part's sources:**
+  - the manual (its layout page and its connector tables);
+  - the largest product photos, at least front, rear_io and side for a motherboard;
+  - any drawings or CAD.
+- **Use the right tool for each file:**
+  - source_fetch for a URL;
+  - source_import for a local file;
+  - source_attach for a file you made in work/, such as a PNG copy of a JPEG photo, since photo_crop reads only PNG;
+  - library_source_import for a standard's own source, such as a connector drawing or the ATX specification.
+- **Give the license as the source states it.** If the source does not grant redistribution, the license is restricted.
+- **Good output:** every receipt has a locator. Each view comes from a distinct photo of the exact revision.
+- **Mistakes:**
+  - a photo of another revision or a look-alike board;
+  - one image saved under two views;
+  - a JPEG left as the only photo of a view the observer must mark.
+
+## 3. Facts and inventory
+- **knowledge.json** holds facts {id, subject, predicate, value, status, sourceIds, locator, conditions}, each read off a cited page. Examples are memory support, lane sharing and header pin counts.
+- **part.json** holds:
+  - identity: the manufacturer and model as workflow.json has them, and identity.formFactor when the manual states it, such as ATX;
+  - body;
+  - inventory {complete, sources};
+  - one instance per part, {id, component}.
+
+  The id is the silkscreen label, such as CHA_FAN1, TPM or SATA6G_1. Write no placement yet: positions come from measurements in step 5, never from memory or another board.
+- **Inventory every part.** That means every connector, header, slot, socket, mount and retention feature. Set inventory.complete only when the manual's layout page is fully listed.
+- **Keep the connector semantics apart** ([connector-semantics.md](connector-semantics.md)): contact gender, populated pins, absent positions, keying, pin 1 and pin functions. Two cases have caught errors before: CHA_FAN male pins against the fan cable's female contacts, and EPS8 against PCIe8.
+- **component.json, one per job model,** names the standard it implements, "<id>@<version>", and that standard's params. Two instances of the same part share one model.
+
+  When no standard fits, name the new version you will write in step 6.
+
+## 4. Observe
+The observer is a separate subagent, dispatched with role_brief {role: observer}. It marks two kinds of subject:
+- the check points the kind rule wants, such as up to nine `mounting-hole`s on an ATX board;
+- every landmark of every interface, as `<id> <landmark>`, such as `TPM missing_contact:14`, `CHA_FAN2 polarizing_wall` or `pin1`.
+
+It works before any part is placed or modelled, so nothing can bias it.
+- **Good output:**
+  - each mark is the centre of the feature, read off the crop's rulers;
+  - a feature that cannot be seen is recorded hidden, with a concrete reason, such as "under the M.2 heatsink";
+  - at least two holes are marked on one photo.
+- **Mistakes:**
+  - showing the observer part.json, an overlay or a render;
+  - marking from memory of a similar board;
+  - guessing a hidden landmark;
+  - reusing the author's id or session, which the tools refuse.
+
+## 5. Register and place
+- **Register.** photo_register takes four or more points that a cited source places: for a board, its corners, from the manual's outline or the form-factor standard. Read their pixels off crops. Give the mounting holes' source positions as checkPoints. The registration is accepted only when the observer's blind marks land on them.
+- **Place.** For each instance, mark the four housing corners on a crop with placement_measure. Then write placement {positionMm, rotationDeg, side} from the measurement, and cite it as evidence.position.measurementId.
+  - A position that a kind rule gives, such as an ATX hole, cites the standard's receipt instead.
+  - A rectangle cannot tell 0° from 180°. Choose the turn that agrees with the observer's landmark marks; the landmark gate checks it in step 7.
+- **Mistakes:**
+  - registering on points the model put there;
+  - typing in a position that no measurement gives;
+  - placing the centre of the silkscreen label rather than the housing.
+
+## 6. Model
+- **Write each job model's model.mjs.** It draws this board's housing around the standard's core, as the photos show it:
+  - look dimensions come from photo_measure (T1) or a cited drawing (T2);
+  - colours come from a photo, with a locator;
+  - housingProfile.features names every housing feature you see (keys, latches, walls, ramps) and the node that draws it.
+- **When a standard is missing or wrong, write a new version.** It goes in library/standards/<id>/<n+1>/ and holds standard.json (a dimension table citing `lib:` sources), core.mjs and standard.md. Then, in order:
+  1. the author runs standard_render;
+  2. a separate reviewer records every judgment with standard_review, working from role_brief {role: reviewer};
+  3. the author runs standard_release.
+
+  A released version never changes.
+- **Good output:** the model conforms to its standard, and its housing is this board's part, not a generic box.
+
+## 7. Build
+part_build runs every automatic gate. part_next names the first one that fails:
+- **format:** run scripts/validate-glb.mjs with the gltf-validator package.
+- **conformance:** fix the job model, then build again.
+- **measured:** correct part.json or the model from the measurement. A landmark miss says whether a 180° turn or mirrored numbering matches the photo.
+
+## 8. Review
+- **Render.** The author runs part_render three times: close-ups; then `views`, for the whole part; then `mode: overlay`. part_next asks for each one that is missing.
+- **Judge.** The reviewer is a separate subagent, dispatched with role_brief {role: reviewer}. With part_review, it records:
+  - each instance's type, position and orientation;
+  - each job model's housing, with every feature it sees;
+  - the appearance and its details.
+
+  A keyed part is judged alone.
+- **A fail goes back to the author.** The author fixes the cause (part.json, model.mjs or a new standard version), then runs part_build and part_render. The reviewer then judges again.
+- **A defect the user reports is an escape.**
+  1. The author records it with escape_record, giving foundBy {type: human, id} and the root-cause step.
+  2. The author fixes the cause, then resolves the linked finding with observation_resolve.
+  3. A reviewer who did not find the escape closes it with escape_close, naming the gate, test or rubric item that catches it. If none exists, add one first: a rubric item, or a test in a check-*.mjs file.
+
+## 9. Release
+part_release refuses while any of these holds:
+- a gate fails;
+- a finding is open;
+- an escape is open;
+- a verdict is stale.
+
+Later, release_verify says whether the release still describes the files. part_next reports `done: true`.
+
+## Worked examples
+### The TPM mirror (escape-1, root cause landmark)
+- **What the user reported:** "the real board has 7 pins in the left column and 6 in the right; the model has 6 and 7". The header was mirrored, and nothing compared its missing pin with the photo.
+- **What catches it now:**
+  - The standard has a missing_contact:<n> landmark.
+  - The observer marks `TPM missing_contact:<n>` blind.
+  - The landmark gate fails the mirrored model and says that mirrored numbering matches the photo.
+  - The reviewer, judging TPM alone, answers R-ORIENT-1 and R-ORIENT-2: it counts the contacts per row and per column, and places the gap.
+- **The fix:** correct the standard's numbering in a new version, or the placement's turn, then build again.
+
+### The SATA box (escape-2, root cause component-shape)
+- **What the user reported:** the receptacles were "modelled as plain boxes; the real receptacles have an L-shaped key and a latch at each end".
+- **What catches it now:**
+  - housingProfile.features lists the L key and both latches.
+  - The conformance gate wants a node for every modelled feature.
+  - The reviewer's housing verdict lists every feature it sees. A pass is refused while a feature has no node.
+- **The fix:**
+  - model the key and the latches in model.mjs;
+  - declare them as landmarks (key, latch:left, latch:right) in a new standard version, so that the observer marks them and the landmark gate checks them.
+
+## When to stop and ask the user
+- part_next says to stop and investigate: an integrity error, such as a damaged ledger or a rebuild that does not reproduce the outputs.
+- The exact part or revision cannot be identified, or it has no manual or photo.
+- The revision budget is spent; budget_extend needs the user's reason.
+- A dimension has no source and cannot be measured from the photos. Ask for a measurement rather than inventing one.
+- The evidence-ledger lock was left behind.
+
+Do not ask about what the procedure decides. The reviewer's verdicts decide a release, and the user inspects the result afterwards.
