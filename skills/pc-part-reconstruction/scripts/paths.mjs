@@ -6,10 +6,13 @@
 //   workflow.json   the job: request, source receipts, revisions and the ledger anchor (tool-managed)
 //   resources/      the source bytes, one <source id>.<ext> per receipt (source_fetch, source_attach, source_import)
 //   spec/           what the author agent derives: part.json, knowledge.json, components/<name>/ (the job models)
-//   evidence/       tool-written records that a gate or a ledger binding checks; never edited by hand
+//   evidence/       tool-written records that a gate or a ledger binding checks, release.json among them; never edited
+//                   by hand, and committed
 //   work/           regenerable by a tool from other files: crops, close-ups, views, overlays, reports
-//   output/         the deliverables: model.glb, model.json, asset.json, inventory.json, build-manifest.json, release.json
+//   output/         the deliverables part_build writes: model.glb, model.json, asset.json, inventory.json,
+//                   build-manifest.json
 //   scripts/        job-specific checks, if any
+// work/ and output/ are git-ignored: a fresh clone regenerates them from the rest.
 //
 // LAYOUT holds job-relative paths, always with '/' separators: the form ledger bindings, receipts and tool arguments
 // use. jobPaths(jobDir) gives the same paths under one job directory.
@@ -36,6 +39,7 @@ export const LAYOUT = Object.freeze({
   dimensions: 'evidence/measurements/dimensions',
   dimensionsLock: 'evidence/measurements/dimensions.lock',
   format: 'evidence/format.json',
+  release: 'evidence/release.json',
   work: 'work',
   crops: 'work/crops',
   cropIndex: 'work/crops/index.json',
@@ -51,7 +55,6 @@ export const LAYOUT = Object.freeze({
   asset: 'output/asset.json',
   inventory: 'output/inventory.json',
   manifest: 'output/build-manifest.json',
-  release: 'output/release.json',
   scripts: 'scripts'
 });
 

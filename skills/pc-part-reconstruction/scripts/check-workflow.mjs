@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {audit} from './workflow.mjs';
 import {prepareFidelity,syntheticPng} from './test-fidelity-fixture.mjs';
 import {imageInfo} from './image-info.mjs';
-import {LAYOUT,jobPaths,resourceFile,workFile} from './paths.mjs';
+import {BUILD_OUTPUTS,LAYOUT,jobPaths,resourceFile,workFile} from './paths.mjs';
 const L=LAYOUT;
 const root=await mkdtemp(path.join(tmpdir(),'pc-part-workflow-test-')),at=rel=>path.join(root,rel),sha=b=>createHash('sha256').update(b).digest('hex'),field=value=>({value,status:'verified',sourceIds:['s']});
 const write=async(rel,bytes)=>{await mkdir(path.dirname(at(rel)),{recursive:true});await writeFile(at(rel),bytes);},put=async(rel,v)=>write(rel,JSON.stringify(v));
@@ -78,9 +78,12 @@ await test('The job layout puts every file in its folder, and jobPaths places it
  assert.deepEqual(FOLDERS.map(f=>L[f]),FOLDERS);
  for(const [key,relative] of Object.entries(L))assert.ok(relative===L.workflow||FOLDERS.some(f=>relative===f||relative.startsWith(f+'/')),key+' '+relative);
  assert.deepEqual(['part','knowledge','components'].map(k=>L[k].split('/')[0]),['spec','spec','spec']);
- assert.deepEqual(['ledger','review','renders','observations','registrations','placements','dimensions','format'].map(k=>L[k].split('/')[0]),Array(8).fill('evidence'));
+ assert.deepEqual(['ledger','review','renders','observations','registrations','placements','dimensions','format','release'].map(k=>L[k].split('/')[0]),Array(9).fill('evidence'));
  assert.deepEqual(['crops','cropIndex','closeups','views','overlays','report','handoff'].map(k=>L[k].split('/')[0]),Array(7).fill('work'));
- assert.deepEqual(['glb','model','asset','inventory','manifest','release'].map(k=>L[k].split('/')[0]),Array(6).fill('output'));
+ assert.deepEqual(['glb','model','asset','inventory','manifest'].map(k=>L[k].split('/')[0]),Array(5).fill('output'));
+ // The release record is committed with the evidence; output/ holds only what part_build regenerates.
+ assert.equal(L.release,'evidence/release.json');
+ assert.deepEqual(Object.values(L).filter(p=>p.startsWith('output/')).sort(),[...BUILD_OUTPUTS].sort());
  const paths=jobPaths(root+'/');
  assert.equal(paths.asset,path.join(root,L.asset));
  assert.equal(paths.registrationFile('front-top'),path.join(root,L.registrations,'front-top.json'));
@@ -136,7 +139,7 @@ await test('No module but paths.mjs names a job file; check-*.mjs suites and doc
  for(const file of modules)for(const literal of stringLiterals(await readFile(path.join(repo,file),'utf8'))){const name=namesJobFile(literal);if(name)offenders.push(file+": '"+literal+"' names "+name);}
  assert.deepEqual(offenders,[],'Take these paths from paths.mjs:\n'+offenders.join('\n'));
  // The check itself: each kind of name is caught, prose and library files are not.
- for(const literal of ['output/asset.json','asset.json','x/evidence-ledger.jsonl','model.glb','spec/part.json','registrations/','evidence/measurements','work/crops/','evidence/review.json','output/release.json'])assert.ok(namesJobFile(literal),literal);
+ for(const literal of ['output/asset.json','asset.json','x/evidence-ledger.jsonl','model.glb','spec/part.json','registrations/','evidence/measurements','work/crops/','evidence/review.json','evidence/release.json'])assert.ok(namesJobFile(literal),literal);
  for(const literal of ['part.json is missing','review.json','release.json','golden/renders.json','sources/index.json','dimensions','registrations','skills/pc-part-reconstruction/scripts','asset.json.bak'])assert.equal(namesJobFile(literal),null,literal);
  assert.deepEqual(stringLiterals("const a='x'; // 'asset.json'\nconst r=/model\\.glb'/; const t=`a${'b'}c`; x=a/2/'d';"),['x','a','b','c','d']);
 });

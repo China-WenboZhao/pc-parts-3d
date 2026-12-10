@@ -19,6 +19,7 @@ jobs/<kind>/<slug>/
     format.json                           step 7, scripts/validate-glb.mjs report, named by output/model.json
     renders.json                          step 8, part_render index of the current GLB's captures
     review.json                           step 8, part_review verdicts (tiered); socket/dimension reviews and file hashes
+    release.json                          step 9, part_release receipt, only after all gates pass; release_verify re-checks it
     evidence-ledger.jsonl (and .lock)     investigation memory (observation_*, escape_*, part_verify, ...)
   work/                                   regenerable and git-ignored
     crops/<source>-<box>.png              steps 4-6, photo_crop gridded crops, listed in work/crops/index.json
@@ -29,7 +30,6 @@ jobs/<kind>/<slug>/
     workflow-handoff.json                 the agent saves handoff_export.result here
   output/                                 deliverables, git-ignored
     model.glb                             step 7, part_build (tiered), with asset.json, inventory.json, model.json and build-manifest.json
-    release.json                          step 9, part_release receipt, only after all gates pass
   scripts/                                optional job checks, such as an acceptance or regression check
 ~~~
 

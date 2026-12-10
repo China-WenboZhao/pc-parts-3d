@@ -18,7 +18,7 @@ After tool, library, kernel or generator changes, run the nine checks:
     node skills/pc-part-reconstruction/scripts/check-viewer.mjs
 
 In Claude Code, the project hook in .claude/settings.json blocks direct writes to the files the tools write. It covers:
-- in a job: everything under resources/ and evidence/; output/release.json; and, in workflow.json, the ledger anchor, the source receipts' license, sha256 and file fields, and a tiered job's target;
+- in a job: everything under resources/ and evidence/, the release record evidence/release.json among it; and, in workflow.json, the ledger anchor, the source receipts' license, sha256 and file fields, and a tiered job's target;
 - in the library: a standard version's evidence/, every file of a released version, and library/sources/.
 
 Each refusal names the tool that writes the file; use that tool. The hook fails closed. Raise the revision budget only with budget_extend.
@@ -27,4 +27,4 @@ Push only when the user asks.
 1. Before pushing, confirm that the remote repository is private. jobs/**/resources/ and library/sources/ hold restricted manufacturer bytes.
 2. Those bytes are git LFS objects, and no LFS pre-push hook is installed. So after `git push`, run `git lfs push origin main`.
 
-Job work/ and output/ folders are git-ignored. The tools regenerate them: photo_crop and part_render write work/, and part_build and part_release write output/.
+Job work/ and output/ folders are git-ignored. The tools regenerate them: photo_crop and part_render write work/, and part_build writes output/. Everything a release rests on is committed: workflow.json, resources/, spec/ and evidence/, the release record evidence/release.json included.

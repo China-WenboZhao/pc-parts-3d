@@ -25,7 +25,7 @@ For calls that take several arguments, pass the JSON on stdin with `call <tool> 
 | 6 | Model | author; reviewer for standards | photo_measure, standard_render, standard_review, standard_release | spec/components/<name>/model.mjs; new standard versions | every job model is drawn, and every standard it implements is released |
 | 7 | Build | author | part_build | output/ | the gates before review pass; for the format gate, run scripts/validate-glb.mjs |
 | 8 | Review | reviewer; author renders and fixes | part_render, role_brief, part_review, observation_resolve, escape_record, escape_close | evidence/review.json; the ledger | every verdict passes, and no finding or escape is open |
-| 9 | Release | author | part_release, release_verify | output/release.json | part_next reports `done: true` |
+| 9 | Release | author | part_release, release_verify | evidence/release.json | part_next reports `done: true` |
 
 ## Roles
 - **Author:** you, the controller. You run steps 1-3, 5-7 and 9, and in step 8 you render and fix. Every stamp you give (author, session) is your own.

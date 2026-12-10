@@ -547,7 +547,11 @@ await test('A reviewed tiered job releases on agent verdicts alone, with achieve
   });
   const released1 = await executeTool('part_release', {job}, {roots: released});
   assert.equal(released1.released, true, JSON.stringify(released1));
+  // The release record is committed evidence, in evidence/; output/ holds only what part_build regenerates.
+  assert.equal(L.release, 'evidence/release.json');
   const receipt = await readJson(path.join(job, L.release));
+  await assert.rejects(access(path.join(job, L.output, 'release.json')));
+  assert.equal((await executeTool('release_verify', {job}, {roots: released})).current, true);
   assert.equal(receipt.qualityTarget, 'tiered');
   assert.deepEqual(receipt.tiers.interfaces, {JHDR1: 'T1', FAN1: 'T1', MH1: 'T1', MH2: 'T1'});
   const gap = {required: 'T2', achieved: 'T1'};

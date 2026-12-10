@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {decide} from './protect-evidence.mjs';
+import {LAYOUT} from '../../skills/pc-part-reconstruction/scripts/paths.mjs';
 const hook=fileURLToPath(new URL('./protect-evidence.mjs',import.meta.url));
 let passed=0;
 const test=(name,fn)=>{fn();passed++;console.log('PASS '+name);};
@@ -193,8 +194,8 @@ test('Shell writes to a standard version\'s evidence or the sources index are bl
  assert.equal(bash('jq .sources library/sources/index.json 2>&1'),false);
 });
 // SYNTHETIC jobs in the paths.mjs layout: one tiered and one dimensioned. Everything under a job's evidence/ and
-// resources/ folders, and its output/release.json, is tool-written for every target; a directory is a job when it
-// holds workflow.json.
+// resources/ folders, evidence/release.json among them, is tool-written for every target; a directory is a job when
+// it holds workflow.json.
 const tieredJob=path.join(repo,'jobs','motherboard','synthetic-tiered');
 const legacyJob=path.join(repo,'jobs','fan','synthetic-legacy');
 for(const job of [tieredJob,legacyJob])mkdirSync(path.join(job,'evidence'),{recursive:true});
@@ -218,9 +219,10 @@ const JOB_EVIDENCE=[
  ['resources/manual.pdf',/resources\/ folder and is written only by source_fetch, source_attach or source_import; a source file never changes\./,false],
  ['resources/front.png',/written only by source_fetch, source_attach or source_import/,false],
  ['resources/notes.md',/written only by source_fetch, source_attach or source_import/,false],
- ['output/release.json',/part_release/,true]
+ ['evidence/release.json',/part_release/,true]
 ];
-test('Every file under a job\'s evidence/ and resources/ folders, and its output/release.json, is blocked for every target and every write path, naming its tool',()=>{
+test('Every file under a job\'s evidence/ and resources/ folders, evidence/release.json among them, is blocked for every target and every write path, naming its tool',()=>{
+ assert.equal(LAYOUT.release,'evidence/release.json');
  for(const job of [tieredJob,legacyJob])for(const [file,owner,named] of JOB_EVIDENCE){
   const target=path.join(job,file),rel=path.relative(repo,target);
   const edit=decide({tool_name:'Edit',tool_input:{file_path:target,old_string:'a',new_string:'b'}});
@@ -274,8 +276,9 @@ test('A job\'s spec/, work/, scripts/ and generated outputs stay editable, and s
  assert.equal(bashInRepo('echo {} > docs/evidence/review.json'),false);
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(repo,'docs','resources','manual.pdf'),content:'x'}}).block,false);
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(tieredJob,'work','resources','manual.pdf'),content:'x'}}).block,false);
- // output/ holds only release.json among the tool-written files.
+ // output/ holds no tool-written record: release.json lives in evidence/, and a file that only resembles it is editable.
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(legacyJob,'output','release.json.bak'),content:'{}'}}).block,false);
+ assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(legacyJob,'output','asset.json'),content:'{}'}}).block,false);
 });
 test('Edits and shell writes that change a workflow.json receipt license, sha256 or file are blocked',()=>{
  const job=path.join(repo,'jobs','motherboard','synthetic-receipts'),file=path.join(job,'workflow.json');
@@ -329,15 +332,15 @@ test('A job is any directory holding workflow.json: a job inside another job\'s 
  mkdirSync(path.join(inner,'evidence'),{recursive:true});
  writeFileSync(path.join(inner,'workflow.json'),JSON.stringify({schemaVersion:'1.0',target:'visual_reference'}));
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(inner,'evidence','review.json'),content:'{}'}}).block,true);
- assert.equal(bashInRepo('echo {} > '+path.relative(repo,path.join(inner,'output','release.json'))),true);
+ assert.equal(bashInRepo('echo {} > '+path.relative(repo,path.join(inner,'evidence','release.json'))),true);
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(tieredJob,'work','evidence','notes.md'),content:'x'}}).block,false);
  assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(tieredJob,'spec','evidence','review.json'),content:'{}'}}).block,false);
 });
 test('Every per-file rule the hook had before the job layout is covered by the evidence/ rule, for every target',()=>{
  // Before: a tiered job's review.json, review/renders.json, review/observations.json, registrations/*.json,
  // measurements/placements.json and measurements/dimensions/*.json, and release.json and the ledger by name.
- // Each of those files now lives under evidence/ (output/ for release.json), and a dimensioned job gets the same rules.
- const before=['evidence/review.json','evidence/renders.json','evidence/observations.json','evidence/registrations/front-top.json','evidence/measurements/placements.json','evidence/measurements/dimensions/sata-housing-length.json','evidence/evidence-ledger.jsonl','output/release.json'];
+ // Each of those files now lives under evidence/, and a dimensioned job gets the same rules.
+ const before=['evidence/review.json','evidence/renders.json','evidence/observations.json','evidence/registrations/front-top.json','evidence/measurements/placements.json','evidence/measurements/dimensions/sata-housing-length.json','evidence/evidence-ledger.jsonl','evidence/release.json'];
  for(const job of [tieredJob,legacyJob])for(const file of before){
   assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(job,file),content:'{}'}}).block,true,job+' '+file);
   assert.equal(bashInRepo('echo {} > '+path.relative(repo,path.join(job,file))),true,job+' '+file);
