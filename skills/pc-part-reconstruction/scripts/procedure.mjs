@@ -34,7 +34,6 @@ export const STAGES = Object.freeze([
   {stage: 8, name: 'review', role: 'reviewer', tools: ['part_render', 'role_brief', 'part_review', 'observation_resolve', 'escape_record', 'escape_close']},
   {stage: 9, name: 'release', role: 'author', tools: ['part_release', 'release_verify']}
 ]);
-export const ROLES = ['author', 'observer', 'reviewer'];
 
 // The photo view a registration target, a landmark view and a check-point set are seen in.
 export const PHOTO_VIEW = Object.freeze({top: 'front', rear: 'rear_io'});

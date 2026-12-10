@@ -2,17 +2,16 @@
 // generator, and check the outputs on disk. A model may implement an unreleased standard, or fail its conformance:
 // it is built, so it can be inspected, but the standards or conformance gate fails, which blocks release.
 import path from 'node:path';
-import {readFile, mkdir} from 'node:fs/promises';
+import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {hash, json, confined, save, saveBytes} from './job-files.mjs';
-import {librarySources} from './sources.mjs';
+import {librarySources, receiptBytes} from './sources.mjs';
 import {conformance, resolveModel} from './job-models.mjs';
 import {readGeometry, bounds, contactCentres} from './glb-reader.mjs';
 import {fromTRS, scaleMatrix, transformDirection, transformPoint} from './transform.mjs';
 import {DEFAULT_TOLERANCE_MM, measureContactGrid, placementMatrix, interfaceFrameMatrix, compareFrames, rebuildIssues} from './measured-checks.mjs';
 import {interfaceViews, partViews, encodePng} from './render.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
-import {receiptBytes} from './sources.mjs';
 import {imageInfo} from './image-info.mjs';
 import {independenceIssues, jobStamps, reconstructionIssues, reviewerStamps, stampIssues, stampOf} from './policies.mjs';
 import {receiptIssue, validateGlb} from './glb-validator.mjs';
@@ -25,8 +24,6 @@ import {wholePartViews} from './review-vocabulary.mjs';
 import {BUILD_OUTPUTS, LAYOUT, closeupFile, overlayFile, registrationFile, viewFile} from './paths.mjs';
 import {registerResolveHooks} from './resolve-hooks.mjs';
 
-// The outputs part_build writes, by job-relative path: the generator returns its files keyed by these paths.
-export {BUILD_OUTPUTS};
 export const GENERATOR_ID = /^[a-z0-9][a-z0-9-]*$/;
 
 // <generatorsRoot>/<id>/generate.mjs (skills/pc-part-reconstruction/generators/ by default) must export generator
@@ -403,8 +400,6 @@ export const CLOSEUP_VIEWPORT = [384, 384];
 export const RENDERER = {name: 'pc-part-reconstruction software renderer', colorSpace: 'srgb', toneMapping: 'none', lighting: 'flat Lambert, 0.3 ambient, one light above and right of the camera', exposure: 1};
 export const VIEW_VIEWPORT = [1024, 1024];
 export const RENDER_INDEX = LAYOUT.renders;
-// The whole-part views a part's appearance review compares, the same list the appearance gate requires.
-export {wholePartViews};
 
 // The captures part_render made from the current model.glb, by render file. part_review cites only these.
 export async function currentRenders(root, modelSha256) {
@@ -417,7 +412,6 @@ export async function currentRenders(root, modelSha256) {
   return new Map(index.modelSha256 === modelSha256 && Array.isArray(index.captures) ? index.captures.map(c => [c.renderFile, c]) : []);
 }
 
-export const OVERLAY_DIR = LAYOUT.overlays;
 const OVERLAY_MARGIN_PX = 20, OVERLAY_MIN_PX = 50, OVERLAY_MAX_PX = 1480;
 // The eight corners of a box, numbered by the bits x, y, z, and its twelve edges.
 const boxCorners = ({min, max}) => [0, 1, 2, 3, 4, 5, 6, 7].map(i => [i & 1 ? max[0] : min[0], i & 2 ? max[1] : min[1], i & 4 ? max[2] : min[2]]);
@@ -451,7 +445,7 @@ function overlayBox(points, {width, height}) {
 
 // part_render mode overlay (spec §6.5): for each instance and each registration of a view that shows it, the photo
 // around the instance as a gridded crop with the model's outline, contacts and landmarks drawn on top, written to
-// review/overlays/<ID>-<registration id>.png. A top registration shows the top-side instances; a rear registration
+// work/overlays/<ID>-<registration id>.png. A top registration shows the top-side instances; a rear registration
 // shows the instances inserted sideways, such as the rear I/O. Each landmark is a ring at the landmark gate's limit,
 // and contact 1 is green. The marks come from part.json and the components, as the landmark gate places them.
 // Overlays are for instance reviewers and the user, never for observers. ids: the instances to draw, or null for all.
@@ -501,7 +495,7 @@ async function renderOverlays(root, state, roots, ids) {
   return overlays;
 }
 
-// Write review/renders.json: renders of an older model drop out of the index, and renders of this model are replaced
+// Write evidence/renders.json: renders of an older model drop out of the index, and renders of this model are replaced
 // by file.
 async function indexCaptures(root, glb, captures) {
   const modelSha256 = hash(glb), kept = [...(await currentRenders(root, modelSha256)).values()].filter(c => !captures.some(n => n.renderFile === c.renderFile));

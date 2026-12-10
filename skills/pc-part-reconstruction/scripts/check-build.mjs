@@ -23,7 +23,7 @@ import {material, box, mesh, group} from '#kernel/1/geometry.mjs';
 import {syntheticPng} from './test-fidelity-fixture.mjs';
 import {resolveRoots} from './roots.mjs';
 import {deprecateStandard, jsonDigest} from './standards.mjs';
-import {BUILD_OUTPUTS, buildGates, generateJob} from './build-job.mjs';
+import {buildGates, generateJob} from './build-job.mjs';
 import {placementMatrix} from './measured-checks.mjs';
 import {fromTRS, quatFromAxisAngle, quatMultiply} from './transform.mjs';
 import {executeTool} from './agent-tools.mjs';
@@ -36,7 +36,7 @@ import {imageInfo} from './image-info.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
 import {audit, runWorkflow} from './workflow.mjs';
 import {loadRubric} from './rubric.mjs';
-import {LAYOUT as L, STANDARD_LAYOUT, componentFile, libraryPaths, resourceFile, closeupFile} from './paths.mjs';
+import {BUILD_OUTPUTS, LAYOUT as L, STANDARD_LAYOUT, componentFile, libraryPaths, resourceFile, closeupFile} from './paths.mjs';
 
 let passed = 0;
 async function test(name, fn) {

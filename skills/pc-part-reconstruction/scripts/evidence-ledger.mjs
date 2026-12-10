@@ -1,6 +1,6 @@
 // Persistent investigation memory. Hashes detect stale evidence; they do not authenticate a reviewer.
-import {readFile,appendFile,open,unlink,mkdir} from 'node:fs/promises';
-import {confined,hash,json,save} from './job-files.mjs';
+import {readFile,appendFile,mkdir} from 'node:fs/promises';
+import {confined,hash,json,save,withFileLock} from './job-files.mjs';
 import {LAYOUT,componentFile} from './paths.mjs';
 export const OBSERVATION_FEATURES=['type','contactGender','pinCount','pinLayout','keying','opening','position','orientation','pinout','dimensions','electrical','clearance','retention'];
 const features=new Set(OBSERVATION_FEATURES);
@@ -82,10 +82,7 @@ export async function evidenceFiles(root,state,sourceIds=[],artifactFiles=[],req
 // A held lock fails fast: a concurrent caller gets an error instead of silently losing data.
 export async function withLedgerLock(root,fn){
  await mkdir(await confined(root,LAYOUT.evidence,false),{recursive:true});
- const lockFile=await confined(root,LAYOUT.ledgerLock,false);let lock;
- try{lock=await open(lockFile,'wx');}catch(e){if(e.code==='EEXIST')throw Error('Evidence ledger is locked; finish the other writer or investigate the interrupted writer');throw e;}
- try{return await fn();}
- finally{await lock.close();await unlink(lockFile);}
+ return withFileLock(await confined(root,LAYOUT.ledgerLock,false),'Evidence ledger is locked; finish the other writer or investigate the interrupted writer',fn);
 }
 
 // Under the lock, read workflow.json fresh from disk, let mutate change it, and save it.
@@ -163,9 +160,6 @@ export function findingsGate(memory, blocks = null) {
  const result = {id: 'findings', status: failing.length ? 'fail' : 'pass', issues: failing.map(i => i.id + ': ' + i.interfaceId + '/' + i.feature + ' ' + i.verdict + ' — ' + i.note + (i.resolution ? ' (resolution stale)' : '')), action: 'Correct or gather evidence for each saved finding, then resolve it with cited sources and current artifacts; re-run verification'};
  if (blocks) result.capping = open.filter(i => !failing.includes(i)).map(i => i.id + ': ' + i.interfaceId + '/' + i.feature + ' caps the tier');
  return result;
-}
-export async function ledgerGate(root, state, blocks = null) {
- return findingsGate(await openFindings(root, state), blocks);
 }
 // The logged budget and revision count come from the on-disk state, which a caller's copy may lag behind.
 export async function recordVerification(root,state,report){

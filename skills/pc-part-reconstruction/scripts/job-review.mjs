@@ -27,7 +27,6 @@ import {jobStamps} from './policies.mjs';
 import {resolveRoots} from './roots.mjs';
 import {LAYOUT, STANDARD_LAYOUT, closeupFile, componentFile, libraryPaths, viewFile} from './paths.mjs';
 
-export {APPEARANCE_FEATURES, DETAIL_KINDS};
 export const REVIEW_TARGETS = ['instance', 'appearance', 'detail', 'model'];
 
 async function bytesOf(root, file, missing) {

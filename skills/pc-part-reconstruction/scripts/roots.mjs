@@ -8,8 +8,8 @@ import {fileURLToPath} from 'node:url';
 
 export const repoRoot = path.resolve(fileURLToPath(new URL('../../../', import.meta.url)));
 export const skillRoot = path.resolve(fileURLToPath(new URL('../', import.meta.url)));
-// The kernel components import as '#kernel/<version>/<file>' (package.json imports). Released components pin the
-// files of KERNEL_VERSION, the only version a 2.0.0 mating.mjs may import.
+// The kernel that standards' core.mjs and job models' model.mjs import as '#kernel/<version>/<file>' (package.json
+// imports). A standard release pins the files of KERNEL_VERSION, the only version they may import.
 export const KERNEL_VERSION = '1';
 export const kernelDir = (version = KERNEL_VERSION) => path.join(skillRoot, 'kernel', version);
 

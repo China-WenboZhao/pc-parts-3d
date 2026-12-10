@@ -129,8 +129,8 @@ const libraryTools = {
   library_source_import: (input, roots, context) => importLibrarySource({...roots, fetchImpl: context.fetch}, input)
 };
 // context.roots replaces the repository's library, jobs and generators directories, and context.fetch the
-// global fetch for source_fetch and library_source_import's URL imports. Only in-process callers (tests and the demo script) pass
-// them; the CLI always uses the repository directories and the network.
+// global fetch for source_fetch and library_source_import's URL imports. Only in-process callers, the tests, pass them;
+// the CLI always uses the repository directories and the network.
 export async function executeTool(name,input,context={}){
  const tool=toolDefinitions.find(t=>t.name===name);if(!tool)throw Error('Unknown tool: '+name);validateInput(tool,input);
  const roots=resolveRoots(context.roots);
