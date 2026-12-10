@@ -1,0 +1,86 @@
+{
+  "id": "fan-header-4p",
+  "version": "1",
+  "title": "4-pin fan header, 2.54 mm pitch, vertical, with friction-lock wall (Molex 47053-1000)",
+  "author": {"id": "author", "session": "plan5-author-1"},
+  "family": "fan-header-4p",
+  "matingRole": "board_header",
+  "gender": "male_pin",
+  "pinoutRequired": true,
+  "keying": "friction-lock wall behind positions 1 to 3, centred on position 2",
+  "sources": ["lib:molex-sd-47053-001"],
+  "dimensions": {
+    "pitch": {
+      "valueMm": 2.54,
+      "toleranceMm": 0.08,
+      "source": "lib:molex-sd-47053-001",
+      "locator": "Molex SD-47053-001 rev C4, sheet 1 of 1, bottom view: 2.54+/-0.08 between posts, 7.62+/-0.13 over the four (front view: (2.54) and (7.62) reference)",
+      "tier": "T2"
+    },
+    "housingLength": {
+      "valueMm": 10.2,
+      "toleranceMm": 0.2,
+      "source": "lib:molex-sd-47053-001",
+      "locator": "Molex SD-47053-001 rev C4, sheet 1 of 1, front view: housing length 10.20, drawn centred on the posts; two-place general tolerance +/-0.2",
+      "tier": "T2"
+    },
+    "housingDepth": {
+      "valueMm": 5.84,
+      "toleranceMm": 0.2,
+      "source": "lib:molex-sd-47053-001",
+      "locator": "Molex SD-47053-001 rev C4, sheet 1 of 1, bottom view: housing depth 5.84 from the open-side face to the back of the wall; two-place general tolerance +/-0.2",
+      "tier": "T2"
+    },
+    "frontFaceToRow": {
+      "valueMm": 2.54,
+      "toleranceMm": 0.2,
+      "source": "lib:molex-sd-47053-001",
+      "locator": "Molex SD-47053-001 rev C4, sheet 1 of 1, side view: 2.54 from the open-side housing face to the post centreline; two-place general tolerance +/-0.2",
+      "tier": "T2"
+    },
+    "pinLength": {
+      "valueMm": 13.5,
+      "toleranceMm": 0.2,
+      "source": "lib:molex-sd-47053-001",
+      "locator": "Molex SD-47053-001 rev C4, sheet 1 of 1, front view dim B and the part-number table: 47053-1000 DIM B 13.50, the whole pin from tail tip to post tip; two-place general tolerance +/-0.2",
+      "tier": "T2"
+    },
+    "tailLength": {
+      "valueMm": 3.5,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sd-47053-001",
+      "locator": "Molex SD-47053-001 rev C4, sheet 1 of 1, side view dim A+/-0.25 and the part-number table: 47053-1000 DIM A 3.50, from the housing bottom to the tail tip",
+      "tier": "T2"
+    },
+    "postAboveHousing": {
+      "valueMm": 7.5,
+      "toleranceMm": 0.2,
+      "source": "lib:molex-sd-47053-001",
+      "locator": "Molex SD-47053-001 rev C4, sheet 1 of 1, side view dim C and the part-number table: 47053-1000 DIM C 7.50, from the housing top to the post tip; two-place general tolerance +/-0.2",
+      "tier": "T2"
+    },
+    "wallHeight": {
+      "valueMm": 7.5,
+      "toleranceMm": 0.2,
+      "source": "lib:molex-sd-47053-001",
+      "locator": "Molex SD-47053-001 rev C4, sheet 1 of 1, side view: 7.50 from the housing bottom to the top of the friction-lock wall; two-place general tolerance +/-0.2",
+      "tier": "T2"
+    },
+    "postWidth": {
+      "valueMm": 0.65,
+      "toleranceMm": 0.03,
+      "source": "lib:molex-sd-47053-001",
+      "locator": "Molex SD-47053-001 rev C4, sheet 1 of 1, bottom view: square post 0.65+/-0.03 (4X), in both directions",
+      "tier": "T2"
+    },
+    "rampGap": {
+      "valueMm": 1.08,
+      "toleranceMm": 0.2,
+      "source": "lib:molex-sd-47053-001",
+      "locator": "Molex SD-47053-001 rev C4, sheet 1 of 1, side view: 1.08 from the wall-side face of the post to the tip of the friction-lock ramp; two-place general tolerance +/-0.2",
+      "tier": "T2"
+    }
+  },
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.2
+}

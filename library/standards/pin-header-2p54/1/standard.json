@@ -1,0 +1,131 @@
+{
+  "id": "pin-header-2p54",
+  "version": "1",
+  "title": "2.54 mm vertical pin header, one or two rows, open (TE 146280, 146256) or shrouded (TE AMP-LATCH 5103308)",
+  "author": {"id": "author", "session": "plan5-author-1"},
+  "family": "pin-header-2p54",
+  "matingRole": "board_header",
+  "gender": "male_pin",
+  "pinoutRequired": true,
+  "keying": null,
+  "sources": ["lib:te-146256", "lib:te-146280", "lib:te-5103308"],
+  "dimensions": {
+    "pitch": {
+      "valueMm": 2.54,
+      "toleranceMm": 0.19,
+      "source": "lib:te-146256",
+      "locator": "TE C-146256 rev J, sheet 1 of 1: front view, A SPACES AT 2.54 [.100] = B (basic); side view, 2.54 [.100] basic between the two rows; the post tips are at true position within dia 0.38 [.015] (front view, TYP AT POST TIPS, note 2), so +/-0.19 about the basic spacing",
+      "tier": "T2"
+    },
+    "doubleRowDepth": {
+      "valueMm": 4.88,
+      "toleranceMm": 0.127,
+      "source": "lib:te-146256",
+      "locator": "TE C-146256 rev J, sheet 1 of 1, top view: housing width 4.88 [.192] across the two rows (side view: 1.17+/-0.08 [.046+/-.003] from each housing face to the near post centre, rows 2.54 apart); three-place inch general tolerance +/-0.127 [.005]",
+      "tier": "T2"
+    },
+    "doubleRowLengthOverSpan": {
+      "valueMm": 2.13,
+      "toleranceMm": 0.127,
+      "source": "lib:te-146256",
+      "locator": "TE C-146256 rev J, sheet 1 of 1, position table: dim C (housing length) minus dim B (A spaces at 2.54) is 2.13 [.084] in every row (2 positions: C 2.13 [.084], no B; 10 positions: C 12.29 [.484], B 10.16 [.400]; 14 positions: C 17.37 [.684], B 15.24 [.600]); front view: 1.07+/-0.2 [.042+/-.008] (2X) from each end post to the housing end",
+      "tier": "T2"
+    },
+    "singleRowDepth": {
+      "valueMm": 2.34,
+      "toleranceMm": 0.127,
+      "source": "lib:te-146280",
+      "locator": "TE C-146280 rev J, sheet 1 of 1, side view: housing width 2.34 [.092], with 1.17+/-0.08 [.046+/-.003] from the housing face to the post centre; three-place inch general tolerance +/-0.127 [.005]",
+      "tier": "T2"
+    },
+    "singleRowLengthOverSpan": {
+      "valueMm": 2.13,
+      "toleranceMm": 0.127,
+      "source": "lib:te-146280",
+      "locator": "TE C-146280 rev J, sheet 1 of 1, position table: dim C (housing length) minus dim B (A spaces at 2.54) is 2.13 [.084] in every row (2 positions: C 4.67 [.184], B 2.54 [.100]; 4 positions: C 9.75 [.384], B 7.62 [.300])",
+      "tier": "T2"
+    },
+    "openHousingHeight": {
+      "valueMm": 2.29,
+      "toleranceMm": 0.08,
+      "source": "lib:te-146256",
+      "locator": "TE C-146256 rev J, sheet 1 of 1, side view: housing height 2.29+/-0.08 [.090+/-.003] (TE C-146280 rev J gives the same for one row)",
+      "tier": "T2"
+    },
+    "postAboveHousing": {
+      "valueMm": 5.84,
+      "toleranceMm": 0.127,
+      "source": "lib:te-146256",
+      "locator": "TE C-146256 rev J, sheet 1 of 1, side view: 5.84 [.230] from the housing top to the post tip (TE C-146280 rev J gives the same); three-place inch general tolerance +/-0.127 [.005]",
+      "tier": "T2"
+    },
+    "openPostWidth": {
+      "valueMm": 0.62,
+      "toleranceMm": 0.03,
+      "source": "lib:te-146256",
+      "locator": "TE C-146256 rev J, sheet 1 of 1, front view: square post 0.62+/-0.03 [.025+/-.001] TYP at the post tips",
+      "tier": "T2"
+    },
+    "shroudLengthOverSpan": {
+      "valueMm": 10.16,
+      "toleranceMm": 0.25,
+      "source": "lib:te-5103308",
+      "locator": "TE C-5103308 rev E2, sheet 1 of 1, position table: dim C (housing length, top view, +.000/-.010 [+.00/-.25]) minus dim B (A spaces at .100 [2.54]) is .400 [10.16] in every row (10 positions: C .800 [20.32], B .400 [10.16]; 14 positions: C 1.000 [25.40], B .600 [15.24])",
+      "tier": "T2"
+    },
+    "shroudDepth": {
+      "valueMm": 9.14,
+      "toleranceMm": 0.13,
+      "source": "lib:te-5103308",
+      "locator": "TE C-5103308 rev E2, sheet 1 of 1, top view: housing width .360 [9.14]; the rows are .130 [3.30] basic from datum -Y- (the PIN 1 row face) and .100 [2.54] apart, so centred; three-place inch tolerance +/-.005 [.13]",
+      "tier": "T2"
+    },
+    "shroudHeight": {
+      "valueMm": 9.85,
+      "toleranceMm": 0.13,
+      "source": "lib:te-5103308",
+      "locator": "TE C-5103308 rev E2, sheet 1 of 1, front view: .388 [9.85] from the bottom of the end standoffs (on the board) to the top of the shroud; three-place inch tolerance +/-.005 [.13]",
+      "tier": "T2"
+    },
+    "shroudPostLength": {
+      "valueMm": 6.1,
+      "toleranceMm": 0.13,
+      "source": "lib:te-5103308",
+      "locator": "TE C-5103308 rev E2, sheet 1 of 1, side (end) view: .240 [6.10] from the cavity floor to the post tip; three-place inch tolerance +/-.005 [.13]",
+      "tier": "T2"
+    },
+    "shroudPostWidth": {
+      "valueMm": 0.64,
+      "toleranceMm": 0.03,
+      "source": "lib:te-5103308",
+      "locator": "TE C-5103308 rev E2, sheet 1 of 1, front and side views: square post .025+/-.001 [.64+/-0.03] at the post tips",
+      "tier": "T2"
+    },
+    "keySlotWidth": {
+      "valueMm": 4.19,
+      "toleranceMm": 0.13,
+      "source": "lib:te-5103308",
+      "locator": "TE C-5103308 rev E2, sheet 1 of 1, top view and note 2 (CENTER POLARIZATION SLOT): the slot is .165 [4.19] wide, centred on the housing length, in the long wall on the PIN 1 row side",
+      "tier": "T2"
+    }
+  },
+  "params": {
+    "rows": {"enum": [1, 2]},
+    "cols": {"type": "integer", "min": 2, "max": 7},
+    "missing": {"type": "integer", "min": 0, "max": 14},
+    "housing": {"enum": ["open", "shrouded"]}
+  },
+  "combos": [
+    {"rows": 1, "cols": 2, "missing": 0, "housing": "open"},
+    {"rows": 1, "cols": 4, "missing": 2, "housing": "open"},
+    {"rows": 1, "cols": 4, "missing": 3, "housing": "open"},
+    {"rows": 2, "cols": 5, "missing": 8, "housing": "open"},
+    {"rows": 2, "cols": 5, "missing": 10, "housing": "open"},
+    {"rows": 2, "cols": 7, "missing": 11, "housing": "open"},
+    {"rows": 2, "cols": 7, "missing": 14, "housing": "open"},
+    {"rows": 2, "cols": 5, "missing": 9, "housing": "shrouded"},
+    {"rows": 2, "cols": 5, "missing": 10, "housing": "shrouded"}
+  ],
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.13
+}

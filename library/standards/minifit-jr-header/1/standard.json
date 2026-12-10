@@ -1,0 +1,62 @@
+{
+  "id": "minifit-jr-header",
+  "version": "1",
+  "title": "Mini-Fit Jr. vertical header, 4.20 mm pitch, two rows, 8 or 24 circuits (Molex 44206)",
+  "author": {"id": "author", "session": "plan5-author-1"},
+  "family": "minifit-jr-header",
+  "matingRole": "board_header",
+  "gender": "male_pin",
+  "pinoutRequired": true,
+  "keying": null,
+  "sources": ["lib:molex-sda-44206-001"],
+  "dimensions": {
+    "pitch": {
+      "valueMm": 4.2,
+      "toleranceMm": 0.13,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view: 4.20 [.165] between the two rows and between adjacent circuits (recommended hole layout: 4.20+/-.10 non-accumulative); two-place general tolerance +/-0.13",
+      "tier": "T2"
+    },
+    "housingLengthOverSpan": {
+      "valueMm": 5.4,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, circuit-size table: dim B (housing length, top view) minus dim A (REF, the outer circuit span, top and front views) is 5.4 for every size (8: B .71 (18.0), A .50 (12.6); 10: 22.2, 16.8; 12: 26.4, 21.0; 24: B 2.03 (51.6), A 1.82 (46.2)); one-place general tolerance +/-0.25",
+      "tier": "T2"
+    },
+    "housingDepth": {
+      "valueMm": 9.6,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, profile beside the top view: housing depth 9.6 [.38] across the two rows, the housing body without the latch; one-place general tolerance +/-0.25",
+      "tier": "T2"
+    },
+    "housingHeight": {
+      "valueMm": 12.8,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, end view: 12.8 [.50] from the board-side face to the mating face; one-place general tolerance +/-0.25",
+      "tier": "T2"
+    },
+    "latchFaceToRow": {
+      "valueMm": 2.5,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view: 2.5 [.10] from the latch-side housing face to the centre of the latch-side row; one-place general tolerance +/-0.25",
+      "tier": "T2"
+    },
+    "latchWidth": {
+      "valueMm": 11.9,
+      "toleranceMm": 0.13,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view: latch 11.90 [.469] wide on the latch-side face, drawn centred on the housing length; two-place general tolerance +/-0.13",
+      "tier": "T2"
+    }
+  },
+  "params": {
+    "rows": {"enum": [2]},
+    "cols": {"enum": [4, 12]}
+  },
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.25
+}
