@@ -2,7 +2,7 @@
 // names the standard it implements and that standard's params, and adds what varies from board to board: the look
 // dimensions, each citing a photo_measure record or a drawing in resources/, the colours, each citing the photo it
 // was read from, and the housing features seen. model.mjs exports build({params, dims, look, colors, core}), which
-// draws the housing with '#kernel/1/...' only; it is passed the standard's core (contacts, mating face, envelope,
+// draws the housing with '#shapes/...' only; it is passed the standard's core (contacts, mating face, envelope,
 // landmarks and optionally buildCore) and dimensions, so it never imports the standard by path. The conformance gate
 // compares every built model with its standard (standards.mjs conformanceIssues). part.json instances pin a model by
 // name, and one model is placed as many times as the board has that part.
@@ -119,7 +119,7 @@ export async function resolveModel(root, name, {libraryRoot}, state) {
   const text = source.toString('utf8'), modelSha256 = hash(source);
   const forbidden = forbiddenImports(text, MODEL_LAYOUT.model);
   if (forbidden.length) throw Error(name + ': ' + forbidden.join('; '));
-  // A job anywhere on disk: the resolve hook resolves the model's '#kernel/...' imports from the repository.
+  // A job anywhere on disk: the resolve hook resolves the model's '#shapes/...' imports from the repository.
   registerResolveHooks();
   const module = await import(pathToFileURL(await confined(root, componentFile(name, 'model'))).href + '?sha256=' + modelSha256);
   if (typeof module.build !== 'function') throw Error(componentFile(name, 'model') + ' must export build({params, dims, look, colors, core})');

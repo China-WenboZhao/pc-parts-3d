@@ -3,7 +3,7 @@
 // (rotation + translation, unit scale) and interface node world transforms are directly comparable to
 // asset.json frames. Measured checks read the exported bytes with glb-reader.mjs, not with three.js.
 import './three-node.mjs';
-import {THREE} from '#kernel/1/geometry.mjs';
+import {THREE} from '#shapes/geometry.mjs';
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
 
 const MM_TO_M = 0.001;

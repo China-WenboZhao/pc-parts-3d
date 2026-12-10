@@ -87,7 +87,7 @@ export const workFile = name => LAYOUT.work + '/' + name;
 
 // A job model, spec/components/<name>/: the board's own model of one part, which implements a library standard.
 //   component.json   implements, the standard's params, the look dimensions, the colours and the housing features
-//   model.mjs        build(): the housing, drawn with '#kernel/1/...'
+//   model.mjs        build(): the housing, drawn with '#shapes/...'
 export const MODEL_LAYOUT = Object.freeze({component: 'component.json', model: 'model.mjs'});
 export const componentDir = name => LAYOUT.components + '/' + name;
 export const componentFile = (name, file) => componentDir(name) + '/' + MODEL_LAYOUT[file];
@@ -99,8 +99,8 @@ export const within = (folder, relative) => relative === folder || String(relati
 //   standards/<id>/<version>/    standard versions: the interface of one connector or mount type
 //   sources/index.json           the library source index (library_source_import)
 //   sources/<id>.<ext>           each library source's bytes, beside the index, which names the file
-// The geometry kernel standards and job models import is code, not library data:
-// skills/pc-part-reconstruction/kernel/<version>/, imported as '#kernel/<version>/<file>' (package.json imports).
+// The shapes standards and job models import are code, not library data:
+// skills/pc-part-reconstruction/shapes/, imported as '#shapes/<file>' (package.json imports).
 export const LIBRARY_LAYOUT = Object.freeze({
   standards: 'standards',
   sources: 'sources',

@@ -1,7 +1,7 @@
 // The figure standard_render draws for one param combination of a library standard: its buildCore() contacts, or a
 // marker at each contact position when it has none, the envelope's twelve edges, the mating face as a thin plate and
 // a marker at each landmark. Millimetres, in the standard frame. Loads three.js; standards.mjs imports it on first use.
-import {box, group, material, mesh} from '#kernel/1/geometry.mjs';
+import {box, group, material, mesh} from '#shapes/geometry.mjs';
 
 const edgeMaterial = material('standard-envelope', [0.35, 0.45, 0.6]);
 const faceMaterial = material('standard-mating-face', [0.2, 0.55, 0.3]);

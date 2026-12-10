@@ -7,7 +7,7 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {hash} from './job-files.mjs';
-import {kernelDir, repoRoot, resolveRoots} from './roots.mjs';
+import {shapesDir, repoRoot, resolveRoots} from './roots.mjs';
 import {registerResolveHooks} from './resolve-hooks.mjs';
 import {importLibrarySource, librarySourceBytes, sourceExtension} from './sources.mjs';
 import {
@@ -85,26 +85,26 @@ await test('Default roots resolve from the repository and can be overridden', as
     repoRoot, libraryRoot: path.join(repoRoot, 'library'),
     jobsRoot: path.join(repoRoot, 'jobs'), generatorsRoot: path.join(repoRoot, 'skills', 'pc-part-reconstruction', 'generators')
   });
-  assert.equal(kernelDir(), path.join(repoRoot, 'skills', 'pc-part-reconstruction', 'kernel', '1'));
+  assert.equal(shapesDir(), path.join(repoRoot, 'skills', 'pc-part-reconstruction', 'shapes'));
   assert.equal(resolveRoots({libraryRoot: '/tmp/elsewhere'}).libraryRoot, path.resolve('/tmp/elsewhere'));
   await readFile(path.join(repoRoot, 'AGENTS.md'));
 });
 
-await test('The resolve hook resolves three and #kernel/... from the repository for code outside it, with one three.js instance', async () => {
+await test('The resolve hook resolves three and #shapes/... from the repository for code outside it, with one three.js instance', async () => {
   const dir = await tempRoot('pc-resolve-hook-');
   assert.ok(path.relative(repoRoot, dir).startsWith('..'), dir);
   const probe = path.join(dir, 'probe.mjs'), other = path.join(dir, 'other.mjs');
-  await writeFile(probe, "import * as THREE from 'three';\nimport {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';\nimport * as geometry from '#kernel/1/geometry.mjs';\nexport {THREE, geometry, mergeGeometries};\n");
+  await writeFile(probe, "import * as THREE from 'three';\nimport {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';\nimport * as geometry from '#shapes/geometry.mjs';\nexport {THREE, geometry, mergeGeometries};\n");
   await writeFile(other, "import 'gltf-validator';\n");
   registerResolveHooks();
   registerResolveHooks();
   const loaded = await import(pathToFileURL(probe).href);
   assert.equal(loaded.THREE.Object3D, (await import('three')).Object3D);
-  assert.equal(loaded.geometry, await import('#kernel/1/geometry.mjs'));
+  assert.equal(loaded.geometry, await import('#shapes/geometry.mjs'));
   assert.equal(typeof loaded.mergeGeometries, 'function');
   // Any other bare specifier resolves as Node would, from the importing file, where nothing provides it.
   await assert.rejects(import(pathToFileURL(other).href), /Cannot find package 'gltf-validator'/);
-  // The code loaders register the hook: a standard in an OS temp library loads its '#kernel/1/...' imports.
+  // The code loaders register the hook: a standard in an OS temp library loads its '#shapes/...' imports.
   const {libraryRoot} = await createLibrary();
   assert.ok(path.relative(repoRoot, libraryRoot).startsWith('..'), libraryRoot);
   assert.equal(typeof (await loadStandard(path.join(libraryRoot, 'standards', 'pin-header', '1'))).core.contacts, 'function');
@@ -196,12 +196,12 @@ await test('Malformed standard.json files are refused with what to fix', async (
   assert.throws(() => paramCombos({params: Object.fromEntries(Array.from({length: 9}, (_, i) => ['p' + i, {enum: [1, 2]}]))}), new RegExp('More than ' + MAX_PARAM_COMBOS + ' param combinations'));
 });
 
-await test('core.mjs and model.mjs may import only kernel/1, must be pure, and may write only the literals 0, 1, 2 and 0.5', async () => {
-  assert.deepEqual(forbiddenImports("import {box} from '#kernel/1/geometry.mjs';\nimport {hexMaterial} from '#kernel/1/profile.mjs';", 'core.mjs'), []);
+await test('core.mjs and model.mjs may import only the shapes/ files, must be pure, and may write only the literals 0, 1, 2 and 0.5', async () => {
+  assert.deepEqual(forbiddenImports("import {box} from '#shapes/geometry.mjs';\nimport {hexMaterial} from '#shapes/profile.mjs';", 'core.mjs'), []);
   assert.deepEqual(forbiddenImports("import fs from 'node:fs';\nimport * as THREE from 'three';\nexport {x} from '../core.mjs';", 'model.mjs'), [
-    "model.mjs imports 'node:fs'; it may import only #kernel/1/geometry.mjs and #kernel/1/profile.mjs",
-    "model.mjs imports 'three'; it may import only #kernel/1/geometry.mjs and #kernel/1/profile.mjs",
-    "model.mjs imports '../core.mjs'; it may import only #kernel/1/geometry.mjs and #kernel/1/profile.mjs"
+    "model.mjs imports 'node:fs'; it may import only #shapes/geometry.mjs and #shapes/profile.mjs",
+    "model.mjs imports 'three'; it may import only #shapes/geometry.mjs and #shapes/profile.mjs",
+    "model.mjs imports '../core.mjs'; it may import only #shapes/geometry.mjs and #shapes/profile.mjs"
   ]);
   assert.deepEqual(purityIssues('const t = Date.now() + Math.random(); process.exit(); await import("x");', 'core.mjs'), ['core.mjs must be pure; it uses dynamic import', 'core.mjs must be pure; it uses process', 'core.mjs must be pure; it uses Date', 'core.mjs must be pure; it uses Math.random']);
   const core = {file: 'core.mjs', table: 'standard.json dimensions'}, model = {file: 'model.mjs', table: 'component.json look'};
@@ -214,7 +214,7 @@ await test('core.mjs and model.mjs may import only kernel/1, must be pure, and m
   const {libraryRoot} = await createLibrary();
   const bad = definition('mount-pad@1');
   await writeStandard(libraryRoot, 'mount-pad@1', {...bad, core: "import {readFileSync} from 'node:fs';\n" + bad.core});
-  await assert.rejects(load(libraryRoot, 'mount-pad@1'), {message: "core.mjs imports 'node:fs'; it may import only #kernel/1/geometry.mjs and #kernel/1/profile.mjs"});
+  await assert.rejects(load(libraryRoot, 'mount-pad@1'), {message: "core.mjs imports 'node:fs'; it may import only #shapes/geometry.mjs and #shapes/profile.mjs"});
   await writeStandard(libraryRoot, 'mount-pad@1', {...bad, core: 'export const contacts = () => null;\n'});
   await assert.rejects(load(libraryRoot, 'mount-pad@1'), /core\.mjs of .+ must export contacts, matingFace and envelope, each a function of \(dims, params\)/);
 });
@@ -314,7 +314,7 @@ await test('A keyed 2 x 5 header with a missing contact releases on a separate r
   assert.equal(result.released, true, (result.issues ?? []).join('; '));
   const record = await readJson(path.join(standardDir(libraryRoot, ref), STANDARD_LAYOUT.release));
   assert.deepEqual(Object.keys(record.files), ['core.mjs', 'renders/combo-0-geometry_only.png', 'renders/combo-0-mating_face.png', 'renders/combo-0-oblique.png', 'renders/renders.json', 'standard.json', 'standard.md']);
-  assert.deepEqual([record.standard, record.tier, record.combos[0].landmarks, Object.keys(record.kernel), record.three.version], [ref, 'T2', ['key', 'missing_contact:10'], ['1/geometry.mjs', '1/profile.mjs'], '0.180.0']);
+  assert.deepEqual([record.standard, record.tier, record.combos[0].landmarks, Object.keys(record.shapes), record.three.version], [ref, 'T2', ['key', 'missing_contact:10'], ['geometry.mjs', 'profile.mjs'], '0.180.0']);
   assert.deepEqual(record.sources.map(s => s.id), ['lib:synthetic-header-drawing']);
   const resolved = await resolveStandard({libraryRoot}, ref);
   assert.deepEqual([resolved.usable, resolved.released, resolved.tier, resolved.toleranceMm, resolved.issues], [true, true, 'T2', 0.05, []]);
@@ -388,7 +388,7 @@ await test('Released versions never change: render, review and release refuse th
   assert.match((await resolveStandard({libraryRoot}, ref)).issues.join('; '), /pin-header@1: standard\.json changed since release/);
 });
 
-await test('A changed kernel, three.js version, lockfile or library source makes a released version unusable', async () => {
+await test('A changed shapes/ file, three.js version, lockfile or library source makes a released version unusable', async () => {
   const {root, libraryRoot} = await createLibrary();
   const ref = 'fan-4pin@1';
   await releaseStandards({libraryRoot}, [ref]);
@@ -398,21 +398,21 @@ await test('A changed kernel, three.js version, lockfile or library source makes
     await writeFile(file, JSON.stringify({...record, ...fields}, null, 2) + '\n');
     return (await resolveStandard({libraryRoot}, ref)).issues.join('; ');
   };
-  assert.match(await rewrite({kernel: {...record.kernel, '1/geometry.mjs': '0'.repeat(64)}}), /kernel changed since release \(1\/geometry\.mjs\); release a new standard version/);
-  assert.match(await rewrite({kernel: {}}), /kernel changed since release \(no kernel record\)/);
+  assert.match(await rewrite({shapes: {...record.shapes, 'geometry.mjs': '0'.repeat(64)}}), /shapes changed since release \(geometry\.mjs\); release a new standard version/);
+  assert.match(await rewrite({shapes: {}}), /shapes changed since release \(no shapes record\)/);
   assert.match(await rewrite({three: {...record.three, version: '0.179.0'}}), /three\.js 0\.180\.0 \(sha512-[^)]+\) in package-lock\.json differs from 0\.179\.0 \(sha512-[^)]+\) used at release/);
   assert.match(await rewrite({three: {...record.three, integrity: 'sha512-SYNTHETIC'}}), /differs from 0\.180\.0 \(sha512-SYNTHETIC\) used at release/);
   await writeFile(file, JSON.stringify(record, null, 2) + '\n');
   assert.equal((await resolveStandard({libraryRoot}, ref)).usable, true);
-  // An added kernel file keeps the version usable; only the files the release recorded are compared.
+  // An added shapes/ file keeps the version usable; only the files the release recorded are compared.
   const loaded = await load(libraryRoot, ref);
-  const kernel = path.join(root, 'kernel-copy', '1');
-  await mkdir(kernel, {recursive: true});
-  for (const name of ['geometry.mjs', 'profile.mjs']) await writeFile(path.join(kernel, name), await readFile(path.join(kernelDir(), name)));
-  await writeFile(path.join(kernel, 'extra.mjs'), '// SYNTHETIC added kernel module\n');
-  assert.deepEqual(await releaseRecordIssues(loaded, libraryRoot, {kernel}), []);
-  await writeFile(path.join(kernel, 'profile.mjs'), '// SYNTHETIC changed kernel module\n');
-  assert.deepEqual(await releaseRecordIssues(loaded, libraryRoot, {kernel}), ['kernel changed since release (1/profile.mjs); release a new standard version']);
+  const shapes = path.join(root, 'shapes-copy');
+  await mkdir(shapes, {recursive: true});
+  for (const name of ['geometry.mjs', 'profile.mjs']) await writeFile(path.join(shapes, name), await readFile(path.join(shapesDir(), name)));
+  await writeFile(path.join(shapes, 'extra.mjs'), '// SYNTHETIC added shapes module\n');
+  assert.deepEqual(await releaseRecordIssues(loaded, libraryRoot, {shapes}), []);
+  await writeFile(path.join(shapes, 'profile.mjs'), '// SYNTHETIC changed shapes module\n');
+  assert.deepEqual(await releaseRecordIssues(loaded, libraryRoot, {shapes}), ['shapes changed since release (profile.mjs); release a new standard version']);
   // A repository copy whose lockfile or node_modules/ differs.
   const repo = path.join(root, 'repository-copy');
   const lock = JSON.parse(await readFile(path.join(repoRoot, 'package-lock.json'), 'utf8')), locked = lock.packages['node_modules/three'];
@@ -523,17 +523,17 @@ await test('The review rubric loads with unique item IDs, gives each brief, and 
   await assert.rejects(loadRubric(await rubricFile({items: [item, item]})), {message: 'Rubric item R-SYNTHETIC-1 is listed twice'});
 });
 
-// Static imports of a module and everything it reaches through relative paths and '#kernel/' specifiers, resolved by
+// Static imports of a module and everything it reaches through relative paths and '#shapes/' specifiers, resolved by
 // the package.json imports entry. Other bare specifiers, such as 'three' and 'node:fs', are collected, not followed.
 // Dynamic import() is not followed.
-const kernelTarget = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8')).imports['#kernel/*'];
+const shapesTarget = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8')).imports['#shapes/*'];
 const staticImports = (file, found = {seen: new Set(), bare: new Set()}) => {
   if (found.seen.has(file)) return found;
   found.seen.add(file);
   for (const match of readFileSync(file, 'utf8').matchAll(/\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]/g)) {
     const specifier = match[1] ?? match[2];
     if (specifier.startsWith('.')) staticImports(path.resolve(path.dirname(file), specifier), found);
-    else if (specifier.startsWith('#kernel/')) staticImports(path.join(repoRoot, kernelTarget.replace('*', specifier.slice('#kernel/'.length))), found);
+    else if (specifier.startsWith('#shapes/')) staticImports(path.join(repoRoot, shapesTarget.replace('*', specifier.slice('#shapes/'.length))), found);
     else found.bare.add(specifier);
   }
   return found;
@@ -552,20 +552,20 @@ await test('Importing the tools, the gates or paths.mjs does not load three.js',
     const {seen, bare} = staticImports(fileURLToPath(new URL('./' + entry, import.meta.url)));
     const reached = [...seen].map(repoRelative);
     if (entry === 'workflow.mjs' || entry === 'agent-tools.mjs') for (const module of ['standards.mjs', 'job-models.mjs']) assert.ok(reached.includes('skills/pc-part-reconstruction/scripts/' + module), entry + ' should reach ' + module);
-    assert.deepEqual(reached.filter(f => f.startsWith('skills/pc-part-reconstruction/kernel/') || f.startsWith('node_modules/') || (f.includes('/generators/') && !pureGeneratorModules.includes(f))), [], entry);
+    assert.deepEqual(reached.filter(f => f.startsWith('skills/pc-part-reconstruction/shapes/') || f.startsWith('node_modules/') || (f.includes('/generators/') && !pureGeneratorModules.includes(f))), [], entry);
     assert.deepEqual([...bare].filter(s => s === 'three' || s.startsWith('three/') || s.startsWith('#')), [], entry);
   }
   assert.deepEqual([...staticImports(fileURLToPath(new URL('./paths.mjs', import.meta.url))).bare], []);
-  // The scan does see three.js where it is imported: the exporter reaches kernel/1 and both import the package.
+  // The scan does see three.js where it is imported: the exporter reaches shapes/ and both import the package.
   const exporter = staticImports(path.join(repoRoot, 'skills/pc-part-reconstruction/generators/shared/glb-export.mjs'));
-  assert.ok([...exporter.seen].map(repoRelative).includes('skills/pc-part-reconstruction/kernel/1/geometry.mjs'));
+  assert.ok([...exporter.seen].map(repoRelative).includes('skills/pc-part-reconstruction/shapes/geometry.mjs'));
   assert.ok(['three', 'three/addons/utils/BufferGeometryUtils.js', 'three/addons/exporters/GLTFExporter.js'].every(s => exporter.bare.has(s)));
 });
 
 // ---- Job models ----
 
 // A temporary job holding the given job models and photo_measure records, under the library's jobs root in the OS
-// temp folder; the resolve hook resolves the models' '#kernel/1/...' imports. Its receipts are SYNTHETIC_RECEIPTS.
+// temp folder; the resolve hook resolves the models' '#shapes/...' imports. Its receipts are SYNTHETIC_RECEIPTS.
 async function modelJob(roots, models, records = {}) {
   await mkdir(roots.jobsRoot, {recursive: true});
   const job = await mkdtemp(path.join(roots.jobsRoot, 'models-'));
@@ -586,8 +586,8 @@ const resolveIn = async (roots, job, name) => {
 
 // A SYNTHETIC model of pin-header@1 (2 x 5) whose body is the given code: a block housing (block), the contacts at
 // shifted positions (pins) and the standard's core; it draws its own pins so tests can move or drop one.
-const PIN_MODEL = body => `import {box, material, mesh, group} from '#kernel/1/geometry.mjs';
-import {hexMaterial} from '#kernel/1/profile.mjs';
+const PIN_MODEL = body => `import {box, material, mesh, group} from '#shapes/geometry.mjs';
+import {hexMaterial} from '#shapes/profile.mjs';
 // SYNTHETIC job model for conformance tests.
 const pinMaterial = material('synthetic-pin', [1, 0.5, 0], 1, 0.5);
 const block = (face, colour, name) => mesh(name, box([face.max[0] - face.min[0], face.max[1], face.max[2] - face.min[2]], [(face.min[0] + face.max[0]) / 2, face.max[1] / 2, (face.min[2] + face.max[2]) / 2]), colour);
@@ -681,7 +681,7 @@ await test('The conformance gate refuses a turned key and mirrored contacts, the
   assert.ok(mirrored.includes('pins-mirrored: landmark missing_contact:10: contact 9 sits 0 mm from [5.08, 3, 1.27] mm, where the standard leaves the position empty'), mirrored.join('; '));
 });
 
-await test('component.json and model.mjs rules: the look cites measurements or drawings, colours cite photos, features are listed, and model.mjs is pure kernel code', async () => {
+await test('component.json and model.mjs rules: the look cites measurements or drawings, colours cite photos, features are listed, and model.mjs is pure shapes/ code', async () => {
   const roots = await createLibrary();
   await releaseStandards(roots, ['pin-header@1']);
   const base = pinModel(GOOD_BODY);
@@ -730,7 +730,7 @@ await test('A job model that cannot be built is refused: unknown names and stand
   await assert.rejects(resolveModel(job, 'bad-params', roots, STATE), {message: 'spec/components/bad-params/component.json params are invalid for pin-header@1: Param rows must be one of 1, 2'});
   await assert.rejects(resolveModel(job, 'bad-standard', roots, STATE), {message: 'A standard reference must look like id@1, such as sata-7pin@1: pin-header@1.0.0'});
   await assert.rejects(resolveModel(job, 'unknown-standard', roots, STATE), {message: 'Unknown standard nope@1; it is not in library/standards/'});
-  await assert.rejects(resolveModel(job, 'reads-files', roots, STATE), {message: "reads-files: model.mjs imports 'node:fs'; it may import only #kernel/1/geometry.mjs and #kernel/1/profile.mjs"});
+  await assert.rejects(resolveModel(job, 'reads-files', roots, STATE), {message: "reads-files: model.mjs imports 'node:fs'; it may import only #shapes/geometry.mjs and #shapes/profile.mjs"});
   await assert.rejects(resolveModel(job, 'no-build', roots, STATE), {message: 'spec/components/no-build/model.mjs must export build({params, dims, look, colors, core})'});
   // A model of an unreleased standard builds for inspection, and conforms, but its standard cannot ship.
   const draft = await resolveIn(roots, job, 'draft');

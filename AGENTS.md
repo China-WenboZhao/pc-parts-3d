@@ -5,7 +5,7 @@ Use Node 20.6+. Run `npm ci` once, from the repository root: it installs three.j
 
     node skills/pc-part-reconstruction/scripts/agent-tools.mjs call part_next --job jobs/<kind>/<slug>
 
-After tool, library, kernel or generator changes, run the nine checks:
+After tool, library, shapes or generator changes, run the nine checks:
 
     node skills/pc-part-reconstruction/scripts/check-agent-tools.mjs
     node skills/pc-part-reconstruction/scripts/check-workflow.mjs

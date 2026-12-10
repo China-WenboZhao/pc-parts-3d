@@ -21,7 +21,7 @@ import {DIMENSION_SOURCE_TIERS, dimensionSourceIssue, lowestTier, photoMeasureRe
 import {effectiveVerdict, verdictStampIssues} from './verdicts.mjs';
 import {loadRubric, rubricIssues} from './rubric.mjs';
 import {STANDARD_LAYOUT, libraryPaths} from './paths.mjs';
-import {KERNEL_VERSION, kernelDir, repoRoot} from './roots.mjs';
+import {shapesDir, repoRoot} from './roots.mjs';
 import {registerResolveHooks} from './resolve-hooks.mjs';
 
 // glb-export.mjs and standard-figure.mjs load three.js. They are imported on first use, so importing this module (and,
@@ -38,13 +38,13 @@ const AXES = 'xyz';
 
 // ---- Code rules for core.mjs and model.mjs ----
 
-// The kernel modules core.mjs and model.mjs may import: the files of kernel/1, by the package.json imports specifier.
-export const KERNEL_IMPORTS = ['#kernel/' + KERNEL_VERSION + '/geometry.mjs', '#kernel/' + KERNEL_VERSION + '/profile.mjs'];
+// The modules core.mjs and model.mjs may import: the shapes/ files, by the package.json imports specifier.
+export const SHAPE_IMPORTS = ['#shapes/geometry.mjs', '#shapes/profile.mjs'];
 const IMPORT_SPECIFIERS = /\b(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]/g;
 export const importSpecifiers = text => [...text.matchAll(IMPORT_SPECIFIERS)].map(m => m[1] ?? m[2]);
 
 // Imports outside the allowlist; such a file is never loaded.
-export const forbiddenImports = (text, file) => importSpecifiers(text).filter(spec => !KERNEL_IMPORTS.includes(spec)).map(spec => file + ' imports \'' + spec + '\'; it may import only ' + KERNEL_IMPORTS.join(' and '));
+export const forbiddenImports = (text, file) => importSpecifiers(text).filter(spec => !SHAPE_IMPORTS.includes(spec)).map(spec => file + ' imports \'' + spec + '\'; it may import only ' + SHAPE_IMPORTS.join(' and '));
 
 // No clocks, randomness, I/O or the process.
 export function purityIssues(text, file) {
@@ -187,22 +187,22 @@ export async function listFiles(dir, prefix = '') {
   return out;
 }
 
-// The hash of every module of one kernel version, keyed '<version>/<file>' (for example '1/geometry.mjs').
-export async function kernelHashes(dir = kernelDir()) {
-  const version = path.basename(dir), out = {};
-  for (const file of (await listFiles(dir)).filter(f => f.endsWith('.mjs'))) out[version + '/' + file] = hash(await readFile(path.join(dir, file)));
+// The hash of every module in shapes/, keyed by file name (for example 'geometry.mjs').
+export async function shapeHashes(dir = shapesDir()) {
+  const out = {};
+  for (const file of (await listFiles(dir)).filter(f => f.endsWith('.mjs'))) out[file] = hash(await readFile(path.join(dir, file)));
   return out;
 }
 
-// What a release pins besides its own files: the kernel/1 hashes, and the three.js the kernel imports, by the
+// What a release pins besides its own files: the shapes/ hashes, and the three.js the shapes import, by the
 // version and integrity package-lock.json locks. installedThree is the version in node_modules/, which npm ci makes
-// equal to the locked one. Reads files only, so it never loads three.js. Tests pass copies of the kernel and repository.
-export async function releasePins({kernel = kernelDir(), repo = repoRoot} = {}) {
+// equal to the locked one. Reads files only, so it never loads three.js. Tests pass copies of shapes/ and the repository.
+export async function releasePins({shapes = shapesDir(), repo = repoRoot} = {}) {
   const lock = await json(path.join(repo, 'package-lock.json')).catch(() => ({}));
   const locked = lock.packages?.['node_modules/three'] ?? {};
   const installed = await json(path.join(repo, 'node_modules', 'three', 'package.json')).catch(() => ({}));
   return {
-    kernel: await kernelHashes(kernel).catch(() => ({})),
+    shapes: await shapeHashes(shapes).catch(() => ({})),
     three: {version: locked.version ?? null, integrity: locked.integrity ?? null},
     installedThree: installed.version ?? null
   };
@@ -347,7 +347,7 @@ export async function loadStandard(dir) {
   const forbidden = forbiddenImports(coreSource, STANDARD_LAYOUT.core);
   if (forbidden.length) throw Error(forbidden.join('; '));
   // The content hash in the URL makes a changed core.mjs load fresh instead of from the module cache. The resolve hook
-  // resolves the kernel imports of a library outside the repository.
+  // resolves the '#shapes/...' imports of a library outside the repository.
   registerResolveHooks();
   const core = await import(pathToFileURL(file('core')).href + '?sha256=' + coreSha256);
   for (const name of ['contacts', 'matingFace', 'envelope']) if (typeof core[name] !== 'function') throw Error(STANDARD_LAYOUT.core + ' of ' + dir + ' must export contacts, matingFace and envelope, each a function of (dims, params)');
@@ -823,7 +823,7 @@ const gate = (id, issues) => ({id, status: issues.length ? 'fail' : 'pass', issu
 const releasedFiles = async dir => (await listFiles(dir)).filter(f => f !== STANDARD_LAYOUT.evidence && !f.startsWith(STANDARD_LAYOUT.evidence + '/'));
 
 // standard_release: the schema, self-test, renders, review and sources gates; when all pass, evidence/release.json
-// pins every file of the version, the review, the kernel, the locked three.js and the library sources.
+// pins every file of the version, the review, the shapes/ files, the locked three.js and the library sources.
 export async function releaseStandard({libraryRoot}, ref) {
   const loaded = await editableStandard(libraryRoot, ref);
   const schema = [...validateStandard(loaded.standard, parseStandardRef(ref)), ...codeIssues(loaded.coreSource, {file: STANDARD_LAYOUT.core, table: 'standard.json dimensions'})];
@@ -844,7 +844,7 @@ export async function releaseStandard({libraryRoot}, ref) {
   const record = {
     schemaVersion: '1.0', standard: ref, releasedAt: new Date().toISOString(), tier: standardTier(loaded.standard),
     standardSha256: loaded.standardSha256, coreSha256: loaded.coreSha256, reviewSha256: hash(await readFile(inVersion(loaded, 'review'))),
-    files, kernel: pins.kernel, three: pins.three, combos: test.combos,
+    files, shapes: pins.shapes, three: pins.three, combos: test.combos,
     sources: [...sources.entries].map(([id, entry]) => ({id, sha256: entry.sha256, license: entry.license}))
   };
   await save(inVersion(loaded, 'release'), record);
@@ -861,8 +861,8 @@ export async function deprecateStandard({libraryRoot}, ref, reason) {
   return {deprecated: true, standard: ref, reason};
 }
 
-// What makes a released version unusable: a changed or added file, a changed review, a changed kernel, three.js or
-// library source. pinRoots ({kernel, repo}) replaces the kernel/1 folder and the repository for tests.
+// What makes a released version unusable: a changed or added file, a changed review, a changed shapes/ file, three.js
+// or library source. pinRoots ({shapes, repo}) replaces the shapes/ folder and the repository for tests.
 export async function releaseRecordIssues(loaded, libraryRoot, pinRoots = {}) {
   let record;
   try {
@@ -877,9 +877,9 @@ export async function releaseRecordIssues(loaded, libraryRoot, pinRoots = {}) {
   for (const file of Object.keys(record.files ?? {})) if (!files.includes(file)) issues.push(file + ' was removed since release');
   const review = await readFile(inVersion(loaded, 'review')).catch(() => null);
   if (!review || hash(review) !== record.reviewSha256) issues.push(STANDARD_LAYOUT.review + ' changed since release');
-  const pins = await releasePins(pinRoots), recorded = Object.entries(record.kernel ?? {});
-  const changed = recorded.filter(([f, d]) => pins.kernel[f] !== d).map(([f]) => f);
-  if (!recorded.length || changed.length) issues.push('kernel changed since release (' + (changed.join(', ') || 'no kernel record') + '); release a new standard version');
+  const pins = await releasePins(pinRoots), recorded = Object.entries(record.shapes ?? {});
+  const changed = recorded.filter(([f, d]) => pins.shapes[f] !== d).map(([f]) => f);
+  if (!recorded.length || changed.length) issues.push('shapes changed since release (' + (changed.join(', ') || 'no shapes record') + '); release a new standard version');
   const three = record.three ?? {};
   if (three.version !== pins.three.version || three.integrity !== pins.three.integrity) issues.push('three.js ' + pins.three.version + ' (' + pins.three.integrity + ') in package-lock.json differs from ' + three.version + ' (' + three.integrity + ') used at release');
   if (pins.three.version) issues.push(...installedThreeIssues(pins));

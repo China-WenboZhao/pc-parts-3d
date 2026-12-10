@@ -174,7 +174,7 @@ test('Every file under library/sources/, the library source bytes as well as the
  for(const file of ['library/sources/atx-specification-2-2.pdf','library/sources/notes.md','library/sources/index.json.bak','library/sources/new/page.html']){
   for(const tool of ['Edit','Write','MultiEdit'])assert.equal(inRepo(tool,{file_path:file,content:'x',old_string:'a',new_string:'b',edits:[{old_string:'a',new_string:'b'}]}),true,tool+' '+file);
   assert.equal(decide({tool_name:'Write',tool_input:{file_path:path.join(repo,file),content:'x'}}).block,true,'absolute Write '+file);
-  assert.equal(decide({tool_name:'Write',cwd:path.join(repo,'library','kernel'),tool_input:{file_path:'../sources/'+path.basename(file),content:'x'}}).block,true,'Write from kernel/ '+file);
+  assert.equal(decide({tool_name:'Write',cwd:path.join(repo,'library','standards'),tool_input:{file_path:'../sources/'+path.basename(file),content:'x'}}).block,true,'Write from standards/ '+file);
   for(const command of ['echo {} > '+file,'printf x >> '+file,'rm '+file,'mv /tmp/x '+file,'cp /tmp/x '+file,'sed -i "" s/a/b/ '+file,'tee '+file+' < /tmp/x','node -e "require(\'fs\').writeFileSync(\''+file+'\',\'x\')"','git checkout -- '+file,'echo {} > $(echo '+file+')','echo {} > library//sources/./'+file.slice('library/sources/'.length)])
    assert.equal(bashInRepo(command),true,command);
   assert.equal(bashInRepo('cat '+file),false,'cat '+file);
@@ -188,7 +188,7 @@ test('Every file under library/sources/, the library source bytes as well as the
  assert.equal(bashInRepo('cp library/sources/atx-specification-2-2.pdf /tmp/atx.pdf'),false);
  assert.equal(bashInRepo('git add library/sources'),false);
  assert.equal(bashInRepo('echo x > library/sources-notes.md'),false);
- assert.equal(inRepo('Write',{file_path:'library/kernel/sources.mjs',content:'x'}),false);
+ assert.equal(inRepo('Write',{file_path:'library/standards/sources.mjs',content:'x'}),false);
 });
 test('Shell writes to a standard version\'s evidence or the sources index are blocked from the process cwd, reads are allowed',()=>{
  assert.equal(bash('echo {} > library/standards/synthetic-header/2/evidence/review.json'),true);

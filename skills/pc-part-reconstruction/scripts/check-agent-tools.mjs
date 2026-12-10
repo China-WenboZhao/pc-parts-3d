@@ -905,7 +905,7 @@ const closeupsOf=(...ids)=>ids.flatMap(id=>CLOSEUPS.map(mode=>closeupFile(id,mod
 
 // A built and rendered SYNTHETIC tiered job, ready for part_review: the fixture standards released by a separate
 // reviewer, the job models and part.json written, part_build and part_render run, and knowledge.json written. It lives
-// under createLibrary's jobsRoot in the OS temp folder; the resolve hook resolves its job models' '#kernel/1/...'.
+// under createLibrary's jobsRoot in the OS temp folder; the resolve hook resolves its job models' '#shapes/...'.
 async function builtJob({part,models,standards}={}){
  const roots=await createLibrary();
  await releaseStandards(roots,standards);
@@ -953,11 +953,11 @@ await test('standard_render, standard_review and standard_release release the SY
  assert.equal(released.released,true,(released.issues??[]).join('; '));
  assert.deepEqual(released.gates.map(g=>[g.id,g.status]),[['schema','pass'],['selfTest','pass'],['renders','pass'],['review','pass'],['sources','pass']]);
  assert.deepEqual(JSON.parse(await readFile(path.join(dir,STANDARD_LAYOUT.release),'utf8')),released.release);
- // The release pins every file of the version outside evidence/, the review, the kernel, three.js and the library source.
+ // The release pins every file of the version outside evidence/, the review, the shapes/ files, three.js and the library source.
  const record=released.release;
  assert.deepEqual(Object.keys(record.files).sort(),[STANDARD_LAYOUT.core,STANDARD_LAYOUT.note,STANDARD_LAYOUT.standard,STANDARD_LAYOUT.renderIndex,...renders].sort());
  assert.equal(record.reviewSha256,hash(await readFile(path.join(dir,STANDARD_LAYOUT.review))));
- assert.ok(Object.keys(record.kernel).length&&Object.keys(record.kernel).every(file=>file.startsWith('1/')),JSON.stringify(record.kernel));
+ assert.deepEqual(Object.keys(record.shapes).sort(),['geometry.mjs','profile.mjs'],JSON.stringify(record.shapes));
  assert.ok(record.three.version&&record.three.integrity,JSON.stringify(record.three));
  assert.deepEqual([record.tier,record.sources.map(s=>[s.id,s.license]),record.combos.map(c=>c.landmarks)],['T2',[['lib:synthetic-header-drawing','redistributable']],[['key','missing_contact:10']]]);
  // A released version never changes.

@@ -3,8 +3,8 @@
 // tops, a registered 'rear' photo textures the shield's outer face, and the photo bytes are embedded in the GLB
 // unchanged. Pure: same inputs give the same bytes. part_build resolves the job models, source receipts and image
 // bytes beforehand.
-import {material, group} from '#kernel/1/geometry.mjs';
-import {hexMaterial} from '#kernel/1/profile.mjs';
+import {material, group} from '#shapes/geometry.mjs';
+import {hexMaterial} from '#shapes/profile.mjs';
 import {exportGlb} from '../shared/glb-export.mjs';
 import {embedImages} from '../shared/glb-images.mjs';
 import {viewUv} from '../shared/appearance.mjs';

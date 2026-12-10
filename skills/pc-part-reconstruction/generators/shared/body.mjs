@@ -1,6 +1,6 @@
 // Board bodies and board-level features in the board frame: millimetres, the top surface at y = 0, +Y the board normal.
-import {THREE, mesh, group} from '#kernel/1/geometry.mjs';
-import {rectangle, roundedRect, circle, extrude, bake} from '#kernel/1/profile.mjs';
+import {THREE, mesh, group} from '#shapes/geometry.mjs';
+import {rectangle, roundedRect, circle, extrude, bake} from '#shapes/profile.mjs';
 import {interpolationError} from './appearance.mjs';
 
 // The e48523c rear I/O basis: local X runs along board +Z, local Y points out of the board (-X) and local Z points

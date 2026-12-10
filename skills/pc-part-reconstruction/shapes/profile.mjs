@@ -1,8 +1,9 @@
 // Outline and extrusion helpers for standards' core.mjs and job models' model.mjs, in millimetres. The "build.js"
 // names are the builders of the earlier hand-built model (e48523c, poc/ASUS_B650E_Max_Gaming_Wifi_W/model/build.js)
 // they were ported from. Outlines are [x, z] point lists in the XZ plane; extrusions rise along +Y from `base`.
-// Standards and job models import it as '#kernel/1/profile.mjs'. Once a standard version is released, kernel/1 is
-// frozen: release.json records the hash of every kernel/1 file. Put new or changed helpers in kernel/2/.
+// Standards and job models import it as '#shapes/profile.mjs'. A standard release records the hash of every shapes/
+// file, so editing this file makes every released standard fail verification until it is released again as a new
+// version (see geometry.mjs).
 import {THREE, material, merge} from './geometry.mjs';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -107,7 +108,7 @@ export function rod(points, r) {
   return merge(pieces);
 }
 
-// build.js mat: a material from an sRGB hex colour, converted to the linear base colour the kernel stores.
+// build.js mat: a material from an sRGB hex colour, converted to the linear base colour geometry.mjs stores.
 export function hexMaterial(name, hex, metalness = 0, roughness = 0.62) {
   const color = new THREE.Color(hex);
   return material(name, [color.r, color.g, color.b], metalness, roughness);

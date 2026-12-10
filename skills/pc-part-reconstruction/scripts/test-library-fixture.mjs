@@ -39,7 +39,7 @@ const note = what => '# SYNTHETIC ' + what + '\n\nA test fixture, not real hardw
 
 // A pin grid centred on the frame origin: columns along +x, rows along +z, numbered column by column, the contacts
 // half a pin length above the board. gap: a position left out.
-const GRID_CORE = `import {box, material, mesh, group} from '#kernel/1/geometry.mjs';
+const GRID_CORE = `import {box, material, mesh, group} from '#shapes/geometry.mjs';
 // SYNTHETIC test standard: an invented pin grid, not a real connector, centred on the frame origin.
 const pinMaterial = material('synthetic-contact', [1, 0.5, 0], 1, 0.5);
 const first = (count, pitch) => -(count - 1) * pitch / 2;
@@ -134,7 +134,7 @@ export const SEGMENTED_STANDARDS = {
       dimensions: {pitch: dim(1, 'contact pitch'), keyGap: dim(1.5, 'key gap'), contactHeight: dim(2, 'contact height', 0.05), sideOffset: dim(1, 'contact row offset', 0.05), slotHeight: dim(4, 'slot height', 0.1), slotWidth: dim(4, 'slot width', 0.1), contactWidth: dim(0.4, 'contact width', 0.05)},
       params: {left: {enum: [2 + 1]}, right: {enum: [2 * 2]}}
     }),
-    core: `import {box, material, mesh, group} from '#kernel/1/geometry.mjs';
+    core: `import {box, material, mesh, group} from '#shapes/geometry.mjs';
 // SYNTHETIC test standard: an invented 1 mm edge-card slot, not a real connector, centred on the frame origin.
 const contactMaterial = material('synthetic-contact', [1, 0.5, 0], 1, 0.5);
 const span = ({pitch, keyGap}, {left, right}) => (left + right - 1) * pitch + keyGap;
@@ -213,8 +213,8 @@ export async function releaseStandards({libraryRoot}, refs = Object.keys(FIXTURE
 
 // SYNTHETIC job models: the board's own housing for each part, each implementing a standard. A model draws its
 // housing as mating-face, the block whose top is the mating face, and takes the contacts from the standard's core.
-const MODEL_HEAD = `import {box, mesh, group} from '#kernel/1/geometry.mjs';
-import {hexMaterial} from '#kernel/1/profile.mjs';
+const MODEL_HEAD = `import {box, mesh, group} from '#shapes/geometry.mjs';
+import {hexMaterial} from '#shapes/profile.mjs';
 // SYNTHETIC job model: a block housing whose top is the mating face, with the standard's contacts.
 const block = (face, colour, name) => mesh(name, box([face.max[0] - face.min[0], face.max[1], face.max[2] - face.min[2]], [(face.min[0] + face.max[0]) / 2, face.max[1] / 2, (face.min[2] + face.max[2]) / 2]), colour);
 `;
@@ -242,8 +242,8 @@ export function build({params, dims, core, colors}) {
   },
   'mount-pad': {
     component: {implements: 'mount-pad@1', title: 'SYNTHETIC mounting pad of the test board', colors: {pad: colour('#c8c8be', 'MH1 pad')}, housingProfile: {features: [seen('plated pad', 'mating-face')]}},
-    model: `import {cylinder, mesh, group} from '#kernel/1/geometry.mjs';
-import {hexMaterial} from '#kernel/1/profile.mjs';
+    model: `import {cylinder, mesh, group} from '#shapes/geometry.mjs';
+import {hexMaterial} from '#shapes/profile.mjs';
 // SYNTHETIC job model: a plated pad whose top is the mating face.
 export function build({dims, colors}) {
   const {padDiameter, padThickness} = dims;
@@ -271,8 +271,8 @@ export function build({params, dims, core, colors}) {
 export const SEGMENTED_MODELS = {
   'edge-slot': {
     component: {implements: 'edge-slot@1', title: 'SYNTHETIC edge-card slot of the test board', params: {left: 3, right: 4}, colors: {housing: colour('#202024', 'slot housing')}, housingProfile: {features: [seen('slot walls', 'mating-face')]}},
-    model: `import {box, mesh, group} from '#kernel/1/geometry.mjs';
-import {hexMaterial} from '#kernel/1/profile.mjs';
+    model: `import {box, mesh, group} from '#shapes/geometry.mjs';
+import {hexMaterial} from '#shapes/profile.mjs';
 // SYNTHETIC job model: two walls whose tops are the mating face, either side of the slot.
 export function build({params, dims, core, colors}) {
   const face = core.matingFace(dims, params), housing = hexMaterial('slot-housing', colors.housing), {sideOffset, slotHeight, slotWidth} = dims;
@@ -298,7 +298,7 @@ export async function writeJobModels(job, models = FIXTURE_MODELS) {
 
 // A temporary root for standard, model or generator code, in the OS temp folder, removed when the process exits.
 // Nothing is written into the repository: the resolve hook (resolve-hooks.mjs), which the code loaders register,
-// resolves the code's '#kernel/...' and 'three' imports to the repository's kernel and its one three.js instance.
+// resolves the code's '#shapes/...' and 'three' imports to the repository's shapes/ and its one three.js instance.
 const createdRoots = new Set();
 export async function tempRoot(prefix) {
   const root = await mkdtemp(path.join(tmpdir(), prefix));
@@ -316,8 +316,8 @@ export async function scratchDirsInRepository() {
 }
 
 // A temporary library and jobs root holding the synthetic standards, unreleased, and the synthetic library source.
-// It is a tempRoot in the OS temp folder; the resolve hook resolves the standards' and job models' '#kernel/1/...'
-// imports to the repository kernel.
+// It is a tempRoot in the OS temp folder; the resolve hook resolves the standards' and job models' '#shapes/...'
+// imports to the repository's shapes/.
 export async function createLibrary({standards = {...FIXTURE_STANDARDS, ...LANDMARK_STANDARDS, ...SEGMENTED_STANDARDS}} = {}) {
   const root = await tempRoot('pc-library-test-');
   const libraryRoot = path.join(root, 'library'), jobsRoot = path.join(root, 'jobs'), library = libraryPaths(libraryRoot);

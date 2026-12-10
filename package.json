@@ -6,7 +6,7 @@
     "node": ">=20.6"
   },
   "imports": {
-    "#kernel/*": "./skills/pc-part-reconstruction/kernel/*"
+    "#shapes/*": "./skills/pc-part-reconstruction/shapes/*"
   },
   "dependencies": {
     "three": "0.180.0"

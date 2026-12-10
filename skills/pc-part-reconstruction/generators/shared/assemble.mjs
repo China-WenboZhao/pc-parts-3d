@@ -1,6 +1,6 @@
 // Places component instances on a part, tags their contacts and records the build manifest.
 // Board frame: millimetres, +Y is the board normal on the top side, the top surface is y = 0.
-import {THREE, group} from '#kernel/1/geometry.mjs';
+import {THREE, group} from '#shapes/geometry.mjs';
 import {createHash} from 'node:crypto';
 import {citedSourceIds} from './part.mjs';
 

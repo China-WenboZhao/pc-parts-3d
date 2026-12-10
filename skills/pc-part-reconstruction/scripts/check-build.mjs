@@ -15,10 +15,10 @@ import {ATX, atxHoleCentres, measureAtx, kindRules} from '../generators/motherbo
 import {FEATURE_MATERIALS} from '../generators/shared/part.mjs';
 import {homography, projectPoint, viewUv} from '../generators/shared/appearance.mjs';
 import {boardBody} from '../generators/shared/body.mjs';
-import {roundedRect, circle} from '#kernel/1/profile.mjs';
+import {roundedRect, circle} from '#shapes/profile.mjs';
 import {embedImages} from '../generators/shared/glb-images.mjs';
 import {exportGlb} from '../generators/shared/glb-export.mjs';
-import {material, box, mesh, group} from '#kernel/1/geometry.mjs';
+import {material, box, mesh, group} from '#shapes/geometry.mjs';
 import {syntheticPng} from './test-fidelity-fixture.mjs';
 import {resolveRoots} from './roots.mjs';
 import {deprecateStandard, jsonDigest} from './standards.mjs';
@@ -414,8 +414,8 @@ const reviewedJob = async (roots = released, options = {}) => {
 };
 
 // A SYNTHETIC job model of the 2 x 5 header that does not conform: the standard's contacts moved one pin width along x.
-const SHIFTED_HEADER = `import {box, mesh, group} from '#kernel/1/geometry.mjs';
-import {hexMaterial} from '#kernel/1/profile.mjs';
+const SHIFTED_HEADER = `import {box, mesh, group} from '#shapes/geometry.mjs';
+import {hexMaterial} from '#shapes/profile.mjs';
 // SYNTHETIC job model that does not conform: the contacts of pin-header@1 moved a pin width along x.
 export function build({params, dims, core, colors}) {
   const face = core.matingFace(dims, params);

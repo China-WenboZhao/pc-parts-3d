@@ -1,12 +1,12 @@
-// Geometry kernel, GLB export, GLB reader and renderer tests. All geometry here is synthetic.
+// Shape helper (shapes/), GLB export, GLB reader and renderer tests. All geometry here is synthetic.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {inflateSync} from 'node:zlib';
 import path from 'node:path';
 import {repoRoot} from './roots.mjs';
 import {parseGlb, contactEvidence} from './model-evidence.mjs';
-import {THREE, material, box, cylinder, merge, mesh, group} from '#kernel/1/geometry.mjs';
-import {rectangle, circle, roundedRect, extrude, roundedRing, block, squarePost, rod, hexMaterial, bake} from '#kernel/1/profile.mjs';
+import {THREE, material, box, cylinder, merge, mesh, group} from '#shapes/geometry.mjs';
+import {rectangle, circle, roundedRect, extrude, roundedRing, block, squarePost, rod, hexMaterial, bake} from '#shapes/profile.mjs';
 import {exportGlb} from '../generators/shared/glb-export.mjs';
 import {IDENTITY, quatFromAxisAngle, quatMultiply, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance} from './transform.mjs';
 import {readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb-reader.mjs';
@@ -49,16 +49,16 @@ await test('three.js 0.180.0 from npm and its addons load through the package, p
   const manifest = await read('package.json'), lock = await read('package-lock.json'), installed = await read('node_modules/three/package.json');
   assert.deepEqual(manifest.dependencies, {three: '0.180.0'});
   assert.equal(manifest.type, 'module');
-  assert.deepEqual(manifest.imports, {'#kernel/*': './skills/pc-part-reconstruction/kernel/*'});
+  assert.deepEqual(manifest.imports, {'#shapes/*': './skills/pc-part-reconstruction/shapes/*'});
   assert.equal(lock.packages['node_modules/three'].version, '0.180.0');
   assert.match(lock.packages['node_modules/three'].integrity, /^sha512-/);
   assert.equal(installed.version, '0.180.0');
-  // The kernel, the exporter and the addons share one three.js instance: the kernel's.
+  // The shape helpers, the exporter and the addons share one three.js instance: the one shapes/geometry.mjs uses.
   assert.equal((await import('three')).Object3D, THREE.Object3D);
-  assert.equal((await import('#kernel/1/geometry.mjs')).THREE, (await import('../generators/shared/glb-export.mjs')).THREE);
+  assert.equal((await import('#shapes/geometry.mjs')).THREE, (await import('../generators/shared/glb-export.mjs')).THREE);
 });
 
-await test('Kernel helpers build boxes, axis cylinders, merged geometry and named nodes', async () => {
+await test('Shape helpers build boxes, axis cylinders, merged geometry and named nodes', async () => {
   const b = box([2, 4, 6], [1, 2, 3]);
   b.computeBoundingBox();
   near(b.boundingBox.min.toArray(), [0, 0, 0]);

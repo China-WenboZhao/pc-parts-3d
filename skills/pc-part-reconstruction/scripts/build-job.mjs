@@ -33,7 +33,7 @@ export async function loadGenerator(generatorsRoot, id) {
   const file = path.join(generatorsRoot, id, 'generate.mjs');
   let module;
   try {
-    // A generators root outside the repository resolves three and '#kernel/...' through the resolve hook.
+    // A generators root outside the repository resolves three and '#shapes/...' through the resolve hook.
     registerResolveHooks();
     module = await import(pathToFileURL(file).href);
   } catch (e) {
