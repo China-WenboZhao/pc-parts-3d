@@ -22,16 +22,15 @@ const protectedPaths=[
  /(^|[\/\\])evidence-ledger\.(jsonl|lock)$/i,
  /(^|[\/\\])registry[\/\\](calibration\.jsonl|review-policy\.json)$/i
 ];
-// Library files that one PC-part tool writes: component verdicts (component_review), and everything under
-// library/sources/, the library source files and their index (library_source_import). A job's own review.json is not
-// one of them. [pattern, tool, what the file is].
+// Library files that one PC-part tool writes: everything under library/sources/, the library source files and their
+// index (library_source_import). A standard version's evidence/ folder has its own rule (standardsDecision).
+// [pattern, tool, what the file is].
 const librarySourcePath=/(^|[\/\\])library[\/\\]sources([\/\\]|$)/i;
 const toolWrittenLibraryFiles=[
- [/(^|[\/\\])library[\/\\]components[\/\\][^\/\\]+[\/\\][^\/\\]+[\/\\]review\.json$/i,'component_review',file=>path.basename(file)+' in the library'],
  [/(^|[\/\\])library[\/\\]sources[\/\\]index\.json$/i,'library_source_import',file=>path.basename(file)+' in the library'],
  [librarySourcePath,'library_source_import',file=>path.basename(file)+' is in library/sources/, which holds the library source files and their index, and']
 ];
-const protectedNames=/release\.json|evidence-ledger\.(jsonl|lock)|calibration\.jsonl|review-policy\.json|library[\/\\]components[\/\\][^\s'"<>|;&()]+[\/\\]review\.json(?=$|[\s'"<>|;&()])|library[\/\\]sources[\/\\]index\.json(?=$|[\s'"<>|;&()])/i;
+const protectedNames=/release\.json|evidence-ledger\.(jsonl|lock)|calibration\.jsonl|review-policy\.json|library[\/\\]sources[\/\\]index\.json(?=$|[\s'"<>|;&()])/i;
 const workflowName=new RegExp(escapeRegExp(LAYOUT.workflow),'i');
 const workflowFile=new RegExp('(^|[\\/\\\\])'+escapeRegExp(LAYOUT.workflow)+'$','i');
 // Shell text that contains '>' without writing a file: fd duplication (2>&1), redirects to /dev/null, and => / >= operators.
@@ -122,34 +121,58 @@ function shellWritesEvidence(command){
  return substitutedTarget.test(text)||[...text.matchAll(redirectTarget)].some(m=>protectedNames.test(m[1]))||writeTokens.test(text);
 }
 
-// A released component version, library/components/<id>/<version>/ holding release.json, never changes:
-// fixes go into a new version directory. release.json in the library already matches protectedPaths.
-const versionDirectory=/((?:[^\s'"<>|;&()]*[\/\\])?library[\/\\]components[\/\\][^\/\\\s'"<>|;&()]+[\/\\][^\/\\\s'"<>|;&()]+)/g;
+// A standard version, library/standards/<id>/<version>/ (paths.mjs STANDARD_LAYOUT). Its evidence/ folder is
+// tool-written whether or not the version is released: standard_review writes the review and its lock,
+// standard_release the release record, standard_deprecate the deprecation. Once the release record exists no file of
+// the version changes, new files included: a fix becomes a new version directory. These rules need no job layout, so
+// they also hold in fail-closed mode; without STANDARD_LAYOUT the hook knows the evidence folder and its release.json
+// by name, and a refusal names the standard tools together.
+const STANDARD=layout.STANDARD_LAYOUT??{};
+const standardEvidence=STANDARD.evidence??'evidence';
+const standardRelease=STANDARD.release??standardEvidence+'/release.json';
+const STANDARD_TOOLS='the standard tools (standard_review, standard_release, standard_deprecate)';
+const STANDARD_OWNERS=[[STANDARD.review,'standard_review'],[STANDARD.reviewLock,'standard_review'],[STANDARD.release,'standard_release'],[STANDARD.deprecation,'standard_deprecate']];
+const standardOwner=relative=>STANDARD_OWNERS.find(([file])=>typeof file==='string'&&file.toLowerCase()===relative.toLowerCase())?.[1]??STANDARD_TOOLS;
+const inStandardEvidence=hit=>(hit.relative+'/').toLowerCase().startsWith(standardEvidence.toLowerCase()+'/');
+const isLibraryStandards=dir=>path.basename(dir).toLowerCase()==='standards'&&path.basename(path.dirname(dir)).toLowerCase()==='library';
 
-// Released versions (id@version) named in text, with relative paths resolved against cwd.
-function releasedVersions(text,cwd){
- const found=new Set();
- for(const m of String(text).matchAll(versionDirectory)){
-  const dir=path.resolve(cwd,m[1].replace(/["']/g,''));
-  if(existsSync(path.join(dir,'release.json')))found.add(path.basename(path.dirname(dir))+'@'+path.basename(dir));
+// The standard versions a path lies in, the version directory itself included: {dir, ref (id@version), relative}
+// for every ancestor library/standards/<id>/<version>/, with a relative path resolved against cwd first.
+function standardVersions(file,cwd){
+ const resolved=path.resolve(cwd,String(file).replace(/["']/g,''));
+ const found=[];
+ for(let dir=resolved;path.dirname(dir)!==dir;dir=path.dirname(dir)){
+  if(isLibraryStandards(path.dirname(path.dirname(dir))))found.push({dir,ref:path.basename(path.dirname(dir))+'@'+path.basename(dir),relative:path.relative(dir,resolved).split(path.sep).join('/')});
  }
- return [...found];
+ return found;
 }
 
-function shellWritesReleased(command,cwd){
- if(!/library[\/\\]components[\/\\]/.test(command))return [];
+// The standard version paths a shell command writes: through a redirect, a cp destination, or a write command or a
+// command substitution in a command that names the path. Paths are normalised first (pathWords). cp counts only
+// at its destination, so copying a version away, or a released version to a new version directory, stays allowed.
+function shellWritesStandards(command,cwd){
  const text=command.replace(harmlessRedirects,' ');
- const hits=new Set();
- for(const m of text.matchAll(redirectTarget))for(const ref of releasedVersions(m[1],cwd))hits.add(ref);
- for(const segment of text.split(/&&|\|\||[;|]/)){
-  const words=segment.trim().split(/\s+/);
-  if(words[0]==='cp')for(const ref of releasedVersions(words.at(-1),cwd))hits.add(ref);
- }
- if(versionWriteTokens.test(text))for(const ref of releasedVersions(text,cwd))hits.add(ref);
- return [...hits];
+ const named=value=>pathWords(value,cwd).flatMap(file=>standardVersions(file,cwd));
+ const hits=[];
+ for(const m of text.matchAll(redirectTarget))hits.push(...named(m[1]));
+ for(const destination of cpDestinations(text))hits.push(...named(destination));
+ if(versionWriteTokens.test(text)||substitutedTarget.test(text))hits.push(...named(text));
+ return hits;
 }
 
-const releasedReason=refs=>refs.join(', ')+(refs.length>1?' are':' is')+' released; released component versions never change. Copy the version to a new version directory, change that, and release it with component_release.';
+// The refusal for the standard version paths a call writes: the evidence/ folder first, naming the tool that owns
+// each file, then released versions. shell picks the wording of a Bash refusal.
+function standardsDecision(hits,shell){
+ const evidence=hits.filter(inStandardEvidence);
+ if(evidence.length&&!shell)return {block:true,reason:evidence[0].relative+' in the standard version '+evidence[0].ref+' is written only by '+standardOwner(evidence[0].relative)+'. Use the tool, or ask the user to change it by hand.'};
+ if(evidence.length){
+  const refs=[...new Set(evidence.map(hit=>hit.ref))].sort(),owners=[...new Set(evidence.map(hit=>standardOwner(hit.relative)))].sort();
+  return {block:true,reason:'This command appears to modify the '+standardEvidence+'/ folder of the standard version '+refs.join(', ')+', which only the standard tools write. Use '+owners.join(' or ')+' instead, or ask the user to run it.'};
+ }
+ const released=[...new Set(hits.filter(hit=>existsSync(path.join(hit.dir,standardRelease))).map(hit=>hit.ref))];
+ if(released.length)return {block:true,reason:released.join(', ')+(released.length>1?' are':' is')+' released; released standard versions never change. Copy the version to a new version directory, change that, and release it with standard_release.'};
+ return {block:false};
+}
 
 // A job's tool-written files (paths.mjs): everything under its evidence/ folder, its source files in resources/, and
 // its output/release.json. A directory is a job when it holds workflow.json. Each file has one owner, [file or
@@ -211,21 +234,22 @@ const librarySourcesReason='This command appears to modify library/sources/, whi
 const eventParts=event=>({tool:event?.tool_name,input:event?.tool_input??{},cwd:typeof event?.cwd==='string'?event.cwd:process.cwd()});
 const editedFile=input=>String(input.file_path??input.notebook_path??'');
 
-// The rules that need no job layout: names protected anywhere, released component versions and the library's
-// tool-written files.
+// The rules that need no job layout: standard versions (their evidence/ folders and released versions), names
+// protected anywhere, and library/sources/. The standards rules come first so that a standard's evidence/release.json
+// is refused with the standard tool's name.
 function fixedDecision(tool,input,cwd){
  if(EDIT_TOOLS.includes(tool)){
   const file=editedFile(input);
+  const standard=standardsDecision(standardVersions(file,cwd),false);if(standard.block)return standard;
   if(protectedPaths.some(p=>p.test(file)))return {block:true,reason:path.basename(file)+' is written only by the PC-part tools (part_release, observation_record, observation_resolve, part_verify, budget_extend). Use the tool, or ask the user to change it by hand.'};
-  const releasedFile=releasedVersions(file,cwd);if(releasedFile.length)return {block:true,reason:releasedReason(releasedFile)};
   const resolved=path.resolve(cwd,file);
   const libraryFile=toolWrittenLibraryFiles.find(([pattern])=>pattern.test(resolved));
   if(libraryFile)return {block:true,reason:libraryFile[2](file)+' is written only by '+libraryFile[1]+'. Use the tool, or ask the user to change it by hand.'};
  }
  if(tool==='Bash'){
   const command=String(input.command??'');
-  if(shellWritesEvidence(command))return {block:true,reason:'This command appears to modify a tool-owned evidence file (release.json, evidence-ledger.jsonl, registry calibration or review policy, a library component review.json or library/sources/index.json). Use the PC-part tools instead, or ask the user to run it.'};
-  const refs=shellWritesReleased(command,cwd);if(refs.length)return {block:true,reason:releasedReason(refs)};
+  const standard=standardsDecision(shellWritesStandards(command,cwd),true);if(standard.block)return standard;
+  if(shellWritesEvidence(command))return {block:true,reason:'This command appears to modify a tool-owned evidence file (release.json, evidence-ledger.jsonl, registry calibration or review policy, or library/sources/index.json). Use the PC-part tools instead, or ask the user to run it.'};
   if(shellWritesLibrarySources(command,cwd))return {block:true,reason:librarySourcesReason};
  }
  return {block:false};

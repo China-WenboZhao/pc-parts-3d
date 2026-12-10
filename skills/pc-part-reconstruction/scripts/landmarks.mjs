@@ -5,7 +5,6 @@
 // matches. Like every gate it never throws: an unreadable file is an issue. No three.js.
 import {readdir} from 'node:fs/promises';
 import {confined} from './job-files.mjs';
-import {componentLandmarks} from './library.mjs';
 import {placementMatrix} from './measured-checks.mjs';
 import {transformPoint} from './transform.mjs';
 import {OBSERVATIONS_FILE, observationsOf, readObservations} from './observations.mjs';
@@ -117,11 +116,11 @@ export async function landmarkGate({root, state, resolved}) {
   for (const instance of resolved.part.instances) {
     const component = resolved.components.get(instance.component);
     if (!component) continue;
-    const params = instance.params ?? {};
-    const found = componentLandmarks(component, params);
+    // The standard's landmarks, resolved with the job model (job-models.mjs).
+    const found = component.landmarks;
     issues.push(...found.issues.map(issue => instance.id + ' landmarks: ' + issue));
     if (found.issues.length) byInterface[instance.id] = 'fail';
-    if (found.landmarks.length) keyed.push({instance, landmarks: found.landmarks, outlineMm: component.mating.expected(structuredClone(params)).outlineMm});
+    if (found.landmarks.length) keyed.push({instance, landmarks: found.landmarks, outlineMm: component.mating.expected().outlineMm});
   }
   if (!keyed.length) return {issues, unknowns, byInterface};
   const registrations = await readRegistrations(root, state, issues);

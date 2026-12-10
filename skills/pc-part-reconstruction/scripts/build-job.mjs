@@ -1,11 +1,12 @@
-// Generated jobs: resolve part.json against the library, run the job's generator, and check the outputs on disk.
-// A part may pin draft or candidate library components. They are built, so the model can be inspected, but the
-// library gate fails, which blocks release. Job-local components are never built.
+// Generated jobs: resolve part.json's job models and the library standards they implement, run the job's
+// generator, and check the outputs on disk. A model may implement an unreleased standard, or fail its conformance:
+// it is built, so it can be inspected, but the standards or conformance gate fails, which blocks release.
 import path from 'node:path';
 import {readFile, mkdir} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {hash, json, confined, saveBytes} from './job-files.mjs';
-import {resolveComponent, componentSources, librarySources, validateParams, contactTolerance, componentLandmarks} from './library.mjs';
+import {librarySources} from './sources.mjs';
+import {conformance, resolveModel} from './job-models.mjs';
 import {readGeometry, bounds, contactCentres} from './glb-reader.mjs';
 import {fromTRS, scaleMatrix, transformDirection, transformPoint} from './transform.mjs';
 import {DEFAULT_TOLERANCE_MM, measureContactGrid, placementMatrix, interfaceFrameMatrix, compareFrames, rebuildIssues} from './measured-checks.mjs';
@@ -42,8 +43,8 @@ export async function loadGenerator(generatorsRoot, id) {
 }
 
 // Everything a generator needs, resolved from the job and the library. Throws when the build cannot run.
-// Problems that only block release (a component that is not released, a stale release record, a missing
-// library source) are returned as libraryIssues.
+// Problems that only block release are returned: standardIssues (a standard that is not released, deprecated or
+// changed since release, a missing library source) and conformanceIssues (job-models.mjs conformance).
 export async function resolveBuild(root, state, roots) {
   const generator = await loadGenerator(roots.generatorsRoot, state.build?.generator);
   let partBytes;
@@ -59,22 +60,15 @@ export async function resolveBuild(root, state, roots) {
     throw Error(LAYOUT.part + ' is not valid JSON: ' + e.message);
   }
   const instances = Array.isArray(part?.instances) ? part.instances : [];
-  const refs = [...new Set(instances.map(i => i?.component).filter(ref => typeof ref === 'string'))].sort();
-  const components = new Map();
-  const libraryIssues = [];
-  for (const ref of refs) {
-    const resolved = await resolveComponent({libraryRoot: roots.libraryRoot, jobRoot: root}, ref);
-    if (resolved.origin === 'job') throw Error('Cannot build ' + ref + ': it is a job-local component in ' + LAYOUT.components + '/; promote it to library/components to build');
-    const sources = await librarySources(roots, [...componentSources(resolved.component)]);
-    libraryIssues.push(...resolved.issues, ...sources.issues.map(issue => ref + ': ' + issue));
-    components.set(ref, {...resolved, sources: [...sources.entries].map(([id, entry]) => ({...entry, id}))});
+  const names = [...new Set(instances.map(i => i?.component).filter(name => typeof name === 'string'))].sort();
+  const components = new Map(), standardIssues = [], conformanceIssues = [];
+  for (const name of names) {
+    const resolved = await resolveModel(root, name, roots, state);
+    resolved.conformance = await conformance(resolved);
+    standardIssues.push(...resolved.standardIssues.map(issue => name + ': ' + issue));
+    conformanceIssues.push(...resolved.conformance);
+    components.set(name, resolved);
   }
-  const paramIssues = [];
-  for (const instance of instances) {
-    const resolved = components.get(instance?.component);
-    if (resolved) paramIssues.push(...validateParams(resolved.component, instance.params ?? {}).map(issue => instance.id + ': ' + issue));
-  }
-  if (paramIssues.length) throw Error(LAYOUT.part + ' params are invalid: ' + paramIssues.join('; '));
   // Appearance views project photo receipts; the generator embeds their bytes. An unknown source is left for
   // the generator's part.json validation to report.
   const sources = state.sources ?? [], images = new Map();
@@ -113,7 +107,7 @@ export async function resolveBuild(root, state, roots) {
     }
     part = {...part, appearance: {...part.appearance, views}};
   }
-  return {generator, part, partSha256: hash(partBytes), sources, components, libraryIssues, images, registrations};
+  return {generator, part, partSha256: hash(partBytes), sources, components, standardIssues, conformanceIssues, images, registrations};
 }
 
 // Run the generator, which names its files by the job layout it is given. Returns the output bytes by job-relative
@@ -155,17 +149,15 @@ function measureInstances({resolved, glb, asset}) {
   const contract = new Map((asset?.interfaces ?? []).map(i => [i.id, i]));
   for (const instance of resolved.part.instances) {
     const component = resolved.components.get(instance.component);
-    const params = instance.params ?? {};
-    const expected = component.mating.expected(structuredClone(params));
-    const built = component.mating.build(structuredClone(params));
+    const expected = component.mating.expected();
+    const built = component.mating.build();
     const result = {contacts: 'fail', frames: 'fail'};
     byInterface[instance.id] = result;
     if (!geometry) continue;
     const centres = contactCentres(geometry, instance.id).map(c => ({...c, center: c.center && c.center.map(v => v * 1000)}));
-    const contacts = measureContactGrid({centres, expected, toleranceMm: contactTolerance(component.component), expectedToFrame: placementMatrix(instance.placement)});
+    const contacts = measureContactGrid({centres, expected, toleranceMm: component.standard.toleranceMm, expectedToFrame: placementMatrix(instance.placement)});
     issues.push(...contacts.issues.map(issue => instance.id + ' contacts: ' + issue));
-    // A connector with no modelled contacts has nothing to measure: its contacts are unknown, never passed.
-    result.contacts = component.component.matingRole !== 'mount' && expected.populated === 0 ? 'unknown' : contacts.status;
+    result.contacts = contacts.status;
     const expectedFrame = interfaceFrameMatrix(instance.placement, built.frame);
     const frameIssues = [];
     const node = geometry.byName.get('interface:' + instance.id);
@@ -255,16 +247,16 @@ function placementPolicy(resolved) {
   return {issues, failed};
 }
 
-// The library, measured and rebuild gates of a generated job. Never throws: when the build cannot run, all
-// three gates fail with the reason. The rebuild gate marks integrityError when an output no longer matches
+// The standards, conformance, measured and rebuild gates of a generated job. Never throws: when the build cannot
+// run, all four gates fail with the reason. The rebuild gate marks integrityError when an output no longer matches
 // build-manifest.json, which means it was changed outside part_build.
+export const BUILD_GATES = ['standards', 'conformance', 'measured', 'rebuild'];
 export async function buildGates(root, state, roots) {
   let generated;
   try {
     generated = await generateJob(root, state, roots);
   } catch (e) {
-    const fail = id => ({id, status: 'fail', issues: [e.message]});
-    return {gates: [fail('library'), fail('measured'), fail('rebuild')], measured: {}, resolved: null};
+    return {gates: BUILD_GATES.map(id => ({id, status: 'fail', issues: [e.message]})), measured: {}, resolved: null};
   }
   const {files, resolved} = generated;
   const current = {};
@@ -306,7 +298,8 @@ export async function buildGates(root, state, roots) {
   const gate = (id, issues, extra = {}) => ({id, status: issues.length ? 'fail' : 'pass', issues, ...extra});
   return {
     gates: [
-      gate('library', resolved.libraryIssues),
+      gate('standards', resolved.standardIssues),
+      gate('conformance', resolved.conformanceIssues),
       gate('measured', measured.issues, landmarks.unknowns.length ? {unknowns: landmarks.unknowns} : {}),
       gate('rebuild', rebuild.issues, rebuild.tampered ? {integrityError: true} : {})
     ],
@@ -345,12 +338,13 @@ export async function partBuild(root, roots, {reason}) {
       current.revisions.push({modelSha256, assetSha256: hash(files[LAYOUT.asset]), buildManifestSha256: hash(files[LAYOUT.manifest]), reason, recordedAt: new Date().toISOString()});
       revision = current.revisions.length;
     }
+    const blocking = [...resolved.standardIssues, ...resolved.conformanceIssues];
     return {
       built: true, written, revision, modelSha256,
       revisionsUsed: current.revisions.length, maxModelRevisions: current.maxModelRevisions,
-      libraryIssues: resolved.libraryIssues,
-      next: resolved.libraryIssues.length
-        ? 'Built for inspection; release stays blocked until every pinned component is released: ' + resolved.libraryIssues.join('; ')
+      standardIssues: resolved.standardIssues, conformanceIssues: resolved.conformanceIssues,
+      next: blocking.length
+        ? 'Built for inspection; release stays blocked until every standard is released and every job model conforms: ' + blocking.join('; ')
         : 'Run part_render for interface close-ups, then part_next'
     };
   });
@@ -431,12 +425,11 @@ async function renderOverlays(root, state, roots, ids) {
       const component = resolved.components.get(instance.component);
       const upright = component.component.frame?.insertionAxis?.[1] === 1;
       if (registration.target === 'top' ? instance.placement.side !== 'top' : upright) continue;
-      const params = instance.params ?? {};
-      const expected = component.mating.expected(structuredClone(params));
+      const expected = component.mating.expected();
       const place = point => transformPoint(placementMatrix(instance.placement), point);
       const outline = boxCorners(expected.outlineMm).map(corner => toPx(place(corner)));
       const contacts = expected.positions.map(p => ({position: p.position, px: toPx(place(p.mm))}));
-      const landmarks = componentLandmarks(component, params).landmarks.filter(l => l.view === registration.target).map(l => {
+      const landmarks = component.landmarks.landmarks.filter(l => l.view === registration.target).map(l => {
         const modelled = landmarkPoints(instance.placement, l, expected.outlineMm).modelled;
         return {px: toPx(modelled), limitPx: Math.max(LANDMARK_LIMIT_MIN_PX, l.toleranceMm / mmPerPx(registration.homography, plane(modelled)))};
       });

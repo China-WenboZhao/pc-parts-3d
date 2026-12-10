@@ -109,6 +109,36 @@ export async function librarySourceBytes(libraryRoot, entry) {
   return bytes;
 }
 
+// lib:<id> resolves through library/sources/index.json to the file it names, library/sources/<id>.<ext>, whose bytes
+// have the entry's hash. Returns {entries: Map lib ID -> entry, issues}.
+export async function librarySources({libraryRoot}, ids) {
+  const entries = new Map(), issues = [];
+  let index = {sources: []};
+  try {
+    index = await json(libraryPaths(libraryRoot).sourceIndex);
+  } catch {
+    if (ids.length) issues.push(inLibrary(LIBRARY_LAYOUT.sourceIndex) + ' is missing or unreadable');
+  }
+  for (const id of ids) {
+    const entry = typeof id === 'string' && id.startsWith('lib:') ? (index.sources ?? []).find(s => s.id === id.slice(4)) : null;
+    if (!entry) {
+      issues.push('Library source ' + id + ' is not in ' + inLibrary(LIBRARY_LAYOUT.sourceIndex));
+      continue;
+    }
+    if (!entry.kind || !entry.title || !entry.locator || !LICENSES.includes(entry.license)) {
+      issues.push('Library source ' + id + ' needs kind, title, locator and license restricted|redistributable');
+      continue;
+    }
+    try {
+      await librarySourceBytes(libraryRoot, entry);
+      entries.set(id, entry);
+    } catch (e) {
+      issues.push('Library source ' + id + ': ' + e.message);
+    }
+  }
+  return {entries, issues};
+}
+
 // Write a source's bytes once. A file already holding the same bytes is kept, as when source_attach names the
 // receipt's own file or an import was interrupted; a file with other bytes is refused, never overwritten.
 async function writeSourceBytes(file, bytes, label) {

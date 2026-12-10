@@ -1,5 +1,5 @@
-// part.json structure shared by every generator. Parameter values are checked against each component's
-// declared params by part_build (library.mjs validateParams) before the generator runs.
+// part.json structure shared by every generator. Each instance pins a job model by name; the standard's params live
+// in the model's component.json, so one model is one variant, checked by part_build (job-models.mjs).
 import {APPEARANCE_TARGETS, homography, checkPointOrientation} from './appearance.mjs';
 
 export const SIDES = ['top', 'bottom'];
@@ -149,7 +149,7 @@ function bodyIssues(body, instances, cited) {
   return issues;
 }
 
-// sources: job receipts [{id, ...}]. components: Map ref -> resolved component ({component, mating, ...}).
+// sources: job receipts [{id, ...}]. components: Map name -> resolved job model ({component, mating, ...}).
 export function validatePart(part, {kind, sources, components}) {
   const issues = [];
   const receiptIds = new Set(sources.map(s => s.id));
@@ -175,7 +175,7 @@ export function validatePart(part, {kind, sources, components}) {
   cited(part.inventory?.sources, 'inventory.sources');
   issues.push(...bodyIssues(part.body, part.instances, cited));
   issues.push(...appearanceIssues(part.appearance, sources, part.body));
-  if (!Array.isArray(part.instances) || !part.instances.length) return [...issues, 'instances must list at least one placed component'];
+  if (!Array.isArray(part.instances) || !part.instances.length) return [...issues, 'instances must list at least one placed job model'];
   const ids = new Set();
   for (const [index, instance] of part.instances.entries()) {
     const where = 'instances[' + index + ']' + (instance?.id ? ' ' + instance.id : '');
@@ -183,15 +183,15 @@ export function validatePart(part, {kind, sources, components}) {
     else if (ids.has(instance.id)) issues.push(where + ': duplicate instance id');
     ids.add(instance?.id);
     const resolved = components.get(instance?.component);
-    if (!resolved) issues.push(where + ': component ' + instance?.component + ' was not resolved');
-    if (instance?.params !== undefined && (typeof instance.params !== 'object' || instance.params === null || Array.isArray(instance.params))) issues.push(where + ': params must be an object');
+    if (!resolved) issues.push(where + ': job model ' + instance?.component + ' was not resolved');
+    if (instance?.params !== undefined) issues.push(where + ': params belong in the job model\'s component.json, not in the instance; write a second job model for another variant');
     const placement = instance?.placement;
     if (!finite3(placement?.positionMm) || !Number.isFinite(placement?.rotationDeg) || !SIDES.includes(placement?.side)) issues.push(where + ': placement needs positionMm [x, y, z], rotationDeg and side top|bottom');
     evidence(instance?.evidence?.position, where + ' evidence.position');
     evidence(instance?.evidence?.identity, where + ' evidence.identity');
     for (const key of ['position', 'identity']) if (typeof instance?.evidence?.[key]?.locator !== 'string' || !instance.evidence[key].locator.trim()) issues.push(where + ' evidence.' + key + '.locator is required');
     if (instance?.pinout !== undefined) {
-      if (resolved && (!resolved.component.pinoutRequired || resolved.component.contacts?.pinout)) issues.push(where + ': a pinout override is only for pinoutRequired components without a static pinout');
+      if (resolved && (!resolved.component.pinoutRequired || resolved.component.contacts?.pinout)) issues.push(where + ': a pinout override is only for pinoutRequired standards without a static pinout');
       const pins = Array.isArray(instance.pinout) ? instance.pinout : [];
       if (!pins.length || pins.some(p => !Number.isInteger(p?.pos) || typeof p?.function !== 'string' || !p.function || typeof p?.direction !== 'string' || !p.direction)) issues.push(where + ': pinout entries need pos, function and direction');
       if (new Set(pins.map(p => p?.pos)).size !== pins.length) issues.push(where + ': pinout positions must be unique');

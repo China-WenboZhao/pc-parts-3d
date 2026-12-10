@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Writes a SYNTHETIC released tiered job to demo/motherboard/synthetic-board, for the viewer. It runs the whole
-// library loop through agent tools against a temporary library in tmp/, removed on exit. Nothing here describes real
-// hardware.
+// loop through agent tools, releasing synthetic standards in a temporary library in tmp/, removed on exit. Nothing
+// here describes real hardware.
 // demo/ is git-ignored. Usage: node skills/pc-part-reconstruction/scripts/demo-library-job.mjs [root]
-// root defaults to the repository; tests pass a temporary directory.
+// root defaults to the repository; tests pass a temporary directory inside the repository's tmp/, so the job models'
+// '#kernel/1/...' imports resolve.
 import {access} from 'node:fs/promises';
 import path from 'node:path';
 import {repoRoot, resolveRoots} from './roots.mjs';

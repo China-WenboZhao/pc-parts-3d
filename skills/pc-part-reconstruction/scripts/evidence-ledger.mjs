@@ -1,7 +1,7 @@
 // Persistent investigation memory. Hashes detect stale evidence; they do not authenticate a reviewer.
 import {readFile,appendFile,open,unlink,mkdir} from 'node:fs/promises';
 import {confined,hash,json,save} from './job-files.mjs';
-import {LAYOUT} from './paths.mjs';
+import {LAYOUT,componentFile} from './paths.mjs';
 export const OBSERVATION_FEATURES=['type','contactGender','pinCount','pinLayout','keying','opening','position','orientation','pinout','dimensions','electrical','clearance','retention'];
 const features=new Set(OBSERVATION_FEATURES);
 // The files every snapshot binds, besides workflow.json, the source receipts and the files model.json and review.json name.
@@ -58,10 +58,15 @@ export async function snapshot(root,state){
  for(const file of BOUND_FILES)await add(file);
  // Every receipt's file, resources/<id>.<ext>; the references gate checks it against the receipt's sha256.
  for(const source of state.sources??[])if(typeof source?.file==='string')await add(source.file);
- if(state.build){await add(LAYOUT.part);await add(LAYOUT.manifest);}
+ // A build job also binds part.json, the build manifest and the files of every job model the manifest names.
+ if(state.build){
+  await add(LAYOUT.part);const manifest=await add(LAYOUT.manifest);let names=[];
+  try{names=JSON.parse(manifest).components.map(c=>c.name).filter(n=>typeof n==='string'&&/^[a-z0-9][a-z0-9-]*$/.test(n));}catch{}
+  for(const name of names)for(const file of ['component','model'])await add(componentFile(name,file));
+ }
  let model,review;try{model=await json(await confined(root,LAYOUT.model));}catch{}try{review=await json(await confined(root,LAYOUT.review));}catch{}
  if(model?.glb)await add(model.glb);if(model?.formatReport)await add(model.formatReport);
- for(const socket of review?.sockets??[])for(const file of socket.renderFiles??[])await add(file);
+ for(const entry of [...(review?.sockets??[]),...(Array.isArray(review?.models)?review.models:[])])for(const file of entry?.renderFiles??[])await add(file);
  for(const c of [...(review?.appearance?.comparisons??[]),...(review?.socketGeometry??[]).flatMap(s=>s.captures??[])])if(c.renderFile)await add(c.renderFile);
  const sorted=Object.fromEntries(Object.entries(inputs).sort(([a],[b])=>a.localeCompare(b)));
  return {sha256:hash(JSON.stringify(sorted)),files:sorted};

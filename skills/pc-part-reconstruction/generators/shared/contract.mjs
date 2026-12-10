@@ -1,8 +1,9 @@
-// Generated contract files: asset.json, inventory.json and model.json, from part.json, the pinned components
-// and the assembled instances. Evidence tiers map to contract states deliberately:
+// Generated contract files: asset.json, inventory.json and model.json, from part.json, the job models and the
+// assembled instances. Evidence tiers map to contract states deliberately:
 //   identity evidence T1 or above (with job sources)  -> verified; T0 -> estimated
-//   component geometry and frames from a standard or supplier drawing (instance tier T2+) -> nominal, never
-//   verified: a generic component definition is not exact-part geometry. Below T2 -> estimated.
+//   geometry at T2+ in both the model and its placement -> nominal, never verified: a standard is not exact-part
+//   geometry. Below T2 -> estimated. The housing takes the model's shape tier (the lower of its standard's and its
+//   look dimensions' tiers); the frame, insertion and critical dimensions are the standard's, so they take its tier.
 import {citedSourceIds} from './part.mjs';
 import {statedKeying} from './keying.mjs';
 import {contactCell, contactTotal} from './layout.mjs';
@@ -48,14 +49,11 @@ function interfaceContract(placed) {
   const positionSources = instance.evidence.position.sources;
   const identity = identityState(instance.evidence.identity.tier);
   const geometry = geometryState(component.shapeTier, instance.evidence.position.tier);
+  const iface = geometryState(component.interfaceTier, instance.evidence.position.tier);
   const withLib = [...identitySources, ...libIds];
-  const geometrySources = geometry === 'nominal' ? [...positionSources, ...libIds] : positionSources;
+  const sourcesFor = state => (state === 'nominal' ? [...positionSources, ...libIds] : positionSources);
   const counted = value => ({value, status: identity, sourceIds: withLib});
-  // A connector with no populated contacts is unmodelled: its counts, layout, pin 1 and pinout are unknown,
-  // because zero would be a false claim. Only contactless mounts declare zero contacts.
-  const unmodeled = !mount && expected.populated === 0;
-  // The stated keying is null for a mount, and for a connector without modelled contacts or a stated key: nothing
-  // shows how it is polarized, so the polarization is unknown, not 'none'.
+  // The stated keying is null for a mount: nothing shows how it is polarized, so the polarization is unknown.
   const keying = statedKeying(component, expected);
   return {
     id: instance.id,
@@ -68,21 +66,21 @@ function interfaceContract(placed) {
     sourceIds: identitySources,
     contacts: {
       gender: mount || component.gender === 'unknown' ? {value: 'unknown', ...unknown()} : counted(component.gender),
-      positions: unmodeled ? {value: null, ...unknown()} : counted(contactTotal(expected)),
-      populated: unmodeled ? {value: null, ...unknown()} : counted(expected.populated),
-      layout: unmodeled ? {rows: null, columns: null, missingPositions: [], numbering: null, ...unknown()} : layoutOf(expected, identity, withLib),
+      positions: counted(contactTotal(expected)),
+      populated: counted(expected.populated),
+      layout: layoutOf(expected, identity, withLib),
       modeledCount: expected.populated,
-      pin1: mount || unmodeled ? unknown() : {localMm: contactCell(expected, 1), status: identity, sourceIds: withLib},
-      pinout: mount || unmodeled ? {...unknown(), pins: []} : pinoutOf(placed, identity, withLib)
+      pin1: mount ? unknown() : {localMm: contactCell(expected, 1), status: identity, sourceIds: withLib},
+      pinout: mount ? {...unknown(), pins: []} : pinoutOf(placed, identity, withLib)
     },
     polarization: keying === null ? {code: null, ...unknown()} : {code: keying, status: identity, sourceIds: withLib},
     electrical: {},
     geometry: {
-      status: geometry, complete: false, sourceIds: geometrySources, omittedFeatures: [],
-      criticalDimensions: Object.entries(component.dimensions ?? {}).map(([name, d]) => ({name, value: d.value, unit: 'mm', status: geometry, toleranceMm: d.toleranceMm, sourceIds: geometry === 'nominal' ? [d.source] : positionSources}))
+      status: geometry, complete: false, sourceIds: sourcesFor(geometry), omittedFeatures: [],
+      criticalDimensions: Object.entries(component.dimensions ?? {}).map(([name, d]) => ({name, value: d.value, unit: 'mm', status: iface, toleranceMm: d.toleranceMm, sourceIds: iface === 'nominal' ? [d.source] : positionSources}))
     },
-    frame: {positionMm: worldFrame.positionMm, quaternion: worldFrame.quaternion, status: geometry, sourceIds: geometrySources},
-    insertion: {outwardNormal: worldFrame.outwardNormal, status: geometry, sourceIds: geometrySources},
+    frame: {positionMm: worldFrame.positionMm, quaternion: worldFrame.quaternion, status: iface, sourceIds: sourcesFor(iface)},
+    insertion: {outwardNormal: worldFrame.outwardNormal, status: iface, sourceIds: sourcesFor(iface)},
     keepOut: {status: 'unknown', sourceIds: [], volumes: []},
     checks: []
   };

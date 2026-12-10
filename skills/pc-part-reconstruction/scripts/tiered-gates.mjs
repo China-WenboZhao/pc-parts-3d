@@ -1,11 +1,11 @@
 // Audit pieces for target "tiered": generated jobs whose interfaces earn quality tiers (design spec section 3).
 // workflow.mjs calls these at fixed points of its audit; the dimensioned and visual_reference targets never do.
 import {readFile} from 'node:fs/promises';
-import path from 'node:path';
-import {confined, hash, json} from './job-files.mjs';
+import {confined, hash} from './job-files.mjs';
 import {imageInfo} from './image-info.mjs';
 import {contactEvidence} from './model-evidence.mjs';
-import {JUDGMENTS, effectiveVerdict, verdictStampIssues, librarySources} from './library.mjs';
+import {effectiveVerdict, verdictStampIssues} from './verdicts.mjs';
+import {librarySources} from './sources.mjs';
 import {buildGates, loadGenerator, GENERATOR_ID} from './build-job.mjs';
 import {FEATURE_TIERS, RELEASE_FLOOR, effectiveRequiredTiers, interfaceTier, partTiers, requiredTiersIssues, tierIndex} from './tiers.mjs';
 import {LAYOUT} from './paths.mjs';
@@ -30,7 +30,7 @@ export async function tieredInit(state, opts, roots) {
   state.requiredTiers = {...RELEASE_FLOOR};
 }
 
-// Library sources cited by asset.json (lib:<id>) count as receipts when they resolve to intact store bytes
+// Library sources cited by asset.json (lib:<id>) count as receipts when they resolve to intact library source bytes
 // with the hash part_build recorded.
 export async function libraryReceiptIds(roots, asset) {
   const cited = asset.sources.filter(s => typeof s.id === 'string' && s.id.startsWith('lib:'));
@@ -46,7 +46,7 @@ export async function libraryReceiptIds(roots, asset) {
 }
 
 // The per-instance review: type, position and orientation, each with a stamped verdict, on hashed renders and
-// cited sources. Contact gender, counts, layout and keying come from measured checks and component judgments.
+// cited sources. Contact gender, counts, layout and keying come from measured checks and the job model's judgments (modelJudgments).
 // The instance review is current only for the model, contract, inventory and knowledge it was made against.
 // The review gate and the tier checks both use this, so a stale review never counts toward a tier.
 export function tieredReviewFreshness({review, glbHash, assetSha, inventorySha, knowledgeSha}) {
@@ -102,18 +102,19 @@ export function tieredAppearanceGate(gate, review) {
   return {...gate, status: issues.length ? 'fail' : 'pass', issues};
 }
 
-// Judgments of a pinned component that pass or are justifiably not applicable. Only usable (released,
-// intact) versions count: their judgments were gated at release.
-async function componentJudgments(resolved) {
+// The socket judgments an instance's job model earns. The interface ones (matingFace, contactShape, contactLayout,
+// polarization) come from its standard, whose review judged them before release, once the standard is usable and
+// the model conforms to it. housingProfile comes from the job: a passing part_review housing verdict of the model,
+// made against the current review hashes and the current component.json and model.mjs.
+export const MODEL_REVIEW_FEATURES = ['housing'];
+export const modelReview = (review, name) => (Array.isArray(review?.models) ? review.models.find(m => m?.component === name) ?? null : null);
+function modelJudgments(resolved, review, reviewFresh) {
   const passed = new Set();
-  if (!resolved?.usable) return passed;
-  let review;
-  try {
-    review = await json(path.join(resolved.dir, 'review.json'));
-  } catch {
-    return passed;
-  }
-  for (const name of JUDGMENTS) if (['pass', 'not_applicable'].includes(effectiveVerdict(review.judgments?.[name])?.status)) passed.add(name);
+  if (!resolved) return passed;
+  if (resolved.standard.usable && !resolved.conformance.length) for (const name of ['matingFace', 'contactShape', 'contactLayout', 'polarization']) passed.add(name);
+  const entry = modelReview(review, resolved.name), housing = entry?.features?.housing;
+  const current = entry?.componentSha256 === resolved.componentSha256 && entry?.modelSha256 === resolved.modelSha256;
+  if (reviewFresh && current && effectiveVerdict(housing)?.status === 'pass' && !verdictStampIssues(housing, 'housing').length) passed.add('housingProfile');
   return passed;
 }
 
@@ -143,7 +144,7 @@ export async function tieredUnbuilt(root) {
   const written = await confined(root, LAYOUT.part).then(() => true, () => false);
   const action = written
     ? 'Run part_build to generate ' + LAYOUT.asset + ', ' + LAYOUT.glb + ' and the other outputs from ' + LAYOUT.part
-    : 'Write ' + LAYOUT.part + ' from cited sources: identity, body, inventory, and instances pinned to library components with placement evidence; then run part_build';
+    : 'Write ' + LAYOUT.part + ' from cited sources: identity, body, inventory, and instances pinned to job models in ' + LAYOUT.components + '/ with placement evidence; then run part_build';
   return {
     ready: false,
     status: written ? 'needs_work' : 'needs_evidence',
@@ -153,7 +154,7 @@ export async function tieredUnbuilt(root) {
   };
 }
 
-// The build gates (library, measured, rebuild) plus the tiers gate, which holds the release floor.
+// The build gates (standards, conformance, measured, rebuild) plus the tiers gate, which holds the release floor.
 // openFindings: the {open} result from evidence-ledger openFindings(), already filtered to blocking items.
 export async function tieredGates({root, state, roots, asset, review, gltf, glbHash, assetSha, inventorySha, knowledgeSha, gates, open = []}) {
   const build = await buildGates(root, state, roots);
@@ -165,12 +166,14 @@ export async function tieredGates({root, state, roots, asset, review, gltf, glbH
   for (const contract of asset.interfaces) {
     const instance = instances.get(contract.id);
     const resolved = build.resolved?.components.get(instance?.component);
-    const judged = await componentJudgments(resolved);
+    const judged = modelJudgments(resolved, review, reviewFresh);
     const passed = passedChecks({contract, gltf, appearancePassed, judged, socket: review?.sockets?.find(s => s.interfaceId === contract.id), reviewFresh, measured: build.measured[contract.id], rebuildPassed});
     // A position citing a kind rule's standard counts only when the rule verifies it; a failed claim counts as T0.
     const placementTier = build.measured[contract.id]?.placement === 'fail' ? 'T0' : instance?.evidence.position.tier;
+    // The interface geometry is the standard's: it has the standard's tier once the model conforms, else T0.
+    const geometryTier = resolved && !resolved.conformance.length ? resolved.component.interfaceTier : 'T0';
     details[contract.id] = resolved
-      ? interfaceTier({matingRole: resolved.component.matingRole, pinoutRequired: resolved.component.pinoutRequired, shapeTier: resolved.component.shapeTier, placementTier, landmarks: build.measured[contract.id]?.landmarks !== undefined, contract, passed, findings: open.filter(f => f.interfaceId === contract.id)})
+      ? interfaceTier({matingRole: resolved.component.matingRole, pinoutRequired: resolved.component.pinoutRequired, shapeTier: geometryTier, placementTier, landmarks: build.measured[contract.id]?.landmarks !== undefined, contract, passed, findings: open.filter(f => f.interfaceId === contract.id)})
       : {tier: null, missing: {T0: ['interface is not a part.json instance that part_build can resolve'], T1: [], T2: [], T3: []}, cappedBy: []};
   }
   const requiredTiers = effectiveRequiredTiers(state.requiredTiers);
@@ -182,12 +185,13 @@ export async function tieredGates({root, state, roots, asset, review, gltf, glbH
     if (next) issues.push(id + ' needs for ' + next + ': ' + d.missing[next].join('; '));
     if (d.cappedBy.length) issues.push(id + ' is capped by ' + d.cappedBy.join(', '));
   }
-  const tiersGate = {id: 'tiers', status: issues.length ? 'fail' : 'pass', issues, action: 'Raise every interface to T1 and appearance to T0: pass the instance review, release pinned components, and verify identity with sources'};
+  const tiersGate = {id: 'tiers', status: issues.length ? 'fail' : 'pass', issues, action: 'Raise every interface to T1 and appearance to T0: pass the instance and housing reviews, implement released standards with conforming job models, and verify identity with sources'};
   return {gates: [...build.gates.map(g => ({...g, action: buildActions[g.id]})), tiersGate], tiers: {...summary, requiredTiers, details}};
 }
 
 const buildActions = {
-  library: 'Release every pinned component version (component_release), or pin released versions in part.json, then part_build',
-  measured: 'Regenerate with part_build; a measured mismatch in a fresh build is a generator or component defect',
+  standards: 'Release every standard the job models implement (standard_render, standard_review by a separate reviewer, standard_release), or implement a released version, then part_build',
+  conformance: 'Fix each job model in ' + LAYOUT.components + '/ until it conforms to its standard and cites its look dimensions and colours, then part_build',
+  measured: 'Regenerate with part_build; a measured mismatch in a fresh build is a generator or job model defect',
   rebuild: 'Run part_build; never edit generated outputs by hand'
 };

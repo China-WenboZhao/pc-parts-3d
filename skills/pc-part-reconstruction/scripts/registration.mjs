@@ -6,7 +6,7 @@
 import {mkdir, readFile} from 'node:fs/promises';
 import {confined, hash, save, withFileLock} from './job-files.mjs';
 import {imageInfo} from './image-info.mjs';
-import {librarySources} from './library.mjs';
+import {librarySources} from './sources.mjs';
 import {readObservations, observationsOf} from './observations.mjs';
 import {photoReceipt} from './photo.mjs';
 import {independenceIssues, jobStamps, reconstructionIssues, stampIssues, stampOf} from './policies.mjs';

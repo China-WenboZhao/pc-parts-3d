@@ -3,16 +3,19 @@
 //   close-ups and the source receipts they were compared with.
 // - target 'appearance': one whole-part appearance feature, on the part_render views and one photo per view.
 // - target 'detail': where the model carries one appearance detail, a GLB node or material, and the photo showing it.
+// - target 'model': the housing of one job model (spec/components/<name>/), on the close-ups of the interfaces that
+//   place it: every housing feature seen in the photos, where it was seen and the model node that draws it.
 // A review records the model, contract, inventory and knowledge hashes it was made against. A verdict for files
 // that have changed since starts a new review: no verdict carries over to inputs it did not judge.
 // A separate reviewer agent records verdicts, never the agent that wrote part.json.
-// An instance verdict answers the review rubric items of its feature (references/review-rubric.json), and an
-// interface with landmarks or a stated keying is judged in a verdict of its own (spec §8.3 and §8.4).
+// Instance and model verdicts answer the review rubric items of their feature (references/review-rubric.json), and
+// an interface with landmarks or a stated keying is judged in a verdict of its own (spec §8.3 and §8.4).
 import {readFile, mkdir} from 'node:fs/promises';
 import {confined, hash, json, save, withFileLock} from './job-files.mjs';
 import {readGlb} from './glb-reader.mjs';
-import {componentLandmarks, effectiveVerdict, resolveComponent} from './library.mjs';
-import {INSTANCE_REVIEW_FEATURES} from './tiered-gates.mjs';
+import {effectiveVerdict} from './verdicts.mjs';
+import {modelKeyed, resolveModel} from './job-models.mjs';
+import {INSTANCE_REVIEW_FEATURES, MODEL_REVIEW_FEATURES, modelReview} from './tiered-gates.mjs';
 import {currentRenders} from './build-job.mjs';
 import {APPEARANCE_FEATURES, CLOSEUP_MODES, DETAIL_KINDS, VIEW_MODES, wholePartViews} from './review-vocabulary.mjs';
 import {loadRubric, rubricIssues} from './rubric.mjs';
@@ -20,7 +23,7 @@ import {resolveRoots} from './roots.mjs';
 import {LAYOUT, closeupFile, viewFile} from './paths.mjs';
 
 export {APPEARANCE_FEATURES, DETAIL_KINDS};
-export const REVIEW_TARGETS = ['instance', 'appearance', 'detail'];
+export const REVIEW_TARGETS = ['instance', 'appearance', 'detail', 'model'];
 
 async function bytesOf(root, file, missing) {
   try {
@@ -49,45 +52,68 @@ async function currentCapture(root, renders, file) {
 
 const union = (a, b) => [...new Set([...(a ?? []), ...b])].sort();
 
-// The interfaces among ids that are not symmetric, each {id, what}: the contract states a keying (polarization.code
-// other than null or 'none'), or the instance's component has landmarks for its params. An instance whose component
-// cannot be resolved, or whose landmarks are malformed, counts too, so it is judged alone.
-async function asymmetricInterfaces(root, roots, asset, ids) {
-  let instances = [];
-  let partReadable = false;
+// part.json's instances, or null when part.json is missing or has none.
+async function partInstances(root) {
   try {
     const part = await json(await confined(root, LAYOUT.part));
-    if (Array.isArray(part?.instances)) { instances = part.instances; partReadable = true; }
-  } catch {}
+    return Array.isArray(part?.instances) ? part.instances : null;
+  } catch {
+    return null;
+  }
+}
+
+// The interfaces among ids that are not symmetric, each {id, what}: the contract states a keying (polarization.code
+// other than null or 'none'), or the standard of the instance's job model has landmarks. An instance whose model
+// cannot be resolved, or whose landmarks are malformed, counts too, so it is judged alone.
+async function asymmetricInterfaces(root, roots, state, asset, ids) {
+  const instances = await partInstances(root);
   const found = [];
   for (const id of ids) {
     const what = [];
     const code = asset.interfaces.find(i => i.id === id)?.polarization?.code ?? null;
     if (code !== null && code !== 'none') what.push('keying "' + code + '"');
-    if (!partReadable) {
-      what.push('a component that cannot be resolved (part.json is missing or invalid)');
-    } else {
-      const instance = instances.find(i => i?.id === id);
-      if (typeof instance?.component !== 'string') {
-        what.push('a component that cannot be resolved (no instance or component in part.json)');
-      } else {
-        try {
-          const resolved = await resolveComponent({libraryRoot: roots.libraryRoot, jobRoot: root}, instance.component);
-          if (!resolved.mating) {
-            what.push('a component that cannot be resolved (job-local component, no landmarks available)');
-          } else {
-            const landmarks = componentLandmarks(resolved, instance.params ?? {});
-            if (landmarks.landmarks.length) what.push('landmarks ' + landmarks.landmarks.map(l => l.id).join(', '));
-            if (landmarks.issues.length) what.push('landmarks that cannot be read (' + landmarks.issues.join('; ') + ')');
-          }
-        } catch (e) {
-          what.push('a component that cannot be resolved (' + e.message + ')');
-        }
+    const instance = instances?.find(i => i?.id === id);
+    if (!instances) what.push('a job model that cannot be resolved (part.json is missing or invalid)');
+    else if (typeof instance?.component !== 'string') what.push('a job model that cannot be resolved (no instance or component in part.json)');
+    else {
+      try {
+        const {landmarks} = await resolveModel(root, instance.component, roots, state);
+        if (landmarks.landmarks.length) what.push('landmarks ' + landmarks.landmarks.map(l => l.id).join(', '));
+        if (landmarks.issues.length) what.push('landmarks that cannot be read (' + landmarks.issues.join('; ') + ')');
+      } catch (e) {
+        what.push('a job model that cannot be resolved (' + e.message + ')');
       }
     }
     if (what.length) found.push({id, what: what.join(' and ')});
   }
   return found;
+}
+
+// A structured housing verdict: features [{name, seenIn, modelledAs}], one for every housing feature the reviewer saw
+// in the photos. seenIn lists the job receipts it was seen in, and modelledAs names the model node that draws it, or
+// is null when nothing does. A named node must be in model.glb under every instance of the model, every feature
+// component.json lists must be among them, and a pass needs every feature modelled.
+function housingFeatureIssues({features, status, receipts, declared, instanceIds, nodes}) {
+  if (!Array.isArray(features) || !features.length) return ['A housing verdict needs features [{name, seenIn, modelledAs}], one for every housing feature seen in the photos'];
+  const issues = [], names = new Set();
+  features.forEach((feature, index) => {
+    const named = typeof feature?.name === 'string' && feature.name.trim() !== '';
+    const seen = Array.isArray(feature?.seenIn) && feature.seenIn.length > 0 && feature.seenIn.every(id => receipts.has(id));
+    const modelled = feature?.modelledAs === null || (typeof feature?.modelledAs === 'string' && feature.modelledAs.trim() !== '');
+    if (!named || !seen || !modelled) {
+      issues.push('housing feature ' + (index + 1) + ' needs name, seenIn [job source receipt IDs] and modelledAs, a node of the model or null');
+      return;
+    }
+    if (names.has(feature.name)) issues.push('housing feature ' + feature.name + ' is listed twice');
+    names.add(feature.name);
+    if (feature.modelledAs === null) {
+      if (status === 'pass') issues.push('housing cannot pass: ' + feature.name + ' is not modelled (modelledAs null); record fail, or model it and run part_build again');
+      return;
+    }
+    for (const id of instanceIds) if (!nodes.has(id + '/' + feature.modelledAs)) issues.push('housing feature ' + feature.name + ' names node ' + feature.modelledAs + ', which model.glb does not contain under ' + id);
+  });
+  for (const name of declared) if (!names.has(name)) issues.push('housing feature ' + name + ', which component.json lists, is missing from features');
+  return issues;
 }
 
 // The refusals of a verdict's rubric answers; keyed applies the items for a part with landmarks or a keying.
@@ -102,9 +128,12 @@ function pending(review, asset, kind) {
     const socket = review.sockets.find(s => s.interfaceId === i.id);
     for (const feature of INSTANCE_REVIEW_FEATURES) if (effectiveVerdict(socket?.features?.[feature])?.status !== 'pass') instances.push(i.id + '/' + feature);
   }
+  const models = [...new Set(asset.interfaces.map(i => i.component))].sort()
+    .flatMap(name => MODEL_REVIEW_FEATURES.filter(f => effectiveVerdict(modelReview(review, name)?.features?.[f])?.status !== 'pass').map(f => name + '/' + f));
   const appearance = review.appearance;
   return {
     instances,
+    models,
     appearance: APPEARANCE_FEATURES.filter(f => appearance?.features?.[f]?.status !== 'pass'),
     details: DETAIL_KINDS.filter(k => !(appearance?.details ?? []).some(d => d.kind === k)),
     views: wholePartViews(kind).flatMap(view => VIEW_MODES.map(mode => view + '/' + mode)).filter(v => !(appearance?.comparisons ?? []).some(c => c.view + '/' + c.mode === v))
@@ -116,6 +145,7 @@ export async function recordPartVerdict(root, input, roots = resolveRoots()) {
   if (state.target !== 'tiered') throw Error('part_review runs only for target tiered');
   if (!REVIEW_TARGETS.includes(input.target)) throw Error('target must be one of ' + REVIEW_TARGETS.join(', '));
   if (!['pass', 'fail'].includes(input.status)) throw Error('status must be pass or fail');
+  if (input.features !== undefined && input.target !== 'model') throw Error('features belong to a model housing verdict only');
   const {glb, hashes} = await reviewedHashes(root);
   const receipts = new Map((state.sources ?? []).map(s => [s.id, s]));
   const cited = input.referenceSourceIds ?? [];
@@ -136,33 +166,60 @@ export async function recordPartVerdict(root, input, roots = resolveRoots()) {
       if (e.code !== 'ENOENT') throw Error(LAYOUT.review + ' is unreadable: ' + e.message);
     }
     const current = review !== null && Object.entries(hashes).every(([key, value]) => review[key] === value) && Array.isArray(review.sockets);
-    const next = current ? review : {...hashes, renderSha256: {}, sockets: [], appearance: null};
+    const next = current ? review : {...hashes, renderSha256: {}, sockets: [], models: [], appearance: null};
     next.renderSha256 = next.renderSha256 ?? {};
+    next.models ??= [];
     const asset = await json(await confined(root, LAYOUT.asset));
 
-    if (input.target === 'instance') {
+    // Cite the renders of one interface: at least one close-up, and every capture a close-up or an overlay (spec §6.5).
+    const citeCloseups = async (id, files) => {
+      let closeups = 0;
+      for (const f of files) {
+        const capture = await currentCapture(root, renders, f);
+        const what = capture.framing === 'overlay' ? 'an overlay' : 'a close-up';
+        if (!['interface', 'overlay'].includes(capture.framing) || capture.interfaceId !== id) throw Error(f + ' is ' + what + ' of ' + (capture.interfaceId ?? capture.view) + ', not ' + id);
+        if (capture.framing === 'interface') closeups++;
+        next.renderSha256[f] = capture.renderSha256;
+      }
+      if (!closeups) throw Error('renderFiles must cite at least one close-up of ' + id);
+    };
+
+    if (input.target === 'model') {
+      if (!MODEL_REVIEW_FEATURES.includes(input.feature)) throw Error('A model feature is one of ' + MODEL_REVIEW_FEATURES.join(', '));
+      const name = input.component;
+      const instanceIds = ((await partInstances(root)) ?? []).filter(i => i?.component === name).map(i => i.id);
+      if (typeof name !== 'string' || !instanceIds.length) throw Error('component must name a job model that part.json instances place; ' + (name ?? 'none given') + ' is not one');
+      const resolved = await resolveModel(root, name, roots, state);
+      await rubricRefusal(input, modelKeyed(resolved));
+      const nodes = new Set((readGlb(glb).gltf.nodes ?? []).map(n => n.name));
+      const declared = (resolved.model.housingProfile?.features ?? []).map(f => f?.name).filter(n => typeof n === 'string');
+      const issues = housingFeatureIssues({features: input.features, status: input.status, receipts, declared, instanceIds, nodes});
+      if (issues.length) throw Error(issues.join('; '));
+      const fileSets = input.renderFiles ? [[instanceIds[0], input.renderFiles]] : instanceIds.map(id => [id, CLOSEUP_MODES.map(mode => closeupFile(id, mode))]);
+      if (input.renderFiles && instanceIds.length !== 1) throw Error('renderFiles applies to a model placed once; leave it out to cite the close-ups of every instance of ' + name);
+      for (const [id, files] of fileSets) await citeCloseups(id, files);
+      let entry = modelReview(next, name);
+      if (!entry || entry.componentSha256 !== resolved.componentSha256 || entry.modelSha256 !== resolved.modelSha256) {
+        next.models = next.models.filter(m => m.component !== name);
+        next.models.push((entry = {component: name, componentSha256: resolved.componentSha256, modelSha256: resolved.modelSha256, features: {}, renderFiles: [], referenceSourceIds: []}));
+      }
+      const features = input.features.map(({name: feature, seenIn, modelledAs}) => ({name: feature, seenIn, modelledAs}));
+      entry.features[input.feature] = [...(entry.features[input.feature] ?? []), {...verdict, features}];
+      entry.renderFiles = union(entry.renderFiles, fileSets.flatMap(([, files]) => files));
+      entry.referenceSourceIds = union(entry.referenceSourceIds, cited);
+    } else if (input.target === 'instance') {
       if (!INSTANCE_REVIEW_FEATURES.includes(input.feature)) throw Error('An instance feature is one of ' + INSTANCE_REVIEW_FEATURES.join(', '));
       const ids = input.interfaceIds ?? [];
       if (!ids.length) throw Error('interfaceIds must name the interfaces judged');
       for (const id of ids) if (!asset.interfaces.some(i => i.id === id)) throw Error('Unknown interface ID: ' + id);
       if (input.renderFiles && ids.length !== 1) throw Error('renderFiles applies to one interface; leave it out to cite each interface\'s close-ups');
       // One part per verdict: a part with landmarks or a keying can be turned or mirrored, so it is judged alone.
-      const asymmetric = await asymmetricInterfaces(root, roots, asset, ids);
+      const asymmetric = await asymmetricInterfaces(root, roots, state, asset, ids);
       if (ids.length > 1 && asymmetric.length) throw Error('One part per verdict: ' + asymmetric.map(a => a.id + ' has ' + a.what).join('; ') + '. Judge each of them in a part_review verdict of its own; only symmetric parts may share one');
       await rubricRefusal(input, asymmetric.length > 0);
       for (const id of ids) {
         const files = input.renderFiles ?? CLOSEUP_MODES.map(mode => closeupFile(id, mode));
-        // An instance verdict needs at least one close-up, and every cited capture must be a close-up or an overlay
-        // (spec §6.5) of this interface.
-        let closeups = 0;
-        for (const f of files) {
-          const capture = await currentCapture(root, renders, f);
-          const what = capture.framing === 'overlay' ? 'an overlay' : 'a close-up';
-          if (!['interface', 'overlay'].includes(capture.framing) || capture.interfaceId !== id) throw Error(f + ' is ' + what + ' of ' + (capture.interfaceId ?? capture.view) + ', not ' + id);
-          if (capture.framing === 'interface') closeups++;
-          next.renderSha256[f] = capture.renderSha256;
-        }
-        if (!closeups) throw Error('renderFiles must cite at least one close-up of ' + id);
+        await citeCloseups(id, files);
         let socket = next.sockets.find(s => s.interfaceId === id);
         if (!socket) next.sockets.push((socket = {interfaceId: id, features: {}, renderFiles: [], referenceSourceIds: []}));
         // A review.json written outside part_review may lack these fields; start them empty.

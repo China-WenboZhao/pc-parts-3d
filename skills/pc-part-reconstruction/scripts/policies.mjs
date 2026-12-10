@@ -1,8 +1,8 @@
 // The evidence policies of the workflow-produced evidence design (spec §2), as pure functions the tools and gates share.
 // - No earlier model counts as evidence: a `reconstruction` source never backs a position, an orientation or a dimension.
-// - Dimensions take their tier from their source kind, and a component's shape tier is the lowest of them.
+// - Dimensions take their tier from their source kind, and a tier is the lowest of its dimensions'.
 // - Independence: the author of placements and registrations is never the observer of landmarks or check points.
-// - Fresh versions: components authored under these rules start at 2.0.0.
+// These rules always apply: to library standards, to job models and to the job's own evidence.
 // No three.js: tools import this module.
 import path from 'node:path';
 import {readFile, readdir} from 'node:fs/promises';
@@ -90,18 +90,20 @@ export function reconstructionIssues(sourceIds, receipts, what) {
     .map(id => what + ' cites ' + id + ', a reconstruction; no earlier model counts as evidence for a position, an orientation or a dimension');
 }
 
-// Source order for dimensions (spec §2.2): the tier each source kind gives a dimension.
+// Source order for dimensions (spec §2.2): the tier each source kind gives a dimension. A photo_measure record gives
+// physical_measurement's T1.
 export const DIMENSION_SOURCE_TIERS = {manufacturer_drawing: 'T2', manufacturer_cad: 'T2', standard: 'T2', physical_measurement: 'T1'};
 const TIER_ORDER = ['T0', 'T1', 'T2', 'T3'];
 
-// A component's shape tier: the lowest tier among its dimensions. kinds: [source kind of each dimension's source].
-// Returns {tier, issues}; tier is null when there are no dimensions or a source kind gives no tier.
-export function derivedShapeTier(kinds) {
-  if (!kinds.length) return {tier: null, issues: ['a component needs at least one sourced dimension to have a shape tier']};
-  const issues = kinds.filter(kind => !DIMENSION_SOURCE_TIERS[kind]).map(kind => 'a ' + kind + ' source gives no dimension tier; use ' + Object.keys(DIMENSION_SOURCE_TIERS).join(', '));
-  if (issues.length) return {tier: null, issues: [...new Set(issues)]};
-  const lowest = kinds.map(kind => TIER_ORDER.indexOf(DIMENSION_SOURCE_TIERS[kind])).reduce((a, b) => Math.min(a, b));
-  return {tier: TIER_ORDER[lowest], issues: []};
+// The lowest of some tiers; null for none.
+export const lowestTier = tiers => (tiers.length ? TIER_ORDER[tiers.map(t => TIER_ORDER.indexOf(t)).reduce((a, b) => Math.min(a, b))] : null);
+
+// Why a dimension citing a source of this kind cannot have a tier, or null: a reconstruction is no evidence, and
+// other kinds give no dimension tier. what: the claim, such as 'dimension pitch'.
+export function dimensionSourceIssue(kind, id, what) {
+  if (kind === RECONSTRUCTION) return what + ' cites ' + id + ', a reconstruction; no earlier model counts as evidence for a position, an orientation or a dimension';
+  if (!DIMENSION_SOURCE_TIERS[kind]) return what + ' cites ' + id + ', a ' + kind + ', which gives no dimension tier; cite a ' + Object.keys(DIMENSION_SOURCE_TIERS).join(', ') + ' or a photo_measure record';
+  return null;
 }
 
 // A photo_measure record, evidence/measurements/dimensions/<name>.json as photoMeasure in placements.mjs writes it, is the only
@@ -126,7 +128,3 @@ export function photoMeasureRecord(bytes) {
   if (value.author?.role !== 'author' || !words(value.author?.id) || !words(value.author?.session)) issues.push('author must be the author stamp {type, id, session, role: author}');
   return {record: value, issues};
 }
-
-// Fresh versions (spec §2.5): the evidence rules apply from major version 2.
-export const EVIDENCE_RULES_MAJOR = 2;
-export const evidenceRulesApply = version => Number.parseInt(String(version).split('.')[0], 10) >= EVIDENCE_RULES_MAJOR;

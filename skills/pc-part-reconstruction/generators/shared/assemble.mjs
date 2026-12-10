@@ -26,17 +26,17 @@ function tagInstance(object, id) {
   });
 }
 
-// Build every instance. Each becomes a group 'instance:<id>' at its placement, holding the component geometry
-// and an empty node 'interface:<id>' at the component's mating frame. Returns the 'interfaces' layer node
+// Build every instance. Each becomes a group 'instance:<id>' at its placement, holding its job model's geometry
+// and an empty node 'interface:<id>' at the standard's mating frame. Returns the 'interfaces' layer node
 // and, per instance, what the contract needs: expected grid, built frame and the world mating frame in mm.
 export function assembleInstances({part, components}) {
   const layer = group('interfaces');
   const instances = [];
   for (const instance of part.instances) {
     const resolved = components.get(instance.component);
-    const params = instance.params ?? {};
-    const built = resolved.mating.build(structuredClone(params));
-    const expected = resolved.mating.expected(structuredClone(params));
+    const params = resolved.params;
+    const built = resolved.mating.build();
+    const expected = resolved.mating.expected();
     tagInstance(built.object3d, instance.id);
     const placed = new THREE.Group();
     placed.name = 'instance:' + instance.id;
@@ -60,17 +60,17 @@ export function assembleInstances({part, components}) {
 
 export const jsonBytes = value => Buffer.from(JSON.stringify(value, null, 2) + '\n');
 
-// build-manifest.json: generator, part hash, pinned components, cited source hashes and every output hash.
-// layout: the job layout (paths.mjs LAYOUT); files are keyed by its job-relative paths.
+// build-manifest.json: generator, part hash, job models with the standards they implement, cited source hashes and
+// every output hash. layout: the job layout (paths.mjs LAYOUT); files are keyed by its job-relative paths.
 export function buildManifest({generator, partSha256, part, sources, components, files, registrations = [], layout}) {
   const cited = citedSourceIds(part);
   return {
     schemaVersion: '1.0',
     generator,
     part: {file: layout.part, sha256: partSha256},
-    components: [...new Set(part.instances.map(i => i.component))].sort().map(ref => {
-      const c = components.get(ref);
-      return {ref, componentSha256: c.componentSha256, matingSha256: c.matingSha256, releaseSha256: c.releaseSha256};
+    components: [...new Set(part.instances.map(i => i.component))].sort().map(name => {
+      const c = components.get(name);
+      return {name, implements: c.component.implements, componentSha256: c.componentSha256, modelSha256: c.modelSha256, standardReleaseSha256: c.releaseSha256};
     }),
     sources: sources.filter(s => cited.has(s.id)).map(s => ({id: s.id, sha256: s.sha256})),
     // Only a build whose views cite photo_register files has this key, so earlier manifests keep their bytes.

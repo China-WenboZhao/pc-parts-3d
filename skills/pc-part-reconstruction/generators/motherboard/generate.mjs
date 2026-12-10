@@ -1,7 +1,8 @@
 // Motherboard generator: the PCB body (outline, corners and drilled holes), raised board features, the rear I/O
-// shield and the placed component instances. A registered 'top' photo textures the board top and the feature tops,
-// a registered 'rear' photo textures the shield's outer face, and the photo bytes are embedded in the GLB unchanged.
-// Pure: same inputs give the same bytes. part_build resolves components, source receipts and image bytes beforehand.
+// shield and the placed instances of the job models. A registered 'top' photo textures the board top and the feature
+// tops, a registered 'rear' photo textures the shield's outer face, and the photo bytes are embedded in the GLB
+// unchanged. Pure: same inputs give the same bytes. part_build resolves the job models, source receipts and image
+// bytes beforehand.
 import {material, group} from '#kernel/1/geometry.mjs';
 import {hexMaterial} from '#kernel/1/profile.mjs';
 import {exportGlb} from '../shared/glb-export.mjs';
@@ -35,7 +36,7 @@ export const SIDE_MATERIALS = {
 // Guard: every validated material must have a side material defined here.
 for (const m of FEATURE_MATERIALS) if (!(m in SIDE_MATERIALS)) throw Error('generate.mjs: no side material for FEATURE_MATERIALS entry "' + m + '"; add it to SIDE_MATERIALS');
 
-// input: {part, partSha256, sources: job receipts, components: Map ref -> resolved component,
+// input: {part, partSha256, sources: job receipts, components: Map name -> resolved job model (job-models.mjs),
 //         images: Map receipt ID -> {bytes, mimeType, width, height} for every appearance view source,
 //         registrations: [{id, sha256}] of the photo_register files the views cite,
 //         layout: the job layout, LAYOUT of skills/pc-part-reconstruction/scripts/paths.mjs}

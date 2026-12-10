@@ -1,12 +1,13 @@
 // The review rubric (spec §8.3): the questions a reviewer answers in every verdict they apply to, kept in
-// references/review-rubric.json. part_review and component_review refuse a verdict that leaves an applicable item
-// unanswered, and reviewer briefs are generated from the same file: node rubric.mjs <target> <feature>.
+// references/review-rubric.json. part_review (targets instance and model) and standard_review (target standard)
+// refuse a verdict that leaves an applicable item unanswered, and reviewer briefs are generated from the same file:
+// node rubric.mjs <target> <feature>.
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {isMain} from './job-files.mjs';
 
 export const RUBRIC_FILE = fileURLToPath(new URL('../references/review-rubric.json', import.meta.url));
-export const RUBRIC_TARGETS = ['instance', 'component'];
+export const RUBRIC_TARGETS = ['instance', 'model', 'standard'];
 export const APPLIES_WHEN = ['always', 'keyed'];
 const ITEM_ID = /^R-[A-Z]+-\d+$/;
 

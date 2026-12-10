@@ -1,7 +1,7 @@
-// The render and appearance-review vocabulary shared by part_render, part_review, component_render and the
+// The render and appearance-review vocabulary shared by part_render, part_review, standard_render and the
 // appearance gate. Plain data with no imports: render.mjs imports it and must never load three.js.
 
-// Close-ups of one interface or golden component render: straight down the mating face, a perspective
+// Close-ups of one interface or standard render: straight down the mating face, a perspective
 // three-quarter view, and an orthographic side view in one neutral colour.
 export const CLOSEUP_MODES = ['mating_face', 'oblique', 'geometry_only'];
 
