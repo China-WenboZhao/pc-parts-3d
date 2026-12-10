@@ -18,7 +18,7 @@ import {
 import {conformance, modelKeyed, resolveModel} from './job-models.mjs';
 import {effectiveVerdict, verdictStampIssues} from './verdicts.mjs';
 import {
-  FIXTURE_STANDARDS, LANDMARK_STANDARDS, SEGMENTED_STANDARDS, FIXTURE_MODELS, LANDMARK_MODELS, SEGMENTED_MODELS, SYNTHETIC_RECEIPTS, STANDARD_AUTHOR, AGENT_REVIEWER,
+  FIXTURE_STANDARDS, LANDMARK_STANDARDS, SEGMENTED_STANDARDS, OUTLINE_STANDARDS, FIXTURE_MODELS, LANDMARK_MODELS, SEGMENTED_MODELS, OUTLINE_MODELS, SYNTHETIC_RECEIPTS, STANDARD_AUTHOR, AGENT_REVIEWER,
   createLibrary, writeStandard, reviewStandard, releaseStandards, rubricAnswers, writeJobModels, syntheticMeasurementRecord, writeLibrarySourceBytes, tempRoot
 } from './test-library-fixture.mjs';
 import {imageInfo} from './image-info.mjs';
@@ -321,6 +321,65 @@ await test('A keyed 2 x 5 header with a missing contact releases on a separate r
   assert.equal(resolved.releaseSha256, hash(await readFile(path.join(standardDir(libraryRoot, ref), STANDARD_LAYOUT.release))));
 });
 
+await test('An outline-only standard, a recorded last resort, gives a sourced contact count and no contact geometry, records its drawing search, renders, and releases on its contact count, search and landmarks', async () => {
+  const {libraryRoot} = await createLibrary({standards: {...ALL_STANDARDS, ...OUTLINE_STANDARDS}});
+  const keyedRef = 'outline-keyed@1', plainRef = 'outline-socket@1';
+  const good = structuredClone(OUTLINE_STANDARDS[keyedRef].standard), where = {id: 'outline-keyed', version: '1'};
+  const issues = change => validateStandard(change(structuredClone(good)), where);
+  assert.deepEqual(issues(s => s), []);
+  // The search for a drawing is recorded: no outline-only standard without it.
+  const searchForm = 'outlineOnly.drawingSearch must record the search for a drawing: [{maker, partNumber, url or query, failed}], the makers and part numbers tried, each URL fetched and query run, and why each failed; an outline-only standard is a last resort';
+  assert.deepEqual(issues(s => { delete s.outlineOnly.drawingSearch; return s; }), [searchForm]);
+  assert.deepEqual(issues(s => { s.outlineOnly.drawingSearch = []; return s; }), [searchForm]);
+  assert.deepEqual(issues(s => { s.outlineOnly.drawingSearch = [{maker: 'SYNTHETIC maker', failed: 'SYNTHETIC'}, {maker: ' ', url: 'not a url', query: 'SYNTHETIC'}]; return s; }), [
+    'outlineOnly.drawingSearch[0] needs the url fetched or the query run', 'outlineOnly.drawingSearch[1] needs maker, the maker whose drawing was sought', 'outlineOnly.drawingSearch[1] url must be the URL fetched', 'outlineOnly.drawingSearch[1] needs failed, why it gave no drawing'
+  ]);
+  // The contact count is sourced, and no static pinout is given for contacts the standard does not model.
+  assert.deepEqual(issues(s => { s.outlineOnly.contactCount = 0; s.outlineOnly.source = 'lib:other'; s.outlineOnly.locator = ''; return s; }), ['outlineOnly.contactCount must be the contact count a source gives, a positive integer', 'outlineOnly.source must be the lib: source listed in sources that gives the contact count', 'outlineOnly.locator must say where its source gives the contact count']);
+  assert.deepEqual(issues(s => ({...s, pinout: [{pos: 1, function: 'ground', direction: 'reference'}]})), ['an outline-only standard models no contacts, so it has no static pinout; an instance gives the manual\'s pinout in part.json']);
+  // A standard that is not outline-only still needs its dimension table and its contacts.
+  const header = definition('pin-header@1').standard;
+  assert.deepEqual(validateStandard({...header, dimensions: {}}, {id: 'pin-header', version: '1'}), ['dimensions must hold the sourced dimension table, {<name>: {valueMm, toleranceMm, source, locator, tier}}']);
+  const pin = await load(libraryRoot, 'pin-header@1');
+  assert.deepEqual(standardInterface({...pin, core: {...pin.core, contacts: () => ({positions: [], populated: 0, rows: 0, cols: 0, missing: [], numbering: 'row_major', pitchMm: {row: 0, col: 0}, pin1Mm: null})}}, {rows: 2, cols: 5}).issues, ['a connector standard models its contacts; contacts() lists none']);
+  // The interface: no contacts, the sourced count, and the envelope, mating face and landmarks a source gives.
+  const keyed = await load(libraryRoot, keyedRef), plain = await load(libraryRoot, plainRef);
+  const iface = standardInterface(keyed, {});
+  assert.deepEqual([iface.issues, iface.expected.outlineOnly, iface.expected.contactCount, iface.expected.positions, iface.landmarks.landmarks.map(l => [l.id, l.localMm])], [[], true, 8, [], [['notch', [-4, 2.5, -2]]]]);
+  const bare = standardInterface(plain, {});
+  assert.deepEqual([bare.issues, bare.envelope, bare.matingFace, bare.expected.outlineMm, bare.expected.contactCount], [[], null, null, null, 24]);
+  assert.deepEqual(standardInterface({...keyed, core: {...keyed.core, contacts: () => ({}), landmarks: () => [{id: 'contact:1', kind: 'contact', localMm: [0, 0, 0], view: 'top'}]}}, {}).issues, ['an outline-only standard models no contacts, so core.mjs exports no contacts()']);
+  assert.deepEqual(standardInterface({...keyed, core: {...keyed.core, landmarks: () => [{id: 'contact:1', kind: 'contact', localMm: [0, 0, 0], view: 'top'}]}}, {}).issues, ['landmark contact:1 is a contact, but an outline-only standard models no contacts; declare a key, latch, polarizing_wall or notch, such as a pin-1 marker']);
+  // standard_render draws the envelope, the face and the notch, or only the frame origin when the source gives nothing.
+  for (const ref of [keyedRef, plainRef]) assert.equal((await renderStandard({libraryRoot}, ref)).renders.length, 3, ref);
+  // The review judges the contact count, the drawing search and the landmarks, and never a contact layout.
+  const verdict = async (ref, judgment, fields = {}) => recordStandardVerdict({libraryRoot}, {standard: ref, judgment, status: 'pass', reason: 'SYNTHETIC ' + judgment, reviewer: AGENT_REVIEWER.id, session: AGENT_REVIEWER.session, rubric: await rubricAnswers('standard', judgment, true, [], true), ...fields});
+  await assert.rejects(verdict(keyedRef, 'contactLayout'), /judgment must be one of dimension:bodyWidth, dimension:bodyDepth, dimension:bodyHeight, dimension:notchSize, contactCount, drawingSearch, polarization/);
+  assert.deepEqual(Object.keys(await rubricAnswers('standard', 'contactLayout', true, [], true)), []);
+  await assert.rejects(verdict(keyedRef, 'drawingSearch', {rubric: {'R-SEARCH-1': 'SYNTHETIC it looks fine'}}), {message: 'rubric item R-SEARCH-1 needs an answer that starts with yes or no and says why'});
+  await assert.rejects(verdict(keyedRef, 'drawingSearch', {renderFiles: ['renders/combo-0-oblique.png']}), {message: 'A drawingSearch verdict is read from the search record; it cites no renders'});
+  // A no to R-SEARCH-1 fails the review: a pass with it is refused, and a fail blocks the release.
+  const no = {'R-SEARCH-1': 'no, SYNTHETIC: the maker\'s drawing page was never fetched'};
+  await assert.rejects(verdict(keyedRef, 'drawingSearch', {rubric: no}), {message: 'Rubric item R-SEARCH-1 answers no, which fails the drawingSearch judgment; record it as fail'});
+  await reviewStandard(libraryRoot, keyedRef, {overrides: {drawingSearch: {status: 'fail', rubric: no, reason: 'SYNTHETIC the search skipped the maker\'s drawing page'}}});
+  const refused = await releaseStandard({libraryRoot}, keyedRef);
+  assert.equal(refused.released, false);
+  assert.deepEqual(refused.gates.find(g => g.id === 'review').issues, ['drawingSearch failed (agent synthetic-reviewer): SYNTHETIC the search skipped the maker\'s drawing page']);
+  // A yes on every item releases it; the contact count's verdict cites the source that gives it.
+  const verdicts = await reviewStandard(libraryRoot, keyedRef);
+  assert.deepEqual(verdicts.map(v => [v.judgment, v.verdict.status]), [['dimension:bodyWidth', 'pass'], ['dimension:bodyDepth', 'pass'], ['dimension:bodyHeight', 'pass'], ['dimension:notchSize', 'pass'], ['contactCount', 'pass'], ['drawingSearch', 'pass'], ['polarization', 'pass']]);
+  assert.deepEqual([verdicts[4].verdict.sourceIds, verdicts[4].verdict.renderFiles, Object.keys(verdicts[4].verdict.rubric), Object.keys(verdicts[5].verdict.rubric)], [['lib:synthetic-header-drawing'], undefined, ['R-COUNT-1'], ['R-SEARCH-1']]);
+  const released = await releaseStandard({libraryRoot}, keyedRef);
+  assert.equal(released.released, true, (released.issues ?? []).join('; '));
+  assert.deepEqual(released.release.combos[0].landmarks, ['notch']);
+  // With no dimensions and nothing but the frame origin to render, the plain one releases on its count and search.
+  const plainVerdicts = await reviewStandard(libraryRoot, plainRef);
+  assert.deepEqual(plainVerdicts.map(v => [v.judgment, v.verdict.status]), [['contactCount', 'pass'], ['drawingSearch', 'pass'], ['polarization', 'not_applicable']]);
+  const plainRelease = await releaseStandard({libraryRoot}, plainRef);
+  assert.equal(plainRelease.released, true, (plainRelease.issues ?? []).join('; '));
+  assert.equal((await resolveStandard({libraryRoot}, plainRef)).usable, true);
+});
+
 await test('standard_review refuses the author, a dimension verdict that cites renders or another source, not_applicable where it does not apply, and unanswered rubric items', async () => {
   const {libraryRoot} = await createLibrary();
   const ref = 'pin-header@1';
@@ -536,7 +595,7 @@ await test('The review rubric loads with unique item IDs, gives each brief, and 
   await assert.rejects(loadRubric(await rubricFile('{SYNTHETIC not json')), /The review rubric .*review-rubric\.json cannot be read: /);
   await assert.rejects(loadRubric(await rubricFile({items: 5})), {message: 'The review rubric needs an items list'});
   const item = {id: 'R-SYNTHETIC-1', target: 'instance', feature: 'type', appliesWhen: 'always', question: 'SYNTHETIC question'};
-  await assert.rejects(loadRubric(await rubricFile({items: [{...item, target: 'component'}]})), {message: 'Rubric item 1 needs id R-<NAME>-<n>, target instance|model|standard, feature, appliesWhen always|keyed|cited and a question'});
+  await assert.rejects(loadRubric(await rubricFile({items: [{...item, target: 'component'}]})), {message: 'Rubric item 1 needs id R-<NAME>-<n>, target instance|model|standard, feature, appliesWhen always|keyed|cited|contacts and a question'});
   await assert.rejects(loadRubric(await rubricFile({items: [item, item]})), {message: 'Rubric item R-SYNTHETIC-1 is listed twice'});
 });
 
@@ -661,6 +720,22 @@ await test('A job model builds and conforms with its own look: another housing c
   assert.ok(materials(plain.mating.build().object3d).includes('pin-header-housing 1a1a1e'));
 });
 
+await test('A job model of an outline-only standard conforms with a housing measured by photo_measure and no contacts; a contact mesh, a drawn look dimension or no look is refused', async () => {
+  const roots = await createLibrary({standards: {...FIXTURE_STANDARDS, ...OUTLINE_STANDARDS}});
+  await releaseStandards(roots, ['outline-socket@1']);
+  const records = {'soc1-width': syntheticMeasurementRecord('soc1-width', 8), 'soc1-depth': syntheticMeasurementRecord('soc1-depth', 5), 'soc1-height': syntheticMeasurementRecord('soc1-height', 2.5)};
+  const base = OUTLINE_MODELS['outline-socket'];
+  const variant = (component, model = base.model) => ({component: {...structuredClone(base.component), ...component}, model});
+  const withPin = base.model.replace("return group('outline-socket', [", "return group('outline-socket', [mesh('pin1', box([look.height, look.height, look.height], [0, look.height, 0]), hexMaterial('pin', colors.housing), {featureType: 'contact', contactPosition: 1}), ");
+  const job = await modelJob(roots, {'outline-socket': base, 'outline-pin': variant({}, withPin), 'outline-drawn': variant({look: {...base.component.look, width: {valueMm: 8, sourceId: 'manual', locator: 'SYNTHETIC manual p.1'}}}), 'outline-bare': variant({look: undefined})}, records);
+  const model = await resolveIn(roots, job, 'outline-socket');
+  assert.deepEqual([model.standardIssues, model.conformance, model.component.shapeTier, model.component.outlineOnly], [[], [], 'T0', {contactCount: 24, reason: 'no public drawing; contacts not modelled', upgrade: 'upgrade when a drawing is found'}]);
+  assert.deepEqual([model.mating.expected().outlineOnly, model.mating.expected().positions, model.iface.envelope], [true, [], null]);
+  assert.deepEqual((await resolveIn(roots, job, 'outline-pin')).conformance, ['outline-pin: contacts: Measured 1 contacts, expected 0', 'outline-pin: contacts: Contact position 1 is not a populated position']);
+  assert.ok((await resolveIn(roots, job, 'outline-drawn')).conformance.includes('outline-drawn: look width cites a source receipt, but outline-socket@1 is outline-only: measure every housing dimension on this board\'s photos with photo_measure'));
+  assert.ok((await resolveIn(roots, job, 'outline-bare')).conformance.includes('outline-bare: outline-socket@1 is outline-only, so the housing comes from this board\'s photos: give look dimensions, each measured with photo_measure'));
+});
+
 await test('The conformance gate refuses a moved or skipped contact, a housing outside the envelope, an off-centre origin and a missing mating face, naming the model', async () => {
   const roots = await createLibrary();
   await releaseStandards(roots, ['pin-header@1']);
@@ -708,10 +783,13 @@ await test('component.json and model.mjs rules: the look cites measurements or d
     colours: variant({colors: {housing: {hex: 'black', sourceId: 'manual', locator: 'SYNTHETIC'}}}),
     features: variant({housingProfile: {features: [{name: 'housing block', seenIn: ['nowhere'], modelledAs: 'mating-face'}, {name: 'latch', seenIn: ['front']}]}}),
     unlisted: variant({housingProfile: {}}),
-    looks: variant({look: {fromManual: {valueMm: 1, sourceId: 'manual', locator: 'SYNTHETIC p.1'}, fromPhoto: {valueMm: 1, sourceId: 'front', locator: 'SYNTHETIC'}, far: {valueMm: 2, measurement: 'synthetic-far'}, missing: {valueMm: 1, measurement: 'synthetic-missing'}, both: {valueMm: 1}}}),
+    looks: variant({look: {fromManual: {valueMm: 1, sourceId: 'manual', locator: 'SYNTHETIC p.1'}, fromPhoto: {valueMm: 1, sourceId: 'front', locator: 'SYNTHETIC'}, far: {valueMm: 2, measurement: 'synthetic-far'}, missing: {valueMm: 1, measurement: 'synthetic-missing'}, both: {valueMm: 1}, citedUnknown: {valueMm: 1, unknown: 'SYNTHETIC', measurement: 'synthetic-far'}}}),
+    // Missing evidence degrades: a dimension no photo or drawing gives is recorded unknown, and one measured through a
+    // registration accepted without the blind cross-check takes one tier lower. Both are T0 and not assessable.
+    'unknown-look': variant({look: {height: {valueMm: 2.5, unknown: 'SYNTHETIC: no photo shows the side of the housing'}, width: {valueMm: 2.5, measurement: 'synthetic-unchecked'}}}),
     literal: {...base, model: base.model.replace("const none = () => [0, 0, 0];", "const none = () => [0, 0, 0];\nconst spare = 3;\nconst tint = '#123456';")},
     impure: {...base, model: base.model.replace("export function build", 'let builds = 0;\nexport function build').replace("return group('m',", "builds += 1;\n  return group('m' + builds,")}
-  }, {'synthetic-far': syntheticMeasurementRecord('synthetic-far', 2.5, 0.05)});
+  }, {'synthetic-far': syntheticMeasurementRecord('synthetic-far', 2.5, 0.05), 'synthetic-unchecked': {...syntheticMeasurementRecord('synthetic-unchecked', 2.5, 0.05), basis: 'unchecked'}});
   const modelIssues = async name => (await resolveIn(roots, job, name)).modelIssues;
   assert.deepEqual(await modelIssues('extra'), ['component.json key notes is not one of implements, title, params, look, colors, housingProfile']);
   assert.deepEqual(await modelIssues('colours'), ['colour housing needs hex #rrggbb', 'colour housing needs sourceId, the manufacturer_photo receipt it was read from, and a locator']);
@@ -723,9 +801,15 @@ await test('component.json and model.mjs rules: the look cites measurements or d
     'look fromPhoto cites front, a manufacturer_photo, which gives no dimension tier; cite a manufacturer_drawing, manufacturer_cad, standard, physical_measurement or a photo_measure record; measure the photo with photo_measure',
     'look far is 2 mm, outside measurement synthetic-far, which measures 2.5 ± 0.05 mm',
     'look missing cites measurement synthetic-missing, which is not in evidence/measurements/dimensions/; measure it with photo_measure',
-    'look both cites either measurement, a photo_measure record in evidence/measurements/dimensions/, or sourceId and locator, a drawing in resources/'
+    'look both cites either measurement, a photo_measure record in evidence/measurements/dimensions/, or sourceId and locator, a drawing in resources/; or, when no photo or drawing gives it, says why as unknown',
+    'look citedUnknown is unknown: give unknown, why no photo or drawing gives it, and cite neither a measurement nor a source'
   ]);
   assert.equal(looks.component.shapeTier, 'T0');
+  const unknownLook = await resolveIn(roots, job, 'unknown-look');
+  assert.deepEqual([unknownLook.modelIssues, unknownLook.component.shapeTier, unknownLook.component.notAssessable], [[], 'T0', [
+    {check: 'dimension', reason: 'look height is unknown: SYNTHETIC: no photo shows the side of the housing'},
+    {check: 'dimension', reason: 'look width is measured through registration top-board, accepted without the blind cross-check'}
+  ]]);
   assert.match(looks.conformance[0], /^looks: look fromManual cites manual/);
   assert.deepEqual((await modelIssues('literal')).filter(i => /line/.test(i)), ['model.mjs line 7 uses the literal 3; put the dimension in component.json look with its source', 'model.mjs line 8 writes the colour "#123456"; put it in component.json colors with the photo it was read from']);
   assert.deepEqual((await resolveIn(roots, job, 'impure')).conformance, ['impure: building twice gave different GLB bytes; build() is not pure']);

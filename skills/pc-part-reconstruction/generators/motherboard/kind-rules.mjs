@@ -78,15 +78,58 @@ export const kindRules = [
   {id: 'atx', source: ATX.source, scope: 'boards with identity.formFactor "ATX"', applies: part => part?.identity?.formFactor === 'ATX', measure: measureAtx}
 ];
 
-// The check points a blind observer marks on a top photo before any model exists, which photo_register cross-checks
-// each registration with: the board's mounting holes. [{subject, view, what, count, bound}]: count is how many the
-// observer accounts for on one photo, each marked or recorded hidden. An ATX board has one at each ATX hole location;
-// another board one per mount of its inventory, mounts, the number of part.json instances whose job model
-// implements a mount standard, which part_next counts. count is null when neither gives a number; bound says where
-// it comes from. A count is not a position: the observer is told how many, never where. role_brief, part_next and
-// photo_observe read these; they change no output.
+// The rear I/O aperture of an ATX board, from lib:atx-specification-2-2:
+//   - 3.3.5 I/O Connector Placement, p. 13: the chassis opening is 6.25 in by 1.75 in (158.75 x 44.45 mm), and it
+//     extends 0.150 in (3.81 mm) below the top of a typical 0.062 in board.
+//   - Figure 4, I/O Shield Zone, p. 14: I/O Aperture 6.250 +0.008 by 1.750 +0.008; its edge nearer the expansion
+//     slots is 5.196 +0.010 in from DATUM 0,0, hole A, toward the rear I/O end, the datum being (0.650) from the board
+//     edge beyond the slots; its bottom edge is (0.150) below the top surface of the board, a reference dimension that
+//     assumes a 0.062 in board (note 4), as 0.088 +0.010 below its bottom surface.
+// Its corners are the rear-photo check points. The rear plane is (z, -y), y = 0 on the board's top surface, so the
+// unknown board thickness is not needed: the bottom edge is at -y = +3.81 mm and the top edge 1.600 in (40.64 mm)
+// above the top surface, at -y = -40.64 mm. Along z the aperture runs from slotEnd - 25.4 (0.650 + 5.196) toward the
+// rear I/O end, 6.250 in, so it reaches 0.096 in past the board's rear I/O end edge.
+ATX.ioApertureIn = {width: 6.25, height: 1.75, edgeFromDatum: 5.196, bottomBelowTop: 0.15};
+const APERTURE_LOCATOR = '3.3.5 I/O Connector Placement, p. 13, and Figure 4, I/O Shield Zone, p. 14: aperture 6.250 x 1.750 in, 5.196 in from DATUM 0,0 (hole A, 0.650 in from the edge beyond the slots), bottom edge (0.150) in below the top surface';
+
+// The four I/O aperture corners on the rear plane, [z, -y] in mm, from the board's slot-end edge (its maximum z).
+export function atxApertureCorners({slotEdgeMm}) {
+  const a = ATX.ioApertureIn, near = slotEdgeMm - INCH_MM * (ATX.datumIn.fromSlotEdge + a.edgeFromDatum), far = near - INCH_MM * a.width;
+  const bottom = INCH_MM * a.bottomBelowTop, top = bottom - INCH_MM * a.height;
+  const r = v => Math.round(v * 1e4) / 1e4;
+  return {'slot-end bottom': [r(near), r(bottom)], 'rear-end bottom': [r(far), r(bottom)], 'rear-end top': [r(far), r(top)], 'slot-end top': [r(near), r(top)]};
+}
+
+// The check points a blind observer marks before any model exists, which photo_register cross-checks each
+// registration with: on a top photo the board's mounting holes, and on a rear photo of an ATX board the four corners
+// of the I/O aperture, where the I/O shield or cover that fills it meets its edge. [{subject, view, what, count,
+// bound}]: count is how many the observer accounts for on one photo, each marked or recorded hidden.
+// An ATX board has one hole at each ATX hole location; another board one per mount of its inventory, mounts, the
+// number of part.json instances whose job model implements a mount standard, which part_next counts. count is null
+// when neither gives a number; bound says where it comes from. A view with no set here, such as the rear of a board
+// that is not ATX, is registered without the blind cross-check, and what is measured through it is capped one tier
+// lower. A count is not a position: the observer is told how many, never where. role_brief, part_next, photo_observe
+// and photo_register read these; they change no output.
 export function checkPoints(part, {mounts = 0} = {}) {
   const atx = kindRules[0].applies(part);
   const count = atx ? Object.keys(ATX.holesIn).length : mounts > 0 ? mounts : null;
-  return [{subject: 'mounting-hole', view: 'top', what: 'the centre of a plated mounting hole of the board', count, bound: atx ? 'one per ATX hole location' : count ? 'one per mount in the part inventory' : null}];
+  return [
+    {subject: 'mounting-hole', view: 'top', what: 'the centre of a plated mounting hole of the board', count, bound: atx ? 'one per ATX hole location' : count ? 'one per mount in the part inventory' : null},
+    ...(atx ? [{subject: 'io-aperture-corner', view: 'rear', what: 'a corner of the rear I/O opening: a corner of the I/O shield or cover that fills the rectangular opening around the rear connectors', count: 4, bound: 'the four corners of the ATX rear I/O aperture'}] : [])
+  ];
+}
+
+// Where the kind rule's standard puts each check point, for the author's photo_register checkPoints:
+// [{subject, view, points: [{name, boardMm, sourceId, locator}]}], board (x, z) on the top and rear (z, -y). Only the
+// author reads these; the observer is never given a position. Only an ATX board has them.
+export function checkPointPositions(part) {
+  if (!kindRules[0].applies(part)) return [];
+  const width = part?.body?.outlineMm?.width, depth = part?.body?.outlineMm?.depth;
+  if (!Number.isFinite(width) || !Number.isFinite(depth)) return [];
+  const holes = atxHoleCentres({rearEdgeMm: 0, slotEdgeMm: depth});
+  const corners = atxApertureCorners({slotEdgeMm: depth});
+  return [
+    {subject: 'mounting-hole', view: 'top', points: Object.entries(holes).map(([letter, boardMm]) => ({name: 'hole ' + letter, boardMm: boardMm.map(v => Math.round(v * 1e4) / 1e4), sourceId: ATX.source, locator: '3.2 Mounting Hole Placement, Table 2, and Figure 3, p. 12: hole ' + letter + ' from datum hole A, 0.400 in from the rear edge and 0.650 in from the edge beyond the slots'}))},
+    {subject: 'io-aperture-corner', view: 'rear', points: Object.entries(corners).map(([name, boardMm]) => ({name: 'aperture ' + name, boardMm, sourceId: ATX.source, locator: APERTURE_LOCATOR}))}
+  ];
 }

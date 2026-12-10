@@ -16,9 +16,11 @@ import {statedKeying} from '../generators/shared/keying.mjs';
 import {variantKey} from '../generators/shared/variants.mjs';
 import {tierIndex} from '../generators/shared/tiers.mjs';
 import {DIMENSION_SOURCE_TIERS, dimensionSourceIssue, lowestTier, photoMeasureRecord} from './policies.mjs';
-import {codeIssues, conformanceIssues, exportGlb, forbiddenImports, frameQuaternion, jsonDigest, resolveStandard, standardInterface, validateParams} from './standards.mjs';
+import {OUTLINE_ONLY_UNKNOWN as OUTLINE_ONLY_REASON, OUTLINE_ONLY_UPGRADE} from './tiers.mjs';
+import {codeIssues, conformanceIssues, exportGlb, forbiddenImports, frameQuaternion, isOutlineOnly, jsonDigest, resolveStandard, standardInterface, validateParams} from './standards.mjs';
 import {LAYOUT, MODEL_LAYOUT, componentFile, dimensionFile} from './paths.mjs';
 import {registerResolveHooks} from './resolve-hooks.mjs';
+import {UNCHECKED} from './registration.mjs';
 
 export const MODEL_NAME = /^[a-z0-9][a-z0-9-]*$/;
 const NAME = /^[a-z][A-Za-z0-9]*$/;
@@ -32,9 +34,17 @@ const entries = value => (value && typeof value === 'object' && !Array.isArray(v
 // citing a job receipt takes the tier of its kind (a drawing, CAD or standard gives T2), and a physical_measurement
 // receipt counts only as the job's own photo_measure record, within its distance (measurementReceipt). A refused
 // dimension is T0.
+// A look dimension no photo or drawing gives is {valueMm, unknown: "<why>"}: missing evidence lowers the tier and is
+// recorded, so it is T0 and listed in notAssessable, as is one measured through a registration accepted without the
+// blind cross-check, which takes one tier lower than T1. notAssessable: [{check: 'dimension', reason}].
 async function lookEvidence(root, state, look) {
-  const issues = [], tiers = {}, receipts = new Map((state?.sources ?? []).map(s => [s.id, s]));
+  const issues = [], tiers = {}, notAssessable = [], receipts = new Map((state?.sources ?? []).map(s => [s.id, s]));
   const outside = (where, valueMm, name, record) => (Math.abs(valueMm - record.distanceMm) > record.uncertaintyMm + 1e-9 ? where + ' is ' + valueMm + ' mm, outside measurement ' + name + ', which measures ' + record.distanceMm + ' ± ' + record.uncertaintyMm + ' mm' : null);
+  const unchecked = (name, record) => {
+    if (record?.basis !== UNCHECKED) return false;
+    notAssessable.push({check: 'dimension', reason: 'look ' + name + ' is measured through registration ' + record.registrationId + ', accepted without the blind cross-check'});
+    return true;
+  };
   for (const [name, d] of entries(look)) {
     const where = 'look ' + name;
     tiers[name] = 'T0';
@@ -43,8 +53,13 @@ async function lookEvidence(root, state, look) {
       issues.push(where + ' needs valueMm > 0');
       continue;
     }
+    if (d.unknown !== undefined) {
+      if (!words(d.unknown) || d.measurement !== undefined || d.sourceId !== undefined) issues.push(where + ' is unknown: give unknown, why no photo or drawing gives it, and cite neither a measurement nor a source');
+      else notAssessable.push({check: 'dimension', reason: where + ' is unknown: ' + d.unknown});
+      continue;
+    }
     if ((d.measurement === undefined) === (d.sourceId === undefined)) {
-      issues.push(where + ' cites either measurement, a photo_measure record in ' + LAYOUT.dimensions + '/, or sourceId and locator, a drawing in ' + LAYOUT.resources + '/');
+      issues.push(where + ' cites either measurement, a photo_measure record in ' + LAYOUT.dimensions + '/, or sourceId and locator, a drawing in ' + LAYOUT.resources + '/; or, when no photo or drawing gives it, says why as unknown');
       continue;
     }
     if (d.measurement !== undefined) {
@@ -56,7 +71,7 @@ async function lookEvidence(root, state, look) {
       if (!bytes) issues.push(where + ' cites measurement ' + d.measurement + ', which is not in ' + LAYOUT.dimensions + '/; measure it with photo_measure');
       else if (!record || malformed.length) issues.push(where + ' cites ' + dimensionFile(d.measurement) + ', which is not a photo_measure record');
       else if (outside(where, d.valueMm, d.measurement, record)) issues.push(outside(where, d.valueMm, d.measurement, record));
-      else tiers[name] = DIMENSION_SOURCE_TIERS.physical_measurement;
+      else if (!unchecked(name, record)) tiers[name] = DIMENSION_SOURCE_TIERS.physical_measurement;
       continue;
     }
     const receipt = receipts.get(d.sourceId);
@@ -68,10 +83,10 @@ async function lookEvidence(root, state, look) {
       if (refused) issues.push(refused + (receipt.kind === 'manufacturer_photo' ? '; measure the photo with photo_measure' : ''));
       else if (measured.issue) issues.push(where + ': ' + measured.issue);
       else if (measured.record && outside(where, d.valueMm, measured.record.name, measured.record)) issues.push(outside(where, d.valueMm, measured.record.name, measured.record));
-      else tiers[name] = DIMENSION_SOURCE_TIERS[receipt.kind];
+      else if (!unchecked(name, measured.record)) tiers[name] = DIMENSION_SOURCE_TIERS[receipt.kind];
     }
   }
-  return {issues, tiers};
+  return {issues, tiers, notAssessable};
 }
 
 // The job receipts a job model's look dimensions cite at T2 or better: those whose kind gives the tier, a drawing, CAD
@@ -166,7 +181,12 @@ export async function resolveModel(root, name, {libraryRoot}, state, instance = 
   if (typeof module.build !== 'function') throw Error(componentFile(name, 'model') + ' must export build({params, dims, look, colors, core})');
   const look = await lookEvidence(root, state, model.look);
   const sources = await librarySources({libraryRoot}, standard.standard.sources ?? []);
-  const s = standard.standard, axis = s.insertionAxis;
+  const s = standard.standard, axis = s.insertionAxis, outline = isOutlineOnly(s);
+  // An outline-only standard gives no housing, so this board's photos give all of it: every look dimension cites a
+  // photo_measure record (T1) or is recorded unknown, and there is at least one.
+  const outlineIssues = !outline ? [] : !entries(model.look).length
+    ? [s.id + '@' + s.version + ' is outline-only, so the housing comes from this board\'s photos: give look dimensions, each measured with photo_measure']
+    : entries(model.look).filter(([, d]) => d?.sourceId !== undefined).map(([name]) => 'look ' + name + ' cites a source receipt, but ' + s.id + '@' + s.version + ' is outline-only: measure every housing dimension on this board\'s photos with photo_measure');
   const input = Object.freeze({
     params: Object.freeze(structuredClone(params)), dims: standard.dims, core: standard.core,
     look: Object.freeze(Object.fromEntries(entries(model.look).map(([k, d]) => [k, d?.valueMm]))),
@@ -178,7 +198,11 @@ export async function resolveModel(root, name, {libraryRoot}, state, instance = 
     component: {
       family: s.family, matingRole: s.matingRole, gender: s.gender, pinoutRequired: s.pinoutRequired, contacts: s.pinout ? {pinout: s.pinout} : {}, keying: s.keying ?? null,
       shapeTier: lowestTier([standard.tier, ...Object.values(look.tiers)]), interfaceTier: standard.tier, implements: standard.ref,
-      dimensions: Object.fromEntries(Object.entries(s.dimensions).map(([k, d]) => [k, {value: d.valueMm, toleranceMm: d.toleranceMm, source: d.source}])),
+      // An outline-only standard: the contact count its source gives, and why its contacts stay unknown.
+      ...(outline ? {outlineOnly: {contactCount: s.outlineOnly.contactCount ?? 0, reason: OUTLINE_ONLY_REASON, upgrade: OUTLINE_ONLY_UPGRADE}} : {}),
+      // The look dimensions that are not assessable: unknown, or measured through a registration with no cross-check.
+      notAssessable: look.notAssessable,
+      dimensions: Object.fromEntries(Object.entries(s.dimensions ?? {}).map(([k, d]) => [k, {value: d.valueMm, toleranceMm: d.toleranceMm, source: d.source}])),
       frame: {insertionAxis: axis}
     },
     mating: {
@@ -193,7 +217,7 @@ export async function resolveModel(root, name, {libraryRoot}, state, instance = 
     sources: [...sources.entries].map(([id, entry]) => ({...entry, id})),
     componentSha256: jsonDigest(model), modelSha256, releaseSha256: standard.releaseSha256,
     standardIssues: [...standard.issues, ...sources.issues.map(i => standard.ref + ': ' + i)],
-    modelIssues: [...modelSchemaIssues(model, state), ...look.issues, ...codeIssues(text, {file: MODEL_LAYOUT.model, table: 'component.json look'})]
+    modelIssues: [...modelSchemaIssues(model, state), ...look.issues, ...outlineIssues, ...codeIssues(text, {file: MODEL_LAYOUT.model, table: 'component.json look'})]
   };
 }
 

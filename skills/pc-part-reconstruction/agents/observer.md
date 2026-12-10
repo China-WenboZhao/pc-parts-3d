@@ -31,5 +31,13 @@ A landmark subject is "<interface ID> <landmark>". Mark:
 When a part has more than one gap or key and the silkscreen (a pin-one triangle or a number) does not tell you which is which, record it hidden and say so.
 {{landmarks}}
 
+## Housings
+A housing subject is "<interface ID> housing". Look for that part on every photo listed above, one record per photo. Where any of its housing shows, mark its centre. Where you cannot see it, record it hidden with what covers it, such as a heatsink or a cover.
+{{housings}}
+
+## Layout drawings
+A layout drawing is a page of the board's manual, drawn rather than photographed. Mark these on it as you would on a photo: the centre of each feature as the drawing shows it, and hidden when the drawing does not show it.
+{{drawings}}
+
 ## When you are done
 Reply with the subjects you marked and those you recorded hidden, with the reasons. Do not judge the model; you have not seen it.

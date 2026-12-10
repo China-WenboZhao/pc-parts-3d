@@ -325,13 +325,35 @@ export async function fetchJobSource(root, input, fetchImpl = fetch) {
 
 // source_attach: copy a file already inside the job into resources/<id>.<ext>, the extension its name's. A file that
 // is already the receipt's own file is hashed where it is.
+// derivedFrom: the receipt ID of the document the file was rendered from, such as a manual page rendered to PNG. The
+// receipt then records derivedFrom {id, sha256}, bound in the evidence ledger: the same kind as that document, and a
+// license no looser. A manufacturer_manual or manufacturer_drawing page so attached as PNG is a layout drawing
+// (photo.mjs isLayoutDrawing).
+function derivedFromIssue(state, input, bytes) {
+  const parent = (state.sources ?? []).find(s => s.id === input.derivedFrom);
+  if (!parent) return 'derivedFrom must be the receipt ID of the document the file was rendered from; ' + input.derivedFrom + ' is not one';
+  if (parent.derivedFrom != null) return 'derivedFrom must name the original document, not ' + parent.id + ', which is itself derived from ' + parent.derivedFrom.id;
+  if (parent.kind !== input.kind) return 'A file rendered from ' + parent.id + ' keeps its kind, ' + parent.kind + ', not ' + input.kind;
+  if (['manufacturer_manual', 'manufacturer_drawing'].includes(input.kind) && imageInfo(bytes)?.format !== 'png') return 'A manual or drawing page attached with derivedFrom is a layout drawing, so it must be PNG bytes, which photo_crop reads';
+  if (licenseOf(parent) === 'restricted' && input.license === 'redistributable') return 'A file rendered from ' + parent.id + ', which is restricted, is restricted too';
+  return null;
+}
+
 export async function attachJobSource(root, input) {
   checkJobSourceInput(input, '--id, --kind and --locator required');
   if (typeof input.file !== 'string' || !input.file) throw Error('file must name a job file to attach');
-  assertNewSource(await json(await confined(root, LAYOUT.workflow)), input.id);
+  const state = await json(await confined(root, LAYOUT.workflow));
+  assertNewSource(state, input.id);
   const bytes = await readFile(await confined(root, input.file));
   const file = resourceFile(input.id, sourceExtension(input.file, null, bytes));
-  return recordJobSource(root, jobReceipt(input, file, bytes, input.license ? {license: input.license} : {}), bytes, 'source_attach');
+  let extra = input.license ? {license: input.license} : {};
+  if (input.derivedFrom !== undefined) {
+    const issue = derivedFromIssue(state, input, bytes);
+    if (issue) throw Error(issue);
+    const parent = state.sources.find(s => s.id === input.derivedFrom);
+    extra = {license: input.license ?? licenseOf(parent), derivedFrom: {id: parent.id, sha256: parent.sha256}};
+  }
+  return recordJobSource(root, jobReceipt(input, file, bytes, extra), bytes, 'source_attach');
 }
 
 // source_import: copy a local file into resources/<id>.<ext>, the extension its name's, and record its receipt.

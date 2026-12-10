@@ -5,7 +5,9 @@
 // a measured position is T0. No three.js.
 import {mkdir} from 'node:fs/promises';
 import {confined, json, save, withFileLock} from './job-files.mjs';
-import {mmPerPx, readRegistration} from './registration.mjs';
+import {LAYOUT_DRAWING, UNCHECKED, mmPerPx, readRegistration} from './registration.mjs';
+import {hiddenIssues, hiddenRecords, housingSubject, readObservations} from './observations.mjs';
+import {observablePhotoReceipts} from './photo.mjs';
 import {independenceIssues, jobStamps, stampIssues, stampOf} from './policies.mjs';
 import {invertRigid, transformPoint} from './transform.mjs';
 import {onPlane, projectPoint} from '../generators/shared/appearance.mjs';
@@ -79,9 +81,17 @@ export async function placementMeasure(root, {interfaceId, registrationId, corne
   const {width, height} = registration.image;
   for (const [x, y] of cornersPx) if (!(x >= 0 && y >= 0 && x <= width && y <= height)) throw Error('cornersPx [' + x + ', ' + y + '] lies outside the ' + width + ' x ' + height + ' px photo');
   const measured = measureCorners(registration, cornersPx);
+  const drawing = registration.basis === LAYOUT_DRAWING, unchecked = registration.basis === UNCHECKED;
+  // A layout drawing is not to scale: it places only an instance the observer recorded hidden on every PNG photo.
+  const hidden = async () => {
+    if (!drawing) return;
+    const issues = hiddenIssues(await readObservations(root), await observablePhotoReceipts(root, state), interfaceId);
+    if (issues.length) throw Error(registrationId + ' registers the layout drawing ' + registration.sourceId + ', which places only an instance every photo hides: ' + issues.join('; ') + '; measure ' + interfaceId + ' on a photo instead');
+  };
   const independent = async () => {
     const independence = independenceIssues(stamp, await jobStamps(root));
     if (independence.length) throw Error(independence.join('; '));
+    await hidden();
   };
   // A failed measurement writes nothing (spec §10): every check runs before the directory is made, and again under the lock.
   await independent();
@@ -92,8 +102,10 @@ export async function placementMeasure(root, {interfaceId, registrationId, corne
     const entry = {
       id: 'pm-' + (placements.length + 1), interfaceId, registrationId, registrationSha256: sha256,
       sourceId: registration.sourceId, sourceSha256: registration.sourceSha256, target: registration.target,
-      cornersPx, ...measured, ...(heightMm !== undefined ? {heightMm} : {}),
-      method: 'The four housing corners marked on ' + registration.sourceId + ' and mapped to board mm through registration ' + registrationId + '; the centre is their mean, the axis the longer pair of opposite sides, and the uncertainty ' + MARKING_UNCERTAINTY_PX + ' px of marking combined with the registration RMS of ' + (registration.crossCheck?.rmsPx ?? 0) + ' px',
+      cornersPx, ...measured, ...(heightMm !== undefined ? {heightMm} : {}), ...(registration.basis ? {basis: registration.basis} : {}),
+      method: 'The four housing corners marked on ' + registration.sourceId + ' and mapped to board mm through registration ' + registrationId + '; the centre is their mean, the axis the longer pair of opposite sides, and the uncertainty ' + MARKING_UNCERTAINTY_PX + ' px of marking combined with the registration RMS of ' + (registration.crossCheck?.rmsPx ?? 0) + ' px'
+        + (drawing ? '; ' + registration.sourceId + ' is a layout drawing, a lower-grade source that is not to scale, so the instance is hidden in every photo and placed from it' : '')
+        + (unchecked ? '; registration ' + registrationId + ' was accepted without the blind cross-check (' + registration.crossCheck.reason + '), so the position is capped one tier lower' : ''),
       author: stamp
     };
     await save(await confined(root, PLACEMENTS_FILE, false), {placements: [...placements, entry]});
@@ -117,6 +129,7 @@ export async function photoMeasure(root, {registrationId, aPx, bPx, name, note, 
   if (stampProblems.length) throw Error(stampProblems.join('; '));
   const state = await json(await confined(root, LAYOUT.workflow));
   const {registration, sha256} = await readRegistration(root, registrationId, state);
+  if (registration.basis === LAYOUT_DRAWING) throw Error(registrationId + ' registers the layout drawing ' + registration.sourceId + ', which is not to scale; measure dimensions on a registered photo');
   const {width, height} = registration.image;
   for (const [label, [x, y]] of [['aPx', aPx], ['bPx', bPx]]) if (!(x >= 0 && y >= 0 && x <= width && y <= height)) throw Error(label + ' [' + x + ', ' + y + '] lies outside the ' + width + ' x ' + height + ' px photo');
   if (aPx[0] === bPx[0] && aPx[1] === bPx[1]) throw Error('aPx and bPx are the same point; mark the two ends of the distance');
@@ -140,7 +153,9 @@ export async function photoMeasure(root, {registrationId, aPx, bPx, name, note, 
       name, registrationId, registrationSha256: sha256, sourceId: registration.sourceId, sourceSha256: registration.sourceSha256, target: registration.target,
       aPx, bPx, aMm: aMm.map(v => round(v)), bMm: bMm.map(v => round(v)), distanceMm: round(Math.hypot(bMm[0] - aMm[0], bMm[1] - aMm[1])),
       uncertaintyMm: round(scale * Math.hypot(MARKING_UNCERTAINTY_PX, rmsPx) * Math.SQRT2), mmPerPx: round(scale, 6), note,
-      method: 'Two ends marked on ' + registration.sourceId + ' and mapped to board mm through registration ' + registrationId + '; the uncertainty is √2 times ' + MARKING_UNCERTAINTY_PX + ' px of marking combined with the registration RMS of ' + rmsPx + ' px, at the mm per px of the midpoint',
+      // Measured through a registration accepted without the blind cross-check: a job model citing it takes one tier lower.
+      ...(registration.basis === UNCHECKED ? {basis: UNCHECKED} : {}),
+      method: 'Two ends marked on ' + registration.sourceId + ' and mapped to board mm through registration ' + registrationId + '; the uncertainty is √2 times ' + MARKING_UNCERTAINTY_PX + ' px of marking combined with the registration RMS of ' + rmsPx + ' px, at the mm per px of the midpoint' + (registration.basis === UNCHECKED ? '; registration ' + registrationId + ' was accepted without the blind cross-check (' + registration.crossCheck.reason + '), so the measurement is capped one tier lower' : ''),
       author: stamp
     };
     await save(await confined(root, file, false), record);
@@ -161,10 +176,14 @@ function footprintAxis(geometry, id) {
 }
 
 // The placement citing rules, for buildGates. kindRuled: the instance IDs a kind rule measures. Returns
-// {issues, failed}: a failed placement counts as T0, and issues fail the measured gate.
+// {issues, failed, drawn, unchecked, unknowns}: a failed placement counts as T0, and issues fail the measured gate;
+// drawn lists the instances placed from the layout drawing that every PNG photo still hides; unchecked gives, by
+// instance ID, why its position is not assessable on a cross-checked photo: it was measured through a registration
+// accepted without the blind cross-check; unknowns lists the unplaced instances whose housing the observer has not
+// yet looked for on every PNG photo. Each of the last three is given only when it has entries.
 export async function placementIssues({root, state, resolved, geometry, kindRuled}) {
-  const issues = [], failed = new Set();
-  let recorded = [];
+  const issues = [], failed = new Set(), drawn = new Set(), unchecked = {}, unknowns = [];
+  let recorded = [], observations = null;
   try {
     recorded = await readPlacements(root);
   } catch (e) {
@@ -172,11 +191,21 @@ export async function placementIssues({root, state, resolved, geometry, kindRule
   }
   const placements = new Map(recorded.map(p => [p.id, p]));
   const registrations = new Map();
-  // A registration's sha256, or the reason it cannot be read.
+  // A registration's sha256 and record, or the reason it cannot be read.
   const registrationSha = async id => {
-    if (!registrations.has(id)) registrations.set(id, await readRegistration(root, id, state).then(r => ({sha256: r.sha256}), e => ({error: e.message})));
+    if (!registrations.has(id)) registrations.set(id, await readRegistration(root, id, state).then(r => ({sha256: r.sha256, registration: r.registration}), e => ({error: e.message})));
     return registrations.get(id);
   };
+  const observed = async () => (observations ??= await readObservations(root).catch(e => (issues.push(LAYOUT.observations + ' cannot be read: ' + e.message), [])));
+  let photos = null;
+  const observable = async () => (photos ??= await observablePhotoReceipts(root, state));
+  // An instance left unplaced (part.json unplaced) holds only while every PNG photo hides it: a photo that shows it is
+  // a check that ran and failed, and one with no record yet is pending for the observer.
+  for (const entry of resolved.part.unplaced ?? []) {
+    const {shownOn, unrecorded} = hiddenRecords(await observed(), await observable(), entry.id);
+    if (shownOn.length) issues.push(entry.id + ' is left unplaced as hidden in every photo, but the observer marked "' + housingSubject(entry.id) + '" on ' + shownOn.join(', ') + ', so that photo shows it: place it there with placement_measure and model it');
+    else if (unrecorded.length) unknowns.push(entry.id + ' housing on ' + unrecorded.join(', ') + ' not observed');
+  }
   for (const instance of resolved.part.instances) {
     const fail = message => {
       issues.push(instance.id + ' ' + message);
@@ -206,6 +235,13 @@ export async function placementIssues({root, state, resolved, geometry, kindRule
       continue;
     }
     if (position.tier !== 'T0') fail('position is measured on a photo, so its tier is T0, not ' + position.tier);
+    // A placement from the layout drawing holds only while every PNG photo still hides the instance.
+    if (m.basis === LAYOUT_DRAWING) {
+      const shown = hiddenIssues(await observed(), await observable(), instance.id);
+      if (shown.length) fail('is placed from the layout drawing ' + m.sourceId + ', which places only an instance every photo hides: ' + shown.join('; ') + '; measure it on a photo with placement_measure');
+      else drawn.add(instance.id);
+    }
+    if (m.basis === UNCHECKED) unchecked[instance.id] = 'measured through registration ' + m.registrationId + ', accepted without the blind cross-check: ' + (registration.registration.crossCheck?.reason ?? 'no check points');
     const planar = onPlane(m.target, instance.placement.positionMm);
     const offset = Math.hypot(planar[0] - m.centreMm[0], planar[1] - m.centreMm[1]);
     if (offset > POSITION_TOLERANCE_MM) fail('position ' + (m.target === 'rear' ? '(z, -y)' : '(x, z)') + ' [' + planar.map(v => round(v)).join(', ') + '] is ' + offset.toFixed(4) + ' mm from placement measurement ' + m.id + ' centre [' + m.centreMm.join(', ') + '] (tolerance ' + POSITION_TOLERANCE_MM + ' mm)');
@@ -222,5 +258,6 @@ export async function placementIssues({root, state, resolved, geometry, kindRule
       }
     }
   }
-  return {issues, failed: [...failed]};
+  const placed = [...drawn].filter(id => !failed.has(id));
+  return {issues, failed: [...failed], ...(placed.length ? {drawn: placed} : {}), ...(Object.keys(unchecked).length ? {unchecked} : {}), ...(unknowns.length ? {unknowns} : {})};
 }

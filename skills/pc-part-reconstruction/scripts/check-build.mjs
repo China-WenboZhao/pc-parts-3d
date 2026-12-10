@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {validateAsset} from './asset-contract.mjs';
 import {contactEvidence} from './model-evidence.mjs';
 import {readGeometry, bounds, readGlb, readAccessor, contactCentres} from './glb-reader.mjs';
+import {FIXTURE_STANDARDS, OUTLINE_STANDARDS, OUTLINE_MODELS, OUTLINE_MEASUREMENTS, SYNTHETIC_TOP} from './test-library-fixture.mjs';
 import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS, FIXTURE_MODELS, LANDMARK_MODELS, SEGMENTED_MODELS, syntheticAppearance, syntheticImages, releaseStandards, createBuildJob, rewriteGlb, reviewTieredJob, runSyntheticLoop, AGENT_REVIEWER, HUMAN_REVIEWER, registerFixturePhoto, measureFixturePlacements, FIXTURE_OBSERVER, FIXTURE_AUTHOR, writeLibrarySourceBytes, tempRoot} from './test-library-fixture.mjs';
 import {validatePart} from '../generators/shared/part.mjs';
 import {placementQuaternion} from '../generators/shared/assemble.mjs';
@@ -19,7 +20,7 @@ import {roundedRect, circle} from '#shapes/profile.mjs';
 import {embedImages} from '../generators/shared/glb-images.mjs';
 import {exportGlb} from '../generators/shared/glb-export.mjs';
 import {material, box, mesh, group} from '#shapes/geometry.mjs';
-import {syntheticPng} from './test-fidelity-fixture.mjs';
+import {syntheticPng, drawnPng} from './test-fidelity-fixture.mjs';
 import {resolveRoots} from './roots.mjs';
 import {deprecateStandard, jsonDigest} from './standards.mjs';
 import {buildGates, generateJob} from './build-job.mjs';
@@ -32,7 +33,7 @@ import {placementIssues} from './placements.mjs';
 import {landmarkGate, judgeLandmark} from './landmarks.mjs';
 import {decodePng} from './photo.mjs';
 import {imageInfo} from './image-info.mjs';
-import {updateWorkflow} from './evidence-ledger.mjs';
+import {updateWorkflow, readLedger, receiptBindingIssues} from './evidence-ledger.mjs';
 import {audit} from './workflow.mjs';
 import {loadRubric} from './rubric.mjs';
 import {BUILD_OUTPUTS, LAYOUT as L, STANDARD_LAYOUT, componentFile, libraryPaths, resourceFile, closeupFile} from './paths.mjs';
@@ -437,7 +438,7 @@ await test('A job model whose contacts sit beyond the standard\'s tolerance buil
   // The standard's interface judgments count only for a conforming model, so JHDR1 earns no tier.
   assert.equal(report.tiers.tiers.interfaces.JHDR1, null);
   assert.deepEqual(report.tiers.details.JHDR1.missing.T0, ['socket.matingFace not passed']);
-  assert.ok(gateOf(report, 'tiers').issues.includes('JHDR1 needs for T0: socket.matingFace not passed'), gateOf(report, 'tiers').issues.join('; '));
+  assert.ok(gateOf(report, 'tiers').issues.includes('JHDR1 has no tier; it needs for T0: socket.matingFace not passed'), gateOf(report, 'tiers').issues.join('; '));
   const release = await executeTool('part_release', {job}, {roots: released});
   assert.equal(release.released, false, JSON.stringify(release));
   await assert.rejects(access(path.join(job, L.release)));
@@ -627,7 +628,7 @@ await test('The instance review needs stamped verdicts, and a later human fail o
   assert.match(review, /JHDR1\/orientation: each verdict needs reviewer/);
   assert.match(review, /FAN1: position not passed/);
   assert.equal(report.tiers.tiers.interfaces.JHDR1, null);
-  assert.match(gateOf(report, 'tiers').issues.join('; '), /JHDR1 needs for T0: socket\.orientation not passed; review\.orientation not passed; FAN1 needs for T0: review\.position not passed/);
+  assert.match(gateOf(report, 'tiers').issues.join('; '), /JHDR1 has no tier; it needs for T0: socket\.orientation not passed; review\.orientation not passed; FAN1 has no tier; it needs for T0: review\.position not passed/);
 });
 
 await test('Without a current housing verdict for its job model an interface lacks socket.housingProfile and earns no tier', async () => {
@@ -640,14 +641,14 @@ await test('Without a current housing verdict for its job model an interface lac
   assert.equal(report.ready, false);
   assert.deepEqual(report.tiers.tiers.interfaces, {JHDR1: 'T1', FAN1: null, MH1: 'T1', MH2: 'T1'});
   assert.deepEqual(report.tiers.details.FAN1.missing.T0, ['socket.housingProfile not passed']);
-  assert.deepEqual(gateOf(report, 'tiers').issues, ['FAN1 has no tier, below the release floor T1', 'FAN1 needs for T0: socket.housingProfile not passed']);
+  assert.deepEqual(gateOf(report, 'tiers').issues, ['FAN1 has no tier; it needs for T0: socket.housingProfile not passed']);
   // A verdict on another component.json or model.mjs is not current: both mounts lose the judgment.
   const stale = await readJson(file);
   stale.models.find(m => m.component === 'mount-pad').modelSha256 = '0'.repeat(64);
   await writeJson(file, stale);
   report = await verify(job);
   assert.deepEqual(report.tiers.tiers.interfaces, {JHDR1: 'T1', FAN1: null, MH1: null, MH2: null});
-  assert.match(gateOf(report, 'tiers').issues.join('; '), /MH1 needs for T0: socket\.housingProfile not passed; MH2 needs for T0: socket\.housingProfile not passed/);
+  assert.match(gateOf(report, 'tiers').issues.join('; '), /MH1 has no tier; it needs for T0: socket\.housingProfile not passed; MH2 has no tier; it needs for T0: socket\.housingProfile not passed/);
 });
 
 await test('A model of an unreleased standard builds and reviews, but the standards and tiers gates block release', async () => {
@@ -659,7 +660,7 @@ await test('A model of an unreleased standard builds and reviews, but the standa
   assert.equal(report.status, 'needs_work');
   // The housing verdict counts, but the interface judgments come only from a usable standard.
   assert.deepEqual(report.tiers.details.JHDR1.missing.T0, ['socket.matingFace not passed']);
-  assert.ok(gateOf(report, 'tiers').issues.includes('JHDR1 needs for T0: socket.matingFace not passed'), gateOf(report, 'tiers').issues.join('; '));
+  assert.ok(gateOf(report, 'tiers').issues.includes('JHDR1 has no tier; it needs for T0: socket.matingFace not passed'), gateOf(report, 'tiers').issues.join('; '));
   assert.equal((await executeTool('part_release', {job}, {roots: partial})).released, false);
 });
 
@@ -813,7 +814,7 @@ await test('An interface missing from the instance review loses its tier while t
   const report = await verify(job);
   assert.deepEqual(gateOf(report, 'review').issues, ['No instance review: FAN1']);
   assert.deepEqual(report.tiers.tiers.interfaces, {JHDR1: 'T1', FAN1: null, MH1: 'T1', MH2: 'T1'});
-  assert.match(gateOf(report, 'tiers').issues.join('; '), /FAN1 needs for T0: socket\.orientation not passed; review\.type not passed; review\.position not passed; review\.orientation not passed/);
+  assert.match(gateOf(report, 'tiers').issues.join('; '), /FAN1 has no tier; it needs for T0: socket\.orientation not passed; review\.type not passed; review\.position not passed; review\.orientation not passed/);
 });
 
 await test('A sources index entry changed after part_build fails the references and standards gates', async () => {
@@ -1596,7 +1597,7 @@ await test('The landmark gate compares each landmark with the blind observation,
   turned.instances.find(i => i.id === 'GAP1').placement.rotationDeg = 180;
   const turnedKey = 'GAP1 key lands 20.9 px from the observed key on top (limit 3.0 px); a 180° turn matches the photo';
   const turnedMiss = 'GAP1 missing_contact:10 lands 20.6 px from the observed gap on top (limit 3.0 px); a 180° turn matches the photo';
-  assert.deepEqual(await landmarkGate({root: job, state: await stateOf(job), resolved: {...resolved, part: turned}}), {issues: [turnedKey, turnedMiss], unknowns: [], byInterface: {GAP1: 'fail'}});
+  assert.deepEqual(await landmarkGate({root: job, state: await stateOf(job), resolved: {...resolved, part: turned}}), {issues: [turnedKey, turnedMiss], unknowns: [], byInterface: {GAP1: 'fail'}, notAssessable: {}});
   // The latest observation counts. The gap at the turned place, then in the other row (the numbering mirrored
   // across the outline's long axis, local z = 0), then somewhere else; the key stays where it was observed.
   const atTurned = 'GAP1 missing_contact:10 lands 20.9 px from the observed gap on top (limit 3.0 px); a 180° turn matches the photo';
@@ -1606,14 +1607,15 @@ await test('The landmark gate compares each landmark with the blind observation,
   assert.deepEqual((await landmarks()).issues, ['GAP1 missing_contact:10 lands 5.1 px from the observed gap on top (limit 3.0 px); mirrored numbering matches the photo']);
   await observeGap(job, roots, {imagePx: [100, 100]});
   assert.deepEqual((await landmarks()).issues, ['GAP1 missing_contact:10 lands 105.8 px from the observed gap on top (limit 3.0 px); neither a 180° turn nor mirrored numbering matches the photo']);
-  // A hidden landmark is unknown with the observer's reason, never passed.
+  // A landmark every photo hides is not assessable, with the observer's reason: never passed, and not pending either.
   await observeGap(job, roots, {hidden: 'SYNTHETIC cable over the header'});
-  assert.deepEqual(await landmarks(), {status: 'pass', issues: [], unknowns: ['GAP1 landmark missing_contact:10 is hidden on top: SYNTHETIC cable over the header'], GAP1: 'unknown', JHDR1: undefined});
+  assert.deepEqual(await landmarks(), {status: 'pass', issues: [], unknowns: undefined, GAP1: 'not_assessable', JHDR1: undefined});
+  assert.equal((await gatesOf(job, roots)).measured.GAP1.landmarkReason, 'GAP1 landmark missing_contact:10 is hidden on top: SYNTHETIC cable over the header');
   // A job with no registered top photo cannot place the landmarks at all.
   const bare = await gapJob(roots, {measure: false});
   const bareState = await stateOf(bare);
   const unregistered = id => 'GAP1 landmark ' + id + ' has no registered top photo; register one with photo_register';
-  assert.deepEqual(await landmarkGate({root: bare, state: bareState, resolved: (await generateJob(bare, bareState, roots)).resolved}), {issues: [], unknowns: [unregistered('key'), unregistered('missing_contact:10')], byInterface: {GAP1: 'unknown'}});
+  assert.deepEqual(await landmarkGate({root: bare, state: bareState, resolved: (await generateJob(bare, bareState, roots)).resolved}), {issues: [], unknowns: [unregistered('key'), unregistered('missing_contact:10')], byInterface: {GAP1: 'unknown'}, notAssessable: {}});
   // A malformed observations file is a gate issue, never a throw.
   const obsOriginalBytes = await readFile(path.join(job, L.observations));
   await writeFile(path.join(job, L.observations), '{SYNTHETIC not json');
@@ -1639,13 +1641,13 @@ await test('The landmark gate compares each landmark with the blind observation,
   assert.ok(noHomography.unknowns.some(u => u === unregistered('missing_contact:10')));
   await writeFile(registrationFile, registrationBytes);
   await writeFile(path.join(job, L.observations), obsOriginalBytes);
-  // A coarse photo cannot tell the orientations apart: an alternative within the limit makes the landmark unknown,
-  // unless it is the same point (a single row mirrored onto itself).
+  // A coarse photo cannot tell the orientations apart: an alternative within the limit makes the landmark not
+  // assessable, unless it is the same point (a single row mirrored onto itself).
   const coarse = {id: 'coarse', registration: {target: 'top', sourceId: 'p', sourceSha256: 's', homography: [0.5, 0, 0, 0, 0.5, 0, 0, 0, 1]}};
   const gapLandmark = {id: 'missing_contact:10', kind: 'missing_contact', view: 'top', toleranceMm: 1.27};
   const seenCoarse = [{id: 'obs-1', sourceId: 'p', sourceSha256: 's', subject: 'GAP9 missing_contact:10', imagePx: [5, 5]}];
   const judgeCoarse = points => judgeLandmark({interfaceId: 'GAP9', landmark: gapLandmark, points, registrations: [coarse], observations: seenCoarse});
-  assert.deepEqual(judgeCoarse({modelled: [10, 0, 10], turned: [14, 0, 10], mirrored: [10, 0, 10]}), {status: 'unknown', issues: [], unknowns: ['GAP9 landmark missing_contact:10 is ambiguous on p: a 180° turn also lands within 3.0 px of the observed gap; observe it on a sharper photo']});
+  assert.deepEqual(judgeCoarse({modelled: [10, 0, 10], turned: [14, 0, 10], mirrored: [10, 0, 10]}), {status: 'not_assessable', issues: [], unknowns: [], reason: 'GAP9 landmark missing_contact:10 is ambiguous on p: a 180° turn also lands within 3.0 px of the observed gap; observe it on a sharper photo'});
   assert.equal(judgeCoarse({modelled: [10, 0, 10], turned: [40, 0, 10], mirrored: [10, 0, 10]}).status, 'pass');
 });
 
@@ -1666,11 +1668,23 @@ await test('An interface whose standard has landmarks reaches T0 only while its 
   report = await verify(job, roots);
   assert.equal(report.tiers.tiers.interfaces.GAP1, 'T1');
   assert.equal(report.ready, true, JSON.stringify(report.gates.filter(g => g.status !== 'pass')));
+  // C: a landmark miss is a check that ran and failed, so it blocks.
   await observeGap(job, roots, {imagePx: [170, 150]});
   report = await verify(job, roots);
   assert.equal(report.tiers.tiers.interfaces.GAP1, null);
   assert.equal(gateOf(report, 'measured').status, 'fail');
   assert.equal(report.ready, false);
+  // A: a landmark every photo hides is not assessable: GAP1 is capped at T0, listed under unknowns, and released.
+  await observeGap(job, roots, {hidden: 'SYNTHETIC cable over the header'});
+  report = await verify(job, roots);
+  const reason = 'GAP1 landmark missing_contact:10 is hidden on top: SYNTHETIC cable over the header';
+  assert.deepEqual([report.tiers.tiers.interfaces.GAP1, report.tiers.details.GAP1.missing.T1], ['T0', ['landmarks not assessable: ' + reason]]);
+  assert.deepEqual(report.tiers.unknowns, [{interfaceId: 'GAP1', check: 'landmarks', reason}]);
+  assert.equal(report.ready, true, JSON.stringify(report.gates.filter(g => g.status !== 'pass')));
+  const next = await executeTool('part_next', {job}, {roots});
+  assert.deepEqual([next.stage, next.unknowns], [9, [{interfaceId: 'GAP1', check: 'landmarks', reason}]]);
+  const release = await executeTool('part_release', {job}, {roots});
+  assert.deepEqual([release.released, release.tierGap, release.unknowns], [true, {interfaces: {GAP1: {required: 'T1', achieved: 'T0'}}}, [{interfaceId: 'GAP1', check: 'landmarks', reason}]]);
 });
 
 await test('part_render mode overlay draws the outline, contacts and landmarks of each instance on every registered photo', async () => {
@@ -1751,4 +1765,193 @@ await test('part_review judges a part with landmarks or a stated keying in a ver
   await assert.rejects(review(['FAN1'], ['SYNTHETIC'], 'type'), {message: 'rubric must be a JSON object'});
   await assert.rejects(executeTool('part_review', {job, target: 'appearance', feature: 'silhouette', status: 'pass', reason: 'SYNTHETIC', reviewer: 'synthetic-reviewer', session: 'synthetic-session-rubric', referenceSourceIds: ['front'], rubric: answers(['R-TYPE-1'])}, {roots}), {message: 'rubric item R-TYPE-1 is for instance type, not appearance silhouette'});
 });
+// ---- Outline-only standards and parts every photo hides ----
+
+// A SYNTHETIC library where outline-socket@1 is released beside the fixture standards, and syntheticPart() with SOC1,
+// an outline-only socket at an invented free spot of the board, its housing measured on the top photo.
+const outlineRoots = resolveRoots(await createLibrary({standards: {...FIXTURE_STANDARDS, ...OUTLINE_STANDARDS}}));
+await releaseStandards(outlineRoots, [...Object.keys(FIXTURE_STANDARDS), 'outline-socket@1']);
+const outlinePart = () => {
+  const part = syntheticPart();
+  part.instances.push({id: 'SOC1', component: 'outline-socket', placement: {positionMm: [90, 0, 60], rotationDeg: 0, side: 'top'}, evidence: structuredClone(part.instances[1].evidence)});
+  return part;
+};
+
+await test('A job model of an outline-only standard builds and conforms; its interface caps at T1, and the release lists it under unknowns, to upgrade when a drawing is found', async () => {
+  const job = await createBuildJob(outlineRoots, {part: outlinePart(), models: {...FIXTURE_MODELS, ...OUTLINE_MODELS}});
+  for (const [name, [aPx, bPx]] of Object.entries(OUTLINE_MEASUREMENTS)) await executeTool('photo_measure', {job, registrationId: 'top-board', aPx, bPx, name, note: 'SYNTHETIC SOC1 housing ' + name, ...FIXTURE_AUTHOR}, {roots: outlineRoots});
+  const built = await runBuild(job, 'SYNTHETIC outline-only socket', outlineRoots);
+  assert.deepEqual([built.standardIssues, built.conformanceIssues], [[], []], built.next);
+  // No contact is modelled: the contract states the sourced count, and the layout and pin 1 stay unknown.
+  const asset = await readJson(path.join(job, L.asset)), soc1 = asset.interfaces.find(i => i.id === 'SOC1');
+  assert.deepEqual([soc1.outlineOnly, soc1.contacts.positions.value, soc1.contacts.modeledCount, soc1.contacts.layout.status, soc1.contacts.pin1.status], [{reason: 'no public drawing; contacts not modelled', upgrade: 'upgrade when a drawing is found'}, 24, 0, 'unknown', 'unknown']);
+  assert.equal(validateAsset(asset).valid, true, JSON.stringify(validateAsset(asset).errors));
+  const gates = await gatesOf(job, outlineRoots);
+  assert.equal(gateOf(gates, 'measured').status, 'pass', issuesOf(gates, 'measured'));
+  await reviewTieredJob(job);
+  const report = await verify(job, outlineRoots);
+  assert.equal(report.ready, true, JSON.stringify(report.gates.filter(g => g.status !== 'pass')));
+  assert.equal(report.tiers.tiers.interfaces.SOC1, 'T1');
+  assert.ok(report.tiers.details.SOC1.missing.T2.includes('contacts not assessable: no public drawing; contacts not modelled'));
+  const unknowns = [{interfaceId: 'SOC1', check: 'contacts', reason: 'no public drawing; contacts not modelled', upgrade: 'upgrade when a drawing is found', standard: 'outline-socket@1'}];
+  assert.deepEqual(report.tiers.unknowns, unknowns);
+  assert.deepEqual((await executeTool('part_next', {job}, {roots: outlineRoots})).unknowns, unknowns);
+  const release = await executeTool('part_release', {job}, {roots: outlineRoots});
+  assert.equal(release.released, true, JSON.stringify(release));
+  assert.deepEqual((await readJson(path.join(job, L.release))).unknowns, unknowns);
+});
+
+// The SYNTHETIC layout drawing: the manual's board page rendered to PNG, the synthetic top photo's board, at 0.5 mm
+// per px, with nothing drawn on it.
+const attachDrawing = async (job, extra = {}) => {
+  await writeFile(path.join(job, 'work', 'layout-p2.png'), syntheticPng(SYNTHETIC_TOP.width, SYNTHETIC_TOP.height, 'layout drawing'));
+  return executeTool('source_attach', {job, id: 'layout', kind: 'manufacturer_manual', file: 'work/layout-p2.png', locator: 'SYNTHETIC manual p.2, board layout', derivedFrom: 'manual', ...extra}, {roots: released});
+};
+
+await test('source_attach records a manual page rendered to PNG as a layout drawing derived from the manual, bound in the ledger; a looser license, another kind or no PNG is refused', async () => {
+  const job = await createBuildJob(released, {measure: false});
+  await mkdir(path.join(job, 'work'), {recursive: true});
+  await assert.rejects(attachDrawing(job, {derivedFrom: 'front'}), {message: 'A file rendered from front keeps its kind, manufacturer_photo, not manufacturer_manual'});
+  await assert.rejects(attachDrawing(job, {derivedFrom: 'nothing'}), {message: 'derivedFrom must be the receipt ID of the document the file was rendered from; nothing is not one'});
+  await assert.rejects(attachDrawing(job, {license: 'redistributable'}), {message: 'A file rendered from manual, which is restricted, is restricted too'});
+  await writeFile(path.join(job, 'work', 'page.txt'), 'SYNTHETIC page text');
+  await assert.rejects(executeTool('source_attach', {job, id: 'layout', kind: 'manufacturer_manual', file: 'work/page.txt', locator: 'SYNTHETIC p.2', derivedFrom: 'manual'}, {roots: released}), {message: 'A manual or drawing page attached with derivedFrom is a layout drawing, so it must be PNG bytes, which photo_crop reads'});
+  const receipt = await attachDrawing(job);
+  const manual = (await stateOf(job)).sources.find(s => s.id === 'manual');
+  assert.deepEqual([receipt.kind, receipt.file, receipt.license, receipt.derivedFrom], ['manufacturer_manual', 'resources/layout.png', 'restricted', {id: 'manual', sha256: manual.sha256}]);
+  // The binding covers derivedFrom: a receipt changed by hand fails the references gate.
+  await updateWorkflow(job, state => { state.sources.find(s => s.id === 'layout').derivedFrom = null; });
+  assert.match(receiptBindingIssues(await readLedger(job), (await stateOf(job)).sources).join('; '), /Source layout changed by hand since source_attach recorded it .*derivedFrom is null, not \{"id":"manual"/);
+});
+
+await test('A part every photo hides is placed from the layout drawing: refused while a photo shows it, measured once each PNG photo records it hidden, and released below the T1 floor, listed in the tier gap and the unknowns', async () => {
+  const part = syntheticPart();
+  part.instances.find(i => i.id === 'FAN1').hidden = 'SYNTHETIC under its pre-installed heatsink';
+  const job = await createBuildJob(released, {part});
+  const call = (tool, input) => executeTool(tool, {job, ...input}, {roots: released});
+  await attachDrawing(job);
+  // The observer marks the check points on the drawing blind, as on a photo, and the author registers it on the corners.
+  const crop = await call('photo_crop', {sourceId: 'layout', boxPx: [0, 0, SYNTHETIC_TOP.width, SYNTHETIC_TOP.height]});
+  for (const imagePx of [[20, 20], [240, 200]]) await call('photo_observe', {sourceId: 'layout', subject: 'mounting-hole', imagePx, crop: crop.file, ...FIXTURE_OBSERVER});
+  const drawing = (name, boardMm, what) => ({name, boardMm, sourceId: 'manual', locator: 'SYNTHETIC board drawing p.2: ' + what});
+  const corner = (name, boardMm, imagePx) => ({...drawing(name, boardMm, 'board outline'), imagePx});
+  const register = id => call('photo_register', {id, sourceId: 'layout', target: 'top', ...FIXTURE_AUTHOR, points: [corner('A', [0, 0], [10, 10]), corner('B', [120, 0], [250, 10]), corner('C', [120, 100], [250, 210]), corner('D', [0, 100], [10, 210])], checkPoints: [drawing('MH1', [5, 5], 'mounting holes'), drawing('MH2', [115, 95], 'mounting holes')]});
+  const registration = await register('layout-board');
+  assert.equal(registration.basis, 'layout_drawing');
+  // A layout drawing is not to scale: photo_measure never measures it.
+  await assert.rejects(call('photo_measure', {registrationId: 'layout-board', aPx: [20, 20], bPx: [40, 20], name: 'fan1-length', note: 'SYNTHETIC', ...FIXTURE_AUTHOR}), {message: 'layout-board registers the layout drawing layout, which is not to scale; measure dimensions on a registered photo'});
+  const cornersPx = [[120, 44], [140, 44], [140, 56], [120, 56]];
+  const measure = () => call('placement_measure', {interfaceId: 'FAN1', registrationId: 'layout-board', cornersPx, ...FIXTURE_AUTHOR});
+  // The observer looks for the housing on every PNG photo it can crop: here the top photo, since the 32 px front, rear
+  // and side photos are too small to observe.
+  await assert.rejects(measure(), {message: 'layout-board registers the layout drawing layout, which places only an instance every photo hides: the observer has not recorded "FAN1 housing" on top; measure FAN1 on a photo instead'});
+  // A photo that shows it refutes the record: the observer marked it on the top photo.
+  const topCrop = (await call('photo_crop', {sourceId: 'top', boxPx: [0, 0, SYNTHETIC_TOP.width, SYNTHETIC_TOP.height]})).file;
+  await call('photo_observe', {sourceId: 'top', subject: 'FAN1 housing', imagePx: [130, 50], crop: topCrop, ...FIXTURE_OBSERVER});
+  await assert.rejects(measure(), {message: 'layout-board registers the layout drawing layout, which places only an instance every photo hides: the observer marked "FAN1 housing" on top, so that photo shows it; measure FAN1 on a photo instead'});
+  // In a copy where the top photo hides it too, every photo records it hidden, so the drawing places it.
+  const hiddenJob = await createBuildJob(released, {part});
+  const hiddenCall = (tool, input) => executeTool(tool, {job: hiddenJob, ...input}, {roots: released});
+  await attachDrawing(hiddenJob);
+  const hiddenCrop = await hiddenCall('photo_crop', {sourceId: 'layout', boxPx: [0, 0, SYNTHETIC_TOP.width, SYNTHETIC_TOP.height]});
+  for (const imagePx of [[20, 20], [240, 200]]) await hiddenCall('photo_observe', {sourceId: 'layout', subject: 'mounting-hole', imagePx, crop: hiddenCrop.file, ...FIXTURE_OBSERVER});
+  await hiddenCall('photo_register', {id: 'layout-board', sourceId: 'layout', target: 'top', ...FIXTURE_AUTHOR, points: [corner('A', [0, 0], [10, 10]), corner('B', [120, 0], [250, 10]), corner('C', [120, 100], [250, 210]), corner('D', [0, 100], [10, 210])], checkPoints: [drawing('MH1', [5, 5], 'mounting holes'), drawing('MH2', [115, 95], 'mounting holes')]});
+  const hiddenTop = (await hiddenCall('photo_crop', {sourceId: 'top', boxPx: [0, 0, SYNTHETIC_TOP.width, SYNTHETIC_TOP.height]})).file;
+  await hiddenCall('photo_observe', {sourceId: 'top', subject: 'FAN1 housing', hidden: 'SYNTHETIC covered by the heatsink', crop: hiddenTop, ...FIXTURE_OBSERVER});
+  const placed = await hiddenCall('placement_measure', {interfaceId: 'FAN1', registrationId: 'layout-board', cornersPx, ...FIXTURE_AUTHOR});
+  assert.deepEqual([placed.basis, placed.sourceId, placed.centreMm], ['layout_drawing', 'layout', [60, 20]]);
+  const partFile = path.join(hiddenJob, L.part), placedPart = await readJson(partFile);
+  placedPart.instances.find(i => i.id === 'FAN1').evidence.position = {tier: 'T0', sources: ['layout'], locator: 'SYNTHETIC manual p.2, placement_measure ' + placed.id, measurementId: placed.id};
+  await writeJson(partFile, placedPart);
+  const built = await runBuild(hiddenJob, 'SYNTHETIC FAN1 placed from the layout drawing');
+  assert.deepEqual([built.standardIssues, built.conformanceIssues], [[], []], built.next);
+  await reviewTieredJob(hiddenJob);
+  const report = await verify(hiddenJob);
+  assert.equal(report.ready, true, JSON.stringify(report.gates.filter(g => g.status !== 'pass')));
+  assert.deepEqual(report.tiers.tiers.interfaces, {JHDR1: 'T1', FAN1: 'T0', MH1: 'T1', MH2: 'T1'});
+  assert.deepEqual(report.tiers.details.FAN1.missing.T1, ['position not assessable: hidden in every photo; placed from the layout drawing']);
+  const release = await executeTool('part_release', {job: hiddenJob}, {roots: released});
+  assert.equal(release.released, true, JSON.stringify(release));
+  const receipt = await readJson(path.join(hiddenJob, L.release));
+  assert.deepEqual([receipt.tierGap, receipt.unknowns], [{interfaces: {FAN1: {required: 'T1', achieved: 'T0'}}}, [{interfaceId: 'FAN1', check: 'position', reason: 'hidden in every photo; placed from the layout drawing'}]]);
+  // Any instance a photo may show is measured on a photo: JHDR1, with no hidden record, is refused on the drawing.
+  await assert.rejects(hiddenCall('placement_measure', {interfaceId: 'JHDR1', registrationId: 'layout-board', cornersPx: [[45, 27], [55, 27], [55, 53], [45, 53]], ...FIXTURE_AUTHOR}), /which places only an instance every photo hides: the observer has not recorded "JHDR1 housing" on top/);
+  // C: a check that ran and failed still blocks. A later observation that shows FAN1 fails its placement in the build.
+  const later = await hiddenCall('photo_crop', {sourceId: 'top', boxPx: [100, 30, 160, 70]});
+  await hiddenCall('photo_observe', {sourceId: 'top', subject: 'FAN1 housing', imagePx: [130, 50], crop: later.file, ...FIXTURE_OBSERVER});
+  const shown = await gatesOf(hiddenJob);
+  assert.match(issuesOf(shown, 'measured'), /FAN1 is placed from the layout drawing layout, which places only an instance every photo hides: the observer marked "FAN1 housing" on top, so that photo shows it/);
+});
+
+await test('An instance every photo hides may be left unplaced: inventoried, not modelled, released with no tier and listed under unknowns; a photo that shows it fails the build', async () => {
+  // FAN1 is moved to unplaced: no placement, no job model, its identity still cited.
+  const part = syntheticPart(), fan = part.instances.find(i => i.id === 'FAN1');
+  part.instances = part.instances.filter(i => i.id !== 'FAN1');
+  part.unplaced = [{id: 'FAN1', component: 'fan-header', hidden: 'SYNTHETIC under its pre-installed heatsink', evidence: {identity: fan.evidence.identity}}];
+  const job = await createBuildJob(released, {part});
+  const call = (tool, input) => executeTool(tool, {job, ...input}, {roots: released});
+  // Pending: until the observer has looked on every photo it can crop, the measured gate lists it, and part_next asks.
+  const pending = await runBuild(job, 'SYNTHETIC FAN1 unplaced');
+  assert.deepEqual([pending.standardIssues, pending.conformanceIssues], [[], []], pending.next);
+  assert.deepEqual(gateOf(await gatesOf(job), 'measured').unknowns, ['FAN1 housing on top not observed']);
+  const crop = (await call('photo_crop', {sourceId: 'top', boxPx: [0, 0, SYNTHETIC_TOP.width, SYNTHETIC_TOP.height]})).file;
+  await call('photo_observe', {sourceId: 'top', subject: 'FAN1 housing', hidden: 'SYNTHETIC covered by the heatsink', crop, ...FIXTURE_OBSERVER});
+  const inventory = await readJson(path.join(job, L.inventory));
+  assert.deepEqual(inventory.interfaces.find(i => i.id === 'FAN1'), {id: 'FAN1', component: 'fan-header', sourceIds: fan.evidence.identity.sources, unplaced: 'SYNTHETIC under its pre-installed heatsink'});
+  assert.equal((await readJson(path.join(job, L.asset))).interfaces.some(i => i.id === 'FAN1'), false);
+  await reviewTieredJob(job);
+  const report = await verify(job);
+  assert.equal(report.ready, true, JSON.stringify(report.gates.filter(g => g.status !== 'pass')));
+  assert.deepEqual(report.tiers.tiers.interfaces, {JHDR1: 'T1', MH1: 'T1', MH2: 'T1', FAN1: null});
+  const release = await executeTool('part_release', {job}, {roots: released});
+  assert.equal(release.released, true, JSON.stringify(release));
+  const receipt = await readJson(path.join(job, L.release));
+  assert.deepEqual([receipt.tierGap, receipt.unknowns], [{interfaces: {FAN1: {required: 'T1', achieved: null}}}, [{interfaceId: 'FAN1', check: 'position', reason: 'hidden in every photo; not placed or modelled'}]]);
+  // C: a photo that shows it is a check that ran and failed.
+  await call('photo_observe', {sourceId: 'top', subject: 'FAN1 housing', imagePx: [130, 50], crop, ...FIXTURE_OBSERVER});
+  assert.match(issuesOf(await gatesOf(job), 'measured'), /^FAN1 is left unplaced as hidden in every photo, but the observer marked "FAN1 housing" on top, so that photo shows it: place it there with placement_measure and model it/);
+  // part.json refuses an unplaced entry that is placed, unexplained or a duplicate.
+  const bad = syntheticPart();
+  bad.unplaced = [{id: 'JHDR1', component: 'pin-header', placement: {}, evidence: {identity: fan.evidence.identity}}];
+  assert.deepEqual(validatePart(bad, {kind: 'motherboard', sources: SYNTHETIC_RECEIPTS, components}).filter(i => i.startsWith('unplaced')), ['unplaced[0] JHDR1: duplicate instance id', 'unplaced[0] JHDR1: hidden must say what covers the part in every photo', 'unplaced[0] JHDR1: an unplaced instance is not modelled, so it has no placement']);
+});
+
+await test('A view with no check points to mark is registered without the blind cross-check; what is measured through it is capped one tier lower and listed under unknowns, while a view with marked check points still needs them', async () => {
+  const job = await createBuildJob(released);
+  const call = (tool, input) => executeTool(tool, {job, ...input}, {roots: released});
+  const cited = (name, boardMm, imagePx, what = 'board outline') => ({name, boardMm, imagePx, sourceId: 'manual', locator: 'SYNTHETIC board drawing p.2: ' + what});
+  // The SYNTHETIC board is not ATX, so the kind rules give no rear check points: a rear photo registers unchecked.
+  await writeFile(path.join(job, 'work', 'synthetic-rear.png'), syntheticPng(260, 60, 'SYNTHETIC rear photo'));
+  await call('source_attach', {id: 'rear-big', kind: 'manufacturer_photo', file: 'work/synthetic-rear.png', locator: 'SYNTHETIC rear photo, 0.5 mm per px', view: 'rear_io'});
+  const rear = await call('photo_register', {id: 'rear-board', sourceId: 'rear-big', target: 'rear', points: [cited('A', [0, 0], [10, 10]), cited('B', [100, 0], [210, 10]), cited('C', [100, 20], [210, 50]), cited('D', [0, 20], [10, 50])], ...FIXTURE_AUTHOR});
+  assert.deepEqual([rear.basis, rear.crossCheck], ['unchecked', {subject: 'io-aperture-corner', status: 'not_assessable', reason: 'the kind rules give no check points for the rear view'}]);
+  const measured = await call('photo_measure', {registrationId: 'rear-board', aPx: [20, 20], bPx: [40, 20], name: 'rear-gap', note: 'SYNTHETIC', ...FIXTURE_AUTHOR});
+  assert.equal(measured.basis, 'unchecked');
+  // C: the top photo, whose mounting holes the observer marked, still needs them as check points.
+  const topCorners = [cited('A', [0, 0], [10, 10]), cited('B', [120, 0], [250, 10]), cited('C', [120, 100], [250, 210]), cited('D', [0, 100], [10, 210])];
+  await assert.rejects(call('photo_register', {id: 'top-unchecked', sourceId: 'top', target: 'top', points: topCorners, ...FIXTURE_AUTHOR}), {message: 'Registration top-unchecked needs at least two check points: the kind rules give mounting-hole check points for the top view, and the observer marked 2 on top; give checkPoints where the cited source puts them'});
+  // A second top photo whose holes the observer recorded hidden has no check points to mark: it registers unchecked.
+  await writeFile(path.join(job, 'work', 'synthetic-top-2.png'), drawnPng(SYNTHETIC_TOP.width, SYNTHETIC_TOP.height, Object.entries(SYNTHETIC_TOP.boxes).map(([name, box]) => ({box, color: SYNTHETIC_TOP.colors[name]})), [200, 200, 205]));
+  await call('source_attach', {id: 'top2', kind: 'manufacturer_photo', file: 'work/synthetic-top-2.png', locator: 'SYNTHETIC second top photo, 0.5 mm per px', view: 'front'});
+  const crop = (await call('photo_crop', {sourceId: 'top2', boxPx: [0, 0, SYNTHETIC_TOP.width, SYNTHETIC_TOP.height]})).file;
+  for (let i = 0; i < 2; i++) await call('photo_observe', {sourceId: 'top2', subject: 'mounting-hole', hidden: 'SYNTHETIC under the standoffs', crop, ...FIXTURE_OBSERVER});
+  const top2 = await call('photo_register', {id: 'top2-board', sourceId: 'top2', target: 'top', points: topCorners, ...FIXTURE_AUTHOR});
+  assert.deepEqual([top2.basis, top2.crossCheck.reason], ['unchecked', 'the observer recorded the mounting-hole check points hidden on top2']);
+  // JHDR1 is placed through it: the measurement records the basis, and the position is capped one tier lower.
+  const placed = await call('placement_measure', {interfaceId: 'JHDR1', registrationId: 'top2-board', cornersPx: [[45, 27], [55, 27], [55, 53], [45, 53]], ...FIXTURE_AUTHOR});
+  assert.equal(placed.basis, 'unchecked');
+  const partFile = path.join(job, L.part), part = await readJson(partFile);
+  part.instances.find(i => i.id === 'JHDR1').evidence.position = {tier: 'T0', sources: ['top2'], locator: 'SYNTHETIC second top photo, placement_measure ' + placed.id, measurementId: placed.id};
+  await writeJson(partFile, part);
+  const built = await runBuild(job, 'SYNTHETIC JHDR1 placed on the unchecked top registration');
+  assert.deepEqual([built.standardIssues, built.conformanceIssues], [[], []], built.next);
+  await reviewTieredJob(job);
+  const report = await verify(job);
+  assert.equal(report.ready, true, JSON.stringify(report.gates.filter(g => g.status !== 'pass')));
+  const reason = 'measured through registration top2-board, accepted without the blind cross-check: the observer recorded the mounting-hole check points hidden on top2';
+  assert.deepEqual([report.tiers.tiers.interfaces.JHDR1, report.tiers.details.JHDR1.missing.T1], ['T0', ['position not assessable: ' + reason]]);
+  assert.deepEqual(report.tiers.unknowns, [{interfaceId: 'JHDR1', check: 'position', reason}]);
+  assert.deepEqual(report.tiers.tierGap, {interfaces: {JHDR1: {required: 'T1', achieved: 'T0'}}});
+});
+
 console.log(passed + ' generator and build tests passed; all parts, standards, job models and sources are synthetic.');

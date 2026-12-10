@@ -8,7 +8,8 @@ export function contactEvidence(gltf, iface) {
   const tagged = (gltf.nodes ?? []).filter(n => n.extras?.interfaceId === iface.id && n.extras?.featureType === 'contact');
   const positions = tagged.map(n => n.extras.contactPosition);
   const contacts = iface.contacts ?? {};
-  const expectedCount = ['verified', 'nominal'].includes(contacts.populated?.status) ? contacts.populated.value : null;
+  // An outline-only interface models no contacts, whatever count its source gives.
+  const expectedCount = iface.outlineOnly ? 0 : ['verified', 'nominal'].includes(contacts.populated?.status) ? contacts.populated.value : null;
   const totalPositions = contacts.positions?.value;
   const missing = contacts.layout?.missingPositions ?? [];
   const issues = [];

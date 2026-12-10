@@ -14,7 +14,7 @@ import {createLibrary,tempRoot,releaseStandards,reviewStandard,rubricAnswers,cre
 import {resolveRoots} from './roots.mjs';
 import {restrictiveLicense,receiptLicense,MAX_SOURCE_BYTES,librarySources} from './sources.mjs';
 import {STAGES} from './procedure.mjs';
-import {ATX,INCH_MM,atxHoleCentres} from '../generators/motherboard/kind-rules.mjs';
+import {ATX,INCH_MM,atxHoleCentres,checkPointPositions} from '../generators/motherboard/kind-rules.mjs';
 import {LAYOUT,STANDARD_LAYOUT,closeupFile,componentFile,jobPaths,libraryPaths,resourceFile,workFile} from './paths.mjs';
 // SOURCE: the bare job's CAD receipt; MANUAL: the reviewed job's manual receipt. RENDER and PROOF: two part_render
 // close-ups of FAN1, which renders.json records, cited as a finding's evidence and as its resolution's.
@@ -465,7 +465,8 @@ await test('A look dimension citing a drawing at T2 puts the drawing, its kind a
   let report = await check(job);
   assert.equal(report.tiers.tiers.interfaces.JHDR1, null);
   assert.deepEqual(report.tiers.details.JHDR1.missing.T0, ['socket.housingProfile not passed']);
-  assert.ok(report.gates.find(g => g.id === 'tiers').issues.includes('JHDR1 has no tier, below the release floor T1'));
+  // C: a reviewer's no on a rubric item still blocks.
+  assert.ok(report.gates.find(g => g.id === 'tiers').issues.includes('JHDR1 has no tier; it needs for T0: socket.housingProfile not passed'));
   assert.equal((await call('part_release')).released, false);
   // A yes passes the housing, and the job releases.
   await housing('pass', {'header-drawing': 'yes, SYNTHETIC the manufacturer\'s dimensioned drawing of the header'});
@@ -1463,11 +1464,13 @@ await test('The observer brief names an ATX board\'s nine mounting holes and eve
  const brief=await executeTool('role_brief',{job,role:'observer'},{roots});
  assert.ok(brief.text.includes('`mounting-hole` on the front photo: the centre of a plated mounting hole of the board. Account for all 9 (one per ATX hole location): mark each one you can see and record each one you cannot as hidden, 9 records in all; 0 so far.'),brief.text);
  assert.ok(brief.text.includes('`GAP1 key` (key), `GAP1 missing_contact:10` (gap)'),brief.text);
- assert.deepEqual(brief.tasks.checkPoints.map(s=>[s.subject,s.count]),[['mounting-hole',Object.keys(ATX.holesIn).length]]);
- // No number of a placement, the outline or the ATX rule's hole table, datum and centres, in the text or the task list.
+ // On the rear photo, the four corners of the ATX rear I/O aperture: how many, never where.
+ assert.deepEqual(brief.tasks.checkPoints.map(s=>[s.subject,s.count]),[['mounting-hole',Object.keys(ATX.holesIn).length],['io-aperture-corner',4]]);
+ assert.ok(brief.text.includes('`io-aperture-corner` on the rear_io photo: a corner of the rear I/O opening'),brief.text);
+ // No number of a placement, the outline or the ATX rule's hole table, datum, centres and aperture, in the text or the task list.
  const forbidden=new Set([
   ...part.instances.flatMap(i=>[...i.placement.positionMm,i.placement.rotationDeg]),width,depth,
-  ...Object.values(ATX.holesIn).flat(),...Object.values(ATX.datumIn),...Object.values(ATX.boardIn),
+  ...Object.values(ATX.holesIn).flat(),...Object.values(ATX.datumIn),...Object.values(ATX.boardIn),...Object.values(ATX.ioApertureIn),
   ...Object.values(centres).flat().flatMap(v=>[v,Number(v.toFixed(1)),Number(v.toFixed(2))])
  ].map(Math.abs).filter(v=>v!==0));
  const numbers=text=>(text.split(job).join('').match(/\d+(?:\.\d+)?/g)??[]).map(Number);
@@ -1509,6 +1512,50 @@ await test('Step 4 is done only when every check point the kind rule defines is 
  const plain=await createBuildJob(roots,{measure:false});
  const plainBrief=await executeTool('role_brief',{job:plain,role:'observer'},{roots});
  assert.deepEqual(plainBrief.tasks.checkPoints.map(s=>[s.count,s.bound]),[[2,'one per mount in the part inventory']]);
+});
+
+await test('A rear photo of an ATX board is registered against the four rear I/O aperture corners of ATX 2.2 3.3.5 and Figure 4, marked blind; a mark that misses is refused, and corners every photo hides fall back to an unchecked registration',async()=>{
+ const roots=await createLibrary();
+ const standIn=path.join(path.dirname(roots.libraryRoot),'atx-stand-in.pdf');
+ await writeFile(standIn,'SYNTHETIC stand-in for lib:atx-specification-2-2 in software tests; not the ATX specification');
+ await executeTool('library_source_import',{id:'atx-specification-2-2',kind:'standard',title:'SYNTHETIC ATX specification stand-in',locator:'SYNTHETIC 3.3.5 and Figure 4',license:'restricted',path:standIn},{roots});
+ const {part}=atxBoard();
+ // Where the rule puts them on the rear plane (z, -y), y = 0 on the board's top surface: the aperture's slot-end edge is
+ // 0.650 + 5.196 in from the board's slot-end edge, it is 6.250 x 1.750 in, and its bottom edge is 0.150 in below the top.
+ const rear=checkPointPositions(part).find(s=>s.view==='rear');
+ assert.deepEqual(rear.points.map(p=>[p.name,p.boardMm,p.sourceId]),[['aperture slot-end bottom',[156.3116,3.81]],['aperture rear-end bottom',[-2.4384,3.81]],['aperture rear-end top',[-2.4384,-40.64]],['aperture slot-end top',[156.3116,-40.64]]].map(p=>[...p,'lib:atx-specification-2-2']));
+ const job=await createBuildJob(roots,{part,models:GAP_MODELS,measure:false});
+ const call=(tool,input)=>executeTool(tool,{job,...input},{roots});
+ // A SYNTHETIC rear photo at 0.5 mm per px: rear-plane (z, -y) mm to photo px [(z + 10) x 2, (-y + 50) x 2].
+ const px=([z,y])=>[(z+10)*2,(y+50)*2];
+ const photo=async id=>{
+  await save(job,workFile(id+'.png'),syntheticPng(660,120,'SYNTHETIC rear photo '+id));
+  await call('source_attach',{id,kind:'manufacturer_photo',file:workFile(id+'.png'),locator:'SYNTHETIC rear photo, 0.5 mm per px',view:'rear_io'});
+  return (await call('photo_crop',{sourceId:id,boxPx:[0,0,660,120]})).file;
+ };
+ const mark=(id,crop,imagePx)=>call('photo_observe',{sourceId:id,subject:'io-aperture-corner',crop,imagePx,...FIXTURE_OBSERVER});
+ // Registered from points a cited source places: the board's rear and slot-end corners on its top surface, and the
+ // aperture's top corners; checked against all four corners the observer marked.
+ const point=(name,boardMm,sourceId,locator)=>({name,boardMm,imagePx:px(boardMm),sourceId,locator});
+ const points=[point('rear corner',[0,0],'manual','SYNTHETIC board outline'),point('slot corner',[304.8,0],'manual','SYNTHETIC board outline'),point('aperture slot-end top',rear.points[3].boardMm,rear.points[3].sourceId,rear.points[3].locator),point('aperture rear-end top',rear.points[2].boardMm,rear.points[2].sourceId,rear.points[2].locator)];
+ const register=(id,sourceId,extra={})=>call('photo_register',{id,sourceId,target:'rear',points,checkPoints:rear.points,...FIXTURE_AUTHOR,...extra});
+ const good=await photo('rear-a');
+ for(const p of rear.points)await mark('rear-a',good,px(p.boardMm));
+ const accepted=await register('rear-board','rear-a');
+ assert.deepEqual([accepted.status,accepted.crossCheck.subject,accepted.crossCheck.passed,accepted.crossCheck.maxPx,accepted.basis],['accepted','io-aperture-corner',true,0,undefined]);
+ // C: one mark 5 px from its corner misses the 2 px limit, so the registration is refused.
+ const off=await photo('rear-b');
+ for(const [i,p] of rear.points.entries())await mark('rear-b',off,i===0?[px(p.boardMm)[0]+5,px(p.boardMm)[1]]:px(p.boardMm));
+ await assert.rejects(register('rear-miss','rear-b'),/^Error: Registration rear-miss misses its check points: RMS 2\.5 px, max 5\.0 px at aperture slot-end bottom \(limit 2\.0 px\)$/);
+ await assert.rejects(access(path.join(job,LAYOUT.registrations,'rear-miss.json')));
+ // With no check points, a photo whose corners the observer marked is refused: they must be checked.
+ await assert.rejects(register('rear-bare','rear-a',{checkPoints:[]}),{message:'Registration rear-bare needs at least two check points: the kind rules give io-aperture-corner check points for the rear view, and the observer marked 4 on rear-a; give checkPoints where the cited source puts them'});
+ // A: a pre-installed shield the observer records hidden at every corner leaves nothing to check: the photo registers
+ // unchecked, and what is measured through it is capped one tier lower.
+ const shielded=await photo('rear-c');
+ for(let i=0;i<4;i++)await call('photo_observe',{sourceId:'rear-c',subject:'io-aperture-corner',crop:shielded,hidden:'SYNTHETIC the pre-installed I/O shield hides the opening',...FIXTURE_OBSERVER});
+ const unchecked=await register('rear-shielded','rear-c',{checkPoints:[]});
+ assert.deepEqual([unchecked.basis,unchecked.crossCheck],['unchecked',{subject:'io-aperture-corner',status:'not_assessable',reason:'the observer recorded the io-aperture-corner check points hidden on rear-c'}]);
 });
 
 await test('part_review refuses a reviewer who shares the id or the session of an author stamp',async()=>{

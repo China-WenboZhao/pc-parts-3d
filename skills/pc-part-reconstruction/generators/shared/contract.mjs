@@ -21,10 +21,14 @@ function librarySource(entry) {
   return {id: entry.id, kind: entry.kind, title: entry.title, locator: entry.locator, url: entry.id, scope: 'generic_candidate', sha256: entry.sha256, license: entry.license};
 }
 
+// The positions a pinout covers: the populated contact positions, or for an outline-only standard, which models no
+// contacts, 1 to the contact count its source gives.
+const pinPositions = (resolved, expected) => (resolved.component.outlineOnly ? Array.from({length: resolved.component.outlineOnly.contactCount}, (_, i) => i + 1) : expected.positions.map(p => p.position).sort((a, b) => a - b));
+
 function pinoutOf({instance, resolved, expected}, status, sourceIds) {
   const pins = instance.pinout ?? (resolved.component.contacts?.pinout ?? []).map(p => ({pos: p.pos, function: p.function, direction: p.direction}));
   if (!pins.length) return {status: 'unknown', sourceIds: [], pins: []};
-  const populated = expected.positions.map(p => p.position).sort((a, b) => a - b);
+  const populated = pinPositions(resolved, expected);
   const listed = pins.map(p => p.pos).sort((a, b) => a - b);
   if (JSON.stringify(listed) !== JSON.stringify(populated)) throw Error(instance.id + ': pinout must cover exactly the populated positions ' + populated.join(','));
   const pinSources = instance.pinout ? instance.evidence.identity.sources : sourceIds;
@@ -54,6 +58,9 @@ function interfaceContract(placed) {
   const counted = value => ({value, status: identity, sourceIds: withLib});
   // The stated keying is null for a mount: nothing shows how it is polarized, so the polarization is unknown.
   const keying = statedKeying(component, expected);
+  // An outline-only standard gives a sourced contact count and no contact geometry: its layout and pin 1 are unknown,
+  // and no contact is modelled.
+  const outline = component.outlineOnly ?? null, count = outline && !mount ? outline.contactCount : null;
   return {
     id: instance.id,
     nodeName: 'interface:' + instance.id,
@@ -63,13 +70,14 @@ function interfaceContract(placed) {
     matingRole: component.matingRole,
     identityStatus: identity,
     sourceIds: identitySources,
+    ...(outline ? {outlineOnly: {reason: outline.reason, upgrade: outline.upgrade}} : {}),
     contacts: {
       gender: mount || component.gender === 'unknown' ? {value: 'unknown', ...unknown()} : counted(component.gender),
-      positions: counted(contactTotal(expected)),
-      populated: counted(expected.populated),
-      layout: layoutOf(expected, identity, withLib),
+      positions: counted(count ?? contactTotal(expected)),
+      populated: counted(count ?? expected.populated),
+      layout: outline ? {rows: null, columns: null, missingPositions: [], numbering: null, ...unknown()} : layoutOf(expected, identity, withLib),
       modeledCount: expected.populated,
-      pin1: mount ? unknown() : {localMm: contactCell(expected, 1), status: identity, sourceIds: withLib},
+      pin1: mount || outline ? unknown() : {localMm: contactCell(expected, 1), status: identity, sourceIds: withLib},
       pinout: mount ? {...unknown(), pins: []} : pinoutOf(placed, identity, withLib)
     },
     polarization: keying === null ? {code: null, ...unknown()} : {code: keying, status: identity, sourceIds: withLib},
@@ -118,7 +126,9 @@ export function assetJson({part, sources, instances}) {
 }
 
 export function inventoryJson(part) {
-  return {complete: part.inventory.complete, sourceIds: part.inventory.sources, interfaces: part.instances.map(i => ({id: i.id, component: i.component, sourceIds: i.evidence.identity.sources}))};
+  // An unplaced instance is inventoried, not modelled: unplaced says why, and the contract has no interface for it.
+  const unplaced = (part.unplaced ?? []).map(i => ({id: i.id, component: i.component, sourceIds: i.evidence.identity.sources, unplaced: i.hidden}));
+  return {complete: part.inventory.complete, sourceIds: part.inventory.sources, interfaces: [...part.instances.map(i => ({id: i.id, component: i.component, sourceIds: i.evidence.identity.sources})), ...unplaced]};
 }
 
 // appearance: the names of the appearance-layer nodes, the board body first. layout: the job layout (paths.mjs

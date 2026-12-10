@@ -9,8 +9,9 @@ import {isMain} from './job-files.mjs';
 export const RUBRIC_FILE = fileURLToPath(new URL('../references/review-rubric.json', import.meta.url));
 export const RUBRIC_TARGETS = ['instance', 'model', 'standard'];
 // keyed: only for a part with landmarks or a stated keying. cited: only for a part whose dimensions cite sources at T2
-// or better for their kind; it is answered once per source, {<sourceId>: "yes, ..." or "no, ..."}.
-export const APPLIES_WHEN = ['always', 'keyed', 'cited'];
+// or better for their kind; it is answered once per source, {<sourceId>: "yes, ..." or "no, ..."}. contacts: only
+// for a standard that models its contacts, never an outline-only one, which has no contact layout to judge.
+export const APPLIES_WHEN = ['always', 'keyed', 'cited', 'contacts'];
 const ITEM_ID = /^R-[A-Z]+-\d+$/;
 // A per-source answer: yes or no first, then what the reviewer found.
 const SOURCE_ANSWER = /^\s*(yes|no)\b\W*\w/i;
@@ -29,6 +30,7 @@ export async function loadRubric(file = RUBRIC_FILE) {
     const wellFormed = ITEM_ID.test(item?.id ?? '') && RUBRIC_TARGETS.includes(item.target) && typeof item.feature === 'string' && item.feature.trim() !== ''
       && APPLIES_WHEN.includes(item.appliesWhen) && typeof item.question === 'string' && item.question.trim() !== '';
     if (!wellFormed) throw Error('Rubric item ' + (index + 1) + ' needs id R-<NAME>-<n>, target ' + RUBRIC_TARGETS.join('|') + ', feature, appliesWhen ' + APPLIES_WHEN.join('|') + ' and a question');
+    if (item.answer !== undefined && item.answer !== 'yes_no') throw Error('Rubric item ' + item.id + ' answer must be yes_no when given');
     if (ids.has(item.id)) throw Error('Rubric item ' + item.id + ' is listed twice');
     ids.add(item.id);
   });
@@ -36,9 +38,15 @@ export async function loadRubric(file = RUBRIC_FILE) {
 }
 
 // The items a verdict must answer: those of its target and feature that apply. keyed: whether the judged part has
-// landmarks or states a keying; sources: the IDs of the sources its dimensions cite at T2 or better.
-export function applicableItems(items, {target, feature, keyed, sources = []}) {
-  return items.filter(item => item.target === target && item.feature === feature && (item.appliesWhen === 'always' || (item.appliesWhen === 'keyed' && keyed) || (item.appliesWhen === 'cited' && sources.length > 0)));
+// landmarks or states a keying; sources: the IDs of the sources its dimensions cite at T2 or better; outlineOnly:
+// whether the judged standard is outline-only, which models no contacts.
+export function applicableItems(items, {target, feature, keyed, sources = [], outlineOnly = false}) {
+  return items.filter(item => item.target === target && item.feature === feature && (item.appliesWhen === 'always' || (item.appliesWhen === 'keyed' && keyed) || (item.appliesWhen === 'cited' && sources.length > 0) || (item.appliesWhen === 'contacts' && !outlineOnly)));
+}
+
+// The items answered no whose answer is yes_no: such a no fails the verdict, so a pass is refused.
+export function refusingAnswers(items, answers) {
+  return items.filter(item => item.answer === 'yes_no' && typeof answers?.[item.id] === 'string' && /^\s*no\b/i.test(answers[item.id])).map(item => item.id);
 }
 
 // The refusals of a cited item's answer: one answer per source in sources, each starting yes or no.
@@ -66,6 +74,7 @@ export function rubricIssues(items, verdict, answers) {
     else if (item.target !== verdict.target || item.feature !== verdict.feature) issues.push('rubric item ' + id + ' is for ' + item.target + ' ' + item.feature + ', not ' + verdict.target + ' ' + verdict.feature);
     else if (item.appliesWhen === 'cited') issues.push(...sourceAnswerIssues(item, answer, verdict.sources ?? []));
     else if (typeof answer !== 'string' || !answer.trim()) issues.push('rubric item ' + id + ' needs an answer in words');
+    else if (item.answer === 'yes_no' && !SOURCE_ANSWER.test(answer)) issues.push('rubric item ' + id + ' needs an answer that starts with yes or no and says why');
   }
   for (const item of applicableItems(items, verdict)) if (!Object.hasOwn(answers, item.id)) issues.push('Answer rubric item ' + item.id + ': ' + item.question);
   return issues;
@@ -81,13 +90,13 @@ export function refutedSources(items, answers) {
   return [...refuted].sort();
 }
 
-const WHEN = {keyed: ' (only for a part with landmarks or a keying)', cited: ' (once for each source the brief lists for this part: {<sourceId>: "yes, ..." or "no, ..."})'};
+const WHEN = {keyed: ' (only for a part with landmarks or a keying)', cited: ' (once for each source the brief lists for this part: {<sourceId>: "yes, ..." or "no, ..."})', contacts: ' (only for a standard that models its contacts, not an outline-only one)'};
 
 // The rubric section of a reviewer brief for one target and feature, generated from the items.
 export function rubricBrief(items, {target, feature}) {
   const own = items.filter(item => item.target === target && item.feature === feature);
   if (!own.length) return 'The review rubric has no items for ' + target + ' ' + feature + '.';
-  return ['Answer each rubric item in rubric: {<itemId>: <answer>}:', ...own.map(item => '- ' + item.id + (WHEN[item.appliesWhen] ?? '') + ': ' + item.question)].join('\n');
+  return ['Answer each rubric item in rubric: {<itemId>: <answer>}:', ...own.map(item => '- ' + item.id + (WHEN[item.appliesWhen] ?? '') + (item.answer === 'yes_no' ? ' (start with yes or no; a no fails the verdict)' : '') + ': ' + item.question)].join('\n');
 }
 
 if (isMain(import.meta.url)) {

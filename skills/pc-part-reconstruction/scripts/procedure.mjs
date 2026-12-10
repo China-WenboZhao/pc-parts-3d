@@ -10,9 +10,10 @@ import {confined, hash, json} from './job-files.mjs';
 import {librarySources, receiptBytes} from './sources.mjs';
 import {readLedger, receiptBindingIssues} from './evidence-ledger.mjs';
 import {imageInfo} from './image-info.mjs';
-import {readObservations} from './observations.mjs';
+import {housingSubject, readObservations} from './observations.mjs';
 import {readRegistrations} from './landmarks.mjs';
-import {MIN_CHECK_POINTS} from './registration.mjs';
+import {LAYOUT_DRAWING, MIN_CHECK_POINTS} from './registration.mjs';
+import {croppable, isLayoutDrawing} from './photo.mjs';
 import {readPlacements} from './placements.mjs';
 import {currentRenders, loadGenerator} from './build-job.mjs';
 import {missingRegenerable} from './regenerate.mjs';
@@ -47,6 +48,8 @@ const exists = file => access(file).then(() => true, () => false);
 const finite3 = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 
 const step = (stage, role, reason, tools, files = []) => ({stage, stageName: STAGES[stage - 1].name, role, reason, tools, ...(files.length ? {files} : {})});
+// The files the author writes for a new standard version at step 3, unreleased.
+const STANDARD_FILES = {standard: STANDARD_LAYOUT.standard, core: STANDARD_LAYOUT.core, note: STANDARD_LAYOUT.note};
 
 // Step 1 for a directory with no workflow.json.
 export const requestStep = root => step(1, 'author', 'No ' + LAYOUT.workflow + ' in ' + root + ': start the job with part_init, giving the part\'s kind, manufacturer and full name and its generator', ['part_init']);
@@ -66,7 +69,7 @@ async function modelStandard(root, name, roots, instance = null) {
   try {
     standard = await resolveStandard(roots, component?.implements);
   } catch (e) {
-    return {hasModel, component, issue: where + ': ' + e.message + '; author it as a new version in the library'};
+    return {hasModel, component, issue: where + ': ' + e.message + '; write the standard now, as a new version in the library left unreleased (' + Object.values(STANDARD_FILES).join(', ') + ', from its sources; outline-only only as a recorded last resort); step 6 renders, reviews and releases it'};
   }
   const {params, issue} = effectiveParams(name, component, standard, instance);
   if (issue) return {hasModel, component, standard, issue};
@@ -75,22 +78,23 @@ async function modelStandard(root, name, roots, instance = null) {
   return {hasModel, component, standard, landmarks: iface.landmarks.landmarks};
 }
 
-// The intact PNG photo receipts, which photo_crop can crop: [{sourceId, view, sha256, widthPx, heightPx}].
-async function pngPhotos(root, state) {
+// The intact PNG photo receipts, which photo_crop can crop: [{sourceId, view, sha256, widthPx, heightPx}]. drawings:
+// the layout drawings instead, manual pages attached as PNG with derivedFrom (photo.mjs isLayoutDrawing).
+async function pngPhotos(root, state, {drawings = false} = {}) {
   const photos = [];
   for (const receipt of state.sources ?? []) {
-    if (receipt.kind !== 'manufacturer_photo') continue;
+    if (drawings ? !isLayoutDrawing(receipt) : receipt.kind !== 'manufacturer_photo') continue;
     const info = await receiptBytes(root, receipt).then(imageInfo, () => null);
-    if (info?.format === 'png') photos.push({sourceId: receipt.id, view: receipt.view ?? null, sha256: receipt.sha256, widthPx: info.width, heightPx: info.height});
+    if (info?.format === 'png') photos.push({sourceId: receipt.id, view: receipt.view ?? null, sha256: receipt.sha256, widthPx: info.width, heightPx: info.height, croppable: croppable(info)});
   }
   return photos;
 }
 
 // What the steps read, once: the generator, part.json and its instances, each job model's standard and landmarks by
 // model name (models), the same for each variant the instances place by part.mjs variantKey (variants), the PNG
-// photos, the observations and the accepted registrations.
+// photos, the layout drawings, the observations and the accepted registrations.
 export async function jobContext(root, state, roots) {
-  const ctx = {root, state, roots, issues: [], generator: null, part: null, partError: null, instances: [], models: new Map(), variants: new Map(), photos: [], observations: [], registrations: []};
+  const ctx = {root, state, roots, issues: [], generator: null, part: null, partError: null, instances: [], models: new Map(), variants: new Map(), photos: [], drawings: [], observations: [], registrations: []};
   try {
     ctx.generator = await loadGenerator(roots.generatorsRoot, state.build?.generator);
   } catch (e) {
@@ -102,12 +106,15 @@ export async function jobContext(root, state, roots) {
     ctx.partError = LAYOUT.part + (e.code === 'ENOENT' ? ' is missing' : ' is unreadable: ' + e.message);
   }
   ctx.instances = Array.isArray(ctx.part?.instances) ? ctx.part.instances.filter(i => i && typeof i === 'object') : [];
+  // The inventoried instances every photo hides that are left unplaced: not modelled, so they need no job model.
+  ctx.unplaced = Array.isArray(ctx.part?.unplaced) ? ctx.part.unplaced.filter(i => i && typeof i === 'object') : [];
   for (const name of new Set(ctx.instances.map(i => i.component).filter(n => typeof n === 'string'))) ctx.models.set(name, await modelStandard(root, name, roots));
   for (const instance of ctx.instances) {
     if (typeof instance.component !== 'string' || ctx.variants.has(variantKey(instance))) continue;
     ctx.variants.set(variantKey(instance), instance.params === undefined ? ctx.models.get(instance.component) : await modelStandard(root, instance.component, roots, instance));
   }
   ctx.photos = await pngPhotos(root, state);
+  ctx.drawings = await pngPhotos(root, state, {drawings: true});
   try {
     const observations = await readObservations(root);
     ctx.observations = Array.isArray(observations) ? observations.filter(o => o && typeof o === 'object') : [];
@@ -120,12 +127,33 @@ export async function jobContext(root, state, roots) {
 
 export const photosOf = (ctx, target) => ctx.photos.filter(p => p.view === PHOTO_VIEW[target]);
 const marksOn = (ctx, subject, photo) => ctx.observations.filter(o => o.subject === subject && o.sourceId === photo.sourceId && o.sourceSha256 === photo.sha256);
+// The instances part.json records as hidden, {hidden: "<what covers it>"}: those placed from a lower-grade source, such
+// as the layout drawing, and those left unplaced.
+const isHidden = i => typeof i.hidden === 'string' && i.hidden.trim() !== '';
+export const hiddenInstances = ctx => [...ctx.instances.filter(isHidden), ...(ctx.unplaced ?? []).filter(isHidden)];
+// The registrations of photos, not of a layout drawing, which is not to scale.
+const photoRegistrations = ctx => ctx.registrations.filter(r => r.registration.basis !== LAYOUT_DRAWING);
+
+// A check-point set's tally on some images: per image the marks, and the marks plus the hidden records; the best
+// image counts. A set with a count is pending until one image holds exactly that many records of it, marks plus
+// hidden records; one with no count until one image holds MIN_CHECK_POINTS marks or a hidden record, since the
+// observer looked and found too few: photo_register then accepts that photo without the blind cross-check.
+function tally(ctx, set, images) {
+  const tallies = images.map(photo => {
+    const records = marksOn(ctx, set.subject, photo), marked = records.filter(o => o.imagePx).length;
+    return {marked, accounted: marked + records.filter(o => o.hidden !== undefined).length};
+  });
+  const marked = Math.max(0, ...tallies.map(t => t.marked)), accounted = Math.max(0, ...tallies.map(t => t.accounted));
+  return {marked, accounted, pending: set.count ? !tallies.some(t => t.accounted === set.count) : !tallies.some(t => t.marked >= MIN_CHECK_POINTS || t.accounted > t.marked)};
+}
 
 // The observer's task list: the check-point sets the generator's kind rules want, and every landmark subject of every
 // instance, "<instance id> <landmark id>", each pending until it is marked or recorded hidden on a current PNG photo
-// of its view. A check-point set with a count is pending until one photo holds exactly that many records of it, marks
-// plus hidden records: every check point the kind rule defines is accounted for. A set with no count is pending until
-// one photo holds MIN_CHECK_POINTS marks. photo_register keeps its own rules. targets: the views marked.
+// of its view. Every check point the kind rule defines is accounted for (tally), such as the mounting holes on the top
+// and, on an ATX board, the rear I/O aperture corners. photo_register keeps its own rules. targets: the views marked.
+// hidden: for each instance part.json records as hidden, placed or left unplaced, "<id> housing" on every PNG photo,
+// marked where any of it shows or recorded hidden, pending until every photo holds a record. drawings: the top-view
+// check points on each layout drawing, which is registered like a photo to place those instances.
 export function observationTasks(ctx) {
   let sets = [];
   const mounts = ctx.instances.filter(i => ctx.models.get(i.component)?.standard?.standard?.matingRole === 'mount').length;
@@ -134,16 +162,6 @@ export function observationTasks(ctx) {
   } catch (e) {
     ctx.issues.push('The generator\'s checkPoints() failed: ' + e.message);
   }
-  const checkPoints = sets.map(set => {
-    const count = Number.isInteger(set.count) && set.count > 0 ? set.count : null;
-    // Per photo of the view: the marks, and the marks plus the hidden records. The best photo counts.
-    const tallies = photosOf(ctx, set.view).map(photo => {
-      const records = marksOn(ctx, set.subject, photo), marked = records.filter(o => o.imagePx).length;
-      return {marked, accounted: marked + records.filter(o => o.hidden !== undefined).length};
-    });
-    const marked = Math.max(0, ...tallies.map(t => t.marked)), accounted = Math.max(0, ...tallies.map(t => t.accounted));
-    return {...set, count, marked, accounted, pending: count ? !tallies.some(t => t.accounted === count) : marked < MIN_CHECK_POINTS};
-  });
   const landmarks = [];
   for (const instance of ctx.instances) {
     const model = ctx.variants.get(variantKey(instance));
@@ -152,7 +170,18 @@ export function observationTasks(ctx) {
       landmarks.push({interfaceId: instance.id, subject, id: landmark.id, kind: landmark.kind, view: landmark.view, standard: model.standard.ref, pending: !photosOf(ctx, landmark.view).some(photo => marksOn(ctx, subject, photo).length)});
     }
   }
-  return {checkPoints, landmarks, targets: [...new Set([...checkPoints.map(s => s.view), ...landmarks.map(l => l.view)])]};
+  const checkPoints = sets.map(set => {
+    const count = Number.isInteger(set.count) && set.count > 0 ? set.count : null;
+    return {...set, count, ...tally(ctx, {...set, count}, photosOf(ctx, set.view))};
+  });
+  // A photo too small to crop cannot be observed, so the housings are looked for on the others.
+  const observable = ctx.photos.filter(p => p.croppable);
+  const hidden = hiddenInstances(ctx).map(instance => {
+    const subject = housingSubject(instance.id), missing = observable.filter(photo => !marksOn(ctx, subject, photo).length).map(p => p.sourceId);
+    return {interfaceId: instance.id, subject, label: typeof instance.label === 'string' ? instance.label : null, missing, pending: !observable.length || missing.length > 0};
+  });
+  const drawings = ctx.drawings.flatMap(drawing => checkPoints.filter(s => s.view === 'top').map(set => ({sourceId: drawing.sourceId, subject: set.subject, what: set.what, count: set.count, bound: set.bound, ...tally(ctx, set, [drawing])})));
+  return {checkPoints, landmarks, hidden, drawings, targets: [...new Set([...checkPoints.map(s => s.view), ...landmarks.map(l => l.view)])]};
 }
 
 // How many records of a check-point subject one photo takes, {count, bound}, or null when no count bounds it (a
@@ -162,6 +191,14 @@ export async function checkPointLimit(root, state, roots, subject) {
   if (state.target !== 'tiered') return null;
   const set = observationTasks(await jobContext(root, state, roots)).checkPoints.find(s => s.subject === subject);
   return set?.count ? {count: set.count, bound: set.bound} : null;
+}
+
+// The kind rules' check-point set for a registration target, {subject, count}, or null when they give none for that
+// view: photo_register then accepts the photo without the blind cross-check and caps what is measured through it.
+export async function kindCheckSet(root, state, roots, target) {
+  if (state.target !== 'tiered') return undefined;
+  const set = observationTasks(await jobContext(root, state, roots)).checkPoints.find(s => s.view === target);
+  return set ? {subject: set.subject, count: set.count} : null;
 }
 
 // Step 2: the exact-part document, a photo of every whole-part view, a PNG photo of every view the observer marks,
@@ -214,7 +251,9 @@ function observeStep(tasks) {
     ...tasks.checkPoints.filter(s => s.pending).map(s => s.subject + (s.count
       ? ' (all ' + s.count + ', ' + s.bound + ', each marked or recorded hidden on one ' + PHOTO_VIEW[s.view] + ' photo; ' + s.accounted + ' so far)'
       : ' (at least ' + MIN_CHECK_POINTS + ' on one ' + PHOTO_VIEW[s.view] + ' photo)')),
-    ...tasks.landmarks.filter(l => l.pending).map(l => l.subject)
+    ...tasks.landmarks.filter(l => l.pending).map(l => l.subject),
+    ...tasks.hidden.filter(h => h.pending).map(h => h.subject + ' (on every PNG photo, marked where any of it shows or recorded hidden' + (h.missing.length ? '; not yet on ' + h.missing.join(', ') : '') + ')'),
+    ...tasks.drawings.filter(d => d.pending).map(d => d.subject + ' on the layout drawing ' + d.sourceId + (d.count ? ' (all ' + d.count + ', ' + d.bound + '; ' + d.accounted + ' so far)' : ' (at least ' + MIN_CHECK_POINTS + ')'))
   ];
   return pending.length ? step(4, 'observer', 'Mark these blind before any model is placed: ' + list(pending) + '. Dispatch a separate observer with the text of role_brief {role: observer}', STAGES[3].tools) : null;
 }
@@ -231,14 +270,26 @@ async function kindRuleReceipts(ctx) {
 }
 
 // Step 5: an accepted registration of every view marked, and every instance placed from a placement measurement or
-// a kind rule's standard.
+// a kind rule's standard. An instance every photo hides is placed on a registration of the layout drawing. While a
+// view is unregistered, the step gives the author where the kind rule's standard puts its check points (checkPoints:
+// [{subject, view, points: [{name, boardMm, sourceId, locator}]}]), which photo_register takes as checkPoints; the
+// observer never sees them.
 async function placeStep(ctx, tasks) {
-  const issues = [];
+  const issues = [], unregistered = [];
   for (const target of tasks.targets) {
-    if (ctx.registrations.some(r => r.registration.target === target)) continue;
+    if (photoRegistrations(ctx).some(r => r.registration.target === target)) continue;
+    unregistered.push(target);
     const marks = tasks.checkPoints.filter(s => s.view === target).map(s => s.subject);
-    issues.push('no accepted ' + target + ' registration: register the ' + PHOTO_VIEW[target] + ' photo the observer marked with photo_register, from points a cited source places, such as the board corners' + (marks.length ? ', checked against the ' + marks.join(', ') + ' marks' : ''));
+    const hiddenMarks = tasks.checkPoints.filter(s => s.view === target && s.marked < MIN_CHECK_POINTS && !s.pending).map(s => s.subject);
+    issues.push('no accepted ' + target + ' registration: register the ' + PHOTO_VIEW[target] + ' photo the observer marked with photo_register, from points a cited source places, such as the board corners' + (target === 'rear' ? ' on the top surface' : '')
+      + (hiddenMarks.length ? ', with no checkPoints, since the observer recorded the ' + hiddenMarks.join(', ') + ' check points hidden; it is accepted without the blind cross-check, and what is measured through it is capped one tier lower'
+        : marks.length ? ', checked against the ' + marks.join(', ') + ' marks, as checkPoints at the positions this step lists, with checkSubject ' + marks.join(', ')
+          : ', with no checkPoints, since the kind rules give no check points for this view; it is accepted without the blind cross-check, and what is measured through it is capped one tier lower'));
   }
+  // A placed instance every photo hides is placed on a registration of a lower-grade source, the layout drawing, or
+  // moved to part.json unplaced: inventoried, not modelled, and listed as unknown.
+  const hidden = new Set(ctx.instances.filter(isHidden).map(i => i.id));
+  if (hidden.size && !ctx.registrations.some(r => r.registration.basis === LAYOUT_DRAWING)) issues.push('no accepted registration of a layout drawing for ' + list([...hidden]) + ', which ' + LAYOUT.part + ' records as hidden: render the manual\'s layout page to PNG in ' + LAYOUT.work + '/, source_attach it as kind manufacturer_manual with the page as its locator and derivedFrom the manual\'s receipt, have the observer mark its ' + tasks.checkPoints.filter(s => s.view === 'top').map(s => s.subject).join(', ') + ' check points, and register it with photo_register, target top, from the board corners; with no layout drawing, move each to ' + LAYOUT.part + ' unplaced, which models none and lists each as unknown');
   let placements = [];
   try {
     placements = await readPlacements(ctx.root);
@@ -251,9 +302,16 @@ async function placeStep(ctx, tasks) {
     if (!finite3(p?.positionMm) || !Number.isFinite(p?.rotationDeg) || !['top', 'bottom'].includes(p?.side)) issues.push(instance.id + ' has no placement {positionMm, rotationDeg, side}');
     else if (position?.measurementId !== undefined) {
       if (!placements.some(m => m.id === position.measurementId && m.interfaceId === instance.id)) issues.push(instance.id + ' cites placement measurement ' + position.measurementId + ', which does not measure it');
-    } else if (!(position?.sources ?? []).some(id => ruled.has(id))) issues.push(instance.id + ' position cites neither a placement_measure measurement nor a kind rule\'s standard');
+    } else if (!(position?.sources ?? []).some(id => ruled.has(id))) issues.push(instance.id + ' position cites neither a placement_measure measurement nor a kind rule\'s standard' + (hidden.has(instance.id) ? '; it is recorded hidden, so measure it with placement_measure on the layout drawing\'s registration' : ''));
   }
-  return issues.length ? step(5, 'author', 'Register the photos and place the parts: ' + list(issues), STAGES[4].tools, [LAYOUT.part]) : null;
+  if (!issues.length) return null;
+  let positions = [];
+  try {
+    positions = unregistered.length && typeof ctx.generator?.checkPointPositions === 'function' ? ctx.generator.checkPointPositions(ctx.part ?? {}).filter(s => unregistered.includes(s.view) && tasks.checkPoints.some(c => c.subject === s.subject)) : [];
+  } catch (e) {
+    issues.push('The generator\'s checkPointPositions() failed: ' + e.message);
+  }
+  return {...step(5, 'author', 'Register the photos and place the parts: ' + list(issues), STAGES[4].tools, [LAYOUT.part]), ...(positions.length ? {checkPoints: positions} : {})};
 }
 
 // A standard version's review: the judgments with no current verdict, and those whose verdict failed.
@@ -378,8 +436,10 @@ async function reviewStep(ctx, report, memory) {
   return step(8, 'author', failing.map(g => g.id + ': ' + list(g.issues)).join('; ') + '. ' + (failing[0].action ?? ''), []);
 }
 
-// The step of a failing gate after the build. measured unknowns (landmarks not observed, hidden, ambiguous or on an
-// unregistered view) block T0 without failing the gate, so they are routed back to the step that settles them.
+// The step of a failing gate after the build. measured unknowns (landmarks not observed or on an unregistered view,
+// and unplaced housings not yet looked for) are pending work that blocks T0 without failing the gate, so they are
+// routed back to the step that settles them. A landmark hidden or ambiguous on every photo is not pending: it is not
+// assessable, and caps the tier instead.
 const GATE_STAGES = {configuration: 1, references: 2, identity: 3, inventory: 3, semantics: 3, knowledge: 3, standards: 6, conformance: 6, model: 7, rebuild: 7, format: 7, measured: 7};
 async function gateStep(ctx, report, memory) {
   const integrity = report.gates.find(g => g.integrityError);
@@ -403,7 +463,8 @@ async function gateStep(ctx, report, memory) {
   const unregistered = unknowns.filter(u => / has no registered /.test(u)), unobserved = unknowns.filter(u => / not observed$/.test(u));
   if (unregistered.length) return step(5, 'author', list(unregistered), ['photo_crop', 'photo_register']);
   if (unobserved.length) return step(4, 'observer', list(unobserved) + ' on a registered photo. Dispatch the observer with the text of role_brief {role: observer}', STAGES[3].tools);
-  if (unknowns.length) return step(2, 'author', list(unknowns) + ': fetch a sharper or unobstructed photo of each, then have the observer mark it on that photo', STAGES[1].tools);
+  // Anything else a photo cannot settle, such as a landmark every photo hides, is not assessable: the tiers cap it and
+  // release.json lists it under unknowns, so the procedure moves on.
   return reviewStep(ctx, report, memory);
 }
 

@@ -7,7 +7,7 @@ import {contactEvidence} from './model-evidence.mjs';
 import {effectiveVerdict, verdictStampIssues} from './verdicts.mjs';
 import {librarySources} from './sources.mjs';
 import {buildGates, loadGenerator, GENERATOR_ID} from './build-job.mjs';
-import {FEATURE_TIERS, RELEASE_FLOOR, effectiveRequiredTiers, interfaceTier, partTiers, requiredTiersIssues, tierIndex} from './tiers.mjs';
+import {FEATURE_TIERS, LAYOUT_DRAWING_UNKNOWN, OUTLINE_ONLY_UNKNOWN, OUTLINE_ONLY_UPGRADE, RELEASE_FLOOR, UNPLACED_UNKNOWN, effectiveRequiredTiers, interfaceTier, partTiers, requiredTiersIssues, tierIndex} from './tiers.mjs';
 import {variantKey} from '../generators/shared/variants.mjs';
 import {LAYOUT} from './paths.mjs';
 
@@ -163,31 +163,52 @@ export async function tieredGates({root, state, roots, asset, review, gltf, glbH
   const appearancePassed = gates.find(g => g.id === 'appearance')?.status === 'pass';
   const reviewFresh = tieredReviewFreshness({review, glbHash, assetSha, inventorySha, knowledgeSha}).length === 0;
   const instances = new Map((build.resolved?.part.instances ?? []).map(i => [i.id, i]));
-  const details = {};
+  // unknowns: each check that is not assessable, because the evidence it needs does not exist, with the reason; release.json
+  // lists them (tiers.mjs NOT_ASSESSABLE_CAPS): an outline-only standard's contacts; a position placed from a
+  // lower-grade source or through a registration with no blind cross-check; landmarks no photo can judge; a look
+  // dimension that is unknown or measured through such a registration; an instance every photo hides, left unplaced.
+  const details = {}, unknowns = [];
   for (const contract of asset.interfaces) {
-    const instance = instances.get(contract.id);
+    const instance = instances.get(contract.id), measured = build.measured[contract.id] ?? {};
     const resolved = instance ? build.resolved?.components.get(variantKey(instance)) : undefined;
     const judged = modelJudgments(resolved, review, reviewFresh);
-    const passed = passedChecks({contract, gltf, appearancePassed, judged, socket: review?.sockets?.find(s => s.interfaceId === contract.id), reviewFresh, measured: build.measured[contract.id], rebuildPassed});
+    const passed = passedChecks({contract, gltf, appearancePassed, judged, socket: review?.sockets?.find(s => s.interfaceId === contract.id), reviewFresh, measured, rebuildPassed});
     // A position citing a kind rule's standard counts only when the rule verifies it; a failed claim counts as T0.
-    const placementTier = build.measured[contract.id]?.placement === 'fail' ? 'T0' : instance?.evidence.position.tier;
+    const placementTier = measured.placement === 'fail' ? 'T0' : instance?.evidence.position.tier;
     // The interface geometry is the standard's: it has the standard's tier once the model conforms, else T0.
     const geometryTier = resolved && !resolved.conformance.length ? resolved.component.interfaceTier : 'T0';
+    const outlineOnly = !!resolved?.component.outlineOnly;
+    const notAssessable = [
+      ...(outlineOnly ? [{check: 'contacts', reason: OUTLINE_ONLY_UNKNOWN, upgrade: OUTLINE_ONLY_UPGRADE, standard: resolved.component.implements}] : []),
+      ...(measured.drawn ? [{check: 'position', reason: LAYOUT_DRAWING_UNKNOWN}] : []),
+      ...(measured.unchecked ? [{check: 'position', reason: measured.unchecked}] : []),
+      ...(measured.landmarks === 'not_assessable' ? [{check: 'landmarks', reason: measured.landmarkReason}] : []),
+      ...(resolved?.component.notAssessable ?? [])
+    ];
+    unknowns.push(...notAssessable.map(n => ({interfaceId: contract.id, ...n})));
     details[contract.id] = resolved
-      ? interfaceTier({matingRole: resolved.component.matingRole, pinoutRequired: resolved.component.pinoutRequired, shapeTier: geometryTier, placementTier, landmarks: build.measured[contract.id]?.landmarks !== undefined, contract, passed, findings: open.filter(f => f.interfaceId === contract.id)})
+      ? interfaceTier({matingRole: resolved.component.matingRole, pinoutRequired: resolved.component.pinoutRequired, shapeTier: geometryTier, placementTier, landmarks: measured.landmarks !== undefined, contract, passed, findings: open.filter(f => f.interfaceId === contract.id), outlineOnly, notAssessable})
       : {tier: null, missing: {T0: ['interface is not a part.json instance that part_build can resolve'], T1: [], T2: [], T3: []}, cappedBy: []};
   }
+  // An inventoried instance every photo hides may stay unplaced: not modelled, with no tier, and listed as unknown.
+  const unplaced = new Set();
+  for (const entry of build.resolved?.part.unplaced ?? []) {
+    unplaced.add(entry.id);
+    details[entry.id] = {tier: null, missing: {T0: ['not modelled: ' + UNPLACED_UNKNOWN], T1: [], T2: [], T3: []}, cappedBy: []};
+    unknowns.push({interfaceId: entry.id, check: 'position', reason: UNPLACED_UNKNOWN});
+  }
   const requiredTiers = effectiveRequiredTiers(state.requiredTiers);
-  const summary = partTiers({appearancePassed, interfaces: Object.fromEntries(Object.entries(details).map(([id, d]) => [id, d.tier])), requiredTiers});
-  const issues = [...summary.belowFloor];
+  const summary = partTiers({appearancePassed, interfaces: Object.fromEntries(Object.entries(details).map(([id, d]) => [id, d.tier])), requiredTiers, unplaced});
+  // The tiers gate holds release only while a modelled interface has no tier: its T0 work is pending, or a T0 check
+  // failed. An interface below the release floor or requiredTiers releases, listed in tierGap.
+  const issues = summary.untiered.filter(line => line.startsWith('appearance'));
   for (const [id, d] of Object.entries(details)) {
-    if (tierIndex(d.tier) >= tierIndex(RELEASE_FLOOR.interfaces)) continue;
-    const next = ['T0', 'T1'].find(t => d.missing[t].length);
-    if (next) issues.push(id + ' needs for ' + next + ': ' + d.missing[next].join('; '));
+    if (d.tier !== null || unplaced.has(id)) continue;
+    issues.push(id + ' has no tier' + (d.missing.T0.length ? '; it needs for T0: ' + d.missing.T0.join('; ') : ''));
     if (d.cappedBy.length) issues.push(id + ' is capped by ' + d.cappedBy.join(', '));
   }
-  const tiersGate = {id: 'tiers', status: issues.length ? 'fail' : 'pass', issues, action: 'Raise every interface to T1 and appearance to T0: pass the instance and housing reviews, implement released standards with conforming job models, and verify identity with sources'};
-  return {gates: [...build.gates.map(g => ({...g, action: buildActions[g.id]})), tiersGate], tiers: {...summary, requiredTiers, details}};
+  const tiersGate = {id: 'tiers', status: issues.length ? 'fail' : 'pass', issues, action: 'Give every modelled interface and the appearance T0: pass the instance and housing reviews, implement released standards with conforming job models, and pass every check a photo can judge. A tier below the release floor or requiredTiers does not hold release: release.json lists it in tierGap'};
+  return {gates: [...build.gates.map(g => ({...g, action: buildActions[g.id]})), tiersGate], tiers: {...summary, requiredTiers, details, unknowns}};
 }
 
 const buildActions = {

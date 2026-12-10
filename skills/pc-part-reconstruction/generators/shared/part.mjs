@@ -191,12 +191,30 @@ export function validatePart(part, {kind, sources, components}) {
     evidence(instance?.evidence?.position, where + ' evidence.position');
     evidence(instance?.evidence?.identity, where + ' evidence.identity');
     for (const key of ['position', 'identity']) if (typeof instance?.evidence?.[key]?.locator !== 'string' || !instance.evidence[key].locator.trim()) issues.push(where + ' evidence.' + key + '.locator is required');
+    // hidden: what covers the part in every photo, such as its heatsink; the observer then looks for its housing on
+    // every photo, and only if every photo hides it is it placed from a lower-grade source, the layout drawing.
+    if (instance?.hidden !== undefined && (typeof instance.hidden !== 'string' || !instance.hidden.trim())) issues.push(where + ': hidden must say what covers the part in every photo');
     if (instance?.pinout !== undefined) {
       if (resolved && (!resolved.component.pinoutRequired || resolved.component.contacts?.pinout)) issues.push(where + ': a pinout override is only for pinoutRequired standards without a static pinout');
       const pins = Array.isArray(instance.pinout) ? instance.pinout : [];
       if (!pins.length || pins.some(p => !Number.isInteger(p?.pos) || typeof p?.function !== 'string' || !p.function || typeof p?.direction !== 'string' || !p.direction)) issues.push(where + ': pinout entries need pos, function and direction');
       if (new Set(pins.map(p => p?.pos)).size !== pins.length) issues.push(where + ': pinout positions must be unique');
     }
+  }
+  // unplaced: the inventoried instances every photo hides that no lower-grade source places. Each is listed in the
+  // inventory, never modelled, needs no job model, and is released with no tier, listed under unknowns:
+  // {id, component, hidden: "<what covers it>", evidence: {identity: {tier, sources, locator}}}.
+  if (part.unplaced !== undefined && !Array.isArray(part.unplaced)) issues.push('unplaced must be a list of the instances every photo hides that are not placed');
+  for (const [index, entry] of (Array.isArray(part.unplaced) ? part.unplaced : []).entries()) {
+    const where = 'unplaced[' + index + ']' + (entry?.id ? ' ' + entry.id : '');
+    if (typeof entry?.id !== 'string' || !INSTANCE_ID.test(entry.id)) issues.push(where + ': id must match ' + INSTANCE_ID);
+    else if (ids.has(entry.id)) issues.push(where + ': duplicate instance id');
+    ids.add(entry?.id);
+    if (typeof entry?.component !== 'string' || !entry.component.trim()) issues.push(where + ': component must name what the inventory lists, such as its job model or standard');
+    if (typeof entry?.hidden !== 'string' || !entry.hidden.trim()) issues.push(where + ': hidden must say what covers the part in every photo');
+    for (const key of ['placement', 'params', 'pinout']) if (entry?.[key] !== undefined) issues.push(where + ': an unplaced instance is not modelled, so it has no ' + key);
+    evidence(entry?.evidence?.identity, where + ' evidence.identity');
+    if (typeof entry?.evidence?.identity?.locator !== 'string' || !entry.evidence.identity.locator.trim()) issues.push(where + ' evidence.identity.locator is required');
   }
   return issues;
 }

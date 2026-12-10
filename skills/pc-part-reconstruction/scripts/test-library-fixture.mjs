@@ -164,6 +164,57 @@ export function buildCore(dims, params) {
   }
 };
 
+// SYNTHETIC outline-only standards: invented parts with no public drawing. Each gives a contact count the synthetic
+// source states and records the search for a drawing that failed; neither models a contact. outline-socket@1 gives
+// nothing else, so its job model's housing is all photo_measure; outline-keyed@1 gives a notch, its pin-1 marker, an
+// envelope and a mating face from the synthetic source.
+export const DRAWING_SEARCH = [
+  {maker: 'SYNTHETIC maker', partNumber: 'SYN-24', url: 'https://example.invalid/syn-24-drawing.pdf', failed: 'SYNTHETIC: the page lists the part with no drawing'},
+  {maker: 'SYNTHETIC maker', partNumber: null, query: 'SYNTHETIC 24 contact socket drawing', failed: 'SYNTHETIC: no result gives a dimensioned drawing'}
+];
+const outlineOnly = count => ({contactCount: count, source: lib, locator: 'SYNTHETIC sheet 1, "' + count + ' contacts"', drawingSearch: DRAWING_SEARCH});
+export const OUTLINE_STANDARDS = {
+  'outline-socket@1': {
+    standard: standardJson('outline-socket', {family: 'synthetic-outline-socket', matingRole: 'board_header', gender: 'male_pin', pinoutRequired: false, keying: null, outlineOnly: outlineOnly(24)}),
+    core: '// SYNTHETIC outline-only test standard: an invented socket with no public drawing, so it models no contacts\n// and gives no envelope or mating face; the job model draws the housing from photo_measure records.\n',
+    note: note('outline-only socket')
+  },
+  'outline-keyed@1': {
+    standard: standardJson('outline-keyed', {
+      family: 'synthetic-outline-keyed', matingRole: 'board_header', gender: 'male_pin', pinoutRequired: false, keying: null, outlineOnly: outlineOnly(8),
+      dimensions: {bodyWidth: dim(10, 'body width', 0.1), bodyDepth: dim(6, 'body depth', 0.1), bodyHeight: dim(3, 'body height', 0.1), notchSize: dim(1, 'pin-1 notch size', 0.1)}
+    }),
+    core: `// SYNTHETIC outline-only test standard: an invented part with a pin-1 notch and no contacts modelled.
+export const envelope = ({bodyWidth, bodyDepth, bodyHeight}) => ({min: [-bodyWidth / 2, 0, -bodyDepth / 2], max: [bodyWidth / 2, bodyHeight, bodyDepth / 2]});
+export const matingFace = ({bodyWidth, bodyDepth, bodyHeight}) => ({min: [-bodyWidth / 2, bodyHeight, -bodyDepth / 2], max: [bodyWidth / 2, bodyHeight, bodyDepth / 2]});
+export const landmarks = ({bodyWidth, bodyDepth, bodyHeight, notchSize}) => [{id: 'notch', kind: 'notch', localMm: [notchSize - bodyWidth / 2, bodyHeight - notchSize / 2, notchSize - bodyDepth / 2], view: 'top'}];
+`,
+    note: note('outline-only part with a pin-1 notch')
+  }
+};
+
+// The job model of outline-socket@1: a block housing whose every size is a photo_measure record of the board.
+export const OUTLINE_MODELS = {
+  'outline-socket': {
+    component: {
+      implements: 'outline-socket@1', title: 'SYNTHETIC outline-only socket of the test board',
+      look: {width: {valueMm: 8, measurement: 'soc1-width'}, depth: {valueMm: 5, measurement: 'soc1-depth'}, height: {valueMm: 2.5, measurement: 'soc1-height'}},
+      colors: {housing: {hex: '#2a2a30', sourceId: 'front', locator: 'SYNTHETIC front photo, SOC1 housing'}}, housingProfile: {features: [{name: 'housing block', seenIn: ['front'], modelledAs: 'housing'}]}
+    },
+    model: `import {box, mesh, group} from '#shapes/geometry.mjs';
+import {hexMaterial} from '#shapes/profile.mjs';
+// SYNTHETIC job model: the measured housing block of an outline-only socket, centred on the frame origin.
+export function build({look, colors}) {
+  const {width, depth, height} = look;
+  return group('outline-socket', [mesh('housing', box([width, height, depth], [0, height / 2, 0]), hexMaterial('outline-socket-housing', colors.housing))]);
+}
+`
+  }
+};
+// The board points photo_measure measures the outline socket's housing between, on the SYNTHETIC top photo at 0.5 mm
+// per px (registerFixturePhoto): 16, 10 and 5 px, so 8, 5 and 2.5 mm.
+export const OUTLINE_MEASUREMENTS = {'soc1-width': [[170, 120], [186, 120]], 'soc1-depth': [[170, 120], [170, 130]], 'soc1-height': [[170, 120], [175, 120]]};
+
 // Write one standard version, unreleased, into library/standards/<id>/<version>/.
 export async function writeStandard(libraryRoot, ref, {standard, core, note: text}) {
   const [id, version] = ref.split('@');
@@ -177,9 +228,10 @@ export async function writeStandard(libraryRoot, ref, {standard, core, note: tex
 
 // The answers to every rubric item a verdict on target and feature must give.
 // sources: the IDs of the sources the part's dimensions cite at T2 or better, each answered yes for a cited item.
-export async function rubricAnswers(target, feature, keyed, sources = []) {
-  const answer = item => (item.appliesWhen === 'cited' ? Object.fromEntries(sources.map(id => [id, 'yes, SYNTHETIC ' + id + ' is what its kind says'])) : 'SYNTHETIC answer to ' + item.id);
-  return Object.fromEntries(applicableItems(await loadRubric(), {target, feature, keyed, sources}).map(item => [item.id, answer(item)]));
+// A yes/no item is answered yes. outlineOnly: the judged standard is outline-only.
+export async function rubricAnswers(target, feature, keyed, sources = [], outlineOnly = false) {
+  const answer = item => (item.appliesWhen === 'cited' ? Object.fromEntries(sources.map(id => [id, 'yes, SYNTHETIC ' + id + ' is what its kind says'])) : item.answer === 'yes_no' ? 'yes, SYNTHETIC answer to ' + item.id : 'SYNTHETIC answer to ' + item.id);
+  return Object.fromEntries(applicableItems(await loadRubric(), {target, feature, keyed, sources, outlineOnly}).map(item => [item.id, answer(item)]));
 }
 
 // Record a verdict for every judgment of an unreleased standard, as a separate reviewer: a dimension is read from its
@@ -195,7 +247,7 @@ export async function reviewStandard(libraryRoot, ref, {reviewer = AGENT_REVIEWE
     const notApplicable = (judgment === 'contactLayout' && mount) || (judgment === 'polarization' && (mount || !keyed));
     verdicts.push(await record({
       standard: ref, judgment, status: notApplicable ? 'not_applicable' : 'pass', reason: 'SYNTHETIC test verdict for ' + judgment,
-      reviewer: reviewer.id, session: reviewer.session, rubric: await rubricAnswers('standard', feature, keyed), ...overrides[judgment]
+      reviewer: reviewer.id, session: reviewer.session, rubric: await rubricAnswers('standard', feature, keyed, [], loaded.standard.outlineOnly !== undefined), ...overrides[judgment]
     }));
   }
   return verdicts;

@@ -60,7 +60,10 @@ export async function audit(root,state,roots=resolveRoots()){
  add('references',referenceIssues.length?'unknown':'pass',referenceIssues,'Fetch exact-part manual/datasheet/CAD and missing views; record revision and source locators');
  const inventoryIds=new Set((inventory?.value.interfaces??[]).map(i=>i.id)),assetIds=new Set(a.interfaces.map(i=>i.id)),invIssues=[];
  if(inventory?.value.complete!==true)invIssues.push('Connector inventory not reviewed as complete');
- for(const id of inventoryIds)if(!assetIds.has(id))invIssues.push('Missing contract interface: '+id);
+ // An unplaced inventory entry, hidden in every photo and not modelled, has no contract interface (tiered-gates.mjs lists it under unknowns).
+ const unplacedIds=new Set((inventory?.value.interfaces??[]).filter(i=>typeof i.unplaced==='string').map(i=>i.id));
+ for(const id of inventoryIds)if(!assetIds.has(id)&&!unplacedIds.has(id))invIssues.push('Missing contract interface: '+id);
+ for(const id of unplacedIds)if(assetIds.has(id))invIssues.push('Inventory entry '+id+' is unplaced but has a contract interface');
  for(const id of assetIds)if(!inventoryIds.has(id))invIssues.push('Missing inventory record: '+id);
  for(const i of inventory?.value.interfaces??[])if(!i.sourceIds?.length||i.sourceIds.some(id=>!a.sources.some(s=>s.id===id)||!receiptIds.has(id)))invIssues.push('Unsourced/unknown inventory reference: '+i.id);
  if(inventoryIds.size!==(inventory?.value.interfaces??[]).length)invIssues.push('Duplicate inventory interface IDs');
@@ -156,7 +159,7 @@ export async function releaseJob(root,state,roots=resolveRoots()){
  if(binding.sha256!==before.sha256||entries.at(-1)?.entryHash!==verification.entryHash||(entries.at(-2)?.entryHash??null)!==head)return changed;
  const releasedAsset=await json(await confined(root,LAYOUT.asset)),libraryEntries=await librarySourceEntries(roots.libraryRoot);
  const license=restrictiveLicense([...state.sources.map(s=>({license:receiptLicense(s,libraryEntries)})),...(releasedAsset.sources??[]).filter(s=>String(s.id).startsWith('lib:'))]);
- const receipt={releasedAt:new Date().toISOString(),qualityTarget:state.target,license,inputSha256:binding.sha256,inputs:binding.files,evidenceLedgerHead:verification.entryHash,modelSha256:report.modelSha256,assetSha256:report.assetSha256,tiers:report.tiers.tiers,tierGap:report.tiers.tierGap,requiredTiers:report.tiers.requiredTiers,note:'Achieved tiers per interface; generic component geometry is nominal, not exact-part; no fit claim below T3'};
+ const receipt={releasedAt:new Date().toISOString(),qualityTarget:state.target,license,inputSha256:binding.sha256,inputs:binding.files,evidenceLedgerHead:verification.entryHash,modelSha256:report.modelSha256,assetSha256:report.assetSha256,tiers:report.tiers.tiers,tierGap:report.tiers.tierGap,requiredTiers:report.tiers.requiredTiers,unknowns:report.tiers.unknowns??[],note:'Achieved tiers per interface; generic component geometry is nominal, not exact-part; no fit claim below T3'};
  await save(await confined(root,LAYOUT.release,false),receipt);
  return {released:true,...receipt};
 }

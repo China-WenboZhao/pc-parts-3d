@@ -181,15 +181,42 @@ export async function cropIndex(root) {
   return new Map(index.crops.map(c => [c.file, c]));
 }
 
-// The receipt and bytes of a photo receipt, checked against its sha256. Only PNG photos can be cropped.
+// A layout drawing, the lower-grade image source: a page of the exact-part manual or drawing rendered to PNG and
+// attached with source_attach as a manufacturer_manual or manufacturer_drawing receipt with derivedFrom, the receipt
+// of the document it was rendered from. It is cropped, observed and registered like a photo, but it is not to scale:
+// placement_measure places from it only an instance every photo hides, capped at T0, and photo_measure never
+// measures it.
+export const LAYOUT_DRAWING_KINDS = ['manufacturer_manual', 'manufacturer_drawing'];
+export const isLayoutDrawing = receipt => LAYOUT_DRAWING_KINDS.includes(receipt?.kind) && receipt.derivedFrom != null;
+
+// The PNG manufacturer_photo receipts, by the extension source tools give PNG bytes.
+export const pngPhotoReceipts = state => (state?.sources ?? []).filter(s => s?.kind === 'manufacturer_photo' && /\.png$/i.test(s.file ?? ''));
+
+// Whether photo_crop can crop some box of an image {width, height}: its longer side shows MIN_LINES grid lines at the
+// finest step. A photo too small for that cannot be observed, so it gives no evidence either way.
+export const croppable = ({width, height}) => gridLines(0, Math.max(width, height), GRID_STEPS[0]).length >= MIN_LINES;
+
+// The PNG photo receipts an observer can crop, whose bytes are intact: the photos "hidden in every photo" ranges over.
+export async function observablePhotoReceipts(root, state) {
+  const photos = [];
+  for (const receipt of pngPhotoReceipts(state)) {
+    const info = await receiptBytes(root, receipt).then(imageInfo, () => null);
+    if (info?.format === 'png' && croppable(info)) photos.push(receipt);
+  }
+  return photos;
+}
+
+// The receipt and bytes of a photo receipt or a layout drawing, checked against its sha256. Only PNG images can be
+// cropped. drawing: whether it is a layout drawing.
 export async function photoReceipt(root, sourceId) {
   const state = await json(await confined(root, LAYOUT.workflow));
   const receipt = (state.sources ?? []).find(s => s.id === sourceId);
   if (!receipt) throw Error('Unknown source receipt ' + sourceId);
-  if (receipt.kind !== 'manufacturer_photo') throw Error(sourceId + ' is a ' + receipt.kind + ' receipt, not a manufacturer_photo');
+  const drawing = isLayoutDrawing(receipt);
+  if (receipt.kind !== 'manufacturer_photo' && !drawing) throw Error(sourceId + ' is a ' + receipt.kind + ' receipt, not a manufacturer_photo or a layout drawing (a manufacturer_manual or manufacturer_drawing page attached as PNG with derivedFrom)');
   const bytes = await receiptBytes(root, receipt);
   if (imageInfo(bytes)?.format !== 'png') throw Error('photo_crop reads PNG photos only');
-  return {state, receipt, bytes};
+  return {state, receipt, bytes, drawing};
 }
 
 // The gridded crop photo_crop cuts from a decoded photo for box at scale: {png, gridStepPx, widthPx, heightPx}.

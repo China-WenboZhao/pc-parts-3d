@@ -8,7 +8,7 @@ import {confined, hash, save, withFileLock} from './job-files.mjs';
 import {imageInfo} from './image-info.mjs';
 import {SOURCE_ID, librarySources} from './sources.mjs';
 import {readObservations, observationsOf} from './observations.mjs';
-import {photoReceipt} from './photo.mjs';
+import {isLayoutDrawing, photoReceipt} from './photo.mjs';
 import {independenceIssues, jobStamps, reconstructionIssues, stampIssues, stampOf} from './policies.mjs';
 import {APPEARANCE_TARGETS, checkPointOrientation, homography, interpolationError, projectPoint, solve8} from '../generators/shared/appearance.mjs';
 import {LAYOUT, registrationFile, registrationLock} from './paths.mjs';
@@ -138,6 +138,9 @@ export async function readRegistration(root, id, state) {
   if (registration.status !== 'accepted') throw Error('Registration ' + id + ' is ' + registration.status + ', not accepted');
   const receipt = (state.sources ?? []).find(s => s.id === registration.sourceId);
   if (!receipt || receipt.sha256 !== registration.sourceSha256) throw Error('Registration ' + id + ' was made from other bytes of ' + registration.sourceId + '; register the current photo');
+  if (isLayoutDrawing(receipt) !== (registration.basis === LAYOUT_DRAWING)) throw Error('Registration ' + id + (isLayoutDrawing(receipt) ? ' registers the layout drawing ' + registration.sourceId + ' but does not record it' : ' records a layout drawing, but ' + registration.sourceId + ' is not one') + '; register it again with photo_register');
+  if (registration.basis !== undefined && ![LAYOUT_DRAWING, UNCHECKED].includes(registration.basis)) throw Error('Registration ' + id + ' records basis ' + registration.basis + ', which photo_register never writes; register it again with photo_register');
+  if ((registration.basis === UNCHECKED) !== (registration.crossCheck?.status === 'not_assessable')) throw Error('Registration ' + id + ' must record basis ' + UNCHECKED + ' exactly when its cross-check is not assessable; register it again with photo_register');
   return {registration, sha256: hash(bytes)};
 }
 
@@ -148,14 +151,47 @@ export const registrationQuad = registration => {
   return {boardMm, imagePx: boardMm.map(p => projectPoint(registration.homography, p))};
 };
 
-// photo_register: fit, check and write evidence/registrations/<id>.json (paths.mjs).
-export async function photoRegister(root, {id, sourceId, target, points, checkPoints, checkSubject = 'mounting-hole', author, session}, roots) {
+// The check-point subject photo_register cross-checks by default: the mounting holes on a top photo, the corners of
+// the rear I/O aperture on a rear photo (generators/motherboard/kind-rules.mjs checkPoints).
+export const DEFAULT_CHECK_SUBJECT = {top: 'mounting-hole', rear: 'io-aperture-corner'};
+// The basis a registration of a layout drawing records: placement_measure on it places only an instance every photo
+// hides, and photo_measure refuses it, since a layout drawing is not to scale.
+export const LAYOUT_DRAWING = 'layout_drawing';
+// The basis of a photo registration accepted without the blind cross-check, because there are no check points to
+// mark: the kind rules give none for its view, or the observer recorded them hidden on that photo. What is measured
+// through it is capped one tier lower.
+export const UNCHECKED = 'unchecked';
+
+// Why a registration with no check points is accepted without the blind cross-check, or null when it must be checked.
+// kindSet: the kind rules' check-point set for the target view, {subject, count}, null when they give none, or
+// undefined when the caller does not know (then check points are required). observed: the observer's records of the
+// set's subject on the photo.
+function uncheckedReason({kindSet, target, sourceId, observed}) {
+  if (kindSet === undefined) return null;
+  if (kindSet === null) return 'the kind rules give no check points for the ' + target + ' view';
+  const marked = observed.filter(o => o.imagePx).length, hidden = observed.filter(o => o.hidden !== undefined).length;
+  const accounted = kindSet.count ? marked + hidden >= kindSet.count : hidden > 0;
+  return marked < MIN_CHECK_POINTS && accounted ? 'the observer recorded the ' + kindSet.subject + ' check points hidden on ' + sourceId : null;
+}
+
+// photo_register: fit, check and write evidence/registrations/<id>.json (paths.mjs). sourceId is a PNG photo, or a
+// layout drawing (photo.mjs isLayoutDrawing), which is registered on the top view only. With no checkPoints, a photo
+// is accepted without the blind cross-check only when there are no check points to mark (uncheckedReason), and it
+// records basis UNCHECKED; otherwise a registration whose check points miss is refused.
+export async function photoRegister(root, {id, sourceId, target, points, checkPoints = [], checkSubject, kindSet, author, session}, roots) {
   if (!SOURCE_ID.test(id)) throw Error('Registration ID ' + id + ' must match ' + SOURCE_ID);
   if (!APPEARANCE_TARGETS.includes(target)) throw Error('target must be ' + APPEARANCE_TARGETS.join(' or '));
   if (points.length < 4) throw Error('Registration ' + id + ' needs at least four points');
-  if (checkPoints.length < MIN_CHECK_POINTS) throw Error('Registration ' + id + ' needs at least two check points');
+  checkSubject ??= kindSet?.subject ?? DEFAULT_CHECK_SUBJECT[target];
   const stamp = stampOf({agent: author, session}, 'author');
-  const {state, receipt, bytes} = await photoReceipt(root, sourceId);
+  const {state, receipt, bytes, drawing} = await photoReceipt(root, sourceId);
+  if (drawing && target !== 'top') throw Error(sourceId + ' is a layout drawing, a top view of the board; register it with target top');
+  let unchecked = null;
+  if (checkPoints.length < MIN_CHECK_POINTS) {
+    const observed = observationsOf(await readObservations(root), {sourceId, sourceSha256: receipt.sha256, subject: checkSubject});
+    unchecked = checkPoints.length || drawing ? null : uncheckedReason({kindSet, target, sourceId, observed});
+    if (!unchecked) throw Error('Registration ' + id + ' needs at least two check points' + (kindSet ? ': the kind rules give ' + kindSet.subject + ' check points for the ' + target + ' view, and the observer marked ' + observed.filter(o => o.imagePx).length + ' on ' + sourceId + '; give checkPoints where the cited source puts them' : drawing ? ': a layout drawing is registered only against the observer\'s check points' : ''));
+  }
   const ids = [...new Set([...points, ...checkPoints].map(p => p?.sourceId).filter(text))];
   const cited = await citedSources(state, ids, roots);
   const issues = [
@@ -181,6 +217,19 @@ export async function photoRegister(root, {id, sourceId, target, points, checkPo
     if (independence.length) throw Error(independence.join('; '));
     const file = await confined(root, registrationFile(id), false);
     if (await readFile(file).then(() => true, e => (e.code === 'ENOENT' ? false : Promise.reject(e)))) throw Error('Registration ' + id + ' already exists; registrations never change, so register under a new id');
+    if (unchecked) {
+      const registration = {
+        id, sourceId, sourceSha256: receipt.sha256, image: {width, height}, target, basis: UNCHECKED,
+        points, homography: h, mmPerPx: round(scale, 6),
+        residualsPx: points.map(p => ({name: p.name, px: round(Math.hypot(...projectPoint(h, p.boardMm).map((v, k) => v - p.imagePx[k])))})),
+        interpolationErrorPx: round(interpolationPx),
+        crossCheck: {subject: checkSubject, status: 'not_assessable', reason: unchecked},
+        author: stamp,
+        status: 'accepted'
+      };
+      await save(file, registration);
+      return registration;
+    }
     const observed = observationsOf(await readObservations(root), {sourceId, sourceSha256: receipt.sha256, subject: checkSubject}).filter(o => o.imagePx);
     if (!observed.length) throw Error('Registration ' + id + ' has no ' + checkSubject + ' observations of ' + sourceId + '; an observer marks them with photo_observe first');
     const check = crossCheck({h, checkPoints, observations: observed, limitPx});
@@ -189,7 +238,7 @@ export async function photoRegister(root, {id, sourceId, target, points, checkPo
     const usedIds = new Set(check.points.map(p => p.observationId));
     const observers = [...new Map(observed.filter(o => usedIds.has(o.id)).map(o => [o.observer.id + '/' + o.observer.session, o.observer])).values()];
     const registration = {
-      id, sourceId, sourceSha256: receipt.sha256, image: {width, height}, target,
+      id, sourceId, sourceSha256: receipt.sha256, image: {width, height}, target, ...(drawing ? {basis: LAYOUT_DRAWING} : {}),
       points, homography: h, mmPerPx: round(scale, 6),
       residualsPx: points.map(p => ({name: p.name, px: round(Math.hypot(...projectPoint(h, p.boardMm).map((v, k) => v - p.imagePx[k])))})),
       interpolationErrorPx: round(interpolationPx),

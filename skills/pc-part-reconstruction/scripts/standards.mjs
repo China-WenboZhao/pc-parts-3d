@@ -17,9 +17,9 @@ import {genders, roles} from './asset-contract.mjs';
 import {TIERS, isTier, tierIndex} from './tiers.mjs';
 import {readGeometry, contactCentres, bounds} from './glb-reader.mjs';
 import {DEFAULT_TOLERANCE_MM, contactCell, contactSegments, contactTotal, measureContactGrid} from './measured-checks.mjs';
-import {DIMENSION_SOURCE_TIERS, dimensionSourceIssue, lowestTier, photoMeasureRecord} from './policies.mjs';
+import {DIMENSION_SOURCE_TIERS, RECONSTRUCTION, dimensionSourceIssue, lowestTier, photoMeasureRecord} from './policies.mjs';
 import {effectiveVerdict, verdictStampIssues} from './verdicts.mjs';
-import {loadRubric, rubricIssues} from './rubric.mjs';
+import {loadRubric, refusingAnswers, rubricIssues} from './rubric.mjs';
 import {STANDARD_LAYOUT, libraryPaths} from './paths.mjs';
 import {shapesDir, repoRoot} from './roots.mjs';
 import {registerResolveHooks} from './resolve-hooks.mjs';
@@ -284,10 +284,57 @@ function pinoutIssues(pinout) {
   return issues;
 }
 
+// ---- Outline-only standards ----
+// A part with no public drawing, such as a CPU socket or a DIMM socket whose drawing is not published, is an
+// outline-only standard: standard.json carries outlineOnly {contactCount, source, locator, drawingSearch}. It gives the
+// contact count a source states (a mount gives none) and no contact geometry, so its contacts are recorded as unknown;
+// core.mjs exports no contacts() or buildCore(), and may export envelope(), matingFace() and landmarks() only where a
+// source gives them. The job model draws the housing from this board's photo_measure records. drawingSearch records
+// the search for a drawing that failed: an outline-only standard is a recorded last resort, and its review asks
+// whether the search was a reasonable attempt (R-SEARCH-1). An interface placing one reaches T1 at most, and release
+// lists it under unknowns, to upgrade when a drawing is found.
+export {OUTLINE_ONLY_UNKNOWN as OUTLINE_ONLY_REASON, OUTLINE_ONLY_UPGRADE} from './tiers.mjs';
+export const isOutlineOnly = standard => standard?.outlineOnly !== undefined;
+
+// One attempt of the drawing search: {maker, partNumber, url, query, failed}, the maker and the part number tried
+// (null when none is known), the URL fetched or the query run, and why it gave no drawing.
+function drawingSearchIssues(search) {
+  if (!Array.isArray(search) || !search.length) return ['outlineOnly.drawingSearch must record the search for a drawing: [{maker, partNumber, url or query, failed}], the makers and part numbers tried, each URL fetched and query run, and why each failed; an outline-only standard is a last resort'];
+  const issues = [];
+  search.forEach((attempt, index) => {
+    const where = 'outlineOnly.drawingSearch[' + index + ']';
+    if (!attempt || typeof attempt !== 'object' || Array.isArray(attempt)) return issues.push(where + ' must be {maker, partNumber, url or query, failed}');
+    if (!words(attempt.maker)) issues.push(where + ' needs maker, the maker whose drawing was sought');
+    if (attempt.partNumber !== undefined && attempt.partNumber !== null && !words(attempt.partNumber)) issues.push(where + ' partNumber must be the part number tried, or null when none is known');
+    if (attempt.url !== undefined && !(typeof attempt.url === 'string' && /^https?:\/\/\S+$/.test(attempt.url))) issues.push(where + ' url must be the URL fetched');
+    if (attempt.query !== undefined && !words(attempt.query)) issues.push(where + ' query must be the search query run');
+    if (attempt.url === undefined && attempt.query === undefined) issues.push(where + ' needs the url fetched or the query run');
+    if (!words(attempt.failed)) issues.push(where + ' needs failed, why it gave no drawing');
+  });
+  return issues;
+}
+
+function outlineOnlyIssues(standard, sources) {
+  const o = standard.outlineOnly;
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return ['outlineOnly must be {contactCount, source, locator, drawingSearch}'];
+  const issues = [];
+  if (standard.matingRole === 'mount') {
+    if (o.contactCount !== undefined) issues.push('a mount has no contacts; leave outlineOnly.contactCount out');
+  } else {
+    if (!Number.isInteger(o.contactCount) || o.contactCount < 1) issues.push('outlineOnly.contactCount must be the contact count a source gives, a positive integer');
+    if (typeof o.source !== 'string' || !sources.includes(o.source)) issues.push('outlineOnly.source must be the lib: source listed in sources that gives the contact count');
+    if (!words(o.locator)) issues.push('outlineOnly.locator must say where its source gives the contact count');
+  }
+  issues.push(...drawingSearchIssues(o.drawingSearch));
+  if (standard.pinout !== undefined) issues.push('an outline-only standard models no contacts, so it has no static pinout; an instance gives the manual\'s pinout in part.json');
+  return issues;
+}
+
 // Static standard.json rules. where = {id, version} from the directory path.
 export function validateStandard(standard, where) {
   if (!standard || typeof standard !== 'object' || Array.isArray(standard)) return ['standard.json must be an object'];
   const issues = [];
+  const outline = isOutlineOnly(standard);
   if (standard.id !== where.id || standard.version !== where.version) issues.push('standard.json id/version must match its directory ' + where.id + '@' + where.version);
   if (!words(standard.title)) issues.push('title is required');
   if (!words(standard.author?.id) || !words(standard.author?.session)) issues.push('author must be {id, session} of the agent that wrote the standard; its reviewer must be another agent');
@@ -300,9 +347,12 @@ export function validateStandard(standard, where) {
   issues.push(...pinoutIssues(standard.pinout));
   if (standard.keying !== undefined && standard.keying !== null && !words(standard.keying)) issues.push('keying must be a name or null');
   const sources = Array.isArray(standard.sources) ? standard.sources : [];
-  if (!sources.length || sources.some(s => typeof s !== 'string' || !s.startsWith('lib:')) || new Set(sources).size !== sources.length) issues.push('sources must list the lib: IDs the standard cites, from library/sources/index.json');
+  // An outline-only mount may cite nothing: it gives no contact count, and its dimensions only where a source gives them.
+  if (!Array.isArray(standard.sources) || (!sources.length && !outline) || sources.some(s => typeof s !== 'string' || !s.startsWith('lib:')) || new Set(sources).size !== sources.length) issues.push('sources must list the lib: IDs the standard cites, from library/sources/index.json');
   const dimensions = Object.entries(standard.dimensions ?? {});
-  if (!dimensions.length) issues.push('dimensions must hold the sourced dimension table, {<name>: {valueMm, toleranceMm, source, locator, tier}}');
+  if (standard.dimensions !== undefined && (!standard.dimensions || typeof standard.dimensions !== 'object' || Array.isArray(standard.dimensions))) issues.push('dimensions must be an object');
+  else if (!dimensions.length && !outline) issues.push('dimensions must hold the sourced dimension table, {<name>: {valueMm, toleranceMm, source, locator, tier}}');
+  if (outline) issues.push(...outlineOnlyIssues(standard, sources));
   for (const [name, d] of dimensions) {
     if (!DIMENSION_NAME.test(name)) issues.push('dimension ' + name + ' must be a camelCase name, so core.mjs reads it as dims.' + name);
     if (!(Number.isFinite(d?.valueMm) && d.valueMm > 0) || !(Number.isFinite(d?.toleranceMm) && d.toleranceMm >= 0) || !words(d?.locator) || !isTier(d?.tier)) issues.push('dimension ' + name + ' needs valueMm > 0, toleranceMm >= 0, a locator and a tier (' + TIERS.join(', ') + ')');
@@ -350,7 +400,8 @@ export async function loadStandard(dir) {
   // resolves the '#shapes/...' imports of a library outside the repository.
   registerResolveHooks();
   const core = await import(pathToFileURL(file('core')).href + '?sha256=' + coreSha256);
-  for (const name of ['contacts', 'matingFace', 'envelope']) if (typeof core[name] !== 'function') throw Error(STANDARD_LAYOUT.core + ' of ' + dir + ' must export contacts, matingFace and envelope, each a function of (dims, params)');
+  // An outline-only standard models no contacts, and gives a mating face and an envelope only where a source does.
+  if (!isOutlineOnly(standard)) for (const name of ['contacts', 'matingFace', 'envelope']) if (typeof core[name] !== 'function') throw Error(STANDARD_LAYOUT.core + ' of ' + dir + ' must export contacts, matingFace and envelope, each a function of (dims, params)');
   const dims = Object.freeze(Object.fromEntries(Object.entries(standard.dimensions ?? {}).map(([name, d]) => [name, d?.valueMm])));
   return {dir, standard, core, coreSource, dims, standardSha256: jsonDigest(standard), coreSha256};
 }
@@ -464,9 +515,49 @@ function standardLandmarks(expected, declared, axis) {
   return {landmarks, issues};
 }
 
+// The interface of one combination of an outline-only standard: no contacts, so expected lists none and carries the
+// sourced contactCount and outlineOnly: true; the envelope (expected.outlineMm) and the mating face are null unless
+// core.mjs gives them from a source; the landmarks it declares. The envelope, when given, is centred on the origin
+// and holds the mating face and the landmarks.
+function outlineInterface(loaded, params) {
+  const {standard, core, dims} = loaded, issues = [], axis = standard.insertionAxis;
+  for (const name of ['contacts', 'buildCore']) if (typeof core[name] === 'function') issues.push('an outline-only standard models no contacts, so core.mjs exports no ' + name + '()');
+  const call = name => {
+    if (typeof core[name] !== 'function') return null;
+    try {
+      return core[name](dims, structuredClone(params));
+    } catch (e) {
+      issues.push(name + '() failed: ' + e.message);
+      return null;
+    }
+  };
+  const envelope = call('envelope'), matingFace = call('matingFace'), declared = call('landmarks') ?? [];
+  if (issues.length) return {issues, landmarks: {landmarks: [], issues}};
+  if (envelope !== null && !isBox(envelope)) issues.push('envelope() must return {min: [x, y, z], max: [x, y, z]} with min <= max');
+  const k = isUnitAxis(axis) ? axisIndex(axis) : -1, box = isBox(envelope) ? envelope : null;
+  if (matingFace !== null) {
+    if (!isBox(matingFace) || k < 0 || Math.abs(matingFace.max[k] - matingFace.min[k]) > 1e-9) issues.push('matingFace() must return a flat {min, max} box, its min and max equal along the insertion axis');
+    else if (box && (!inBox(matingFace.min, box) || !inBox(matingFace.max, box))) issues.push('the mating face ' + boxText(matingFace) + ' mm lies outside the envelope ' + boxText(box) + ' mm');
+  }
+  if (box && k >= 0) {
+    const {offset, distance} = originOffset(box, axis);
+    if (distance > standard.toleranceMm) issues.push('the envelope is centred at [' + offset.map(mm).join(', ') + '] mm, ' + mm(distance) + ' mm off the frame origin; put the origin at the housing centre in the board plane, and at mid-height for a part inserted from the side');
+  }
+  const expected = {
+    outlineOnly: true, contactCount: standard.outlineOnly?.contactCount ?? 0, positions: [], populated: 0, rows: 0, cols: 0, missing: [],
+    numbering: 'row_major', pitchMm: {row: 0, col: 0}, pin1Mm: null, outlineMm: box ? {min: [...box.min], max: [...box.max]} : null
+  };
+  const landmarks = issues.length ? {landmarks: [], issues: []} : standardLandmarks(expected, declared, axis);
+  issues.push(...landmarks.issues);
+  for (const l of landmarks.landmarks) if (l.kind === 'contact' || l.kind === 'missing_contact') issues.push('landmark ' + l.id + ' is a ' + l.kind + ', but an outline-only standard models no contacts; declare a key, latch, polarizing_wall or notch, such as a pin-1 marker');
+  if (box) for (const l of landmarks.landmarks) if (!inBox(l.localMm, box)) issues.push('landmark ' + l.id + ' lies outside the envelope');
+  return {issues, expected, matingFace: issues.length ? null : matingFace, envelope: box, landmarks, outlineOnly: true};
+}
+
 // The interface of one param combination, all in the standard frame: expected (the contact layout with the envelope
 // as outlineMm), the mating face, the envelope and the landmarks, with every way the functions break their contract.
 export function standardInterface(loaded, params) {
+  if (isOutlineOnly(loaded.standard)) return outlineInterface(loaded, params);
   const {standard, core, dims} = loaded, issues = [], axis = standard.insertionAxis;
   const call = (name, fallback) => {
     try {
@@ -512,6 +603,8 @@ export function standardInterface(loaded, params) {
 //                 lies in that plane;
 //   envelope      every vertex lies within the envelope;
 //   origin        the model is centred on the frame origin (originOffset).
+// An outline-only standard has no contacts, so a contact mesh is extra, and its mating face and envelope are checked
+// only where it gives them; the origin, the landmarks and the housing features are always checked.
 // core: the standard's own buildCore() output, which draws contacts only: the landmark nodes, the mating face and the
 // origin are a job model's, so they are checked only where the core draws them.
 export function conformanceIssues({geometry, iface, toleranceMm, axis, core = false}) {
@@ -543,8 +636,11 @@ export function conformanceIssues({geometry, iface, toleranceMm, axis, core = fa
     const off = box ? Math.hypot(...box.center.map((v, k) => v - landmark.localMm[k])) : Infinity;
     if (off > landmark.toleranceMm) issues.push(where + 'node ' + name + ' is centred ' + (box ? mm(off) + ' mm' : 'nowhere (it has no vertices)') + ' from the standard position [' + landmark.localMm.map(mm).join(', ') + '] mm (tolerance ' + landmark.toleranceMm + ' mm)');
   }
+  // An outline-only standard checks a mating face and an envelope only where a source gives them.
   const k = axisIndex(axis), sign = axis[k], face = iface.matingFace, faceNode = geometry.byName.get('mating-face');
-  if (!faceNode) {
+  if (!face) {
+    // No mating face to check.
+  } else if (!faceNode) {
     if (!core) issues.push('mating face: the model has no node mating-face; draw the part whose outer side is the mating face as mating-face');
   } else {
     const box = boxOf(geometry.subtree(faceNode));
@@ -559,7 +655,7 @@ export function conformanceIssues({geometry, iface, toleranceMm, axis, core = fa
   }
   const all = boxOf(geometry.nodes);
   if (!all) return [...issues, 'the model has no vertices'];
-  for (let j = 0; j < 3; j++) {
+  if (iface.envelope) for (let j = 0; j < 3; j++) {
     const below = iface.envelope.min[j] - all.min[j], above = all.max[j] - iface.envelope.max[j];
     if (below > toleranceMm) issues.push('envelope: the model reaches ' + AXES[j] + ' ' + mm(all.min[j]) + ' mm, ' + mm(below) + ' mm beyond the envelope ' + mm(iface.envelope.min[j]) + '..' + mm(iface.envelope.max[j]) + ' mm (tolerance ' + toleranceMm + ' mm)');
     if (above > toleranceMm) issues.push('envelope: the model reaches ' + AXES[j] + ' ' + mm(all.max[j]) + ' mm, ' + mm(above) + ' mm beyond the envelope ' + mm(iface.envelope.min[j]) + '..' + mm(iface.envelope.max[j]) + ' mm (tolerance ' + toleranceMm + ' mm)');
@@ -693,7 +789,17 @@ export async function renderIssues(loaded) {
 // ---- Review ----
 
 // The judgments of a standard: every dimension against its cited source, the contact layout and the polarization.
-export const standardJudgments = standard => [...Object.keys(standard.dimensions ?? {}).map(name => 'dimension:' + name), 'contactLayout', 'polarization'];
+// An outline-only standard has no contact layout to judge: instead its contact count, against the source that gives
+// it (a mount gives none), and its drawing search, which must show a reasonable attempt and evidently no public
+// drawing (R-SEARCH-1). The polarization judges its declared landmarks on the renders.
+export const standardJudgments = standard => [
+  ...Object.keys(standard.dimensions ?? {}).map(name => 'dimension:' + name),
+  ...(isOutlineOnly(standard) ? [...(standard.matingRole === 'mount' ? [] : ['contactCount']), 'drawingSearch'] : ['contactLayout']),
+  'polarization'
+];
+// The judgments read from standard.json and its sources rather than from the renders.
+const READ_JUDGMENTS = ['contactCount', 'drawingSearch'];
+const readJudgment = judgment => judgment.startsWith('dimension:') || READ_JUDGMENTS.includes(judgment);
 const rubricFeature = judgment => (judgment.startsWith('dimension:') ? 'dimension' : judgment);
 
 // Whether a standard is keyed: a combination states a keying or has landmarks. A combination that breaks the
@@ -731,21 +837,25 @@ export async function recordStandardVerdict({libraryRoot}, input) {
   if (!['pass', 'fail', 'not_applicable'].includes(input.status)) throw Error('status must be pass, fail or not_applicable');
   if (input.status === 'not_applicable' && !notApplicableAllowed(loaded, input.judgment)) throw Error(input.judgment + ' cannot be not_applicable for ' + input.standard);
   if (input.reviewer === standard.author?.id || input.session === standard.author?.session) throw Error('The reviewer shares ' + (input.reviewer === standard.author?.id ? 'id ' + input.reviewer : 'session ' + input.session) + ' with the author of ' + input.standard + '; a standard is reviewed by a separate agent with its own session');
-  const dimension = input.judgment.startsWith('dimension:') ? standard.dimensions[input.judgment.slice('dimension:'.length)] : null;
+  // The source a dimension or an outline-only contact count gives, which its verdict cites.
+  const dimension = input.judgment.startsWith('dimension:') ? standard.dimensions[input.judgment.slice('dimension:'.length)] : input.judgment === 'contactCount' ? standard.outlineOnly : null;
   const sourceIds = input.sourceIds ?? (dimension ? [dimension.source] : standard.sources);
-  if (dimension && !sourceIds.includes(dimension.source)) throw Error('A ' + input.judgment + ' verdict cites ' + dimension.source + ', the source the dimension gives, at ' + dimension.locator);
+  if (dimension && !sourceIds.includes(dimension.source)) throw Error('A ' + input.judgment + ' verdict cites ' + dimension.source + ', the source the ' + (input.judgment === 'contactCount' ? 'contact count' : 'dimension') + ' gives, at ' + dimension.locator);
   const sources = await librarySources({libraryRoot}, sourceIds);
   if (sources.issues.length) throw Error(sources.issues.join('; '));
   let renderFiles = [];
-  if (!dimension) {
+  if (!readJudgment(input.judgment)) {
     const renders = await renderIssues(loaded);
     if (renders.issues.length) throw Error('The renders are not current (' + renders.issues.join('; ') + '); run standard_render first');
     renderFiles = input.renderFiles ?? [...renders.files].sort();
     const unknown = renderFiles.filter(f => !renders.files.has(f));
     if (!renderFiles.length || unknown.length) throw Error('Cite current renders; not current: ' + (unknown.join(', ') || 'none given'));
-  } else if (input.renderFiles !== undefined) throw Error('A dimension verdict is read from its source; it cites no renders');
-  const rubric = rubricIssues(await loadRubric(), {target: 'standard', feature: rubricFeature(input.judgment), keyed: standardKeyed(loaded)}, input.rubric ?? {});
+  } else if (input.renderFiles !== undefined) throw Error('A ' + rubricFeature(input.judgment) + ' verdict is read from ' + (input.judgment === 'drawingSearch' ? 'the search record' : 'its source') + '; it cites no renders');
+  const items = await loadRubric(), feature = rubricFeature(input.judgment);
+  const rubric = rubricIssues(items, {target: 'standard', feature, keyed: standardKeyed(loaded), outlineOnly: isOutlineOnly(standard)}, input.rubric ?? {});
   if (rubric.length) throw Error(rubric.join('; '));
+  const refused = refusingAnswers(items, input.rubric);
+  if (input.status === 'pass' && refused.length) throw Error('Rubric item ' + refused.join(', ') + ' answers no, which fails the ' + input.judgment + ' judgment; record it as fail');
   const verdict = {
     status: input.status, reason: input.reason, reviewer: {type: 'agent', id: input.reviewer, session: input.session},
     sourceIds, ...(renderFiles.length ? {renderFiles} : {}), ...(input.rubric !== undefined ? {rubric: input.rubric} : {}), recordedAt: new Date().toISOString()
@@ -775,7 +885,7 @@ export async function reviewIssues(loaded, renderFiles) {
   } catch {
     return [STANDARD_LAYOUT.review + ' is missing; a separate reviewer records a verdict for every judgment with standard_review'];
   }
-  const issues = [];
+  const issues = [], items = await loadRubric();
   if (review.standardSha256 !== loaded.standardSha256 || review.coreSha256 !== loaded.coreSha256) issues.push('The review is stale: standard.json or core.mjs changed after it');
   for (const name of standardJudgments(loaded.standard)) {
     const value = review.judgments?.[name], stamps = verdictStampIssues(value, name);
@@ -787,7 +897,8 @@ export async function reviewIssues(loaded, renderFiles) {
     if (verdict.status === 'fail') issues.push(name + ' failed (' + verdict.reviewer.type + ' ' + verdict.reviewer.id + '): ' + verdict.reason);
     else if (verdict.status === 'not_applicable' && !notApplicableAllowed(loaded, name)) issues.push(name + ' cannot be not_applicable for this standard');
     if ([verdict.reviewer.id, verdict.reviewer.session].some(v => v === loaded.standard.author?.id || v === loaded.standard.author?.session)) issues.push(name + ' was recorded by the standard\'s author; a separate reviewer records it');
-    if (!name.startsWith('dimension:') && (!Array.isArray(verdict.renderFiles) || !verdict.renderFiles.length || verdict.renderFiles.some(f => !renderFiles.has(f)))) issues.push(name + ': cite the current renders the verdict was made from');
+    if (verdict.status === 'pass' && refusingAnswers(items, verdict.rubric).length) issues.push(name + ' passes while rubric item ' + refusingAnswers(items, verdict.rubric).join(', ') + ' answers no');
+    if (!readJudgment(name) && (!Array.isArray(verdict.renderFiles) || !verdict.renderFiles.length || verdict.renderFiles.some(f => !renderFiles.has(f)))) issues.push(name + ': cite the current renders the verdict was made from');
   }
   return issues;
 }
@@ -833,10 +944,13 @@ export async function releaseStandard({libraryRoot}, ref) {
   schema.push(...installedThreeIssues(pins));
   const test = schema.length ? {issues: ['fix the schema first'], combos: []} : await selfTest(loaded);
   const renders = await renderIssues(loaded);
-  const sources = await librarySources({libraryRoot}, [...new Set([...(loaded.standard.sources ?? []), ...Object.values(loaded.standard.dimensions ?? {}).map(d => d?.source)])].filter(s => typeof s === 'string'));
+  const count = loaded.standard.outlineOnly?.source;
+  const sources = await librarySources({libraryRoot}, [...new Set([...(loaded.standard.sources ?? []), ...Object.values(loaded.standard.dimensions ?? {}).map(d => d?.source), count])].filter(s => typeof s === 'string'));
+  // No earlier model counts as evidence: the source of an outline-only contact count is never a reconstruction.
+  const countIssues = typeof count === 'string' && sources.entries.get(count)?.kind === RECONSTRUCTION ? ['outlineOnly.contactCount cites ' + count + ', a reconstruction; no earlier model counts as evidence'] : [];
   const gates = [
     gate('schema', schema), gate('selfTest', test.issues), gate('renders', renders.issues), gate('review', await reviewIssues(loaded, renders.files)),
-    gate('sources', [...sources.issues, ...await dimensionSourceIssues(loaded.standard, sources.entries, libraryRoot)])
+    gate('sources', [...sources.issues, ...await dimensionSourceIssues(loaded.standard, sources.entries, libraryRoot), ...countIssues])
   ];
   if (gates.some(g => g.status === 'fail')) return {released: false, standard: ref, gates, issues: gates.flatMap(g => g.issues)};
   const files = {};

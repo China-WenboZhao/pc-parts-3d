@@ -30,6 +30,35 @@ export const observationsOf = (observations, {sourceId, sourceSha256, subject}) 
 // A subject is "<interface ID> <landmark id>" or one set name, with no spaces inside either word.
 const SUBJECT = /^\S+( \S+)?$/;
 
+// The subject of an instance's housing, "<interface ID> housing": the observer marks it on every PNG photo where any
+// of it shows, or records it hidden with what covers it. An instance part.json records as hidden is placed from the
+// manual's layout drawing only while every PNG photo holds a hidden record of it and none a mark.
+export const housingSubject = interfaceId => interfaceId + ' housing';
+
+// Why the observations do not show an instance hidden in every PNG photo: a photo with no record of its housing, or
+// one where the observer marked it. photos: the PNG photo receipts (photo.mjs pngPhotoReceipts).
+export function hiddenIssues(observations, photos, interfaceId) {
+  const subject = housingSubject(interfaceId), {shownOn, unrecorded} = hiddenRecords(observations, photos, interfaceId), issues = [];
+  if (!photos.length) issues.push('there is no PNG photo for the observer to look for "' + subject + '" on');
+  for (const photo of photos) {
+    if (shownOn.includes(photo.id)) issues.push('the observer marked "' + subject + '" on ' + photo.id + ', so that photo shows it');
+    else if (unrecorded.includes(photo.id)) issues.push('the observer has not recorded "' + subject + '" on ' + photo.id);
+  }
+  return issues;
+}
+
+// The PNG photos where the observer marked an instance's housing (shownOn), and those with no record of it yet
+// (unrecorded), by receipt ID.
+export function hiddenRecords(observations, photos, interfaceId) {
+  const subject = housingSubject(interfaceId), shownOn = [], unrecorded = [];
+  for (const photo of photos) {
+    const records = observationsOf(observations, {sourceId: photo.id, sourceSha256: photo.sha256, subject});
+    if (records.some(r => r.imagePx)) shownOn.push(photo.id);
+    else if (!records.length) unrecorded.push(photo.id);
+  }
+  return {shownOn, unrecorded};
+}
+
 // photo_observe: append one stamped observation to evidence/observations.json (paths.mjs). limit: {count, bound},
 // how many records of a check-point subject one photo takes (procedure.mjs checkPointLimit); a record beyond it is
 // refused. The tool passes it; the observer does not.

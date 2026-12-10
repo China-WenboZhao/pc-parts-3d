@@ -16,8 +16,8 @@ import {assetId, assetJson, inventoryJson, modelJson} from '../shared/contract.m
 // 0.4.0: the outputs moved to the fixed job layout (output/, and model.json names output/model.glb).
 export const generator = {id: 'motherboard', version: '0.4.0'};
 // The motherboard kind rules, which part_build's measured gate runs against model.glb, and the check points the
-// observer marks. They change no output.
-export {kindRules, checkPoints} from './kind-rules.mjs';
+// observer marks, with where the kind rule's standard puts them for the author. They change no output.
+export {kindRules, checkPoints, checkPointPositions} from './kind-rules.mjs';
 
 const solderMask = material('pcb-solder-mask', [0.05, 0.22, 0.12], 0, 0.6);
 // The photos supply the colour, so photo materials are white; metalness and roughness follow e48523c build.js

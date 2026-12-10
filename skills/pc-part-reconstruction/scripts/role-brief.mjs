@@ -47,7 +47,13 @@ const partName = ({part: {manufacturer, model}}) => (manufacturer && !String(mod
 async function observerBrief(root, state, roots) {
   const ctx = await jobContext(root, state, roots);
   const tasks = observationTasks(ctx);
-  const photos = tasks.targets.flatMap(target => photosOf(ctx, target)).map(p => ({sourceId: p.sourceId, view: p.view, widthPx: p.widthPx, heightPx: p.heightPx}));
+  // The photos of the views marked; every PNG photo it can crop when a housing is to be looked for on each; the layout
+  // drawings.
+  const shown = tasks.hidden.length ? [...tasks.targets.flatMap(target => photosOf(ctx, target)), ...ctx.photos.filter(p => p.croppable)] : tasks.targets.flatMap(target => photosOf(ctx, target));
+  const photos = [...new Map(shown.map(p => [p.sourceId, {sourceId: p.sourceId, view: p.view, widthPx: p.widthPx, heightPx: p.heightPx}])).values()];
+  const drawings = ctx.drawings.map(d => ({sourceId: d.sourceId, widthPx: d.widthPx, heightPx: d.heightPx}));
+  const housings = tasks.hidden.map(h => ({subject: h.subject, label: h.label, pending: h.pending}));
+  const drawingMarks = tasks.drawings.map(d => ({sourceId: d.sourceId, subject: d.subject, what: d.what, count: d.count ?? null, bound: d.bound ?? null, accounted: d.accounted, pending: d.pending}));
   const checkPoints = tasks.checkPoints.map(s => ({subject: s.subject, photoView: PHOTO_VIEW[s.view], what: s.what, count: s.count ?? null, bound: s.bound ?? null, accounted: s.accounted, pending: s.pending}));
   const interfaces = [];
   for (const instance of ctx.instances) {
@@ -59,7 +65,14 @@ async function observerBrief(root, state, roots) {
   const text = fillBrief(await readFile(briefTemplate('observer'), 'utf8'), {
     part: partName(state),
     job: root,
-    photos: bullets(photos.map(p => code(p.sourceId) + ': the ' + p.view + ' photo, ' + p.widthPx + ' x ' + p.heightPx + ' px.'), 'No PNG photo to mark yet; tell the author.'),
+    photos: bullets([
+      ...photos.map(p => code(p.sourceId) + ': the ' + p.view + ' photo, ' + p.widthPx + ' x ' + p.heightPx + ' px.'),
+      ...drawings.map(d => code(d.sourceId) + ': a layout drawing, a page of the board\'s manual, ' + d.widthPx + ' x ' + d.heightPx + ' px.')
+    ], 'No PNG photo to mark yet; tell the author.'),
+    housings: bullets(housings.map(h => code(h.subject) + (h.label ? ' (' + h.label + ')' : '') + (h.pending ? '' : ', done') + '.'), 'None.'),
+    drawings: bullets(drawingMarks.map(d => code(d.subject) + ' on the layout drawing ' + code(d.sourceId) + ': ' + d.what + ', as the drawing shows it. ' + (d.count
+      ? 'Account for all ' + d.count + ' (' + d.bound + ')' + (d.pending ? '; ' + d.accounted + ' so far.' : '; all are accounted for.')
+      : 'Mark every one it shows' + (d.pending ? '.' : '; enough are marked.'))), 'None.'),
     checkPoints: bullets(checkPoints.map(s => code(s.subject) + ' on the ' + s.photoView + ' photo: ' + s.what + '. ' + (s.count
       ? 'Account for all ' + s.count + ' (' + s.bound + '): mark each one you can see and record each one you cannot as hidden, ' + s.count + ' records in all' + (s.pending ? '; ' + s.accounted + ' so far.' : '; all are accounted for.')
       : 'Mark every one you can see' + (s.pending ? '.' : '; enough are marked, so add only any you missed.'))), 'None.'),
@@ -67,7 +80,7 @@ async function observerBrief(root, state, roots) {
       ? code(i.interfaceId) + ', ' + (i.title ? i.title + ' ' : '') + '(' + code(i.standard) + '), on the ' + [...new Set(i.landmarks.map(l => l.photoView))].join(' and ') + ' photo: ' + i.landmarks.map(l => code(l.subject) + ' (' + SEEN_AS[l.kind] + (l.pending ? '' : ', done') + ')').join(', ') + '.'
       : code(i.interfaceId) + ': its standard is not settled yet, so skip it and tell the author.')), 'No interface has landmarks.')
   });
-  return {role: 'observer', job: root, text, tasks: {tools: ['photo_crop', 'photo_observe'], photos, checkPoints, interfaces}};
+  return {role: 'observer', job: root, text, tasks: {tools: ['photo_crop', 'photo_observe'], photos, drawings, checkPoints, interfaces, housings, drawingMarks}};
 }
 
 // The rubric items of one target and feature, indented under a heading.
@@ -85,15 +98,21 @@ async function standardTasks(ctx) {
     const {pending} = await standardReviewState(standard);
     if (!pending.length) continue;
     const dimensions = Object.entries(standard.standard.dimensions ?? {}).filter(([name]) => pending.includes('dimension:' + name)).map(([name, d]) => ({name, source: d?.source, locator: d?.locator}));
-    standards.push({standard: standard.ref, ready: true, folder: standard.dir, judgments: pending, renders: [...renders.files].sort(), dimensions, mount: standard.standard.matingRole === 'mount'});
+    // An outline-only standard: its contact count is read from its source, and its drawing search from standard.json.
+    const o = standard.standard.outlineOnly;
+    const outlineOnly = o ? {contactCount: o.contactCount ?? null, source: o.source ?? null, locator: o.locator ?? null, attempts: Array.isArray(o.drawingSearch) ? o.drawingSearch.length : 0} : null;
+    standards.push({standard: standard.ref, ready: true, folder: standard.dir, judgments: pending, renders: [...renders.files].sort(), dimensions, mount: standard.standard.matingRole === 'mount', ...(outlineOnly ? {outlineOnly} : {})});
   }
   return standards;
 }
 
 function standardsText(standards, items) {
   if (!standards.length) return 'None: every standard this job implements is released or fully judged.';
+  const outlineText = s => !s.outlineOnly ? '' : ' It is outline-only: it models no contacts.'
+    + (s.outlineOnly.contactCount !== null ? ' Read its contact count, ' + s.outlineOnly.contactCount + ', in ' + s.outlineOnly.source + ' at "' + s.outlineOnly.locator + '".' : '')
+    + ' Judge its drawing search, the ' + s.outlineOnly.attempts + ' attempts in outlineOnly.drawingSearch of standard.json: open the URLs and run the queries yourself where you can.';
   const lines = standards.map(s => (s.ready
-    ? code(s.standard) + ' in ' + s.folder + ': judge ' + s.judgments.join(', ') + '. Its renders, in that folder: ' + s.renders.join(', ') + '.' + (s.dimensions.length ? ' Read each dimension from its source: ' + s.dimensions.map(d => d.name + ' in ' + d.source + ' at "' + d.locator + '"').join('; ') + '.' : '')
+    ? code(s.standard) + ' in ' + s.folder + ': judge ' + s.judgments.join(', ') + '. Its renders, in that folder: ' + s.renders.join(', ') + '.' + (s.dimensions.length ? ' Read each dimension from its source: ' + s.dimensions.map(d => d.name + ' in ' + d.source + ' at "' + d.locator + '"').join('; ') + '.' : '') + outlineText(s)
     : code(s.standard) + ': not ready for review (' + s.reason + '); the author renders it first.'));
   const features = [...new Set(standards.flatMap(s => s.judgments ?? []).map(j => (j.startsWith('dimension:') ? 'dimension' : j)))];
   return [bullets(lines), 'contactLayout is not_applicable only for a mount, and polarization only for a mount or an unkeyed standard.', ...features.map(f => rubricSection(items, 'standard', f))].join('\n\n');

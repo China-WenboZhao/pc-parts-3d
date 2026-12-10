@@ -1,6 +1,6 @@
 // Tier rule and measured-check tests. Every contract, grid and finding here is synthetic.
 import assert from 'node:assert/strict';
-import {TIERS, RELEASE_FLOOR, REQUIRED_CHECKS, instanceTier, interfaceTier, partTiers, requiredTiersIssues, effectiveRequiredTiers} from './tiers.mjs';
+import {TIERS, RELEASE_FLOOR, REQUIRED_CHECKS, LAYOUT_DRAWING_UNKNOWN, NOT_ASSESSABLE_CAPS, OUTLINE_ONLY_UNKNOWN, OUTLINE_ONLY_UPGRADE, instanceTier, interfaceTier, partTiers, requiredTiersIssues, effectiveRequiredTiers} from './tiers.mjs';
 import {gridIndex, contactSegments, contactCell, contactTotal, measureContactGrid} from './measured-checks.mjs';
 import {fromTRS, quatFromAxisAngle, transformPoint} from './transform.mjs';
 import {mkdtemp, mkdir, writeFile, rm} from 'node:fs/promises';
@@ -87,14 +87,57 @@ await test('Open findings cap their interface below the feature tier', async () 
   assert.equal(interfaceTier(header({findings: [{id: 'f-unknown', feature: 'not-a-feature'}]})).tier, null);
 });
 
-await test('Part tiers report the release floor and the gap to requiredTiers', async () => {
+await test('Part tiers report the release floor as a gap to requiredTiers, not a gate: only a modelled interface with no tier holds release', async () => {
   const ok = partTiers({appearancePassed: true, interfaces: {J1: 'T2', MH1: 'T1'}, requiredTiers: {appearance: 'T0', interfaces: 'T2'}});
   assert.deepEqual(ok.tiers, {appearance: 'T0', interfaces: {J1: 'T2', MH1: 'T1'}});
-  assert.deepEqual(ok.belowFloor, []);
+  assert.deepEqual(ok.untiered, []);
   assert.deepEqual(ok.tierGap, {interfaces: {MH1: {required: 'T2', achieved: 'T1'}}});
-  const low = partTiers({appearancePassed: false, interfaces: {J1: 'T0'}, requiredTiers: effectiveRequiredTiers()});
-  assert.deepEqual(low.belowFloor, ['appearance below T0', 'J1 is T0, below the release floor T1']);
-  assert.deepEqual(low.tierGap, {appearance: {required: 'T0', achieved: null}, interfaces: {J1: {required: 'T1', achieved: 'T0'}}});
+  // B: an interface at T0, below the T1 floor, is reported in tierGap and does not hold release.
+  const low = partTiers({appearancePassed: true, interfaces: {J1: 'T0'}, requiredTiers: effectiveRequiredTiers()});
+  assert.deepEqual([low.untiered, low.tierGap], [[], {interfaces: {J1: {required: 'T1', achieved: 'T0'}}}]);
+  // An interface or appearance with no tier still holds it: its T0 work is pending or a T0 check failed.
+  const none = partTiers({appearancePassed: false, interfaces: {J1: null}, requiredTiers: effectiveRequiredTiers()});
+  assert.deepEqual(none.untiered, ['appearance has no tier', 'J1 has no tier']);
+  assert.deepEqual(none.tierGap, {appearance: {required: 'T0', achieved: null}, interfaces: {J1: {required: 'T1', achieved: null}}});
+  // A: an unplaced instance, hidden in every photo and not modelled, has no tier and does not hold release.
+  const hidden = partTiers({appearancePassed: true, interfaces: {J1: 'T1', M2_1: null}, requiredTiers: effectiveRequiredTiers(), unplaced: new Set(['M2_1'])});
+  assert.deepEqual([hidden.untiered, hidden.tierGap], [[], {interfaces: {M2_1: {required: 'T1', achieved: null}}}]);
+});
+
+await test('An outline-only interface reaches T1 on identity, its sourced contact count and a measured position and housing, never T2, and never stays below T1 for its unknown contacts', async () => {
+  // Its contacts are unknown: no contact review, no contact layout and no pin 1 to verify.
+  const outline = contract({contacts: {gender: field('male_pin'), positions: field(24), populated: field(24), layout: {status: 'unknown', sourceIds: []}, pin1: {status: 'unknown', sourceIds: []}, pinout: {status: 'unknown', sourceIds: []}}, frame: {status: 'estimated', sourceIds: []}});
+  const input = header({outlineOnly: true, contract: outline, shapeTier: 'T0', placementTier: 'T0', passed: allChecks('T0')});
+  const capped = interfaceTier(input);
+  assert.deepEqual([capped.tier, capped.missing.T1], ['T1', []]);
+  assert.ok(capped.missing.T2.includes('contacts not assessable: ' + OUTLINE_ONLY_UNKNOWN), capped.missing.T2.join('; '));
+  assert.deepEqual(interfaceTier({...input, notAssessable: [{check: 'contacts', reason: OUTLINE_ONLY_UNKNOWN, upgrade: OUTLINE_ONLY_UPGRADE}]}).missing.T2.filter(m => /not assessable/.test(m)), ['contacts not assessable: ' + OUTLINE_ONLY_UNKNOWN]);
+  // Even with every T2 check and T2 evidence, an outline-only interface stays at T1.
+  assert.equal(interfaceTier({...input, shapeTier: 'T2', placementTier: 'T2', passed: allChecks('T0', 'T1', 'T2'), contract: {...outline, frame: {status: 'nominal', sourceIds: ['s']}}}).tier, 'T1');
+  // The measured position and housing are T0's checks; the count must be sourced and the position known.
+  assert.equal(interfaceTier({...input, passed: new Set([...allChecks('T0')].filter(c => c !== 'socket.housingProfile'))}).tier, null);
+  const unsourced = structuredClone(outline);
+  unsourced.contacts.positions = {value: 24, status: 'estimated', sourceIds: []};
+  assert.deepEqual(interfaceTier({...input, contract: unsourced}).missing.T1, ['contract.positions not verified with sources: the outline-only standard\'s contact count']);
+  assert.deepEqual(interfaceTier({...input, contract: {...outline, frame: {status: 'unknown'}}}).missing.T1, ['position unknown']);
+});
+
+await test('A check that is not assessable caps its interface and never blocks: a position from a lower-grade source or an unchecked registration, and landmarks no photo shows, cap at T0; an unknown dimension at T1', async () => {
+  // A position placed from the layout drawing, because every photo hides the part: T0, with the reason.
+  const drawn = interfaceTier(header({notAssessable: [{check: 'position', reason: LAYOUT_DRAWING_UNKNOWN}], placementTier: 'T0'}));
+  assert.deepEqual([drawn.tier, drawn.missing.T0, drawn.missing.T1], ['T0', [], ['position not assessable: ' + LAYOUT_DRAWING_UNKNOWN]]);
+  // Landmarks every photo hides: T0 does not ask for the landmark gate, and the interface caps at T0.
+  const keyed = interfaceTier(header({landmarks: true, notAssessable: [{check: 'landmarks', reason: 'J1 landmark key is hidden on top: SYNTHETIC cable'}]}));
+  assert.deepEqual([keyed.tier, keyed.missing.T0, keyed.missing.T1], ['T0', [], ['landmarks not assessable: J1 landmark key is hidden on top: SYNTHETIC cable']]);
+  // While the landmarks are pending, not yet observed, T0 still needs them.
+  assert.equal(interfaceTier(header({landmarks: true})).tier, null);
+  // An unknown dimension caps at T1, as a dimensions finding does.
+  const dimension = interfaceTier(header({notAssessable: [{check: 'dimension', reason: 'look height is unknown: SYNTHETIC'}]}));
+  assert.deepEqual([dimension.tier, dimension.missing.T2.at(-1)], ['T1', 'dimension not assessable: look height is unknown: SYNTHETIC']);
+  assert.deepEqual(NOT_ASSESSABLE_CAPS, {position: 'T1', landmarks: 'T1', dimension: 'T2', contacts: 'T2'});
+  // A check that ran and failed still lowers the tier: a failed placement counts as T0 placement evidence, and a
+  // landmark miss leaves measured.landmarks unpassed, so T0 is not reached.
+  assert.equal(interfaceTier(header({landmarks: true, passed: allChecks('T0', 'T1', 'T2')})).tier, null);
 });
 
 await test('requiredTiers accepts only appearance and interfaces at or above the floor', async () => {

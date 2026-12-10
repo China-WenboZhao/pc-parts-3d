@@ -162,7 +162,8 @@ function measureInstances({resolved, glb, asset}) {
     const centres = contactCentres(geometry, instance.id).map(c => ({...c, center: c.center && c.center.map(v => v * 1000)}));
     const contacts = measureContactGrid({centres, expected, toleranceMm: component.standard.toleranceMm, expectedToFrame: placementMatrix(instance.placement)});
     issues.push(...contacts.issues.map(issue => instance.id + ' contacts: ' + issue));
-    result.contacts = contacts.status;
+    // An outline-only standard models no contacts: none may be drawn, and the contacts stay unknown.
+    result.contacts = expected.outlineOnly && contacts.status === 'pass' ? 'unknown' : contacts.status;
     const expectedFrame = interfaceFrameMatrix(instance.placement, component.mating.frame());
     const frameIssues = [];
     const node = geometry.byName.get('interface:' + instance.id);
@@ -289,23 +290,37 @@ export async function buildGates(root, state, roots) {
   const policy = placementPolicy(resolved);
   measured.issues.push(...policy.issues);
   for (const id of policy.failed) if (measured.byInterface[id]) measured.byInterface[id].placement = 'fail';
-  // Every other position cites a placement measurement (spec §5), and a measured position is T0 (D9).
+  // Every other position cites a placement measurement (spec §5), and a measured position is T0 (D9). An instance
+  // placed from the layout drawing, because every photo hides it, is marked drawn; one measured through a registration
+  // accepted without the blind cross-check is marked unchecked, with the reason. Both are not assessable on a
+  // cross-checked photo, so the tiers cap them.
+  let drawn = new Set();
+  const pending = [];
   if (measured.geometry) {
     const placements = await placementIssues({root, state, resolved, geometry: measured.geometry, kindRuled});
     measured.issues.push(...placements.issues);
+    pending.push(...(placements.unknowns ?? []));
     for (const id of placements.failed) if (measured.byInterface[id]) measured.byInterface[id].placement = 'fail';
+    drawn = new Set(placements.drawn ?? []);
+    for (const id of drawn) if (measured.byInterface[id]) measured.byInterface[id].drawn = true;
+    for (const [id, reason] of Object.entries(placements.unchecked ?? {})) if (measured.byInterface[id]) measured.byInterface[id].unchecked = reason;
   }
-  // The landmark gate (spec §6.3): a miss fails the measured gate. A landmark not observed or hidden is listed in its
-  // unknowns without failing it, and the interface then lacks measured.landmarks for T0 (decision D6).
-  const landmarks = await landmarkGate({root, state, resolved});
+  // The landmark gate (spec §6.3): a miss fails the measured gate. A landmark not yet observed or on a view not yet
+  // registered is pending: it is listed in the gate's unknowns without failing it, and the interface lacks
+  // measured.landmarks for T0 (decision D6). A landmark every photo hides, or one the photos cannot tell from a turned
+  // or mirrored position, is not assessable: T0 does not ask for it and the tiers cap the interface. The landmarks of a
+  // drawn instance cannot be seen, so they are not judged.
+  const landmarks = await landmarkGate({root, state, resolved, drawn});
   measured.issues.push(...landmarks.issues);
   for (const [id, status] of Object.entries(landmarks.byInterface)) if (measured.byInterface[id]) measured.byInterface[id].landmarks = status;
+  for (const [id, reason] of Object.entries(landmarks.notAssessable ?? {})) if (measured.byInterface[id]) measured.byInterface[id].landmarkReason = reason;
+  pending.push(...landmarks.unknowns);
   const gate = (id, issues, extra = {}) => ({id, status: issues.length ? 'fail' : 'pass', issues, ...extra});
   return {
     gates: [
       gate('standards', resolved.standardIssues),
       gate('conformance', resolved.conformanceIssues),
-      gate('measured', measured.issues, landmarks.unknowns.length ? {unknowns: landmarks.unknowns} : {}),
+      gate('measured', measured.issues, pending.length ? {unknowns: pending} : {}),
       gate('rebuild', rebuild.issues, rebuild.tampered ? {integrityError: true} : {})
     ],
     measured: measured.byInterface,
@@ -475,7 +490,8 @@ async function renderOverlays(root, state, roots, ids) {
       if (registration.target === 'top' ? instance.placement.side !== 'top' : upright) continue;
       const expected = component.mating.expected();
       const place = point => transformPoint(placementMatrix(instance.placement), point);
-      const outline = boxCorners(expected.outlineMm).map(corner => toPx(place(corner)));
+      // An outline-only standard with no envelope: the outline shrinks to the frame origin, the housing centre.
+      const outline = boxCorners(expected.outlineMm ?? {min: [0, 0, 0], max: [0, 0, 0]}).map(corner => toPx(place(corner)));
       const contacts = expected.positions.map(p => ({position: p.position, px: toPx(place(p.mm))}));
       const landmarks = component.landmarks.landmarks.filter(l => l.view === registration.target).map(l => {
         const modelled = landmarkPoints(instance.placement, l, expected.outlineMm).modelled;

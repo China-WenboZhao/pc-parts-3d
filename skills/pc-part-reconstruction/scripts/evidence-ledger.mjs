@@ -57,8 +57,9 @@ export async function readLedger(root){
 // A source receipt's binding: the fields that decide what the bytes are and what may be done with them. source_fetch,
 // source_attach and source_import append it to the ledger as a source entry when they write the receipt, and the
 // references gate refuses a receipt that differs from its binding, so a kind, license, sha256 or file changed by hand
-// in workflow.json is caught.
-export const RECEIPT_BINDING=['id','kind','sha256','license','file'];
+// in workflow.json is caught. derivedFrom, the document a rendered page came from, is bound too: it makes a manual
+// page a layout drawing (photo.mjs isLayoutDrawing). A receipt without it binds null.
+export const RECEIPT_BINDING=['id','kind','sha256','license','file','derivedFrom'];
 export const receiptBinding=receipt=>Object.fromEntries(RECEIPT_BINDING.map(f=>[f,receipt?.[f]??null]));
 // Why each receipt in sources differs from its last source entry in the ledger, or has none.
 export function receiptBindingIssues(entries,sources){
