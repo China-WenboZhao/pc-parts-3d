@@ -10,7 +10,7 @@
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {confined, hash, json} from './job-files.mjs';
-import {librarySources} from './sources.mjs';
+import {librarySources, measurementReceipt} from './sources.mjs';
 import {readGeometry} from './glb-reader.mjs';
 import {statedKeying} from '../generators/shared/keying.mjs';
 import {variantKey} from '../generators/shared/variants.mjs';
@@ -28,9 +28,12 @@ const entries = value => (value && typeof value === 'object' && !Array.isArray(v
 
 // The tier of each look dimension and why any is refused: one citing a photo_measure record of this job
 // (evidence/measurements/dimensions/<name>.json) is T1 and lies within the record's distance and uncertainty; one
-// citing a job receipt takes the tier of its kind (a drawing, CAD or standard gives T2). A refused dimension is T0.
+// citing a job receipt takes the tier of its kind (a drawing, CAD or standard gives T2), and a physical_measurement
+// receipt counts only as the job's own photo_measure record, within its distance (measurementReceipt). A refused
+// dimension is T0.
 async function lookEvidence(root, state, look) {
   const issues = [], tiers = {}, receipts = new Map((state?.sources ?? []).map(s => [s.id, s]));
+  const outside = (where, valueMm, name, record) => (Math.abs(valueMm - record.distanceMm) > record.uncertaintyMm + 1e-9 ? where + ' is ' + valueMm + ' mm, outside measurement ' + name + ', which measures ' + record.distanceMm + ' ± ' + record.uncertaintyMm + ' mm' : null);
   for (const [name, d] of entries(look)) {
     const where = 'look ' + name;
     tiers[name] = 'T0';
@@ -51,7 +54,7 @@ async function lookEvidence(root, state, look) {
       const {record, issues: malformed} = bytes ? photoMeasureRecord(bytes) : {record: null, issues: []};
       if (!bytes) issues.push(where + ' cites measurement ' + d.measurement + ', which is not in ' + LAYOUT.dimensions + '/; measure it with photo_measure');
       else if (!record || malformed.length) issues.push(where + ' cites ' + dimensionFile(d.measurement) + ', which is not a photo_measure record');
-      else if (Math.abs(d.valueMm - record.distanceMm) > record.uncertaintyMm + 1e-9) issues.push(where + ' is ' + d.valueMm + ' mm, outside measurement ' + d.measurement + ', which measures ' + record.distanceMm + ' ± ' + record.uncertaintyMm + ' mm');
+      else if (outside(where, d.valueMm, d.measurement, record)) issues.push(outside(where, d.valueMm, d.measurement, record));
       else tiers[name] = DIMENSION_SOURCE_TIERS.physical_measurement;
       continue;
     }
@@ -60,7 +63,10 @@ async function lookEvidence(root, state, look) {
     else if (!words(d.locator)) issues.push(where + ' needs the locator of the value in ' + d.sourceId);
     else {
       const refused = dimensionSourceIssue(receipt.kind, receipt.id, where);
+      const measured = refused ? {} : await measurementReceipt(root, receipt);
       if (refused) issues.push(refused + (receipt.kind === 'manufacturer_photo' ? '; measure the photo with photo_measure' : ''));
+      else if (measured.issue) issues.push(where + ': ' + measured.issue);
+      else if (measured.record && outside(where, d.valueMm, measured.record.name, measured.record)) issues.push(outside(where, d.valueMm, measured.record.name, measured.record));
       else tiers[name] = DIMENSION_SOURCE_TIERS[receipt.kind];
     }
   }

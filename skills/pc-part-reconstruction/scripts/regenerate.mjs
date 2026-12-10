@@ -144,9 +144,10 @@ export async function partRegenerate(root, roots) {
     for (const [file, sha256] of Object.entries(review.renderSha256 ?? {})) cite(LAYOUT.review, file, sha256, await shaNow(file));
     for (const c of reviewCaptures) cite(LAYOUT.review, c.renderFile, c.renderSha256, await shaNow(c.renderFile));
   }
-  // A file the evidence cites in the git-ignored folders that no tool writes, such as a section the author saved in
-  // work/ for observation_resolve, is lost in a fresh clone: the finding it resolved reopens, and a release or review
-  // citing it no longer matches. Each one still missing is reported; part_regenerate cannot make it.
+  // A file the evidence cites in the git-ignored folders that no tool writes is lost in a fresh clone: the finding it
+  // resolved reopens, and a release or review citing it no longer matches. The ledger tools refuse to cite one
+  // (evidence-ledger.mjs evidenceFiles), so this finds a ledger entry made before they did, or a render a later
+  // part_render no longer lists. Each one still missing is reported; part_regenerate cannot make it.
   const cited = [];
   for (const entry of await readLedger(root).catch(() => [])) {
     for (const a of citedArtifacts(entry.payload)) cited.push({file: a.file, record: LAYOUT.ledger + ' ' + entry.type + ' ' + (entry.payload?.findingId ?? entry.payload?.id ?? entry.sequence)});

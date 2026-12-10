@@ -10,7 +10,7 @@ import {imageInfo} from './image-info.mjs';
 import {updateWorkflow} from './evidence-ledger.mjs';
 import {licenseOf} from '../generators/shared/receipts.mjs';
 import {repoRoot as defaultRepoRoot} from './roots.mjs';
-import {LAYOUT, LIBRARY_LAYOUT, libraryPaths, librarySourceFile, resourceFile} from './paths.mjs';
+import {LAYOUT, LIBRARY_LAYOUT, dimensionFile, libraryPaths, librarySourceFile, resourceFile} from './paths.mjs';
 import {photoMeasureRecord} from './policies.mjs';
 
 export const LICENSES = ['restricted', 'redistributable'];
@@ -89,6 +89,30 @@ export async function receiptBytes(root, receipt) {
   }
   if (hash(bytes) !== receipt.sha256) throw Error('Source ' + receipt.id + ' bytes changed since its receipt: ' + receipt.file + ' does not match its sha256');
   return bytes;
+}
+
+// A physical_measurement gives a dimension T1 (spec §2.2), so a job receipt of that kind must be a photo_measure record
+// of this job, and a record may be no other kind. A record carries what photo_measure writes, which photoMeasureRecord
+// checks: its name, the photo and the registration it was measured on, each with its sha256, the two ends in px and
+// mm, the distance, its uncertainty, the mm per px, the note, the method and the author stamp; and its bytes are the
+// job's own evidence/measurements/dimensions/<name>.json. bytes: the receipt's; when not given they are read from its
+// file, for a physical_measurement or a .json file only. Returns {issue, record}: issue is why the receipt is
+// refused, or null; record is the photo_measure record of a physical_measurement.
+export async function measurementReceipt(root, receipt, bytes = null) {
+  const measured = receipt?.kind === 'physical_measurement';
+  if (!bytes && !measured && path.posix.extname(String(receipt?.file ?? '')) !== '.json') return {issue: null, record: null};
+  try {
+    bytes ??= await receiptBytes(root, receipt);
+  } catch (e) {
+    return {issue: e.message, record: null};
+  }
+  const {record, issues} = photoMeasureRecord(bytes), source = 'Source ' + receipt.id;
+  if (!measured) return {issue: record ? source + ' is a photo_measure record; record it as kind physical_measurement, which gives T1, not as ' + receipt.kind : null, record: null};
+  if (!record || issues.length) return {issue: source + ' is a physical_measurement, so it must be a photo_measure record, ' + LAYOUT.dimensions + '/<name>.json as photo_measure writes it' + (issues.length ? ': ' + issues.join('; ') : ''), record: null};
+  const file = dimensionFile(record.name);
+  const own = await confined(root, file).then(p => readFile(p), () => null);
+  if (!own || hash(own) !== hash(bytes)) return {issue: source + ' is not this job\'s photo_measure record ' + file + '; measure it with photo_measure', record: null};
+  return {issue: null, record};
 }
 
 // A library-relative path as messages name it, under library/.
@@ -268,8 +292,11 @@ const jobReceipt = (input, file, bytes, extra) => ({
 
 // Write the bytes to the receipt's file and record the receipt, both under the workflow lock. The bytes were read
 // unlocked, so the ID is re-checked against the on-disk state first; checkSameBytes refuses loosening the license
-// of bytes another receipt records.
+// of bytes another receipt records. A physical_measurement must be the job's photo_measure record, and a record no
+// other kind (measurementReceipt).
 async function recordJobSource(root, receipt, bytes, {checkSameBytes = false} = {}) {
+  const {issue} = await measurementReceipt(root, receipt, bytes);
+  if (issue) throw Error(issue);
   await updateWorkflow(root, async current => {
     assertNewSource(current, receipt.id);
     if (checkSameBytes) {

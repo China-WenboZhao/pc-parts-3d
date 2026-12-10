@@ -121,13 +121,16 @@ export function dimensionSourceIssue(kind, id, what) {
 }
 
 // A photo_measure record, evidence/measurements/dimensions/<name>.json as photoMeasure in placements.mjs writes it, is the only
-// physical_measurement a library source may be, and such a record may be no other kind (spec §2.2: it gives T1).
-// Returns {record, issues}. record is null for bytes that are not JSON with a record's distanceMm or registrationId;
-// any other JSON object is a record, and issues lists each field that is not as photo_measure writes it.
+// physical_measurement a library source or a job receipt may be, and such a record may be no other kind (spec §2.2:
+// it gives T1). Returns {record, issues}. record is null for bytes that are not JSON with a record's distanceMm or
+// registrationId; any other JSON object is a record, and issues lists each field that is not as photo_measure writes
+// it. Bytes that do not start as a JSON object, such as a PDF or a photo, are not parsed.
 export function photoMeasureRecord(bytes) {
+  const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+  if (!buffer.subarray(0, 256).toString('utf8').trimStart().startsWith('{')) return {record: null, issues: []};
   let value;
   try {
-    value = JSON.parse(Buffer.from(bytes).toString('utf8'));
+    value = JSON.parse(buffer.toString('utf8'));
   } catch {
     return {record: null, issues: []};
   }

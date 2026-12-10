@@ -24,7 +24,7 @@ import {
 import {imageInfo} from './image-info.mjs';
 import {statedKeying} from '../generators/shared/keying.mjs';
 import {loadRubric, rubricBrief} from './rubric.mjs';
-import {LIBRARY_LAYOUT, STANDARD_LAYOUT, dimensionFile, jobPaths, libraryPaths} from './paths.mjs';
+import {LIBRARY_LAYOUT, STANDARD_LAYOUT, dimensionFile, jobPaths, libraryPaths, resourceFile} from './paths.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -712,6 +712,33 @@ await test('component.json and model.mjs rules: the look cites measurements or d
   assert.match(looks.conformance[0], /^looks: look fromManual cites manual/);
   assert.deepEqual((await modelIssues('literal')).filter(i => /line/.test(i)), ['model.mjs line 7 uses the literal 3; put the dimension in component.json look with its source', 'model.mjs line 8 writes the colour "#123456"; put it in component.json colors with the photo it was read from']);
   assert.deepEqual((await resolveIn(roots, job, 'impure')).conformance, ['impure: building twice gave different GLB bytes; build() is not pure']);
+});
+
+await test('A look dimension citing a physical_measurement receipt is T1 only as the job\'s own photo_measure record, within its distance', async () => {
+  const roots = await createLibrary();
+  await releaseStandards(roots, ['pin-header@1']);
+  const base = pinModel(GOOD_BODY);
+  const looks = (sourceId, valueMm = 2.5) => ({...base, component: {...base.component, look: {housingLength: {valueMm, sourceId, locator: 'distanceMm'}}}});
+  const record = syntheticMeasurementRecord('synthetic-length', 2.5, 0.05);
+  const job = await modelJob(roots, {measured: looks('length'), far: looks('length', 2), notes: looks('notes'), copied: looks('copied')}, {'synthetic-length': record});
+  await mkdir(jobPaths(job).file('resources'), {recursive: true});
+  // Receipts written by hand, as a hand-edited workflow.json would hold them; source_attach refuses the last two.
+  const receipt = async (id, bytes) => {
+    const file = resourceFile(id, '.json');
+    await writeFile(jobPaths(job).file(file), bytes);
+    return {id, kind: 'physical_measurement', file, locator: 'distanceMm', sha256: hash(bytes), bytes: bytes.length};
+  };
+  const state = {sources: [...SYNTHETIC_RECEIPTS,
+    await receipt('length', await readFile(jobPaths(job).file(dimensionFile('synthetic-length')))),
+    await receipt('notes', Buffer.from('{"note": "SYNTHETIC housing length 2.5 mm read off a ruler"}')),
+    await receipt('copied', Buffer.from(JSON.stringify({...record, note: 'SYNTHETIC record copied from another job'})))]};
+  const resolved = async name => resolveModel(job, name, roots, state);
+  const measured = await resolved('measured');
+  assert.deepEqual([measured.modelIssues, measured.component.shapeTier], [[], 'T1']);
+  assert.deepEqual((await resolved('far')).modelIssues, ['look housingLength is 2 mm, outside measurement synthetic-length, which measures 2.5 ± 0.05 mm']);
+  assert.deepEqual((await resolved('notes')).modelIssues, ['look housingLength: Source notes is a physical_measurement, so it must be a photo_measure record, evidence/measurements/dimensions/<name>.json as photo_measure writes it']);
+  const copied = await resolved('copied');
+  assert.deepEqual([copied.modelIssues, copied.component.shapeTier], [['look housingLength: Source copied is not this job\'s photo_measure record evidence/measurements/dimensions/synthetic-length.json; measure it with photo_measure'], 'T0']);
 });
 
 await test('A job model that cannot be built is refused: unknown names and standards, invalid params, forbidden imports and a missing build()', async () => {

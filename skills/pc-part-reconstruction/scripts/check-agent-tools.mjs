@@ -9,7 +9,7 @@ import {audit} from './workflow.mjs';
 import {syntheticPng,drawnPng} from './test-fidelity-fixture.mjs';
 import {validateAsset} from './asset-contract.mjs';
 import {hash} from './job-files.mjs';
-import {findings,readLedger,recordVerification,appendLocked} from './evidence-ledger.mjs';
+import {findings,readLedger,recordVerification,appendLocked,snapshot} from './evidence-ledger.mjs';
 import {createLibrary,tempRoot,releaseStandards,reviewStandard,rubricAnswers,createBuildJob,reviewedBuildJob,copyJob,rewriteGlb,syntheticPart,registerFixturePhoto,syntheticMeasurementRecord,syntheticTopPhoto,writeJobModels,SYNTHETIC_RECEIPTS,SYNTHETIC_TOP,FIXTURE_AUTHOR,FIXTURE_OBSERVER,FIXTURE_MODELS,FIXTURE_STANDARDS,LANDMARK_MODELS,LANDMARK_STANDARDS,STANDARD_AUTHOR,AGENT_REVIEWER,scratchDirsInRepository} from './test-library-fixture.mjs';
 import {resolveRoots} from './roots.mjs';
 import {restrictiveLicense,receiptLicense,MAX_SOURCE_BYTES,librarySources} from './sources.mjs';
@@ -122,6 +122,29 @@ await test('A supporting note cannot close a saved defect',async({job})=>{await 
 await test('Unknown observations stay open across processes',async({job})=>{await run('observation_record',{...defect(job),verdict:'unknown',note:'Need exact key dimensions'});const r=JSON.parse(execFileSync(process.execPath,[cli,'call','part_next','--job',job],{windowsHide:true,encoding:'utf8'}));assert.equal(r.result.openFindings[0].id,'finding-1');});
 await test('Empty proof cannot close a finding',async({job})=>{const e=await run('observation_record',defect(job));await assert.rejects(run('observation_resolve',{...resolve(job,e.payload.id),sourceIds:[],artifactFiles:[]}),/Supporting evidence/);});
 await test('Unknown sources and escaping artifacts are rejected',async({job})=>{await assert.rejects(run('observation_record',{...defect(job),sourceIds:['invented']}),/Unknown source/);await assert.rejects(run('observation_record',{...defect(job),artifactFiles:['../outside.png']}),/escapes job/);});
+await test('A work/ or output/ file is evidence only as a tool recorded it: observation_record, observation_resolve and escape_record refuse one the author wrote',async({job})=>{
+ const note=workFile('section.csv'),stray=L.output+'/notes.txt',entries=(await readLedger(job)).length;
+ await save(job,note,'SYNTHETIC section the author saved in work/');
+ await save(job,stray,'SYNTHETIC notes the author saved in output/');
+ const inWork=file=>file+' is in git-ignored work/ and no tool records these bytes, so a fresh clone cannot regenerate it; cite a crop '+L.cropIndex+' records, a capture '+L.renders+' lists for the current '+L.glb+', a resources/ receipt or tool-written evidence/';
+ const inOutput=stray+' is in git-ignored output/ and the last build in '+L.build+' did not write these bytes, so a fresh clone cannot regenerate it; cite a file part_build wrote, a resources/ receipt or tool-written evidence/';
+ await assert.rejects(run('observation_record',{...defect(job),artifactFiles:[note]}),{message:inWork(note)});
+ await assert.rejects(run('observation_record',{...defect(job),artifactFiles:['./'+note]}),{message:inWork('./'+note)});
+ await assert.rejects(run('escape_record',{job,interfaceId:'FAN1',feature:'pinLayout',foundBy:{type:'human',id:'synthetic-user'},description:'SYNTHETIC key on the other side',rootCause:{step:'landmark',explanation:'SYNTHETIC no landmark compared the key'},sourceIds:['manual'],artifactFiles:[note]}),{message:inWork(note)});
+ assert.equal((await readLedger(job)).length,entries);
+ const e=await run('observation_record',defect(job));
+ await assert.rejects(run('observation_resolve',{...resolve(job,e.payload.id),artifactFiles:[note]}),{message:inWork(note)});
+ await assert.rejects(run('observation_resolve',{...resolve(job,e.payload.id),artifactFiles:[stray]}),{message:inOutput});
+ // A close-up changed after part_render is refused like any author-written file.
+ const proof=await readFile(path.join(job,PROOF));
+ await writeFile(path.join(job,PROOF),'SYNTHETIC close-up edited by hand');
+ await assert.rejects(run('observation_resolve',resolve(job,e.payload.id)),{message:inWork(PROOF)});
+ await writeFile(path.join(job,PROOF),proof);
+ // A part_render close-up, a receipt, a part_build output and tool-written evidence are accepted.
+ const resolved=await run('observation_resolve',{...resolve(job,e.payload.id),artifactFiles:[PROOF,MANUAL,L.glb,L.build]});
+ assert.deepEqual(resolved.payload.evidence.artifacts.map(a=>a.file),[PROOF,MANUAL,L.glb,L.build]);
+ assert.equal((await findings(job,await stateOf(job))).items[0].resolved,true);
+});
 await test('Cited current correction evidence closes an open finding',async({job})=>{const e=await run('observation_record',defect(job));await run('observation_resolve',resolve(job,e.payload.id));assert.equal((await findings(job,await stateOf(job))).items[0].resolved,true);const released=await run('part_release',{job});assert.equal(released.released,true,released.next);assert.ok(released.inputSha256);assert.ok(released.evidenceLedgerHead);assert.ok(released.inputs[RENDER]);});
 await test('Changing the GLB reopens a prior resolution',async({job})=>{const e=await run('observation_record',defect(job));await run('observation_resolve',resolve(job,e.payload.id));await writeFile(path.join(job,L.glb),Buffer.from('changed'));const r=await run('part_next',{job});assert.equal(r.openFindings[0].resolutionStale,true);assert.equal(r.ready,false);});
 await test('Changing supplemental proof reopens a resolution',async({job})=>{const e=await run('observation_record',defect(job));await run('observation_resolve',resolve(job,e.payload.id));await writeFile(path.join(job,PROOF),'changed');assert.equal((await run('part_next',{job})).openFindings.length,1);});
@@ -361,6 +384,31 @@ await test('source_import copies the bytes to resources/<id>.<ext>, records a re
   await assert.rejects(executeTool('source_import', {job, id: 'old-photo', kind: 'manufacturer_photo', path: file, locator: 'x'}, {roots}), /Source ID already exists/);
   await writeFile(file, 'SYNTHETIC text, not an image');
   await assert.rejects(executeTool('source_import', {job, id: 'old-text', kind: 'manufacturer_photo', path: file, locator: 'x'}, {roots}), /Photo sources must be PNG or JPEG bytes/);
+});
+await test('A physical_measurement receipt is the job\'s own photo_measure record, and a record no other kind: source_attach and the references gate refuse anything else', async ({job}) => {
+  const record = syntheticMeasurementRecord('synthetic-housing-length', 13, 0.7071), file = L.dimensions + '/synthetic-housing-length.json';
+  await save(job, file, JSON.stringify(record, null, 2) + '\n');
+  const attach = (id, kind, from) => run('source_attach', {job, id, kind, file: from, locator: 'distanceMm'});
+  const references = async state => gateOf(job, 'references', state);
+  assert.equal((await attach('housing-length', 'physical_measurement', file)).kind, 'physical_measurement');
+  assert.equal((await references()).status, 'pass', (await references()).issues.join('; '));
+  // Refused: the record as another kind, notes, a partial record, and a record that is not this job's.
+  const notRecord = id => 'Source ' + id + ' is a physical_measurement, so it must be a photo_measure record, ' + L.dimensions + '/<name>.json as photo_measure writes it';
+  await assert.rejects(attach('housing-length-cad', 'manufacturer_cad', file), {message: 'Source housing-length-cad is a photo_measure record; record it as kind physical_measurement, which gives T1, not as manufacturer_cad'});
+  await save(job, 'notes.txt', 'SYNTHETIC housing length 13 mm read off a ruler; not real hardware');
+  await assert.rejects(attach('ruler', 'physical_measurement', 'notes.txt'), {message: notRecord('ruler')});
+  const {uncertaintyMm, ...partial} = record;
+  await save(job, 'partial.json', JSON.stringify(partial));
+  await assert.rejects(attach('partial', 'physical_measurement', 'partial.json'), {message: notRecord('partial') + ': uncertaintyMm must be a positive number of millimetres'});
+  await save(job, 'copied.json', JSON.stringify({...record, note: 'SYNTHETIC record copied from another job'}));
+  await assert.rejects(attach('copied', 'physical_measurement', 'copied.json'), {message: 'Source copied is not this job\'s photo_measure record ' + file + '; measure it with photo_measure'});
+  assert.deepEqual((await stateOf(job)).sources.filter(s => ['housing-length-cad', 'ruler', 'partial', 'copied'].includes(s.id)), []);
+  // A receipt whose kind is changed by hand, and a record gone from the job's evidence, fail the references gate.
+  const edited = await stateOf(job);
+  edited.sources.find(s => s.id === 'manual').kind = 'physical_measurement';
+  assert.deepEqual((await references(edited)).issues, [notRecord('manual')]);
+  await unlink(path.join(job, file));
+  assert.deepEqual((await references()).issues, ['Source housing-length is not this job\'s photo_measure record ' + file + '; measure it with photo_measure']);
 });
 
 await test('A release records the most restrictive input license, and receipts carry the license they were given', async ({job}) => {
@@ -1222,7 +1270,8 @@ await test('part_next walks a tiered job through the nine steps, naming the role
  assert.deepEqual((await next()).at,[6,'model','author',['standard_release']]);
  assert.equal((await lib('standard_release',{standard:'gap-header@1'})).released,true);
  // 7. Build: part_build, stamped by the author, runs the gates and the Khronos glTF Validator from node_modules, and
- // records the validator's report, so the format gate passes with no step of its own.
+ // records the validator's report in evidence/format.json; the format gate runs the validator on the GLB itself, so
+ // it has no step of its own.
  assert.deepEqual((await next()).at,[7,'build','author',['part_build']]);
  const built=await call('part_build',{reason:'SYNTHETIC first build',...FIXTURE_AUTHOR});
  assert.deepEqual([built.standardIssues,built.conformanceIssues,built.formatIssue,built.format.errors,built.format.warnings],[[],[],null,0,0]);
@@ -1270,8 +1319,11 @@ await test('part_next walks a tiered job through the nine steps, naming the role
  step=await next();
  assert.deepEqual(step.at,[8,'review','author',['part_build','observation_resolve']]);
  assert.ok(step.reason.includes(escape.findings[0]+' GAP1/pinLayout: escape-1: SYNTHETIC the real header has its gap in the other row'),step.reason);
+ // A section the author saves in work/ is refused as evidence: no tool writes it, so a fresh clone would lack it and
+ // reopen the finding. The GAP1 close-up part_render wrote is regenerable.
  await save(job,SECTION,'SYNTHETIC gap row checked against the top photo');
- await call('observation_resolve',{findingId:escape.findings[0],note:'SYNTHETIC the gap row checked against the top photo',sourceIds:['top'],artifactFiles:[SECTION]});
+ await assert.rejects(call('observation_resolve',{findingId:escape.findings[0],note:'SYNTHETIC the gap row checked against the top photo',sourceIds:['top'],artifactFiles:[SECTION]}),{message:SECTION+' is in git-ignored work/ and no tool records these bytes, so a fresh clone cannot regenerate it; cite a crop '+L.cropIndex+' records, a capture '+L.renders+' lists for the current '+L.glb+', a resources/ receipt or tool-written evidence/'});
+ await call('observation_resolve',{findingId:escape.findings[0],note:'SYNTHETIC the gap row in the GAP1 close-up checked against the top photo',sourceIds:['top'],artifactFiles:[closeupFile('GAP1','mating_face')]});
  step=await next();
  assert.deepEqual(step.at,[8,'review','reviewer',['role_brief','escape_close']]);
  const closing=await call('role_brief',{role:'reviewer'});
@@ -1291,14 +1343,7 @@ await test('part_next walks a tiered job through the nine steps, naming the role
  assert.deepEqual(step.at,[7,'build','author',['part_regenerate']]);
  assert.match(step.reason,/^Regenerate what the evidence records: output\/model\.glb; output\/asset\.json; /);
  const regenerated=await call('part_regenerate');
- assert.deepEqual([regenerated.files.filter(f=>!f.matches),regenerated.references.filter(r=>!r.matches)],[[],[]]);
- // The section the author saved in work/ to resolve the escape's finding is written by no tool, so the clone lacks it:
- // part_regenerate says so, and the release is not current until its bytes are back.
- assert.equal(regenerated.current,false);
- assert.deepEqual(regenerated.unregenerable.map(u=>[u.file,u.record]),[[SECTION,L.ledger+' resolution '+escape.findings[0]]]);
- assert.deepEqual(regenerated.issues,[SECTION+', which '+L.ledger+' resolution '+escape.findings[0]+' cites, lies in git-ignored work/ and no tool regenerates it; restore its bytes, or cite a committed file instead']);
- assert.equal(regenerated.release.current,false);
- await save(job,SECTION,'SYNTHETIC gap row checked against the top photo');
+ assert.deepEqual([regenerated.current,regenerated.files.filter(f=>!f.matches),regenerated.references.filter(r=>!r.matches),regenerated.unregenerable,regenerated.issues],[true,[],[],[],[]],regenerated.next);
  const restored=await call('part_regenerate');
  assert.deepEqual([restored.current,restored.issues,restored.written],[true,[],[]],restored.next);
  // Every kind of file came back: the build outputs, the observer's crop, and the close-ups, views and overlays.
@@ -1314,6 +1359,16 @@ await test('part_next walks a tiered job through the nine steps, naming the role
  assert.deepEqual([restored.release.current,(await call('release_verify')).current],[true,true]);
  step=await next();
  assert.deepEqual([...step.at,step.done],[9,'release','author',['release_verify'],true]);
+ // A ledger written before the tools refused author-written work/ files may still cite one, which a clone lacks:
+ // part_regenerate says so, and the release is not current until its bytes are back.
+ const section=Buffer.from('SYNTHETIC gap row checked against the top photo');
+ await rm(path.join(job,SECTION),{force:true});
+ await appendLocked(job,async(entries,state)=>({type:'resolution',data:{findingId:escape.findings[0],note:'SYNTHETIC resolution recorded before the rule',evidence:{sources:[],artifacts:[{file:SECTION,sha256:hash(section)}]},binding:await snapshot(job,state)}}));
+ const lacking=await call('part_regenerate');
+ assert.deepEqual([lacking.current,lacking.release.current,lacking.unregenerable.map(u=>[u.file,u.record])],[false,false,[[SECTION,L.ledger+' resolution '+escape.findings[0]]]]);
+ assert.deepEqual(lacking.issues,[SECTION+', which '+L.ledger+' resolution '+escape.findings[0]+' cites, lies in git-ignored work/ and no tool regenerates it; restore its bytes, or cite a committed file instead']);
+ await save(job,SECTION,section);
+ assert.equal((await call('part_regenerate')).current,true);
  // A crop that no longer matches its record is reported and not written, and the observations citing it with it.
  const crops=await readFile(paths.cropIndex);
  await writeFile(paths.cropIndex,crops.toString('utf8').replace(crop.sha256,'0'.repeat(64)));

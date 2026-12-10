@@ -1,7 +1,8 @@
 // Persistent investigation memory. Hashes detect stale evidence; they do not authenticate a reviewer.
 import {readFile,appendFile,mkdir} from 'node:fs/promises';
+import path from 'node:path';
 import {confined,hash,json,save,withFileLock} from './job-files.mjs';
-import {LAYOUT,componentFile} from './paths.mjs';
+import {LAYOUT,componentFile,within} from './paths.mjs';
 export const OBSERVATION_FEATURES=['type','contactGender','pinCount','pinLayout','keying','opening','position','orientation','pinout','dimensions','electrical','clearance','retention'];
 const features=new Set(OBSERVATION_FEATURES);
 // The files every snapshot binds, besides workflow.json, the source receipts and the files model.json and review.json name.
@@ -74,11 +75,33 @@ export async function snapshot(root,state){
  const sorted=Object.fromEntries(Object.entries(inputs).sort(([a],[b])=>a.localeCompare(b)));
  return {sha256:hash(JSON.stringify(sorted)),files:sorted};
 }
+const jsonOrNull=async(root,file)=>{try{return await json(await confined(root,file));}catch{return null;}};
+const listed=list=>(Array.isArray(list)?list:[]);
+// A file in a git-ignored folder is evidence only while a tool records it with these bytes, so part_regenerate
+// rebuilds it in a fresh clone: in work/, a crop evidence/crops.json records or a capture evidence/renders.json lists
+// for the current model.glb; in output/, a file the last build in evidence/build.json wrote. A file the author saved
+// there is refused, with what to cite instead. Returns the refusal, or null.
+async function ignoredFileIssue(root,file,sha256){
+ const rel=path.posix.normalize(String(file)),instead=', a '+LAYOUT.resources+'/ receipt or tool-written '+LAYOUT.evidence+'/';
+ if(within(LAYOUT.work,rel)){
+  if(listed((await jsonOrNull(root,LAYOUT.cropIndex))?.crops).some(c=>c?.file===rel&&c.sha256===sha256))return null;
+  const renders=await jsonOrNull(root,LAYOUT.renders),glb=await optionalBytes(root,LAYOUT.glb);
+  if(glb&&renders?.modelSha256===hash(glb)&&listed(renders.captures).some(c=>c?.renderFile===rel&&c.renderSha256===sha256))return null;
+  return file+' is in git-ignored '+LAYOUT.work+'/ and no tool records these bytes, so a fresh clone cannot regenerate it; cite a crop '+LAYOUT.cropIndex+' records, a capture '+LAYOUT.renders+' lists for the current '+LAYOUT.glb+instead;
+ }
+ if(within(LAYOUT.output,rel)){
+  if(listed((await jsonOrNull(root,LAYOUT.build))?.builds).at(-1)?.outputs?.[rel]===sha256)return null;
+  return file+' is in git-ignored '+LAYOUT.output+'/ and the last build in '+LAYOUT.build+' did not write these bytes, so a fresh clone cannot regenerate it; cite a file part_build wrote'+instead;
+ }
+ return null;
+}
+// The cited sources and artifacts of a ledger entry, each with its file and sha256. A source is a current job
+// receipt; an artifact is a job file, and one in work/ or output/ only as a tool recorded it (ignoredFileIssue).
 export async function evidenceFiles(root,state,sourceIds=[],artifactFiles=[],required=false){
  if(!Array.isArray(sourceIds)||!Array.isArray(artifactFiles))throw Error('sourceIds and artifactFiles must be arrays');
  if(required&&(!sourceIds.length||!artifactFiles.length))throw Error('Supporting evidence requires cited source IDs and a concrete render/model/measurement artifact');
  const sources=[];for(const id of sourceIds){const source=state.sources.find(s=>s.id===id);if(!source)throw Error('Unknown source ID: '+id);const bytes=await readFile(await confined(root,source.file));if(hash(bytes)!==source.sha256)throw Error('Source bytes changed: '+id);sources.push({id,file:source.file,sha256:source.sha256});}
- const artifacts=[];for(const file of artifactFiles){const bytes=await readFile(await confined(root,file));artifacts.push({file,sha256:hash(bytes)});}
+ const artifacts=[];for(const file of artifactFiles){const bytes=await readFile(await confined(root,file)),sha256=hash(bytes),refused=await ignoredFileIssue(root,file,sha256);if(refused)throw Error(refused);artifacts.push({file,sha256});}
  return {sources,artifacts};
 }
 // One lock guards both the ledger and workflow.json, so tool writers never overwrite each other's updates.

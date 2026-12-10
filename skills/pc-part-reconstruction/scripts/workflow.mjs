@@ -9,7 +9,7 @@ import {validateAsset} from './asset-contract.mjs';
 import {parseGlb,contactEvidence} from './model-evidence.mjs';
 import {appearanceGate} from './fidelity-gates.mjs';
 import {resolveRoots} from './roots.mjs';
-import {restrictiveLicense,receiptLicense,librarySourceEntries,receiptBytes} from './sources.mjs';
+import {restrictiveLicense,receiptLicense,librarySourceEntries,receiptBytes,measurementReceipt} from './sources.mjs';
 import {tieredConfigurationIssues,tieredInit,libraryReceiptIds,tieredReviewGate,tieredAppearanceGate,blocksRelease,tieredGates,tieredUnbuilt} from './tiered-gates.mjs';
 import {escapesGate,escapeState} from './escapes.mjs';
 import {VALIDATOR_PACKAGE,receiptIssue,validateGlb} from './glb-validator.mjs';
@@ -42,8 +42,9 @@ export async function audit(root,state,roots=resolveRoots()){
  const identityIssues=[];for(const key of ['manufacturer','model','revision'])if(state.part[key]!=null&&a.identity?.[key]!==state.part[key])identityIssues.push('Requested '+key+' and asset identity disagree');
  add('identity',identityIssues.length?'fail':'pass',identityIssues,'Resolve exact manufacturer/model/variant/revision before reusing geometry');
  const receiptIds=new Set(),referenceIssues=[];
- // Every receipt's bytes are at its file, resources/<id>.<ext>, and match its sha256.
- for(const r of state.sources??[]){try{await receiptBytes(root,r);receiptIds.add(r.id);}catch(e){referenceIssues.push(e.message);}}
+ // Every receipt's bytes are at its file, resources/<id>.<ext>, and match its sha256; a physical_measurement is the
+ // job's own photo_measure record, and a record is no other kind (measurementReceipt).
+ for(const r of state.sources??[]){try{const bytes=await receiptBytes(root,r);receiptIds.add(r.id);const measured=await measurementReceipt(root,r,bytes);if(measured.issue)referenceIssues.push(measured.issue);}catch(e){referenceIssues.push(e.message);}}
  const library=await libraryReceiptIds(roots,a);referenceIssues.push(...library.issues);
  for(const id of new Set([...verifiedSourceIds(a),...verifiedSourceIds(knowledge?.value)]))if(!receiptIds.has(id)&&!library.ids.has(id))referenceIssues.push('Verified claim lacks a current local source receipt: '+id);
  if(new Set((state.sources??[]).map(s=>s.id)).size!==state.sources.length)referenceIssues.push('Duplicate source receipt IDs');
