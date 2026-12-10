@@ -1,0 +1,31 @@
+{
+  "id": "sata-host-plug-right-angle",
+  "version": "1",
+  "title": "Serial ATA 7-circuit signal plug, right angle, with shroud and L-shaped tongue, 1.27 mm (Molex SD-47080-001)",
+  "author": {"id": "author", "session": "plan5-author-1"},
+  "family": "sata-signal",
+  "matingRole": "board_header",
+  "gender": "edge_pad",
+  "pinoutRequired": true,
+  "keying": "sata-l-tongue",
+  "sources": ["lib:molex-sd-47080-001"],
+  "dimensions": {
+    "pitch": {"valueMm": 1.27, "toleranceMm": 0.15, "source": "lib:molex-sd-47080-001", "locator": "SD-47080-001 sheet 1 of 2, bottom view: 1.27 between adjacent circuits (boxed basic 1.27 on the sheet 2 RECOMMENDED P.C.B LAYOUT; general tolerance 2 places +/-0.15)", "tier": "T2"},
+    "contactSpan": {"valueMm": 7.62, "toleranceMm": 0.15, "source": "lib:molex-sd-47080-001", "locator": "SD-47080-001 sheet 1, bottom view: 7.62 from the first to the seventh contact (general tolerance +/-0.15)", "tier": "T2"},
+    "contactToTongueCentre": {"valueMm": 3.23, "toleranceMm": 0.15, "source": "lib:molex-sd-47080-001", "locator": "SD-47080-001 sheet 1, bottom view: 3.23 from the contact at the L-leg end (circuit 7) to the centreline of the 10.41 tongue, datum B (general tolerance +/-0.15)", "tier": "T2"},
+    "tongueWidth": {"valueMm": 10.41, "toleranceMm": 0.08, "source": "lib:molex-sd-47080-001", "locator": "SD-47080-001 sheet 1, front view: 10.41+/-0.08 across the L-shaped tongue", "tier": "T2"},
+    "tongueToRightFace": {"valueMm": 3.64, "toleranceMm": 0.15, "source": "lib:molex-sd-47080-001", "locator": "SD-47080-001 sheet 1, front view: 3.64 from the tongue end away from the L leg to the housing side face (general tolerance +/-0.15)", "tier": "T2"},
+    "housingWidth": {"valueMm": 17.54, "toleranceMm": 0.15, "source": "lib:molex-sd-47080-001", "locator": "SD-47080-001 sheet 1, top view: 17.54 overall width (general tolerance +/-0.15)", "tier": "T2"},
+    "housingDepth": {"valueMm": 11.56, "toleranceMm": 0.15, "source": "lib:molex-sd-47080-001", "locator": "SD-47080-001 sheet 1, top view: 11.56 from the mating face to the rear (general tolerance +/-0.15)", "tier": "T2"},
+    "housingHeight": {"valueMm": 5.85, "toleranceMm": 0.15, "source": "lib:molex-sd-47080-001", "locator": "SD-47080-001 sheet 1, front view: 5.85 from the board to the housing top (general tolerance +/-0.15)", "tier": "T2"},
+    "tongueTopHeight": {"valueMm": 3.1, "toleranceMm": 0.15, "source": "lib:molex-sd-47080-001", "locator": "SD-47080-001 sheet 1, front view: 3.10 from the board to the top of the tongue (5.85 - 2.75; general tolerance +/-0.15)", "tier": "T2"},
+    "tongueHeight": {"valueMm": 2.25, "toleranceMm": 0.08, "source": "lib:molex-sd-47080-001", "locator": "SD-47080-001 sheet 1, front view: 2.25+/-0.08 from the top of the tongue to the foot of its L leg", "tier": "T2"},
+    "legWidth": {"valueMm": 1.15, "toleranceMm": 0.05, "source": "lib:molex-sd-47080-001", "locator": "SD-47080-001 sheet 1, front view: 1.15+/-0.05 width of the tongue's L leg", "tier": "T2"},
+    "tongueTopToContact": {"valueMm": 1.23, "toleranceMm": 0.05, "source": "lib:molex-sd-47080-001", "locator": "SD-47080-001 sheet 1, SECTION B-B: 1.23+/-0.05 from the top of the tongue to the contact surface of the terminal under it", "tier": "T2"},
+    "cavityDepth": {"valueMm": 5.4, "toleranceMm": 0.15, "source": "lib:molex-sd-47080-001", "locator": "SD-47080-001 sheet 1, bottom view: 5.40 from the mating face to the rear of the open cavity where the contact blades start (general tolerance +/-0.15)", "tier": "T2"},
+    "groundContactLength": {"valueMm": 4.75, "toleranceMm": 0.15, "source": "lib:molex-sd-47080-001", "locator": "SD-47080-001 sheet 1, SECTION B-B (through circuit 4): 4.75+/-0.15 from the rear of the cavity to the tip of the long terminal", "tier": "T2"},
+    "signalContactLength": {"valueMm": 4.25, "toleranceMm": 0.15, "source": "lib:molex-sd-47080-001", "locator": "SD-47080-001 sheet 1, SECTION C-C (through a short terminal next to circuit 7): 4.25+/-0.15 from the rear of the cavity to the tip of the short terminal", "tier": "T2"}
+  },
+  "insertionAxis": [0, 0, 1],
+  "toleranceMm": 0.05
+}
