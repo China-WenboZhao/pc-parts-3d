@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {TIERS, RELEASE_FLOOR, REQUIRED_CHECKS, instanceTier, interfaceTier, partTiers, requiredTiersIssues, effectiveRequiredTiers} from './tiers.mjs';
 import {gridIndex, contactSegments, contactCell, contactTotal, measureContactGrid} from './measured-checks.mjs';
 import {fromTRS, quatFromAxisAngle, transformPoint} from './transform.mjs';
-import {mkdtemp, mkdir, writeFile} from 'node:fs/promises';
+import {mkdtemp, mkdir, writeFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {stampOf, stampIssues, independenceIssues, jobStamps, reconstructionIssues, DIMENSION_SOURCE_TIERS, dimensionSourceIssue, lowestTier} from './policies.mjs';
@@ -217,9 +217,12 @@ await test('Stamps record a role, and an observer who shares an id or a session 
   // Bypass attempts: the author observing, and an author reusing the observer's session.
   assert.deepEqual(independenceIssues({...author, role: 'observer'}, stamps), ['The observer shares id synthetic-author with the author stamp in evidence/registrations/front-top.json; an observer must be a separate agent with its own session']);
   assert.deepEqual(independenceIssues(stampOf({agent: 'synthetic-other', session: 'synthetic-session-b'}, 'author'), stamps), ['The author shares session synthetic-session-b with the observer stamp in evidence/observations.json; an author must be a separate agent with its own session']);
-  assert.deepEqual(await jobStamps(await mkdtemp(path.join(tmpdir(), 'pc-policy-empty-'))), []);
+  const empty = path.join(root, 'empty-job');
+  await mkdir(empty);
+  assert.deepEqual(await jobStamps(empty), []);
   await writeFile(path.join(root, LAYOUT.observations), '{not json');
   await assert.rejects(jobStamps(root), /observations\.json is not valid JSON/);
+  await rm(root, {recursive: true, force: true});
 });
 
 await test('A reconstruction source is refused as evidence, dimension sources give tiers, and the lowest tier wins', async () => {

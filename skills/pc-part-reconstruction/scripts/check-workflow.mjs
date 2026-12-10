@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,readdir,access} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {mkdir,writeFile,readFile,readdir,access} from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {audit} from './workflow.mjs';
 import {prepareFidelity,syntheticPng} from './test-fidelity-fixture.mjs';
+import {tempRoot} from './test-library-fixture.mjs';
 import {imageInfo} from './image-info.mjs';
 import {BUILD_OUTPUTS,LAYOUT,jobPaths,resourceFile,workFile} from './paths.mjs';
 const L=LAYOUT;
-const root=await mkdtemp(path.join(tmpdir(),'pc-part-workflow-test-')),at=rel=>path.join(root,rel),sha=b=>createHash('sha256').update(b).digest('hex'),field=value=>({value,status:'verified',sourceIds:['s']});
+const root=await tempRoot('pc-part-workflow-test-'),at=rel=>path.join(root,rel),sha=b=>createHash('sha256').update(b).digest('hex'),field=value=>({value,status:'verified',sourceIds:['s']});
 const write=async(rel,bytes)=>{await mkdir(path.dirname(at(rel)),{recursive:true});await writeFile(at(rel),bytes);},put=async(rel,v)=>write(rel,JSON.stringify(v));
 const sourceFile=resourceFile('s','.step'),renderFile=workFile('render.png');
 const source=Buffer.from('SYNTHETIC CAD TEST FIXTURE, NOT REAL HARDWARE');
@@ -143,4 +143,4 @@ await test('No module but paths.mjs names a job file; check-*.mjs suites and doc
  for(const literal of ['part.json is missing','review.json','release.json','renders/renders.json','sources/index.json','dimensions','registrations','skills/pc-part-reconstruction/scripts','asset.json.bak'])assert.equal(namesJobFile(literal),null,literal);
  assert.deepEqual(stringLiterals("const a='x'; // 'asset.json'\nconst r=/model\\.glb'/; const t=`a${'b'}c`; x=a/2/'d';"),['x','a','b','c','d']);
 });
-console.log(passed+' workflow tests passed; all fixtures synthetic, no real fit approval. Temp evidence: '+root);
+console.log(passed+' workflow tests passed; all fixtures synthetic, no real fit approval.');

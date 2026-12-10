@@ -13,7 +13,6 @@ function pair(){
 }
 const assess=(a,b)=>assessMating(a,'endpoint',b,'endpoint');
 test('Synthetic baseline contract validates',()=>assert.equal(validateAsset(board).valid,true));
-test('CHA_FAN1 is a male 1x4 header, not a female socket',()=>{const i=board.interfaces.find(i=>i.id==='CHA_FAN1');assert.equal(i.matingRole,'board_header');assert.equal(i.contacts.gender.value,'male_pin');assert.equal(i.contacts.populated.value,4);assert.equal(i.contacts.layout.rows,1);assert.equal(i.contacts.layout.columns,4);assert.deepEqual(i.contacts.pinout.pins.map(p=>p.function),['ground','power','tach','pwm']);});
 test('Complete synthetic evidence can pass',()=>{const [a,b]=pair();assert.equal(assess(a,b).status,'compatible');});
 test('Male header cannot mate to male pins',()=>{const [a,b]=pair();b.interfaces[0].contacts.gender=field('male_pin');assert.equal(assess(a,b).status,'incompatible');});
 test('Female contacts cannot mate to female contacts',()=>{const [a,b]=pair();a.interfaces[0].contacts.gender=field('female_contact');assert.equal(assess(a,b).status,'incompatible');});

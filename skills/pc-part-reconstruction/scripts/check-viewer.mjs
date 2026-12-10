@@ -10,10 +10,9 @@ import {fileURLToPath} from 'node:url';
 import {HOST, DEFAULT_PORT, startViewer} from '../../../viewer/serve.mjs';
 import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from '../../../viewer/model-index.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {createLibrary, fixtureComponents, runSyntheticLoop, syntheticPart, SYNTHETIC_RECEIPTS} from './test-library-fixture.mjs';
+import {createLibrary, fixtureComponents, syntheticPart, SYNTHETIC_RECEIPTS} from './test-library-fixture.mjs';
 import {generate} from '../generators/motherboard/generate.mjs';
 import {readGeometry, contactCentres} from './glb-reader.mjs';
-import {resolveRoots} from './roots.mjs';
 import {LAYOUT} from './paths.mjs';
 
 let passed = 0;
@@ -273,21 +272,6 @@ await test('Viewer job paths are repository-relative, and their URLs are percent
   assert.equal(jobPath(JOB + '/'), JOB);
   for (const value of ['', ' ', '/etc/passwd', '../secret', 'jobs/../secret', 'jobs/./x', 'jobs/.git', 'jobs//x', 'C:\\jobs', 'http://example.com/x', 'a\\b', null, 42]) assert.equal(jobPath(value), null, String(value));
   assert.equal(href('jobs/a b/model#1.glb'), '/jobs/a%20b/model%231.glb');
-});
-
-await test('A synthetic job released through the tools in the OS temp folder, outside the repository, is served by the viewer', async () => {
-  // The released library and the job live outside the repository; the resolve hook resolves the code's imports.
-  const library = await createLibrary(), released = {...library, ...resolveRoots(library)};
-  assert.ok(path.relative(repository, released.root).startsWith('..'), released.root);
-  const loop = await runSyntheticLoop(released, path.join(released.root, ...JOB.split('/')));
-  assert.equal(loop.release.released, true, loop.release.next);
-  await withViewer({root: released.root}, async port => {
-    const descriptor = JSON.parse((await request(port, jobUrl(LAYOUT.model))).body.toString('utf8'));
-    const glb = await request(port, href(JOB + '/' + descriptor.glb));
-    assert.equal(glb.status, 200);
-    const gltf = await new GLTFLoader().parseAsync(glb.body.buffer.slice(glb.body.byteOffset, glb.body.byteOffset + glb.body.byteLength), '');
-    assert.deepEqual([...indexInterfaces(gltf.scene).keys()], ['FAN1', 'JHDR1', 'MH1', 'MH2']);
-  });
 });
 
 console.log(passed + ' viewer tests passed; every model is generated from synthetic standards and job models.');

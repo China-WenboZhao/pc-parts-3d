@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,symlinkSync,mkdirSync,writeFileSync,copyFileSync} from 'node:fs';
+import {mkdtempSync,symlinkSync,mkdirSync,writeFileSync,copyFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {decide} from './protect-evidence.mjs';
 import {LAYOUT} from '../../skills/pc-part-reconstruction/scripts/paths.mjs';
 const hook=fileURLToPath(new URL('./protect-evidence.mjs',import.meta.url));
+// A temporary folder in the OS temp folder, removed when the process exits.
+const scratchRoots=[];
+process.once('exit',()=>{for(const dir of scratchRoots)rmSync(dir,{recursive:true,force:true});});
+const scratch=prefix=>{const dir=mkdtempSync(path.join(tmpdir(),prefix));scratchRoots.push(dir);return dir;};
 let passed=0;
 const test=(name,fn)=>{fn();passed++;console.log('PASS '+name);};
 const exitCode=(input,script=hook)=>{try{execFileSync(process.execPath,[script],{input,stdio:['pipe','pipe','pipe']});return 0;}catch(e){return e.status;}};
@@ -26,7 +30,7 @@ test('Malformed hook input does not block unless it names a path under jobs/',()
  assert.equal(exitCode('{"tool_name":"Write","tool_input":{"file_path":"jobs/fan/a/evidence/review.json"'),2);
 });
 test('Hook run through a symlinked directory still blocks',()=>{
- const dir=mkdtempSync(path.join(tmpdir(),'pc-hook-link-')),linked=path.join(dir,'hooks');
+ const dir=scratch('pc-hook-link-'),linked=path.join(dir,'hooks');
  symlinkSync(path.dirname(hook),linked,'dir');
  const event=JSON.stringify({tool_name:'Bash',tool_input:{command:'rm release.json'}});
  assert.equal(exitCode(event,path.join(linked,'protect-evidence.mjs')),2);
@@ -50,7 +54,7 @@ test('Redirects into a command substitution naming a protected file are blocked'
 test('Renaming the workflow.json ledger key is blocked',()=>assert.equal(decide({tool_name:'Edit',tool_input:{file_path:'/repo/jobs/a/workflow.json',old_string:'ledger": {',new_string:'xledger": {'}}).block,true));
 // A temporary repository with one released and one unreleased SYNTHETIC standard version. A version is released
 // once its evidence/release.json exists.
-const repo=mkdtempSync(path.join(tmpdir(),'pc-hook-library-'));
+const repo=scratch('pc-hook-library-');
 const released=path.join(repo,'library','standards','synthetic-header','1');
 const draft=path.join(repo,'library','standards','synthetic-header','2');
 mkdirSync(path.join(released,'evidence'),{recursive:true});
@@ -354,7 +358,7 @@ test('Every per-file rule the hook had before the job layout is covered by the e
 // Fail closed. A copy of the hook in a temporary repository without skills/ cannot load paths.mjs, so it cannot tell
 // a job's tool-written files from the rest.
 function bareHook(){
- const bare=mkdtempSync(path.join(tmpdir(),'pc-hook-bare-')),script=path.join(bare,'.claude','hooks','protect-evidence.mjs');
+ const bare=scratch('pc-hook-bare-'),script=path.join(bare,'.claude','hooks','protect-evidence.mjs');
  mkdirSync(path.dirname(script),{recursive:true});
  copyFileSync(hook,script);
  const run=event=>{try{execFileSync(process.execPath,[script],{input:JSON.stringify({cwd:bare,...event}),stdio:['pipe','pipe','pipe']});return {status:0,stderr:''};}catch(e){return {status:e.status,stderr:String(e.stderr)};}};

@@ -1,7 +1,6 @@
 // Generator, build and part_build tests. Every part, standard, job model and source here is synthetic.
 import assert from 'node:assert/strict';
-import {readFile, writeFile, access, unlink, mkdir, mkdtemp} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {readFile, writeFile, access, unlink, mkdir} from 'node:fs/promises';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -852,7 +851,7 @@ await test('part_build embeds the photo from its receipt\'s file in resources/, 
   };
   assert.equal((await runBuild(job, 'SYNTHETIC textured build')).built, true);
   assert.deepEqual(await embedded(), await readFile(path.join(job, resourceFile('front', '.png'))));
-  const photo = syntheticPng(16, 16, 'SYNTHETIC imported top photo'), file = path.join(await mkdtemp(path.join(tmpdir(), 'pc-photo-import-')), 'top.png');
+  const photo = syntheticPng(16, 16, 'SYNTHETIC imported top photo'), file = path.join(await tempRoot('pc-photo-import-'), 'top.png');
   await writeFile(file, photo);
   await executeTool('source_import', {job, id: 'top-imported', kind: 'manufacturer_photo', path: file, locator: 'SYNTHETIC imported top photo'}, {roots: released});
   const fromImport = structuredClone(part);
@@ -866,7 +865,7 @@ await test('part_build embeds the photo from its receipt\'s file in resources/, 
   // A view image with zero dimensions is refused before generation.
   await writeFile(path.join(job, resourceFile('front', '.png')), syntheticPng(32, 32, 'front'));
   const zeroPng = syntheticPng(0, 32, 'SYNTHETIC zero-width photo');
-  const zeroFile = path.join(await mkdtemp(path.join(tmpdir(), 'pc-zero-ph-')), 'zero.png');
+  const zeroFile = path.join(await tempRoot('pc-zero-ph-'), 'zero.png');
   await writeFile(zeroFile, zeroPng);
   await executeTool('source_import', {job, id: 'zero-src', kind: 'manufacturer_photo', path: zeroFile, locator: 'SYNTHETIC zero-width photo'}, {roots: released});
   const zeroPart = structuredClone(part);

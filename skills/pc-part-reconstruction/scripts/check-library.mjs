@@ -2,7 +2,6 @@
 // temporary directories.
 import assert from 'node:assert/strict';
 import {mkdtemp, readFile, writeFile, readdir, mkdir} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
@@ -33,7 +32,7 @@ async function test(name, fn) {
   passed++;
   console.log('PASS ' + name);
 }
-const tempLibrary = async () => path.join(await mkdtemp(path.join(tmpdir(), 'pc-library-sources-test-')), 'library');
+const tempLibrary = async () => path.join(await tempRoot('pc-library-sources-test-'), 'library');
 const readJson = async file => JSON.parse(await readFile(file, 'utf8'));
 
 await test('A library source\'s bytes live beside the index at library/sources/<id>.<ext>, the file its entry names', async () => {
@@ -511,7 +510,7 @@ await test('The review rubric loads with unique item IDs, gives each brief, and 
   assert.equal(rubricBrief(items, {target: 'standard', feature: 'polarization'}), 'Answer each rubric item in rubric: {<itemId>: <answer>}:\n- R-POLAR-1 (only for a part with landmarks or a keying): Where is each key, gap or ramp in the source, and where in the standard renders?');
   assert.deepEqual(rubricBrief(items, {target: 'model', feature: 'housing'}).split('\n').slice(1).map(line => line.split(':')[0]), ['- R-HOUSING-1', '- R-VARIANT-1']);
   assert.equal(rubricBrief(items, {target: 'standard', feature: 'cavity'}), 'The review rubric has no items for standard cavity.');
-  const dir = await mkdtemp(path.join(tmpdir(), 'pc-rubric-test-'));
+  const dir = await tempRoot('pc-rubric-test-');
   const rubricFile = async value => {
     const file = path.join(dir, 'review-rubric.json');
     await writeFile(file, typeof value === 'string' ? value : JSON.stringify(value));

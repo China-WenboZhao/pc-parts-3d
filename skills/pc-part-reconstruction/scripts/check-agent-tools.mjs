@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,readFile,readdir,unlink,access,symlink,mkdir,open,rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -11,7 +10,7 @@ import {prepareFidelity,syntheticPng,drawnPng} from './test-fidelity-fixture.mjs
 import {validateAsset} from './asset-contract.mjs';
 import {hash} from './job-files.mjs';
 import {findings,readLedger,recordVerification,appendLocked} from './evidence-ledger.mjs';
-import {createLibrary,releaseStandards,reviewStandard,rubricAnswers,createBuildJob,syntheticPart,registerFixturePhoto,syntheticMeasurementRecord,syntheticTopPhoto,writeJobModels,SYNTHETIC_RECEIPTS,SYNTHETIC_TOP,FIXTURE_AUTHOR,FIXTURE_OBSERVER,FIXTURE_MODELS,FIXTURE_STANDARDS,LANDMARK_MODELS,LANDMARK_STANDARDS,STANDARD_AUTHOR,AGENT_REVIEWER,scratchDirsInRepository} from './test-library-fixture.mjs';
+import {createLibrary,tempRoot,releaseStandards,reviewStandard,rubricAnswers,createBuildJob,syntheticPart,registerFixturePhoto,syntheticMeasurementRecord,syntheticTopPhoto,writeJobModels,SYNTHETIC_RECEIPTS,SYNTHETIC_TOP,FIXTURE_AUTHOR,FIXTURE_OBSERVER,FIXTURE_MODELS,FIXTURE_STANDARDS,LANDMARK_MODELS,LANDMARK_STANDARDS,STANDARD_AUTHOR,AGENT_REVIEWER,scratchDirsInRepository} from './test-library-fixture.mjs';
 import {resolveRoots} from './roots.mjs';
 import {restrictiveLicense,receiptLicense,MAX_SOURCE_BYTES,librarySources} from './sources.mjs';
 import {STAGES} from './procedure.mjs';
@@ -22,7 +21,7 @@ const cli=fileURLToPath(new URL('./agent-tools.mjs',import.meta.url)),oldCli=fil
 // Writes a job file, creating its folder first.
 const save=async(job,rel,bytes)=>{await mkdir(path.dirname(path.join(job,rel)),{recursive:true});await writeFile(path.join(job,rel),bytes);};
 async function fixture(){
- const job=await mkdtemp(path.join(tmpdir(),'pc-agent-tools-test-')),put=async(n,v)=>save(job,n,JSON.stringify(v)),field=value=>({value,status:'verified',sourceIds:['cad']});
+ const job=await tempRoot('pc-agent-tools-test-'),put=async(n,v)=>save(job,n,JSON.stringify(v)),field=value=>({value,status:'verified',sourceIds:['cad']});
  await executeTool('part_init',{job,kind:'fan',manufacturer:'Synthetic',name:'SYNTHETIC test header'});
  const source=Buffer.from('SYNTHETIC CAD FIXTURE — NOT REAL HARDWARE'),render=syntheticPng(64,64,'review render');await save(job,SOURCE,source);await save(job,RENDER,render);await save(job,SECTION,'SYNTHETIC measurement,10');
  await executeTool('source_attach',{job,id:'cad',kind:'manufacturer_cad',file:SOURCE,locator:'Synthetic drawing for software tests'});
@@ -73,7 +72,7 @@ await test('A logged budget extension raises the budget without failing integrit
  assert.equal(current.maxModelRevisions,5);
  assert.equal((await audit(job,current)).gates.find(g=>g.id==='findings').status,'pass');
 });
-await test('A newly initialized job resumes before an asset exists',async()=>{const job=await mkdtemp(path.join(tmpdir(),'pc-new-job-'));await executeTool('part_init',{job,kind:'gpu',manufacturer:'Synthetic',name:'Unknown dimensions'});const r=await executeTool('part_next',{job});assert.equal(r.ready,false);assert.equal(r.status,'needs_evidence');});
+await test('A newly initialized job resumes before an asset exists',async()=>{const job=await tempRoot('pc-new-job-');await executeTool('part_init',{job,kind:'gpu',manufacturer:'Synthetic',name:'Unknown dimensions'});const r=await executeTool('part_next',{job});assert.equal(r.ready,false);assert.equal(r.status,'needs_evidence');});
 await test('Existing state and unknown arguments cannot be overwritten',async({job})=>{await assert.rejects(executeTool('part_init',{job,kind:'fan',manufacturer:'S',name:'Overwrite'}),/Job exists/);await assert.rejects(executeTool('part_release',{job,approved:true}),/Unknown argument/);});
 await test('Interface inspection reads actual tagged meshes and contact role',async({job})=>{const r=await executeTool('interface_inspect',{job,interfaceId:'fan'});assert.equal(r.modeledContacts.count,4);assert.equal(r.interface.contacts.gender.value,'male_pin');assert.equal(r.obligations.length,8);});
 await test('Knowledge query retains conditions and evidence',async({job})=>{const r=await executeTool('knowledge_query',{job,query:'pin_count'});assert.equal(r.facts[0].value,4);assert.deepEqual(r.facts[0].sourceIds,['cad']);assert.ok(r.facts[0].conditions.length);});
@@ -182,7 +181,7 @@ await test('Changed inputs after release are reported as stale',async({job})=>{
  assert.equal((await executeTool('part_next',{job})).release.current,false);
 });
 await test('CLIs still run through a symlinked directory',async()=>{
- const linked=path.join(await mkdtemp(path.join(tmpdir(),'pc-cli-link-')),'scripts');
+ const linked=path.join(await tempRoot('pc-cli-link-'),'scripts');
  await symlink(path.dirname(cli),linked,'dir');
  const run=(file,...args)=>{try{return {status:0,out:execFileSync(process.execPath,[path.join(linked,file),...args],{encoding:'utf8',stdio:'pipe'})};}catch(e){return {status:e.status,out:e.stdout+e.stderr};}};
  assert.equal(JSON.parse(run('agent-tools.mjs','list').out).tools.length,toolDefinitions.length);
@@ -296,7 +295,7 @@ await test('Library tools take no job or root arguments', async () => {
   await assert.rejects(executeTool('standard_review', {standard: 'pin-header@1', judgment: 'contactLayout', status: 'pass', reason: 'SYNTHETIC', reviewer: 'synthetic-reviewer', session: 'synthetic-session-1', job: '/tmp'}), /Unknown argument: job/);
 });
 
-const importDir = async () => mkdtemp(path.join(tmpdir(), 'pc-import-test-'));
+const importDir = () => tempRoot('pc-import-test-');
 const stateOf = async job => JSON.parse(await readFile(path.join(job, 'workflow.json'), 'utf8'));
 
 await test('source_import copies the bytes to resources/<id>.<ext>, records a receipt naming that file, and the references gate checks it', async ({job}) => {
@@ -411,7 +410,7 @@ await test('License loosening on re-import is refused; same license under a new 
   const f2 = path.join(await importDir(), 'lib-only.pdf');
   await writeFile(f2, bytes);
   await executeTool('library_source_import', {id: 'lib-restr', kind: 'manufacturer_drawing', title: 'SYNTHETIC', locator: 'p.1', license: 'restricted', path: f2}, {roots: roots2});
-  const job2 = await mkdtemp(path.join(tmpdir(), 'pc-lib-restr-test-'));
+  const job2 = await tempRoot('pc-lib-restr-test-');
   await executeTool('part_init', {job: job2, kind: 'fan', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC lib license test'}, {roots: roots2});
   await assert.rejects(executeTool('source_import', {job: job2, id: 'redist-attempt', kind: 'manufacturer_manual', path: f2, locator: 'p.1', license: 'redistributable'}, {roots: roots2}), /already recorded as restricted/);
 });
@@ -823,7 +822,7 @@ await test('A release is not current once an open escape or an open blocking def
  assert.equal((await verify()).current,true);
 });
 await test('library_source_import gives kind physical_measurement only to a photo_measure record, and a photo_measure record no other kind',async()=>{
- const roots=await createLibrary(),dir=await mkdtemp(path.join(tmpdir(),'pc-measurement-import-'));
+ const roots=await createLibrary(),dir=await tempRoot('pc-measurement-import-');
  const write=async(name,value)=>{const file=path.join(dir,name);await writeFile(file,typeof value==='string'?value:JSON.stringify(value)+'\n');return file;};
  const importAs=(id,kind,file)=>executeTool('library_source_import',{id,kind,title:'SYNTHETIC '+id,locator:'distanceMm',license:'redistributable',path:file},{roots});
  const record=await write('pitch.json',syntheticMeasurementRecord('synthetic-pitch',2.54));

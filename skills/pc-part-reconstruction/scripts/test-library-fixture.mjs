@@ -6,7 +6,6 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {repoRoot, resolveRoots} from './roots.mjs';
 import {hash} from './job-files.mjs';
-import {librarySources} from './sources.mjs';
 import {loadStandard, recordStandardVerdict, releaseStandard, renderStandard, standardJudgments, standardKeyed} from './standards.mjs';
 import {conformance, resolveModel} from './job-models.mjs';
 import {applicableItems, loadRubric} from './rubric.mjs';
@@ -15,7 +14,7 @@ import {partRender} from './build-job.mjs';
 import {executeTool} from './agent-tools.mjs';
 import {syntheticPng, drawnPng} from './test-fidelity-fixture.mjs';
 import {projectPoint} from '../generators/shared/appearance.mjs';
-import {LAYOUT, MODEL_LAYOUT, STANDARD_LAYOUT, jobPaths, libraryPaths, resourceFile, workFile} from './paths.mjs';
+import {LAYOUT, STANDARD_LAYOUT, jobPaths, libraryPaths, resourceFile, workFile} from './paths.mjs';
 
 export const SYNTHETIC_SOURCE = {id: 'synthetic-header-drawing', kind: 'manufacturer_drawing', title: 'SYNTHETIC header drawing (test fixture, not real hardware)', locator: 'Synthetic sheet 1', license: 'redistributable', file: 'synthetic-header-drawing.txt'};
 const lib = 'lib:' + SYNTHETIC_SOURCE.id;
@@ -592,5 +591,3 @@ export async function runSyntheticLoop(roots, job) {
   const release = await call('part_release', {job});
   return {standards, build, verify, release, steps};
 }
-
-export {librarySources, MODEL_LAYOUT};
