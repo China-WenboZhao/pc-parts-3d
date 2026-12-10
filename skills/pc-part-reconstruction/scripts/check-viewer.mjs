@@ -10,7 +10,7 @@ import {fileURLToPath} from 'node:url';
 import {HOST, DEFAULT_PORT, startViewer} from '../../../viewer/serve.mjs';
 import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from '../../../viewer/model-index.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {createLibrary, fixtureComponents, runSyntheticLoop, scratchDirsInRepository, syntheticPart, SYNTHETIC_RECEIPTS} from './test-library-fixture.mjs';
+import {createLibrary, fixtureComponents, runSyntheticLoop, syntheticPart, SYNTHETIC_RECEIPTS} from './test-library-fixture.mjs';
 import {generate} from '../generators/motherboard/generate.mjs';
 import {readGeometry, contactCentres} from './glb-reader.mjs';
 import {resolveRoots} from './roots.mjs';
@@ -288,10 +288,6 @@ await test('A synthetic job released through the tools in the OS temp folder, ou
     const gltf = await new GLTFLoader().parseAsync(glb.body.buffer.slice(glb.body.byteOffset, glb.body.byteOffset + glb.body.byteLength), '');
     assert.deepEqual([...indexInterfaces(gltf.scene).keys()], ['FAN1', 'JHDR1', 'MH1', 'MH2']);
   });
-});
-
-await test('No check or tool created tmp/ or demo/ under the repository root', async () => {
-  assert.deepEqual(await scratchDirsInRepository(), []);
 });
 
 console.log(passed + ' viewer tests passed; every model is generated from synthetic standards and job models.');

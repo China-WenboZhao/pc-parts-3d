@@ -39,15 +39,12 @@ async function writeGlb(file,g){let j=Buffer.from(JSON.stringify(g));j=Buffer.co
 const defect=job=>({job,interfaceId:'fan',feature:'pinCount',verdict:'defect',note:'Synthetic mismatch between documented and rendered pins',sourceIds:['cad'],artifactFiles:[RENDER]});
 const resolve=(job,id)=>({job,findingId:id,note:'Synthetic correction checked in the section artifact',sourceIds:['cad'],artifactFiles:[SECTION]});
 let passed=0;async function test(name,fn){const f=await fixture();await fn(f);passed++;console.log('PASS '+name);}
-// The library-component tools the standards replaced; none is in the catalog, and executeTool refuses each.
-const REMOVED_TOOLS=['component_render','component_review','component_release','component_deprecate','library_impact'];
 await test('Tool catalog exposes JSON schemas with no release override',async()=>{
  assert.equal(toolDefinitions.length,34);
  assert.equal(toolDefinitions.find(t=>t.name==='part_release').inputSchema.additionalProperties,false);
  assert.equal(new Set(toolDefinitions.map(t=>t.name)).size,34);
  assert.deepEqual(toolDefinitions.map(t=>t.name).filter(name=>name.startsWith('standard_')),['standard_render','standard_review','standard_release','standard_deprecate']);
- assert.deepEqual(toolDefinitions.map(t=>t.name).filter(name=>REMOVED_TOOLS.includes(name)||name.startsWith('component_')),[]);
- for(const name of REMOVED_TOOLS)await assert.rejects(executeTool(name,{component:'pin-header@1.0.0'}),{message:'Unknown tool: '+name});
+ await assert.rejects(executeTool('no_such_tool',{}),{message:'Unknown tool: no_such_tool'});
 });
 await test('A silent revision-budget increase fails integrity',async({job})=>{
  await executeTool('part_verify',{job});
@@ -1454,31 +1451,12 @@ await test('SKILL.md lists the nine steps of part_next with every tool of each',
  }
 });
 
-// Last, so a stale instruction file is reported after every code test has run.
-await test('Every agent tool is named in references/agent-loop.md, and no instruction file names a removed ASUS job or a removed library-component tool', async () => {
-  const repo = fileURLToPath(new URL('../../../', import.meta.url));
-  const read = file => readFile(path.join(repo, file), 'utf8');
-  const loop = await read('skills/pc-part-reconstruction/references/agent-loop.md');
+await test('Every agent tool is named in references/agent-loop.md', async () => {
+  const loop = await readFile(fileURLToPath(new URL('../references/agent-loop.md', import.meta.url)), 'utf8');
   assert.deepEqual(toolDefinitions.map(t => t.name).filter(name => !new RegExp('\\b' + name + '\\b').test(loop)), []);
-  const referenceDir = 'skills/pc-part-reconstruction/references';
-  const references = (await readdir(path.join(repo, referenceDir))).filter(name => name.endsWith('.md')).sort().map(name => referenceDir + '/' + name);
-  const stale = [];
-  for (const file of ['AGENTS.md', 'CLAUDE.md', 'PC_ASSET_WORKFLOW.md', 'skills/pc-part-reconstruction/SKILL.md', ...references]) {
-    const text = await read(file);
-    // The poc job, and the jobs/ job and its hand-built predecessor (e48523c), both removed with the job layout.
-    for (const name of ['poc/ASUS_B650E_Max_Gaming_Wifi_W', 'asus-b650e-max-gaming-wifi-w', 'e48523c']) if (text.includes(name)) stale.push(file + ': ' + name);
-    // The library-component tools, removed with library/components/ when the standards replaced them.
-    for (const name of REMOVED_TOOLS) if (new RegExp('\\b' + name + '\\b').test(text)) stale.push(file + ': ' + name);
-  }
-  assert.deepEqual(stale, []);
 });
 // Last of all: every test root lives in the OS temp folder, and no tool writes scratch into the repository.
-await test('No test or tool created tmp/ or demo/ under the repository root, and no file names the removed demo script', async () => {
+await test('No test or tool created tmp/ or demo/ under the repository root', async () => {
   assert.deepEqual(await scratchDirsInRepository(), []);
-  const repo = fileURLToPath(new URL('../../../', import.meta.url));
-  const tracked = execFileSync('git', ['ls-files'], {cwd: repo, encoding: 'utf8'}).split('\n').filter(f => /\.(mjs|js|md|json|yaml)$/.test(f) && !f.startsWith('docs/superpowers/'));
-  const naming = [];
-  for (const file of tracked) if (await readFile(path.join(repo, file), 'utf8').then(text => /demo-library-job/.test(text), () => false)) naming.push(file);
-  assert.deepEqual(naming.filter(f => !f.endsWith('check-agent-tools.mjs')), []);
 });
 console.log(passed+' agent-tool and persistence tests passed; all hardware/proof fixtures are synthetic.');

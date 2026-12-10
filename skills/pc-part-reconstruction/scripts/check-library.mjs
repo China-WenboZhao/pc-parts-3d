@@ -81,7 +81,7 @@ await test('library_source_import writes library/sources/<id>.<ext> once and nam
   assert.equal(JSON.parse(await readFile(library.sourceIndex, 'utf8')).sources.some(s => s.id === 'synthetic-squatter'), false);
 });
 
-await test('Default roots resolve from the repository and can be overridden, with no store', async () => {
+await test('Default roots resolve from the repository and can be overridden', async () => {
   assert.deepEqual(resolveRoots(), {
     repoRoot, libraryRoot: path.join(repoRoot, 'library'),
     jobsRoot: path.join(repoRoot, 'jobs'), generatorsRoot: path.join(repoRoot, 'skills', 'pc-part-reconstruction', 'generators')
