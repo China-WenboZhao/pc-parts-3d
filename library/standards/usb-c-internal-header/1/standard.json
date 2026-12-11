@@ -7,11 +7,11 @@
   "gender": "female_contact",
   "pinoutRequired": false,
   "keying": null,
-  "sources": ["lib:asus-manual-e25799"],
+  "sources": ["lib:usb-front-panel-cabcon-1-1", "lib:asus-manual-e25799"],
   "outlineOnly": {
     "contactCount": 20,
-    "source": "lib:asus-manual-e25799",
-    "locator": "manual E25799 p. 20, 1.2.1 item 8, USB 5Gbps Type-C Front Panel connector (U5G_C7) diagram: two columns of ten signals, SBU2, SBU1, CC1, VBUS, RX1-, RX1+, GND, TX1-, TX1+, VBUS and VBUS, TX2+, TX2-, GND, RX2+, RX2-, GND, D-, D+, CC2. The same diagram draws a shell around an opening with both columns of contacts inside the opening, along its long walls, so the cable's plug goes into it: read as matingRole receptacle, gender female_contact, as usb-c-receptacle@1 records the Type-C receptacle. The diagram is a schematic: it gives no dimension, contact numbering or key",
+    "source": "lib:usb-front-panel-cabcon-1-1",
+    "locator": "USB-IF USB 3.1/USB Type-C Desktop Front Panel Cable and Connector Implementation Document Rev 1.1: 2, PDF p. 6, 'this document defines a 20-pin and a 40-pin header ... The 20-pin header with Key-A supports 1 USB Type-C port'; 3.2.1.1, Figure 3-1, PDF p. 19, Pin-out of 20-Pin Header with One USB Type-C Port, looking into the front of the header: P1-P10 in one row and P20-P11 in the other. Its 2.1 Figures 2-1 and 2-2 are reference designs of the Key-A header, not yet modelled here. The board's own count agrees: manual E25799 p. 20, 1.2.1 item 8, USB 5Gbps Type-C Front Panel connector (U5G_C7) diagram: two columns of ten signals, SBU2, SBU1, CC1, VBUS, RX1-, RX1+, GND, TX1-, TX1+, VBUS and VBUS, TX2+, TX2-, GND, RX2+, RX2-, GND, D-, D+, CC2. The same diagram draws a shell around an opening with both columns of contacts inside the opening, along its long walls, so the cable's plug goes into it: read as matingRole receptacle, gender female_contact, as usb-c-receptacle@1 records the Type-C receptacle. The diagram is a schematic: it gives no dimension, contact numbering or key",
     "drawingSearch": [
       {"maker": "Intel", "partNumber": null, "url": "https://www.intel.com/content/dam/www/public/us/en/documents/guides/usb-3-2-gen2x2-internal-connector-spec.pdf", "failed": "404; the Wayback Machine availability API has no snapshot of this URL"},
       {"maker": "Intel", "partNumber": null, "url": "https://www.intel.com/content/dam/support/us/en/documents/motherboards/desktop/sb/usb3_internal_connector_cable_spec.pdf", "failed": "404; the Wayback Machine availability API has no snapshot of this URL"},

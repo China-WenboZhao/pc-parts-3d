@@ -7,6 +7,7 @@
   "gender": "male_pin",
   "pinoutRequired": true,
   "keying": "shroud-key-slot",
+  "orientation": {"text": "the shroud's key slot is in the -z wall, on the side of pins 1-10; pin 1 is the -x end of that row, and the removed position 20 sits beside it in the +z row", "keySide": "-z"},
   "sources": ["lib:intel-usb3-internal-connector-1-0"],
   "dimensions": {
     "pitch": {

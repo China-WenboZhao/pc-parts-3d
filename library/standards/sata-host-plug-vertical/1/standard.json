@@ -7,6 +7,7 @@
   "gender": "edge_pad",
   "pinoutRequired": true,
   "keying": "sata-l-tongue",
+  "orientation": {"text": "the tongue's L leg is at -x, beside circuit 7 (the LAST CIRCUIT); circuit 1 is the +x end", "keySide": "-x"},
   "sources": ["lib:foxconn-303-0000-2659", "lib:molex-sd-47080-001"],
   "dimensions": {
     "pitch": {"valueMm": 1.27, "toleranceMm": 0.15, "source": "lib:molex-sd-47080-001", "locator": "SD-47080-001 sheet 1 of 2, bottom view: 1.27 between adjacent circuits (general tolerance 2 places +/-0.15); the Foxconn 303-0000-2659 SECTION C-C gives the same boxed 1.27", "tier": "T2"},

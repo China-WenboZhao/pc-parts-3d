@@ -7,6 +7,7 @@
   "gender": "spring_contact",
   "pinoutRequired": false,
   "keying": "pcie-cem-key",
+  "orientation": {"text": "the PIN #A1 identifier end is -x, and the key sits after the 11th contact of each row from that end, so the short segment is at -x; the A row is at -z", "keySide": "-x"},
   "sources": ["lib:molex-sd-87715-901"],
   "dimensions": {
     "contactPitch": {"valueMm": 1.0, "toleranceMm": 0.25, "source": "lib:molex-sd-87715-901", "locator": "SD-87715-901 sheet 1 of 4, top view: 1.00 TYP. between adjacent contacts (general tolerance, 2 places, +/-0.25)", "tier": "T2"},

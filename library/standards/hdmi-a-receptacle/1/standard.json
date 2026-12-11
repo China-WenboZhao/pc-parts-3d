@@ -7,6 +7,7 @@
   "gender": "female_contact",
   "pinoutRequired": false,
   "keying": "trapezoid-opening",
+  "orientation": {"text": "#1 is the right end (+x) looking into the opening, odd contacts on the upper side of the tongue; the trapezoid opening is not modelled, so read it on the photo"},
   "sources": ["lib:te-1747981"],
   "dimensions": {
     "envelopeWidth": {"valueMm": 15, "toleranceMm": 0.2, "source": "lib:te-1747981", "locator": "C-1747981 sheet 6 (connector without flange type), top view, 15 across the shell; general tolerance +/-0.2", "tier": "T2"},

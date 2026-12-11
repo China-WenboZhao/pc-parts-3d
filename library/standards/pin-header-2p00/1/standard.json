@@ -1,12 +1,13 @@
 {
   "id": "pin-header-2p00",
   "version": "1",
-  "title": "2.00 mm vertical pin header, two rows, open (Samtec TMM terminal strip, -D body, -01 terminal)",
+  "title": "2.00 mm vertical pin header, one or two rows, open (Samtec TMM terminal strip, -S or -D body, -01 terminal)",
   "family": "pin-header-2p00",
   "matingRole": "board_header",
   "gender": "male_pin",
   "pinoutRequired": true,
   "keying": null,
+  "orientation": {"text": "pin 1 is the -x end of the +z row (odd positions); an open header has no wall, so its only key is an empty position, given by missing; the marked +z side is the pin-1 row", "keySide": "+z"},
   "sources": ["lib:samtec-tmm-mkt1"],
   "dimensions": {
     "pitch": {
@@ -26,6 +27,12 @@
       "toleranceMm": 0.13,
       "source": "lib:samtec-tmm-mkt1",
       "locator": "Samtec TMM-1XX-XX-XX-X-XX-XXX rev AZ, sheet 1 of 2, FIG. 1 top view: .155 REF [3.94] across the body of a double row (-D, rows 01 and 02; a single row is .078 REF [1.97], a quad .315 REF [8.00]); three-place inch tolerance +/-.005 [.13]"
+    },
+    "singleRowDepth": {
+      "valueMm": 1.97,
+      "toleranceMm": 0.13,
+      "source": "lib:samtec-tmm-mkt1",
+      "locator": "Samtec TMM-1XX-XX-XX-X-XX-XXX rev AZ, sheet 1 of 2, FIG. 1 top view: .078 REF [1.97] across the body of a single row (-S, row 01); three-place inch tolerance +/-.005 [.13]"
     },
     "housingHeight": {
       "valueMm": 1.5,
@@ -47,13 +54,16 @@
     }
   },
   "params": {
-    "rows": {"enum": [2]},
+    "rows": {"enum": [1, 2], "default": 2},
     "cols": {"type": "integer", "min": 2, "max": 25},
-    "missing": {"type": "integer", "min": 0, "max": 50}
+    "missing": {"type": "integer", "min": 0, "max": 50, "list": true, "default": 0}
   },
   "combos": [
     {"rows": 2, "cols": 7, "missing": 11},
-    {"rows": 2, "cols": 7, "missing": 14}
+    {"rows": 2, "cols": 7, "missing": 14},
+    {"rows": 1, "cols": 5, "missing": 0},
+    {"rows": 1, "cols": 8, "missing": [3, 6]},
+    {"rows": 2, "cols": 10, "missing": [2, 19]}
   ],
   "insertionAxis": [0, 1, 0],
   "toleranceMm": 0.13

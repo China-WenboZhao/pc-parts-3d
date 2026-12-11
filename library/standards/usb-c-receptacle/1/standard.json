@@ -33,6 +33,7 @@
     {"pos": 24, "function": "B12 GND", "direction": "reference"}
   ],
   "keying": null,
+  "orientation": {"text": "reversible, with no key: A1-A12 run left to right on the +y face looking into the opening, B1-B12 right to left on the -y face"},
   "sources": ["lib:usb-type-c-spec-r2-0"],
   "dimensions": {
     "shellWidth": {

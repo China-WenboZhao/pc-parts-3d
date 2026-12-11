@@ -7,6 +7,7 @@
   "gender": "male_pin",
   "pinoutRequired": true,
   "keying": null,
+  "orientation": {"text": "pin 1 is the -x end of the +z row (odd positions); a shrouded header's polarization slot is in the long wall on the pin-1 row side, +z; an open header's only key is an empty position, given by missing (TE C-5103308 note 2; C-146256 and C-146280 position tables: 2 to 80 and 2 to 40 positions, note 1 'ASSEMBLY MAY BE BROKEN TO THE DESIRED NUMBER OF POSITIONS')", "keySide": "+z"},
   "sources": ["lib:te-146256", "lib:te-146280", "lib:te-5103308"],
   "dimensions": {
     "pitch": {
@@ -110,11 +111,15 @@
   },
   "params": {
     "rows": {"enum": [1, 2]},
-    "cols": {"type": "integer", "min": 2, "max": 7},
-    "missing": {"type": "integer", "min": 0, "max": 14},
-    "housing": {"enum": ["open", "shrouded"]}
+    "cols": {"type": "integer", "min": 2, "max": 40},
+    "missing": {"type": "integer", "min": 0, "max": 80, "list": true, "default": 0},
+    "housing": {"enum": ["open", "shrouded"], "default": "open"}
   },
   "combos": [
+    {"rows": 2, "cols": 10, "missing": [11, 13, 15, 17, 12, 14, 16, 18], "housing": "open"},
+    {"rows": 1, "cols": 40, "missing": 0, "housing": "open"},
+    {"rows": 2, "cols": 40, "missing": [], "housing": "open"},
+    {"rows": 2, "cols": 8, "missing": [3, 16], "housing": "shrouded"},
     {"rows": 1, "cols": 2, "missing": 0, "housing": "open"},
     {"rows": 1, "cols": 4, "missing": 2, "housing": "open"},
     {"rows": 1, "cols": 4, "missing": 3, "housing": "open"},

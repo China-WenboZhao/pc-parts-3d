@@ -7,6 +7,7 @@
   "gender": "spring_contact",
   "pinoutRequired": false,
   "keying": "m2-key",
+  "orientation": {"text": "pin 1 is the -x end, the slot opening faces +z; the key is the 8 positions left out at it, which the contact sheet marks as missing positions"},
   "sources": ["lib:te-2199230"],
   "dimensions": {
     "pitch": {"valueMm": 0.5, "toleranceMm": 0, "source": "lib:te-2199230", "locator": "C-2199230 sheet 1 of 4, top view: boxed (basic) 0.5 from PIN 1 to the next odd contact and from PIN 2 to the next even contact", "tier": "T2"},

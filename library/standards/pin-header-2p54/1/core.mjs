@@ -28,24 +28,26 @@ const post = (d, params) => (isShrouded(params)
   ? {length: d.shroudPostLength, width: d.shroudPostWidth, y: d.shroudHeight - d.shroudPostLength / 2}
   : {length: d.postAboveHousing, width: d.openPostWidth, y: d.openHousingHeight + d.postAboveHousing / 2});
 
+// missing: the empty positions, one (0 for none) or a list, such as the 20-8 panel header's eight.
+const emptyOf = ({missing}) => (Array.isArray(missing) ? [...missing].sort((a, b) => a - b) : missing ? [missing] : []);
 const keyingOf = params => {
-  const empty = params.missing ? 'position ' + params.missing + ' empty' : '';
-  if (isShrouded(params)) return 'centre polarization slot in the pin 1 row wall' + (empty ? ', ' + empty : '');
-  return empty || undefined;
+  const empty = emptyOf(params), text = empty.length ? (empty.length === 1 ? 'position ' : 'positions ') + empty.join(', ') + ' empty' : '';
+  if (isShrouded(params)) return 'centre polarization slot in the pin 1 row wall' + (text ? ', ' + text : '');
+  return text || undefined;
 };
 
 export function contacts(d, params) {
-  const {rows, cols, missing} = params;
+  const {rows, cols} = params, empty = emptyOf(params);
   const y = post(d, params).y;
   const pin1Mm = [-span(cols, d.pitch) / 2, y, span(rows, d.pitch) / 2];
   const positions = [];
   for (let position = 1; position <= rows * cols; position++) {
-    if (position === missing) continue;
+    if (empty.includes(position)) continue;
     const i = position - 1;
     positions.push({position, mm: [pin1Mm[0] + Math.floor(i / rows) * d.pitch, y, pin1Mm[2] - (i % rows) * d.pitch]});
   }
   const keying = keyingOf(params);
-  const common = {positions, populated: positions.length, missing: missing ? [missing] : [], ...(keying ? {keying} : {})};
+  const common = {positions, populated: positions.length, missing: empty, ...(keying ? {keying} : {})};
   if (rows === 1) return {...common, rows, cols, numbering: 'row_major', pitchMm: {row: 0, col: d.pitch}, pin1Mm};
   return {...common, segments: [{firstPosition: 1, rows, cols, numbering: 'column_major', pin1Mm, colStepMm: [d.pitch, 0, 0], rowStepMm: [0, 0, -d.pitch]}]};
 }

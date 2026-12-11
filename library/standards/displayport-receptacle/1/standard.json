@@ -7,6 +7,7 @@
   "gender": "female_contact",
   "pinoutRequired": false,
   "keying": "chamfered-corner",
+  "orientation": {"text": "pin 1 is the right end (+x) looking into the opening, the pins running leftward; the chamfered corner is not modelled, so read it on the photo"},
   "sources": ["lib:molex-sd-47272-001"],
   "dimensions": {
     "envelopeWidth": {"valueMm": 17.79, "toleranceMm": 0.25, "source": "lib:molex-sd-47272-001", "locator": "SD-47272-001 sheet 1, top view, 17.79 across the front flange (the widest part); general tolerance 2 places +/-0.25", "tier": "T2"},

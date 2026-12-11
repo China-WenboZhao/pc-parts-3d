@@ -7,6 +7,7 @@
   "gender": "female_contact",
   "pinoutRequired": false,
   "keying": "tongue-offset",
+  "orientation": {"text": "the tongue fills the half of the opening away from the board (+y), its contact face on the centre line; that offset is the key"},
   "sources": ["lib:usb-2-0-specification", "lib:molex-sd-48406-001"],
   "dimensions": {
     "openingWidth": {

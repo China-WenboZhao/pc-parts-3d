@@ -7,6 +7,7 @@
   "gender": "female_contact",
   "pinoutRequired": false,
   "keying": "latch-slot",
+  "orientation": {"text": "the 8 terminals are two rows centred between the pegs, the odd positions in the row nearer the pegs; the latch slot is not modelled, so read it on the photo"},
   "sources": ["lib:te-5406298"],
   "dimensions": {
     "envelopeWidth": {"valueMm": 17.78, "toleranceMm": 0.25, "source": "lib:te-5406298", "locator": "C-5406298 sheet 1, front view, 17.78 [.70] across the front shield; general tolerance 2 places +/-0.25", "tier": "T2"},

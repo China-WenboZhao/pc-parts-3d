@@ -7,6 +7,7 @@
   "gender": "male_pin",
   "pinoutRequired": true,
   "keying": "friction-lock wall behind positions 1 to 3, centred on position 2",
+  "orientation": {"text": "the friction-lock wall is on the +z side, behind positions 1 to 3; pin 1 is the -x end, on the right seen from the open side with the wall behind the posts", "keySide": "+z"},
   "sources": ["lib:molex-sd-47053-001"],
   "dimensions": {
     "pitch": {

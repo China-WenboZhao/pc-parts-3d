@@ -7,6 +7,7 @@
   "gender": "edge_pad",
   "pinoutRequired": true,
   "keying": "sata-l-tongue",
+  "orientation": {"text": "the tongue's L leg is at -x; circuit 1 is the +x end, looking into the mating face with the board below", "keySide": "-x"},
   "sources": ["lib:molex-sd-47080-001"],
   "dimensions": {
     "pitch": {"valueMm": 1.27, "toleranceMm": 0.15, "source": "lib:molex-sd-47080-001", "locator": "SD-47080-001 sheet 1 of 2, bottom view: 1.27 between adjacent circuits (boxed basic 1.27 on the sheet 2 RECOMMENDED P.C.B LAYOUT; general tolerance 2 places +/-0.15)", "tier": "T2"},

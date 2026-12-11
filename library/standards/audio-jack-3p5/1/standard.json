@@ -7,6 +7,7 @@
   "gender": "female_contact",
   "pinoutRequired": false,
   "keying": null,
+  "orientation": {"text": "no key: terminals 1 (sleeve) and 2 (tip) are on the right (+x) looking into the bore, 3 (ring) on the left"},
   "sources": ["lib:same-sky-sj-352x-smt"],
   "dimensions": {
     "terminalSpan": {"valueMm": 9, "toleranceMm": 0.3, "source": "lib:same-sky-sj-352x-smt", "locator": "SJ-352X-SMT datasheet page 2, mechanical drawing, bottom view, 9 +/-0.3 across the terminal tabs (the widest part; the housing is 6 wide)", "tier": "T2"},
