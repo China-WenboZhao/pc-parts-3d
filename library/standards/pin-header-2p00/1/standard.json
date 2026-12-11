@@ -51,6 +51,34 @@
       "toleranceMm": 0.05,
       "source": "lib:samtec-tmm-mkt1",
       "locator": "Samtec TMM-1XX-XX-XX-X-XX-XXX rev AZ, sheet 1 of 2, FIG. 1 side view: .0197 SQ. POST [.500]; four-place inch tolerance +/-.0020 [.05]"
+    },
+    "breakNotchWidth": {
+      "valueMm": 0.36,
+      "toleranceMm": 0.15,
+      "source": "lib:samtec-tmm-mkt1",
+      "locator": "Samtec TMM-1XX-XX-XX-X-XX-XXX rev AZ, sheet 1 of 2, FIG. 1 side and top views: a notch at every boundary between positions, drawn about 0.36 mm wide (45 px against the 250 px pitch at 800 dpi), not dimensioned",
+      "unknown": "the drawing does not dimension the notch between positions"
+    },
+    "breakNotchDepth": {
+      "valueMm": 0.2,
+      "toleranceMm": 0.15,
+      "source": "lib:samtec-tmm-mkt1",
+      "locator": "Samtec TMM-1XX-XX-XX-X-XX-XXX rev AZ, sheet 1 of 2, FIG. 1 side view: the notch's V is drawn about 0.18 mm deep (22 px at 125 px/mm), not dimensioned",
+      "unknown": "the drawing does not dimension the notch between positions"
+    },
+    "standoffRecessHeight": {
+      "valueMm": 0.26,
+      "toleranceMm": 0.1,
+      "source": "lib:samtec-tmm-mkt1",
+      "locator": "Samtec TMM-1XX-XX-XX-X-XX-XXX rev AZ, sheet 1 of 2, FIG. 1 side view: the body's underside is recessed under each post, drawn about 0.26 mm high (33 px at 125 px/mm, the 1.50 body being 196 px), not dimensioned",
+      "unknown": "the drawing does not dimension the recess under the posts"
+    },
+    "standoffRecessWidth": {
+      "valueMm": 0.83,
+      "toleranceMm": 0.2,
+      "source": "lib:samtec-tmm-mkt1",
+      "locator": "Samtec TMM-1XX-XX-XX-X-XX-XXX rev AZ, sheet 1 of 2, FIG. 1 side view: the recess under each post is drawn about 0.83 mm wide along the row (104 px at 125 px/mm), not dimensioned",
+      "unknown": "the drawing does not dimension the recess under the posts"
     }
   },
   "params": {

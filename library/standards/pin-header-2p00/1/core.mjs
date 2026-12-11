@@ -5,7 +5,14 @@
 // share the first column), in one segment whose rows step towards -z, as pin-header-2p54@1 numbers its two-row
 // headers. One row is a plain row along +x. Every number comes from standard.json dimensions.
 // Surface roles: housing (the strip), pin (the posts).
-import {box, role, mesh, group} from '#shapes/geometry.mjs';
+// The detailed shape, after the earlier hand-built model's header() (c1afc65 build.js), as pin-header-2p54@1 draws
+// its open strip: the body, housingHeight tall, with a notch in both long faces at every column boundary (FIG. 1 side
+// and top views; breakNotchWidth and breakNotchDepth estimated) and, under each column, the recess the FIG. 1 side
+// view draws (standoffRecessHeight and standoffRecessWidth, estimated), so the body stands on feet between the posts.
+// The body above the recesses is the node mating-face. Each post is a square shaft with the swaged tip of profile.mjs
+// squarePost(), from the body top to the tip, tagged as its contact; the tails below the body are not drawn.
+import {role, mesh, group, merge} from '#shapes/geometry.mjs';
+import {extrude, squarePost} from '#shapes/profile.mjs';
 
 const postMaterial = role('pin');
 const span = (count, pitch) => (count - 1) * pitch;
@@ -44,12 +51,31 @@ export function matingFace(d, params) {
   return {min: [-x, d.housingHeight, -z], max: [x, d.housingHeight, z]};
 }
 
-// The housing strip, the node mating-face, with the posts above it, each tagged with its contact position.
-export function housing(d, params) {
-  const length = housingLength(d, params), depth = housingDepth(d, params);
-  return group('housing', [mesh('mating-face', box([length, d.housingHeight, depth], [0, d.housingHeight / 2, 0]), role('housing'))]);
+// The x of each column, pin 1's at -x, and of each boundary half-way between two columns.
+const columnsX = (d, {cols}) => Array.from({length: cols}, (_, i) => -span(cols, d.pitch) / 2 + i * d.pitch);
+const boundariesX = (d, params) => columnsX(d, params).slice(1).map(x => x - d.pitch / 2);
+
+// The body's top-view outline from x0 to x1, [x, z] points, with a V notch in both long faces at each column
+// boundary strictly inside (x0, x1).
+function stripOutline(d, x0, x1, depth, boundaries) {
+  const half = depth / 2, w = d.breakNotchWidth / 2, inside = boundaries.filter(b => b - w > x0 && b + w < x1);
+  const front = [[x0, -half], ...inside.flatMap(b => [[b - w, -half], [b, d.breakNotchDepth - half], [b + w, -half]]), [x1, -half]];
+  const back = [[x1, half], ...[...inside].reverse().flatMap(b => [[b + w, half], [b, half - d.breakNotchDepth], [b - w, half]]), [x0, half]];
+  return [...front, ...back];
 }
 
+// The notched body above the standoff recesses (the node mating-face) and the feet between them.
+export function housing(d, params) {
+  const length = housingLength(d, params), depth = housingDepth(d, params), boundaries = boundariesX(d, params);
+  const recess = d.standoffRecessHeight, w = d.standoffRecessWidth / 2, xs = columnsX(d, params);
+  const body = extrude(stripOutline(d, -length / 2, length / 2, depth, boundaries), [], recess, d.housingHeight - recess);
+  const edges = [-length / 2, ...xs.flatMap(x => [x - w, x + w]), length / 2];
+  const feet = Array.from({length: xs.length + 1}, (_, i) => extrude(stripOutline(d, edges[2 * i], edges[2 * i + 1], depth, boundaries), [], 0, recess));
+  return group('housing', [mesh('mating-face', body, role('housing')), mesh('standoff-feet', merge(feet), role('housing'))]);
+}
+
+// The exposed posts, square with swaged tips, each tagged with its contact position.
 export function buildCore(d, params) {
-  return group('contacts', contacts(d, params).positions.map(p => mesh('post' + p.position, box([d.postWidth, d.postAboveHousing, d.postWidth], p.mm), postMaterial, {featureType: 'contact', contactPosition: p.position})));
+  const top = d.housingHeight + d.postAboveHousing;
+  return group('contacts', contacts(d, params).positions.map(p => mesh('post' + p.position, squarePost(p.mm[0], p.mm[2], d.housingHeight, top, d.postWidth), postMaterial, {featureType: 'contact', contactPosition: p.position})));
 }
