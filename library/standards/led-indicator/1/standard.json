@@ -2,7 +2,6 @@
   "id": "led-indicator",
   "version": "1",
   "title": "Board-mounted indicator LED seen through the rear panel, outline only: part not identified, no drawing",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "led-indicator",
   "matingRole": "mount",
   "gender": "unknown",

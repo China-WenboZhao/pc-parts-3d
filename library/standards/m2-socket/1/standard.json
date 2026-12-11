@@ -2,7 +2,6 @@
   "id": "m2-socket",
   "version": "1",
   "title": "M.2 (NGFF) card socket, 75 positions (67 populated) at 0.50 mm, two staggered rows, keyed, 4.2 mm height (TE C-2199230)",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "m2",
   "matingRole": "edge_card_receptacle",
   "gender": "spring_contact",

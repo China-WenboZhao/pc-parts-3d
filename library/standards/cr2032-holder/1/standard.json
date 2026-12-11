@@ -2,7 +2,6 @@
   "id": "cr2032-holder",
   "version": "1",
   "title": "CR2032 coin cell holder, horizontal, board mounted, outline only: part not identified, no drawing",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "coin-cell-holder",
   "matingRole": "mount",
   "gender": "unknown",

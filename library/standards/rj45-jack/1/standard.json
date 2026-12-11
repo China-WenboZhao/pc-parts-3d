@@ -2,7 +2,6 @@
   "id": "rj45-jack",
   "version": "1",
   "title": "RJ45 modular jack, single port, 8 positions, shielded, right angle (TE 5406298)",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "rj45-jack",
   "matingRole": "receptacle",
   "gender": "female_contact",

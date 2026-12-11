@@ -2,7 +2,6 @@
   "id": "sata-host-plug-vertical",
   "version": "1",
   "title": "SATA host signal plug, 7 positions, vertical (180 degree), outline only: no public drawing of the vertical style",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "sata-signal",
   "matingRole": "board_header",
   "gender": "edge_pad",

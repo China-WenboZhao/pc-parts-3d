@@ -2,7 +2,6 @@
   "id": "usb-c-receptacle",
   "version": "1",
   "title": "USB Type-C receptacle interface, 24 contacts (A1-A12, B1-B12) on the two sides of the tongue, full-featured pin assignment (USB Type-C Cable and Connector Specification Release 2.0)",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "usb-c-receptacle",
   "matingRole": "receptacle",
   "gender": "female_contact",

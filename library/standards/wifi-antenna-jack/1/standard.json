@@ -2,7 +2,6 @@
   "id": "wifi-antenna-jack",
   "version": "1",
   "title": "Rear-panel Wi-Fi antenna jack of unknown connector type, outline only: type, contacts and drawing unknown",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "wifi-antenna-jack",
   "matingRole": "mount",
   "gender": "unknown",

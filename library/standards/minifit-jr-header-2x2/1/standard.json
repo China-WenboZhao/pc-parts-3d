@@ -2,7 +2,6 @@
   "id": "minifit-jr-header-2x2",
   "version": "1",
   "title": "Mini-Fit Jr. style vertical power header, 4 circuits (2 x 2), outline only: no public drawing of the 4-circuit header",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "minifit-jr",
   "matingRole": "board_header",
   "gender": "male_pin",

@@ -2,7 +2,6 @@
   "id": "displayport-receptacle",
   "version": "1",
   "title": "DisplayPort receptacle, right angle, 20 contacts (Molex SD-47272-001)",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "displayport-receptacle",
   "matingRole": "receptacle",
   "gender": "female_contact",

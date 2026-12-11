@@ -2,7 +2,6 @@
   "id": "am5-lga1718-socket",
   "version": "1",
   "title": "AMD Socket AM5 (LGA 1718) CPU socket, outline only: no public drawing of the socket or its contacts",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "am5-socket",
   "matingRole": "cpu_socket",
   "gender": "spring_contact",

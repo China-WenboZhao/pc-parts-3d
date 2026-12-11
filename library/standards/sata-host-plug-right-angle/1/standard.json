@@ -2,7 +2,6 @@
   "id": "sata-host-plug-right-angle",
   "version": "1",
   "title": "Serial ATA 7-circuit signal plug, right angle, with shroud and L-shaped tongue, 1.27 mm (Molex SD-47080-001)",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "sata-signal",
   "matingRole": "board_header",
   "gender": "edge_pad",

@@ -2,7 +2,6 @@
   "id": "usb-a-receptacle",
   "version": "1",
   "title": "USB Standard-A receptacle interface, one port: 4 contacts (USB 2.0 Series A) or 9 contacts (USB 3.x SuperSpeed Standard-A)",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "usb-a-receptacle",
   "matingRole": "receptacle",
   "gender": "female_contact",

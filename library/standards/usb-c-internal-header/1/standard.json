@@ -2,7 +2,6 @@
   "id": "usb-c-internal-header",
   "version": "1",
   "title": "USB Type-C front panel internal connector (Key-A), 20 positions, vertical, outline only: no public drawing",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "usb-c-internal",
   "matingRole": "receptacle",
   "gender": "female_contact",

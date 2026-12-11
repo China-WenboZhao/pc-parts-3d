@@ -2,7 +2,6 @@
   "id": "m2-socket-wifi",
   "version": "1",
   "title": "M.2 socket for a wireless module, key unknown, outline only: its key, and so its contact count and drawing, are unknown",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "m2",
   "matingRole": "mount",
   "gender": "unknown",

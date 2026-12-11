@@ -2,7 +2,6 @@
   "id": "pin-header-2p54",
   "version": "1",
   "title": "2.54 mm vertical pin header, one or two rows, open (TE 146280, 146256) or shrouded (TE AMP-LATCH 5103308)",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "pin-header-2p54",
   "matingRole": "board_header",
   "gender": "male_pin",

@@ -2,7 +2,6 @@
   "id": "fan-header-4p",
   "version": "1",
   "title": "4-pin fan header, 2.54 mm pitch, vertical, with friction-lock wall (Molex 47053-1000)",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "fan-header-4p",
   "matingRole": "board_header",
   "gender": "male_pin",

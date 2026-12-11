@@ -2,7 +2,6 @@
   "id": "hdmi-a-receptacle",
   "version": "1",
   "title": "HDMI type A receptacle, right angle SMT, 19 contacts (TE 1747981, without flange)",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "hdmi-a-receptacle",
   "matingRole": "receptacle",
   "gender": "female_contact",

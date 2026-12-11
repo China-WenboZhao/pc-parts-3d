@@ -2,7 +2,6 @@
   "id": "atx-mounting-hole",
   "version": "1",
   "title": "ATX motherboard mounting hole, 0.156 in diameter (ATX Specification 2.2)",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "atx-mounting-hole",
   "matingRole": "mount",
   "gender": "unknown",

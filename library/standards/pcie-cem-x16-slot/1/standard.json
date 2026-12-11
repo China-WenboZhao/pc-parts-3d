@@ -2,7 +2,6 @@
   "id": "pcie-cem-x16-slot",
   "version": "1",
   "title": "PCI Express x16 edge-card connector, 164 positions at 1.00 mm, through hole, vertical (Molex SD-87715-901, X16)",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "pcie-cem",
   "matingRole": "edge_card_receptacle",
   "gender": "spring_contact",

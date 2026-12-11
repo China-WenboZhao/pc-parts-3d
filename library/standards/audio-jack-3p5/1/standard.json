@@ -2,7 +2,6 @@
   "id": "audio-jack-3p5",
   "version": "1",
   "title": "3.5 mm audio jack, right angle SMT, 3 terminals (Same Sky SJ-3523-SMT)",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "audio-jack-3p5",
   "matingRole": "receptacle",
   "gender": "female_contact",

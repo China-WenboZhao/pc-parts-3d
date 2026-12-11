@@ -2,7 +2,6 @@
   "id": "ddr5-dimm-socket",
   "version": "1",
   "title": "DDR5 288-pin DIMM socket, vertical, outline only: no public drawing of the socket or its contacts",
-  "author": {"id": "author", "session": "plan5-author-1"},
   "family": "ddr5-dimm",
   "matingRole": "edge_card_receptacle",
   "gender": "spring_contact",
