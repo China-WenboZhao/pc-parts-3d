@@ -19,9 +19,3 @@ export const matingFace = d => ({
   min: [-d.openingWidth / 2, centre(d) - d.openingHeight / 2, d.envelopeDepth / 2],
   max: [d.openingWidth / 2, centre(d) + d.openingHeight / 2, d.envelopeDepth / 2]
 });
-
-// The narrow (lower) edge of the trapezoid opening, between its two bevelled corners: the middle of that edge.
-export const landmarks = d => [{
-  id: 'key', kind: 'key', view: 'rear', toleranceMm: 1,
-  localMm: [0, centre(d) - d.openingHeight / 2, d.envelopeDepth / 2]
-}];

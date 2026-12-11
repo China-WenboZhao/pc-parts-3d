@@ -30,9 +30,3 @@ export function matingFace(dims) {
   const f = frame(dims);
   return {min: [f.left, f.bottom, f.front], max: [f.right, f.top, f.front]};
 }
-
-// The key: the tongue's L leg at the -x end, the full tongue height, from the rear of the cavity to the mating face.
-export function landmarks(dims) {
-  const {legWidth, tongueHeight, cavityDepth} = dims, f = frame(dims);
-  return [{id: 'key', kind: 'key', localMm: [f.left + legWidth / 2, f.top - tongueHeight / 2, f.front - cavityDepth / 2], view: 'top'}];
-}

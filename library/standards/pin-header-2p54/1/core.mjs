@@ -61,10 +61,6 @@ export function matingFace(d, params) {
   return {min: [-x, y, -z], max: [x, y, z]};
 }
 
-// The shroud's centre polarization slot, seen from the top: the middle of the slot at the rim of the pin 1 row
-// wall. The missing_contact landmarks of the empty positions are added from contacts().
-export const landmarks = (d, params) => (isShrouded(params) ? [{id: 'key', kind: 'key', view: 'top', localMm: [0, d.shroudHeight, d.shroudDepth / 2]}] : []);
-
 // The exposed posts as square boxes, each tagged with its contact position.
 export function buildCore(d, params) {
   const {length, width} = post(d, params);

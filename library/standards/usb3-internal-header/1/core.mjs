@@ -27,9 +27,6 @@ export const envelope = ({housingLength, housingWidth, housingHeight}) => ({min:
 // The mating face is the top of the shroud, the whole housing outline at its full height.
 export const matingFace = ({housingLength, housingWidth, housingHeight}) => ({min: [-housingLength / 2, housingHeight, -housingWidth / 2], max: [housingLength / 2, housingHeight, housingWidth / 2]});
 
-// The key slot: on the centre line, at the top of the -z wall (pin 1-10 side), half way through that wall.
-export const landmarks = ({housingHeight, housingWidth, cavityWidth}) => [{id: 'key', kind: 'key', localMm: [0, housingHeight, -(housingWidth + cavityWidth) / (2 * 2)], view: 'top'}];
-
 export function buildCore(dims) {
   const {pinWidth, pinLength} = dims;
   return group('contacts', contacts(dims).positions.map(p => mesh('pin' + p.position, box([pinWidth, pinLength, pinWidth], p.mm), pinMaterial, {featureType: 'contact', contactPosition: p.position})));

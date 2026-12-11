@@ -33,9 +33,3 @@ export function matingFace(dims) {
   const top = slotBottomHeight + slotDepth, x = keyX(dims), z = slotZ(dims);
   return {min: [x - keyWidth / 2 - shortSlotLength, top, z - slotWidth / 2], max: [x + keyWidth / 2 + longSlotLength, top, z + slotWidth / 2]};
 }
-
-// The key: the bridge across the slot between the short and the long section, from the slot bottom to the top.
-export function landmarks(dims) {
-  const {slotBottomHeight, slotDepth} = dims;
-  return [{id: 'key', kind: 'key', localMm: [keyX(dims), slotBottomHeight + slotDepth / 2, slotZ(dims)], view: 'top'}];
-}

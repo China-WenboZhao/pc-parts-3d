@@ -34,7 +34,3 @@ export const matingFace = (d, {cols}) => {
   const x = (span(cols, d.pitch) + d.housingLengthOverSpan) / 2;
   return {min: [-x, d.housingHeight, -d.housingDepth / 2], max: [x, d.housingHeight, d.housingDepth / 2]};
 };
-
-// The latch, seen from the top: centred on the length, on the latch-side face, at the mating end where the end view
-// draws its ramp.
-export const landmarks = d => [{id: 'latch', kind: 'latch', view: 'top', localMm: [0, d.housingHeight, d.housingDepth / 2]}];

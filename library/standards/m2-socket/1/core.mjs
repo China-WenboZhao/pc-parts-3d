@@ -48,10 +48,3 @@ export function matingFace(dims, {key}) {
   const {slotWidth, housingDepth} = dims, l = layout(dims, key);
   return {min: [-slotWidth / 2, l.lower, housingDepth / 2], max: [slotWidth / 2, l.upper, housingDepth / 2]};
 }
-
-// The key: the rib across the slot at the key centreline, at the card plane, midway between the slot back wall and
-// the front of the lower lip.
-export function landmarks(dims, {key}) {
-  const {housingHeight, housingDepth, cardCentreHeight, keyWidth} = dims, l = layout(dims, key);
-  return [{id: 'key', kind: 'key', localMm: [l.keyX, cardCentreHeight - housingHeight / 2, l.slotBack + (housingDepth / 2 - l.slotBack) / 2], view: 'top', toleranceMm: keyWidth / 2}];
-}

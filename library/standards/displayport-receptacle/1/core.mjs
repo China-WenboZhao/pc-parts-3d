@@ -19,9 +19,3 @@ export const matingFace = d => ({
   min: [-d.openingWidth / 2, centre(d) - d.openingHeight / 2, d.envelopeDepth / 2],
   max: [d.openingWidth / 2, centre(d) + d.openingHeight / 2, d.envelopeDepth / 2]
 });
-
-// The chamfered lower left corner of the opening, as seen from the front: the midpoint of the chamfer.
-export const landmarks = d => [{
-  id: 'key', kind: 'key', view: 'rear', toleranceMm: 1,
-  localMm: [-d.openingWidth / 2 + d.chamferLeg / 2, centre(d) - d.openingHeight / 2 + d.chamferLeg / 2, d.envelopeDepth / 2]
-}];

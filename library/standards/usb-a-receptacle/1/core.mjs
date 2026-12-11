@@ -25,7 +25,3 @@ export const envelope = ({openingWidth, openingHeight, cavityDepth}) => ({min: [
 
 // The mating face: the opening in the receptacle face, datum A of Figure 6-7.
 export const matingFace = ({openingWidth, openingHeight, cavityDepth}) => ({min: [-openingWidth / 2, -openingHeight / 2, cavityDepth / 2], max: [openingWidth / 2, openingHeight / 2, cavityDepth / 2]});
-
-// The key: the tongue's centre, tongueThickness / 2 off the opening's centre line, seen from the rear through the
-// opening. Its tolerance is half that offset, so a tongue drawn on the centre line, or turned to the board side, fails.
-export const landmarks = ({tongueThickness, tongueLength, cavityDepth}) => [{id: 'key', kind: 'key', localMm: [0, tongueThickness / 2, (tongueLength - cavityDepth) / 2], view: 'rear', toleranceMm: tongueThickness / (2 * 2)}];

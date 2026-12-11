@@ -26,12 +26,5 @@ export const envelope = d => ({min: [-d.housingLength / 2, 0, -d.housingDepth / 
 // The housing top, where the plug seats.
 export const matingFace = d => ({min: [-d.housingLength / 2, housingHeight(d), -d.housingDepth / 2], max: [d.housingLength / 2, housingHeight(d), d.housingDepth / 2]});
 
-// The friction-lock wall, seen from the top: over circuit 2, halfway up the wall above the housing, and halfway
-// between the ramp tip (rampGap from the post's wall-side face) and the back of the housing.
-export const landmarks = d => [{
-  id: 'polarizing_wall', kind: 'polarizing_wall', view: 'top',
-  localMm: [pin1X(d) + d.pitch, (housingHeight(d) + d.wallHeight) / 2, (rowZ(d) + d.postWidth / 2 + d.rampGap + d.housingDepth / 2) / 2]
-}];
-
 // The posts above the housing as square boxes, each tagged with its contact position.
 export const buildCore = d => group('contacts', contacts(d).positions.map(p => mesh('post' + p.position, box([d.postWidth, d.postAboveHousing, d.postWidth], p.mm), postMaterial, {featureType: 'contact', contactPosition: p.position})));

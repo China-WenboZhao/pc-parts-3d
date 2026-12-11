@@ -40,9 +40,6 @@ export function matingFace(d, params) {
   return {min: [-x, d.housingHeight, -z], max: [x, d.housingHeight, z]};
 }
 
-// An open header has no key; the missing_contact landmark of the empty position is added from contacts().
-export const landmarks = () => [];
-
 // The housing strip, the node mating-face, with the posts above it, each tagged with its contact position.
 export function housing(d, params) {
   const length = housingLength(d, params);
