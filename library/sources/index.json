@@ -239,6 +239,61 @@
       "url": "https://dlcdnets.asus.com/pub/ASUS/mb/SocketAM5/B650E_MAX_GAMING_WIFI_W/E25799_B650E_MAX_GAMING_WIFI_W_EM_WEB.pdf",
       "file": "asus-manual-e25799.pdf",
       "importedAt": "2026-12-10T20:41:42.162Z"
+    },
+    {
+      "id": "kycon-stx-4335-5bgp-s1",
+      "kind": "manufacturer_drawing",
+      "title": "Kycon STX-4335-5BGP-S1, triple stacked 3.5 mm audio jack, PC99 colour barrels, 5 positions per jack, right angle",
+      "url": "https://www.kycon.com/Pub_Eng_Draw/STX-4335-5BGP-S1.pdf",
+      "locator": "Engineering drawing STX-4335-5BGP-S1 revision B4 (2018-08-14), one sheet, letter landscape, units mm; tolerances X.X +/-0.35, X.XX +/-0.25 unless stated; top view, front view, side view and pin layout",
+      "license": "restricted",
+      "sha256": "ac457ce9103a8434c582c0a2364309bbb8f4a0303dfd517a256cf59fccf3ef27",
+      "bytes": 146682,
+      "file": "kycon-stx-4335-5bgp-s1.pdf"
+    },
+    {
+      "id": "lotes-gap-aba-usb-094",
+      "kind": "manufacturer_drawing",
+      "title": "LOTES GAP-ABA-USB-094, USB 3.0 four-port (quad stacked) Type-A receptacle, right angle, through hole (LCSC C2926868, ABA-USB-094-K01)",
+      "url": "https://datasheet.lcsc.com/datasheet/pdf/c5bed6228a2da214f369d9cc17691edb.pdf",
+      "locator": "Customer drawing GAP-ABA-USB-094 revision 13 (2018-02-05), PDF pages 1 to 3 are sheets 1 to 3 of 3 (A4, scale 1:1, units mm[inch]; general tolerances .X +/-0.35, .XX +/-0.25, .XXX +/-0.15) and page 4 the part-number table; sheet 1 has the top, front, side and panel views; fetched from the LCSC datasheet link https://wmsc.lcsc.com/wmsc/upload/file/pdf/v2/lcsc/2201121330_LOTES-ABA-USB-094-K01_C2926868.pdf",
+      "license": "restricted",
+      "sha256": "11c8c00ad5f1946c69ef339c62fc59e1d83221e2a453f3dcefc031a12af278d9",
+      "bytes": 831066,
+      "file": "lotes-gap-aba-usb-094.pdf"
+    },
+    {
+      "id": "adam-tech-usb-a3-c31-d-ra-cs1",
+      "kind": "manufacturer_drawing",
+      "title": "Adam Tech USB-A3/C31-D-RA-CS1, USB Type-A 3.0 over Type-C 3.1 dual port receptacle, right angle, PCB terminals",
+      "url": "https://datasheet.octopart.com/USB-A3-C31-D-RA-CS1-Adam-Tech-datasheet-169583509.pdf",
+      "locator": "Drawing USB-A3/C31-D-RA-CS1 revision C (2021-12-10), sheet 1 of 1, scale NTS; dimensions in mm; the tolerance block reads inches (.X +/-.10, .XX +/-.020, .XXX +/-.015); front, side and top views and the recommended PCB layout",
+      "license": "restricted",
+      "sha256": "4d52ac59205cd22481e1e75233a7fe66679d3caa4e71321911c69014454fa067",
+      "bytes": 166830,
+      "file": "adam-tech-usb-a3-c31-d-ra-cs1.pdf"
+    },
+    {
+      "id": "foxconn-303-0000-2659",
+      "kind": "manufacturer_drawing",
+      "title": "Foxconn (Hon Hai) 303-0000-2659, customer drawing, 7 position vertical through-hole shrouded SATA plug, LE18 series (LE1807*-****-**; LCSC C426236, LE18071-Z50D-4F)",
+      "url": "https://datasheet.lcsc.com/datasheet/pdf/8039b0a442958d1e57fe55de4b1593b9.pdf",
+      "locator": "PDF page 1: customer drawing 303-0000-2659 revision A, sheet 1 of 1, A4 landscape, units mm, tolerances .X +/-0.25, .XX +/-0.20, .XXX +/-0.15; front, top and side views, SECTION A-A, SECTION C-C and the RECOMMENDED P.C.B. LAYOUT. Page 2: material sheet 303-0500-2659; page 3: specification 303-0300-2659. Fetched from the LCSC datasheet link https://www.lcsc.com/datasheet/lcsc_datasheet_1912111437_FOXCONN-LE18071-Z50D-4F_C426236.pdf",
+      "license": "restricted",
+      "sha256": "f439fa6cfd1a0e4b06e8d45e6d559088b2fc0bf57b09b2899396203d779fafa7",
+      "bytes": 237416,
+      "file": "foxconn-303-0000-2659.pdf"
+    },
+    {
+      "id": "samtec-tmm-mkt1",
+      "kind": "manufacturer_drawing",
+      "title": "Samtec drawing TMM-1XX-XX-XX-X-XX-XXX rev AZ, sheet 1 of 2, 2 mm terminal strip assembly (2.00 mm pitch vertical header, single, double or quad row, 0.50 mm square posts)",
+      "url": "https://suddendocs.samtec.com/prints/tmm-1xx-xx-xx-x-xx-xxx-mkt1.pdf",
+      "locator": "Drawing TMM-1XX-XX-XX-X-XX-XXX, revision AZ, sheet 1 of 2: FIG. 1 top and side views, the -S, -D and -Q end views, TABLE 1 (terminal specs -01 to -06) and notes 1-10",
+      "license": "restricted",
+      "sha256": "003fddebb4ea1cea6d1a29f24b15c58070b9493ae2f9ed47f1c5ee5262398dcd",
+      "bytes": 147018,
+      "file": "samtec-tmm-mkt1.pdf"
     }
   ]
 }
