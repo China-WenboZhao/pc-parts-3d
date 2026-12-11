@@ -7,6 +7,31 @@
 // the same way turned a quarter turn (latch on the right, pin 1 bottom left). The latch-side row is latchFaceToRow
 // in from the latch-side face. The drawing gives no height for the contacts inside the cavities, so they are put
 // at half the housing height, a stated convention.
+// Surface roles: housing (the body with its cavity walls and lead-ins, and the circuit 1 rib), cavity (the floor of
+// each cavity), latch (the latch ramp), pin (the square pins).
+// The detailed shape, after the earlier hand-built model's power() (c1afc65 build.js), every number from
+// standard.json (the cavity sizes, the pins and the latch's and rib's shapes are read off the drawing's views and
+// labelled estimated there):
+// - the body, housingLength x housingDepth with bodyCornerRadius corners, housingHeight tall, its top the mating
+//   face; one cavity per position, cavityWidth square about the contact, with the 45 degree lead-in of the top view
+//   (leadInWidth at the top face, so (leadInWidth - cavityWidth) / 2 deep). The polarized cavities have their two
+//   corners on the side away from the latch (-z) chamfered by cavityChamferLeg, in the 24-circuit pattern the top
+//   view draws (CAVITIES). The drawing shows no 8-circuit header, so the 8-circuit housing takes the 24-circuit
+//   pattern's first four columns from the circuit 1 end, an estimate (contacts() keeps its keying unknown);
+// - the floor of each cavity, where each pin stands: the pin's tip is pinTipBelowRim under the mating face and the
+//   pin is centred on its contact (half the housing height), so the floor is as far below the contact as the tip is
+//   above it;
+// - the latch on the latch-side face (+z), latchWidth wide and centred on the length: a ramp from the mating face
+//   down to its catch face latchLength below it, as the end view draws it. The drawing draws it about
+//   latchProtrusion proud of the face, but the envelope ends at the body (the protrusion is not dimensioned), so the
+//   ramp is drawn half the one-place general tolerance proud, inside the conformance tolerance;
+// - the rib that marks circuit 1, a half-round of ribRadius on the -x end face, ribToFace from the face away from the
+//   latch (-z), the full height, drawn proud by the same half tolerance for the same reason;
+// - each pin a square pinWidth post from the floor to its tip, with the swaged tip of profile.mjs squarePost(),
+//   tagged as its contact. The tails below the board and the optional mounting pegs, whose end lugs stand outside the
+//   body, are not drawn (44206-0002 and -0006 are the pegless parts).
+import {THREE, cylinder, merge, mesh, group, role} from '#shapes/geometry.mjs';
+import {extrude, roundedRect, squarePost} from '#shapes/profile.mjs';
 
 // The cavity polarization the top view draws, by circuit count: the drawing shows the 24-circuit header only, so
 // the 8-circuit pattern is unknown.
@@ -34,3 +59,86 @@ export const matingFace = (d, {cols}) => {
   const x = (span(cols, d.pitch) + d.housingLengthOverSpan) / 2;
   return {min: [-x, d.housingHeight, -d.housingDepth / 2], max: [x, d.housingHeight, d.housingDepth / 2]};
 };
+
+// The 24-circuit cavity pattern of the top view by row, from the circuit 1 end along +x: S square, C chamfered. The
+// row away from the latch first. Fewer columns take the first ones (an estimate for 8 circuits).
+const PATTERN = ['SCCSSCCSSCCS', 'CSSCCSSCCSSC'];
+const chamferedAt = (row, col) => PATTERN[row][col] === 'C';
+
+// A cavity outline about (x, z), w across, as [x, z] points from the +z, -x corner round by -z; a chamfered one has
+// its two -z corners cut at 45 degrees by leg c. A bore and its lead-in list the same corners, so they pair up.
+function outline(x, z, w, c, chamfered) {
+  const h = w / 2;
+  if (!chamfered) return [[x - h, z + h], [x - h, z - h], [x + h, z - h], [x + h, z + h]];
+  return [[x - h, z + h], [x - h, z - h + c], [x - h + c, z - h], [x + h - c, z - h], [x + h, z - h + c], [x + h, z + h]];
+}
+
+// The cavities, each with its contact position, its bore (cavityWidth) and its lead-in at the top face (leadInWidth;
+// moving a 45 degree chamfer out by s lengthens its leg by s (2 - sqrt 2)).
+function cavities(d, params) {
+  const s = (d.leadInWidth - d.cavityWidth) / 2;
+  return contacts(d, params).positions.map(p => {
+    const i = p.position - 1, chamfered = chamferedAt(Math.floor(i / params.cols), i % params.cols), [x, , z] = p.mm;
+    return {p, centre: [x, z], bore: outline(x, z, d.cavityWidth, d.cavityChamferLeg, chamfered), leadIn: outline(x, z, d.leadInWidth, d.cavityChamferLeg + s * (2 - Math.SQRT2), chamfered)};
+  });
+}
+
+// The pin's tip and the cavity floor: the pin is centred on its contact.
+const tipY = d => d.housingHeight - d.pinTipBelowRim;
+const floorY = (d, params) => 2 * contacts(d, params).pin1Mm[1] - tipY(d);
+
+// The lead-in of one cavity: the band from its bore at y0 up to its lead-in outline at y1, each triangle wound to face
+// the cavity's axis.
+function leadInBand({bore, leadIn, centre}, y0, y1) {
+  const at = ([x, z], y) => [x, y, z], positions = [];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const facingAxis = (a, b, c) => {
+    const u = sub(b, a), v = sub(c, a), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    return n[0] * (centre[0] - a[0]) + n[2] * (centre[1] - a[2]) >= 0 ? [...a, ...b, ...c] : [...a, ...c, ...b];
+  };
+  bore.forEach((point, i) => {
+    const j = (i + 1) % bore.length, a = at(point, y0), b = at(bore[j], y0), c = at(leadIn[j], y1), e = at(leadIn[i], y1);
+    positions.push(...facingAxis(a, b, c), ...facingAxis(a, c, e));
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 2 + 1));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+// The latch ramp's side-view profile as [z, y] points: from the mating face at the latch-side face out to the catch
+// face latchLength below it, and back to the face.
+function latchRamp(d) {
+  const face = d.housingDepth / 2, proud = Math.min(d.latchProtrusion, d.onePlaceTolerance / 2), top = d.housingHeight;
+  const profile = [[face, top], [face + proud, top - d.latchLength], [face, top - d.latchLength]];
+  // extrude() rises along +y, so the profile is laid out as [-y, z] and turned a quarter about z, which takes the
+  // extrusion onto +x and -x onto +y (as fan-header-4p@1 draws its wall).
+  const geometry = extrude(profile.map(([z, y]) => [-y, z]), [], -d.latchWidth / 2, d.latchWidth);
+  geometry.rotateZ(-Math.PI / 2);
+  return mesh('latch', geometry, role('latch'));
+}
+
+// The circuit 1 rib: a half-round on the -x end face, its outer side half the one-place tolerance proud.
+function rib(d, params) {
+  const end = -(span(params.cols, d.pitch) + d.housingLengthOverSpan) / 2, proud = Math.min(d.ribRadius, d.onePlaceTolerance / 2);
+  return mesh('circuit-1-rib', cylinder({radius: d.ribRadius, height: d.housingHeight, center: [end - proud + d.ribRadius, d.housingHeight / 2, -d.housingDepth / 2 + d.ribToFace]}), role('housing'));
+}
+
+// The body (the node mating-face, its top the mating face) with its cavity walls, lead-ins and floors, the latch and
+// the circuit 1 rib.
+export function housing(d, params) {
+  const length = span(params.cols, d.pitch) + d.housingLengthOverSpan, body = roundedRect(0, 0, length, d.housingDepth, d.bodyCornerRadius);
+  const list = cavities(d, params), rimDepth = (d.leadInWidth - d.cavityWidth) / 2, below = d.housingHeight - rimDepth;
+  const walls = mesh('cavity-walls', extrude(body, list.map(c => c.bore), 0, below), role('housing'));
+  const rim = mesh('rim', extrude(body, list.map(c => c.leadIn), below, rimDepth), role('housing'));
+  const leadIns = mesh('lead-ins', merge(list.map(c => leadInBand(c, below, d.housingHeight))), role('housing'));
+  const floors = mesh('cavity-floors', merge(list.map(c => extrude(c.bore, [], 0, floorY(d, params)))), role('cavity'));
+  return group('housing', [group('mating-face', [walls, rim, leadIns, floors]), latchRamp(d), rib(d, params)]);
+}
+
+// The pins, square with swaged tips, from the cavity floor to pinTipBelowRim under the mating face, each tagged with
+// its contact position.
+export function buildCore(d, params) {
+  const bottom = floorY(d, params), top = tipY(d);
+  return group('contacts', contacts(d, params).positions.map(p => mesh('pin' + p.position, squarePost(p.mm[0], p.mm[2], bottom, top, d.pinWidth), role('pin'), {featureType: 'contact', contactPosition: p.position})));
+}
