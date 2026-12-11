@@ -399,6 +399,6 @@ export async function partStatus(root, roots) {
   if (latest?.verdict === 'fix' && latest.modelSha256 === glb && !spent) next = 'fix the reviewer\'s round ' + latest.round + ' issues, part_build and part_render, then the reviewer reviews round ' + round + ' of ' + ROUNDS;
   else if (!rendered) next = 'part_render, then dispatch the reviewer (agents/reviewer.md) for round ' + Math.min(round, ROUNDS) + ' of ' + ROUNDS;
   else if (spent) next = 'the revision budget of ' + ROUNDS + ' rounds is spent: the reviewer records a final ship with the remaining issues, which ship as known issues';
-  else next = 'dispatch the reviewer (agents/reviewer.md) for round ' + round + ' of ' + ROUNDS + ': part_review {job, by, verdict, issues}';
+  else next = 'dispatch the reviewer (agents/reviewer.md) for round ' + round + ' of ' + ROUNDS + ': part_review {job, by, verdict, issues, passes}';
   return {...result('review'), ...state, ...(latest ? {latest: {round: latest.round, verdict: latest.verdict, issues: latest.issues.length, onCurrentModel: latest.modelSha256 === glb}} : {}), next};
 }
