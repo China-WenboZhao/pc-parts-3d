@@ -20,8 +20,8 @@ The output is `{ok, tool, result}`. Exit 0 is success, 1 an error, 2 a tool that
 | `photo_crop {job, sourceId, boxPx: [x0, y0, x1, y1], scale?}` | a gridded crop into work/crops/ to read full-image pixel coordinates off its rulers, each label centred on its line. The box's longer side is about 40 to 1500 px (8 to 30 grid lines every 5, 10, 20 or 50 px); `scale` is a whole number, at least ceil(480 / longer side), the default |
 | `photo_register {job, sourceId, target, points, checkPoints?}` | the homography of a photo onto the top or rear plane, from points a cited source places; checked automatically by leave-one-out over five or more points, or by the checkPoints. It always saves the fit: within the limit it is checked (measured), beyond it unchecked (estimated), with the residual stated; a strong perspective is reported, never refused |
 | `part_build {job}` | builds output/ and runs every check into output/report.json |
-| `part_render {job, interfaces?, views?}` | the whole-part views and the contact sheets: each instance's model beside the same region of its photo |
-| `part_review {job, by, verdict, issues}` | the reviewer's round: `ship` or `fix`, with `[{instance?, issue, severity: major\|minor}]`, bound to model.glb |
+| `part_render {job, interfaces?, views?}` | the whole-part views, a comparison sheet per registered photo and pass (the photo beside the model drawn through its registration), a close-up of each component, and the contact sheets: each instance's model beside the same region of its photo |
+| `part_review {job, by, verdict, issues, passes}` | the reviewer's round: `ship` or `fix`, with `[{instance?, issue, severity: major\|minor}]` and a decision on each comparison sheet, bound to model.glb |
 | `part_status {job}` | the phase, what is missing or failing, notes, and what to do next |
 | `library_promote {job, connector, as?}` | between batches only: a job connector into the library as a new id or version; under its own id the job switches to the library copy |
 | `knowledge_query {job, query}` | the job's sourced facts |
@@ -31,7 +31,7 @@ The output is `{ok, tool, result}`. Exit 0 is success, 1 an error, 2 a tool that
 Call part_status, act on its `next`, and call it again. The phases:
 1. **init**: part_init.
 2. **sources**: source_add the exact part's manual, drawing or CAD, and a PNG photo of each whole-part view (front, side, rear_io for a motherboard), with `view`. A manual page rendered to PNG, added with `derivedFrom` the manual, is a layout drawing: registered like a top photo, never to scale.
-3. **spec**: write spec/part.json, spec/knowledge.json and a job model per kind of part in spec/components/ ([format.md](references/format.md)). Use the library's connectors; a connector the library lacks goes in spec/connectors/ ([connectors.md](references/connectors.md)). photo_register each photo on the points part_status lists, and give each instance `at` and `rotationDeg`, plus `manual {pins?, pin1Side?, locator}` where the manual shows them. Read pin 1 from the source first (its wall, key, missing pin, silkscreen triangle or pin label), then choose the rotation that puts the connector's pin 1 there; the pin1Side locator names that cue, or the side is not compared.
+3. **spec**: write spec/part.json, spec/knowledge.json and a job model per kind of part in spec/components/ ([format.md](references/format.md)). Use the library's connectors; a connector the library lacks goes in spec/connectors/ ([connectors.md](references/connectors.md)). photo_register each photo on the points part_status lists, and give each instance `at` and `rotationDeg`, plus `manual {pins?, pin1Side?, locator}` where the manual shows them. Give each job model's surface roles their `finishes` from the photo; a heatsink or cover is a relief, traced on the photo. Read pin 1 from the source first (its wall, key, missing pin, silkscreen triangle or pin label), then choose the rotation that puts the connector's pin 1 there; the pin1Side locator names that cue, or the side is not compared.
 4. **build**: part_build. Fix what fails and build again; what you cannot fix becomes a known issue.
 5. **review**: part_render, then dispatch the reviewer as a fresh subagent with [agents/reviewer.md](agents/reviewer.md). It records ship or fix. On fix, fix its issues, build, render and dispatch it again. After 3 rounds it ships with what remains as known issues.
 6. **done**: commit the job.
@@ -41,7 +41,7 @@ Every interface gets a position label and a shape label: `measured` (placed on a
 
 ## Roles
 - **Author**: you. You write spec/, register, place, build and fix. Your id is job.json's `author`.
-- **Reviewer**: a separate subagent with its own id, never the author's; part_review refuses the author. It reads the contact sheets, the views and the sources, once per round. Never record a review on its behalf.
+- **Reviewer**: a separate subagent with its own id, never the author's; part_review refuses the author. It reads the comparison sheets, the contact sheets, the views and the sources, once per round. Never record a review on its behalf.
 
 ## Hard rules
 - **Every number is sourced or labelled unknown**: a source with its locator, a point through a registration, a connector's dimension table or a kind rule's standard. A look dimension nothing gives is `{valueMm, unknown: "<why>"}`.
