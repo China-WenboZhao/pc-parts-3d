@@ -1,0 +1,31 @@
+{
+  "id": "toslink-receptacle",
+  "version": "1",
+  "title": "Optical S/PDIF out (TOSLINK, JIS F05) rear port, right angle: the optical transmitter module's square receptacle with two chamfered corners; no drawing found, so every size is an estimate",
+  "family": "optical-spdif",
+  "matingRole": "optical_receptacle",
+  "gender": "unknown",
+  "pinoutRequired": false,
+  "params": {
+    "shutter": {"enum": ["none", "flap"], "default": "none"}
+  },
+  "keying": "the square opening's two chamfered corners, which take the JIS F05 plug only one way up",
+  "orientation": {"text": "the opening's chamfered corners are at the top (+y), away from the board; no pin 1 (an optical port mates by light); params.shutter flap draws the dust flap closed just behind the face"},
+  "sources": ["lib:asus-m5a97-asus-manual-e6441"],
+  "dimensions": {
+    "housingWidth": {"valueMm": 10.0, "toleranceMm": 1.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing of the module found: its face across, estimated (a rear photo of the M5A97 measures about 10.2)", "locator": "manual E6441 p. 2-32, rear panel figure, Optical S/PDIF Out; not dimensioned"},
+    "housingHeight": {"valueMm": 10.6, "toleranceMm": 1.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing of the module found: its face from the board up, estimated (the rear photo measures about 10.6)", "locator": "manual E6441 p. 2-32, not dimensioned"},
+    "housingDepth": {"valueMm": 14.0, "toleranceMm": 2.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing of the module found: from its face back, estimated", "locator": "manual E6441 p. 2-32, not dimensioned"},
+    "openingWidth": {"valueMm": 7.6, "toleranceMm": 0.5, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing of the JIS F05 receptacle found: the square opening across, estimated", "locator": "not dimensioned"},
+    "openingHeight": {"valueMm": 6.6, "toleranceMm": 0.5, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the opening's height, estimated", "locator": "not dimensioned"},
+    "openingChamfer": {"valueMm": 1.6, "toleranceMm": 0.5, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the chamfer across each of the opening's two top corners, estimated", "locator": "not dimensioned"},
+    "openingRaise": {"valueMm": 0.5, "toleranceMm": 0.5, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: how far the opening's centre sits above the face's centre, estimated", "locator": "not dimensioned"},
+    "cavityDepth": {"valueMm": 7.0, "toleranceMm": 1.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: how deep the plug enters behind the face, estimated", "locator": "not dimensioned"},
+    "boreDiameter": {"valueMm": 2.6, "toleranceMm": 0.3, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the round bore at the back of the cavity that takes the plug's ferrule, estimated", "locator": "not dimensioned"},
+    "boreDepth": {"valueMm": 2.5, "toleranceMm": 1.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the bore's depth behind the cavity floor, estimated", "locator": "not dimensioned"},
+    "shutterRecess": {"valueMm": 0.8, "toleranceMm": 0.5, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: how far behind the face the closed dust flap sits, estimated", "locator": "not dimensioned"},
+    "shutterThickness": {"valueMm": 0.3, "toleranceMm": 0.2, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the dust flap's thickness, estimated", "locator": "not dimensioned"}
+  },
+  "insertionAxis": [0, 0, 1],
+  "toleranceMm": 0.5
+}
