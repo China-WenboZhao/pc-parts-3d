@@ -2,13 +2,32 @@
 // at the envelope centre; +z out of the bore (the front of the collar, at z = (bodyDepth + collarLength) / 2), +y up
 // from the board, +x to the right of a viewer facing the bore. The seating plane is y = -bodyHeight / 2. The datasheet
 // places the terminals on the board but not the spring contacts inside the bore, so the three contacts here are the
-// terminals at the seating plane, each at the centre of its recommended pad: 1 sleeve and 2 tip on the right, 3 ring on
-// the left. They follow no grid, so each is its own one-cell segment.
+// terminals' solder tabs, each at the centre of its recommended pad: 1 sleeve and 2 tip on the right, 3 ring on the
+// left. They follow no grid, so each is its own one-cell segment. The port lifted each from the seating plane to the
+// middle of its tab's thickness (its terminal's t from the material table, 0.2 or 0.3), where the drawn tab's centre
+// is; x, z, the count and the numbering are unchanged.
+// Surface roles: housing (the body, its collar and the lining of the bore), pin (each terminal's leg up the side of
+// the body), contact (the three solder tabs).
+// The detailed shape, after the earlier hand-built model's rearPort() (c1afc65 build.js), every number from
+// standard.json:
+// - the body: housingWidth across, bodyHeight tall and bodyDepth deep, behind the collar;
+// - the collar: a round boss collarDiameter across, collarLength long in front of the body, round the bore;
+// - the bore: boreDiameter across, boreFromTop below the top, boreDepth deep from the front of the collar (the mating
+//   plug's length), lined (node mating-face) to its round bottom;
+// - each terminal: a solder tab on the board, out from the side of the body to the terminalSpan, tabWidth (the tip's
+//   tipTabWidth) along the body and its terminal's thickness thick, and a leg of the same width up the side of the body
+//   to legHeight.
+import {THREE, box, merge, mesh, group, role} from '#shapes/geometry.mjs';
+import {circle, extrude} from '#shapes/profile.mjs';
+
+const XYZ = 1 + 2;
 const front = d => (d.bodyDepth - d.collarLength) / 2;
+// The terminals: [side, distance from the front of the body, thickness, tab width] for 1 sleeve, 2 tip, 3 ring.
+const terminals = d => [[1, d.sleeveFromFront, d.sleeveThickness, d.tabWidth], [1, d.tipFromFront, d.tipThickness, d.tipTabWidth], [-1, d.ringFromFront, d.ringThickness, d.tabWidth]];
 
 export function contacts(d, {contacts: count}) {
   const x = (d.padInner + d.padOuter) / 2, y = -d.bodyHeight / 2;
-  const cells = [[x, y, front(d) - d.sleeveFromFront], [x, y, front(d) - d.tipFromFront], [-x, y, front(d) - d.ringFromFront]].slice(0, count);
+  const cells = terminals(d).map(([side, from, t]) => [side * x, y + t / 2, front(d) - from]).slice(0, count);
   const positions = cells.map((mm, i) => ({position: i + 1, mm}));
   const segments = cells.map((pin1Mm, i) => ({firstPosition: i + 1, rows: 1, cols: 1, numbering: 'row_major', pin1Mm, colStepMm: [0, 0, 0], rowStepMm: [0, 0, 0]}));
   return {positions, populated: positions.length, missing: [], segments};
@@ -24,3 +43,53 @@ export const matingFace = d => {
   const z = (d.bodyDepth + d.collarLength) / 2, y = d.bodyHeight / 2 - d.boreFromTop, r = d.boreDiameter / 2;
   return {min: [-r, y - r, z], max: [r, y + r, z]};
 };
+
+// ---- Geometry helpers: front-view outlines are [x, y] point lists ----
+const area = o => o.reduce((sum, [x, y], i) => sum + x * o[(i + 1) % o.length][1] - o[(i + 1) % o.length][0] * y, 0);
+const ccw = o => (area(o) > 0 ? o : [...o].reverse());
+// The side walls of an outline from z0 to z1, facing into it.
+function lining(outline, z0, z1) {
+  const o = ccw(outline), points = [];
+  o.forEach(([x, y], i) => {
+    const [u, v] = o[(i + 1) % o.length];
+    points.push(x, y, z0, u, v, z1, u, v, z0, x, y, z0, x, y, z1, u, v, z1);
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, XYZ));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Array((points.length / XYZ) * 2).fill(0), 2));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+// A solid of an outline with holes from z0 to z1: extrude() rises along +y, so the outline is laid out as [x, -y]
+// and turned a quarter about x, which takes the extrusion onto +z.
+function prism(outline, holes, z0, z1) {
+  const flip = o => o.map(([x, y]) => [x, -y]), geometry = extrude(flip(outline), holes.map(flip), z0, z1 - z0);
+  geometry.rotateX(Math.PI / 2);
+  return geometry;
+}
+const corners = (min, max) => box([0, 1, 2].map(k => max[k] - min[k]), [0, 1, 2].map(k => (min[k] + max[k]) / 2)).toNonIndexed();
+
+// The body with its collar, the bore's lining (node mating-face) and the terminals' legs.
+export function housing(d) {
+  const face = front(d), tip = face + d.collarLength, back = -tip, w = d.housingWidth / 2, h = d.bodyHeight / 2;
+  const y = h - d.boreFromTop, bore = circle(0, y, d.boreDiameter / 2), bottom = tip - d.boreDepth;
+  const body = [[w, h], [-w, h], [-w, -h], [w, -h]];
+  const legs = terminals(d).map(([side, from, t, width]) => {
+    const z = face - from, x0 = side > 0 ? w : -w - t;
+    return corners([x0, t - h, z - width / 2], [x0 + t, d.legHeight - h, z + width / 2]);
+  });
+  return group('housing', [
+    mesh('body', merge([prism(body, [], back, bottom), prism(body, [bore], bottom, face), prism(circle(0, y, d.collarDiameter / 2), [bore], face, tip)]), role('housing')),
+    mesh('mating-face', lining(bore, bottom, tip), role('housing')),
+    mesh('legs', merge(legs), role('pin'))
+  ]);
+}
+
+// Each solder tab out from the side of the body to the terminal span, centred on its position and tagged with it.
+export function buildCore(d, params) {
+  const span = d.terminalSpan / 2, widths = terminals(d).map(([, , t, width]) => [t, width]);
+  return group('contacts', contacts(d, params).positions.map(({position, mm: [x, y, z]}) => {
+    const [t, width] = widths[position - 1], length = 2 * (span - Math.abs(x));
+    return mesh('contact' + position, box([length, t, width], [x, y, z]), role('contact'), {featureType: 'contact', contactPosition: position});
+  }));
+}
