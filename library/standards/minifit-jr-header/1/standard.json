@@ -52,13 +52,6 @@
       "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view: latch 11.90 [.469] wide on the latch-side face, drawn centred on the housing length; two-place general tolerance +/-0.13",
       "tier": "T2"
     },
-    "onePlaceTolerance": {
-      "valueMm": 0.25,
-      "toleranceMm": 0,
-      "source": "lib:molex-sda-44206-001",
-      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, title block GENERAL TOLERANCES: 1 PLACE +/-0.25, the tolerance of the 9.6 body depth and the 5.4 length over the span; housing() draws the latch ramp and the circuit 1 rib, which stand outside the body, half of it proud so they stay inside the envelope",
-      "tier": "T2"
-    },
     "cavityWidth": {
       "valueMm": 3.6,
       "toleranceMm": 0.25,
@@ -112,14 +105,14 @@
       "valueMm": 1.4,
       "toleranceMm": 0.25,
       "source": "lib:molex-sda-44206-001",
-      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view and end view: the latch is drawn about 1.4 mm proud of the latch-side face (33 px against the 227 px of the 9.6 depth at 300 dpi); not dimensioned, and outside the envelope, which ends at the body, so housing() draws it only half the one-place tolerance proud",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view and end view: the latch is drawn about 1.4 mm proud of the latch-side face (33 px against the 227 px of the 9.6 depth at 300 dpi); not dimensioned; drawn at full size, and the envelope (the outer extent, centred on the origin) includes it",
       "unknown": "the drawing does not dimension the latch's protrusion"
     },
     "ribRadius": {
       "valueMm": 0.42,
       "toleranceMm": 0.2,
       "source": "lib:molex-sda-44206-001",
-      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view, RIB INDICATES CIRCUIT #1: a half-round on the end face at circuit 1's end, drawn about 0.42 mm in radius and as far proud (80 px across against the 397 px pitch at 1200 dpi); the front view draws it the full height; not dimensioned",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view, RIB INDICATES CIRCUIT #1: a half-round on the end face at circuit 1's end, drawn about 0.42 mm in radius and as far proud (80 px across against the 397 px pitch at 1200 dpi); the front view draws it the full height; not dimensioned; drawn at full size, and the envelope (the outer extent, centred on the origin) includes it",
       "unknown": "the drawing does not dimension the rib"
     },
     "ribToFace": {

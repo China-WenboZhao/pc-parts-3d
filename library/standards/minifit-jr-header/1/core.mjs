@@ -1,7 +1,10 @@
 // Mini-Fit Jr. vertical header (Molex SDA-44206-001): two rows at 4.20 mm, 8 or 24 circuits. Frame: origin at the
-// housing centre on the board's top surface, +y up out of the board (the insertion axis), +x along the housing
-// length, +z across it towards the latch. Positions 1..cols are the row away from the latch (the drawing's rib marks
-// circuit 1 at the corner of that row), along +x from pin 1 at -x; positions cols+1..2*cols are the latch-side row
+// centre of the housing's outer extent on the board's top surface, +y up out of the board (the insertion axis), +x
+// along the housing length, +z across it towards the latch. The outer extent is the body with the latch
+// latchProtrusion proud of its +z face and the circuit 1 rib ribRadius proud of its -x end, so the body's centre lies
+// ribRadius / 2 along +x and latchProtrusion / 2 along -z from the origin (bodyX, bodyZ). Positions 1..cols are the
+// row away from the latch (the drawing's rib marks circuit 1 at the corner of that row), along +x from pin 1 at -x;
+// positions cols+1..2*cols are the latch-side row
 // in the same direction, so cols+1 is beside 1 (row_major). Seen from the top with the latch at the top of the view,
 // circuit 1 is at the bottom right, as the drawing's top view shows it; the ASUS manual draws ATX_PWR and CPU_12V_1
 // the same way turned a quarter turn (latch on the right, pin 1 bottom left). The latch-side row is latchFaceToRow
@@ -22,11 +25,10 @@
 //   pin is centred on its contact (half the housing height), so the floor is as far below the contact as the tip is
 //   above it;
 // - the latch on the latch-side face (+z), latchWidth wide and centred on the length: a ramp from the mating face
-//   down to its catch face latchLength below it, as the end view draws it. The drawing draws it about
-//   latchProtrusion proud of the face, but the envelope ends at the body (the protrusion is not dimensioned), so the
-//   ramp is drawn half the one-place general tolerance proud, inside the conformance tolerance;
-// - the rib that marks circuit 1, a half-round of ribRadius on the -x end face, ribToFace from the face away from the
-//   latch (-z), the full height, drawn proud by the same half tolerance for the same reason;
+//   out to its catch face latchLength below it, latchProtrusion proud of the face, as the top and end views draw it;
+// - the rib that marks circuit 1, a half-round of ribRadius centred on the -x end face, ribToFace from the face away
+//   from the latch (-z), the full height;
+// - the envelope is that outer extent, centred on the origin;
 // - each pin a square pinWidth post from the floor to its tip, with the swaged tip of profile.mjs squarePost(),
 //   tagged as its contact. The tails below the board and the optional mounting pegs, whose end lugs stand outside the
 //   body, are not drawn (44206-0002 and -0006 are the pegless parts).
@@ -39,25 +41,28 @@ const CAVITIES = {
   '24': 'cavity shapes by position, 1-12: S C C S S C C S S C C S; 13-24: C S S C C S S C C S S C (S square, C with its two corners on the side away from the latch chamfered)'
 };
 const span = (count, pitch) => (count - 1) * pitch;
-const latchRowZ = d => d.housingDepth / 2 - d.latchFaceToRow;
+// The body's centre in the frame: the origin is the centre of the outer extent, the latch and the rib included.
+const bodyX = d => d.ribRadius / 2, bodyZ = d => -d.latchProtrusion / 2;
+const bodyLength = (d, {cols}) => span(cols, d.pitch) + d.housingLengthOverSpan;
+const latchRowZ = d => bodyZ(d) + d.housingDepth / 2 - d.latchFaceToRow;
 
 export function contacts(d, {rows, cols}) {
-  const pin1Mm = [-span(cols, d.pitch) / 2, d.housingHeight / 2, latchRowZ(d) - span(rows, d.pitch)];
+  const pin1Mm = [bodyX(d) - span(cols, d.pitch) / 2, d.housingHeight / 2, latchRowZ(d) - span(rows, d.pitch)];
   const positions = Array.from({length: rows * cols}, (_, i) => ({position: i + 1, mm: [pin1Mm[0] + (i % cols) * d.pitch, pin1Mm[1], pin1Mm[2] + Math.floor(i / cols) * d.pitch]}));
   return {positions, populated: positions.length, rows, cols, missing: [], numbering: 'row_major', pitchMm: {row: d.pitch, col: d.pitch}, pin1Mm, keying: CAVITIES[String(rows * cols)] ?? 'unknown'};
 }
 
-// The housing body: the latch's protrusion beyond the latch-side face and the end lugs of the mounting pegs are not
-// dimensioned, so the envelope ends at the body.
-export const envelope = (d, {cols}) => {
-  const x = (span(cols, d.pitch) + d.housingLengthOverSpan) / 2;
-  return {min: [-x, 0, -d.housingDepth / 2], max: [x, d.housingHeight, d.housingDepth / 2]};
+// The outer extent: the body, the latch latchProtrusion proud of its +z face and the circuit 1 rib ribRadius proud of
+// its -x end. The end lugs of the optional mounting pegs are not drawn (the pegless parts).
+export const envelope = (d, params) => {
+  const x = bodyLength(d, params) / 2, z = d.housingDepth / 2;
+  return {min: [bodyX(d) - x - d.ribRadius, 0, bodyZ(d) - z], max: [bodyX(d) + x, d.housingHeight, bodyZ(d) + z + d.latchProtrusion]};
 };
 
-// The mating face: the top of the housing, where the plug enters the cavities.
-export const matingFace = (d, {cols}) => {
-  const x = (span(cols, d.pitch) + d.housingLengthOverSpan) / 2;
-  return {min: [-x, d.housingHeight, -d.housingDepth / 2], max: [x, d.housingHeight, d.housingDepth / 2]};
+// The mating face: the top of the body, where the plug enters the cavities.
+export const matingFace = (d, params) => {
+  const x = bodyLength(d, params) / 2, z = d.housingDepth / 2;
+  return {min: [bodyX(d) - x, d.housingHeight, bodyZ(d) - z], max: [bodyX(d) + x, d.housingHeight, bodyZ(d) + z]};
 };
 
 // The 24-circuit cavity pattern of the top view by row, from the circuit 1 end along +x: S square, C chamfered. The
@@ -107,27 +112,27 @@ function leadInBand({bore, leadIn, centre}, y0, y1) {
 }
 
 // The latch ramp's side-view profile as [z, y] points: from the mating face at the latch-side face out to the catch
-// face latchLength below it, and back to the face.
+// face latchLength below it, latchProtrusion proud, and back to the face.
 function latchRamp(d) {
-  const face = d.housingDepth / 2, proud = Math.min(d.latchProtrusion, d.onePlaceTolerance / 2), top = d.housingHeight;
-  const profile = [[face, top], [face + proud, top - d.latchLength], [face, top - d.latchLength]];
+  const face = bodyZ(d) + d.housingDepth / 2, top = d.housingHeight;
+  const profile = [[face, top], [face + d.latchProtrusion, top - d.latchLength], [face, top - d.latchLength]];
   // extrude() rises along +y, so the profile is laid out as [-y, z] and turned a quarter about z, which takes the
   // extrusion onto +x and -x onto +y (as fan-header-4p@1 draws its wall).
-  const geometry = extrude(profile.map(([z, y]) => [-y, z]), [], -d.latchWidth / 2, d.latchWidth);
+  const geometry = extrude(profile.map(([z, y]) => [-y, z]), [], bodyX(d) - d.latchWidth / 2, d.latchWidth);
   geometry.rotateZ(-Math.PI / 2);
   return mesh('latch', geometry, role('latch'));
 }
 
-// The circuit 1 rib: a half-round on the -x end face, its outer side half the one-place tolerance proud.
+// The circuit 1 rib: a half-round centred on the -x end face, ribRadius proud.
 function rib(d, params) {
-  const end = -(span(params.cols, d.pitch) + d.housingLengthOverSpan) / 2, proud = Math.min(d.ribRadius, d.onePlaceTolerance / 2);
-  return mesh('circuit-1-rib', cylinder({radius: d.ribRadius, height: d.housingHeight, center: [end - proud + d.ribRadius, d.housingHeight / 2, -d.housingDepth / 2 + d.ribToFace]}), role('housing'));
+  const end = bodyX(d) - bodyLength(d, params) / 2;
+  return mesh('circuit-1-rib', cylinder({radius: d.ribRadius, height: d.housingHeight, center: [end, d.housingHeight / 2, bodyZ(d) - d.housingDepth / 2 + d.ribToFace]}), role('housing'));
 }
 
 // The body (the node mating-face, its top the mating face) with its cavity walls, lead-ins and floors, the latch and
 // the circuit 1 rib.
 export function housing(d, params) {
-  const length = span(params.cols, d.pitch) + d.housingLengthOverSpan, body = roundedRect(0, 0, length, d.housingDepth, d.bodyCornerRadius);
+  const body = roundedRect(bodyX(d), bodyZ(d), bodyLength(d, params), d.housingDepth, d.bodyCornerRadius);
   const list = cavities(d, params), rimDepth = (d.leadInWidth - d.cavityWidth) / 2, below = d.housingHeight - rimDepth;
   const walls = mesh('cavity-walls', extrude(body, list.map(c => c.bore), 0, below), role('housing'));
   const rim = mesh('rim', extrude(body, list.map(c => c.leadIn), below, rimDepth), role('housing'));
