@@ -1,0 +1,33 @@
+{
+  "id": "pci-slot",
+  "version": "1",
+  "title": "Conventional PCI 32-bit edge-card slot, 5 V key, 2 x 60 contacts at 1.27 mm, through hole, vertical (TE Connectivity 5145154)",
+  "family": "pci-conventional",
+  "matingRole": "edge_card_receptacle",
+  "gender": "spring_contact",
+  "pinoutRequired": false,
+  "keying": "one key between positions 49 and 50 of each row (TE numbering), 1.90 mm from each: the 5 V key, at card positions 50 and 51 of 62 per the secondary source Wikipedia (Conventional PCI, Card voltage and keying), which puts pins A1 and B1 nearest the card's backplate",
+  "orientation": {"text": "pin 1 is the -x end, the end nearest the card's backplate (the rear panel); the key sits after the 49th contact of each row, so the short segment of 11 contacts is at +x, away from the rear panel; positions 1 to 60 are the -z row", "keySide": "+x"},
+  "sources": ["lib:te-5145154", "lib:asus-m5a97-wikipedia-conventional-pci"],
+  "dimensions": {
+    "contactPitch": {"valueMm": 1.27, "toleranceMm": 0.1, "source": "lib:te-5145154", "locator": "TE C-5145154 rev F, sheet 1 of 4, front view: 10 SPACES AT [1.27] and 48 SPACES AT [1.27], basic; sheet 2 hole pattern position tolerance 0.20 diameter"},
+    "longSegmentSpan": {"valueMm": 60.96, "toleranceMm": 0.1, "source": "lib:te-5145154", "locator": "TE C-5145154 sheet 1 of 4, front view: 48 SPACES AT [1.27] (60.96), from position 1 to position 49 of a row (sheet 3 top view: PIN 1 and PIN 49 at the ends of the long segment)"},
+    "shortSegmentSpan": {"valueMm": 12.7, "toleranceMm": 0.1, "source": "lib:te-5145154", "locator": "TE C-5145154 sheet 1 of 4, front view: 10 SPACES AT [1.27] (12.70), position 50 to position 60 (sheet 3: PIN 60 at the short end)"},
+    "keyToContact": {"valueMm": 1.9, "toleranceMm": 0.1, "source": "lib:te-5145154", "locator": "TE C-5145154 sheet 1 of 4, front view: [1.90] 2 PLC, basic, from the key centreline to the contact on either side of it"},
+    "housingLength": {"valueMm": 84.84, "toleranceMm": 0.25, "source": "lib:te-5145154", "locator": "TE C-5145154 sheet 1 of 4, top view: 84.84 [3.340]; two-place general tolerance +/-0.25"},
+    "housingDepth": {"valueMm": 8.89, "toleranceMm": 0.25, "source": "lib:te-5145154", "locator": "TE C-5145154 sheet 1 of 4, top view: 8.89 [.350]; two-place general tolerance +/-0.25"},
+    "housingHeight": {"valueMm": 15.49, "toleranceMm": 0.25, "source": "lib:te-5145154", "locator": "TE C-5145154 sheet 1 of 4, front view: 15.49 [.610] from the seating plane (the standoff bottoms) to the housing top"},
+    "standoffHeight": {"valueMm": 1.52, "toleranceMm": 0.25, "source": "lib:te-5145154", "locator": "TE C-5145154 sheet 1 of 4, front view: 1.52 [.060] TYP, the standoffs under the housing ends, from the seating plane to the housing bottom"},
+    "slotDepth": {"valueMm": 7.62, "toleranceMm": 0.25, "source": "lib:te-5145154", "locator": "TE C-5145154 sheet 1 of 4, section L-L: 7.62 [.300] from the housing top to the bottom of the card slot"},
+    "contactHeight": {"valueMm": 4.32, "toleranceMm": 0.51, "source": "lib:te-5145154", "locator": "TE C-5145154 sheet 1 of 4, section L-L and note 6: 4.32 +/-0.51, the distance from the contact point to the bottom of the card slot"},
+    "slotWidth": {"valueMm": 1.93, "toleranceMm": 0.2, "source": "lib:te-5145154", "unknown": "not dimensioned: measured off section L-L (scale 8:1) against its 7.62 dimension, the card slot between the two lips below their lead-in, for the 1.57 +/-0.18 card of sheet 2", "locator": "TE C-5145154 sheet 1 of 4, section L-L, measured: 1.93 mm between the lips"},
+    "contactGap": {"valueMm": 0.62, "toleranceMm": 0.2, "source": "lib:te-5145154", "unknown": "not dimensioned: measured off section L-L against its 7.62 dimension, the unmated gap between the two contact points; the card (1.57 mm, sheet 2) spreads them when mated", "locator": "TE C-5145154 sheet 1 of 4, section L-L, measured: 0.62 mm between the contact points"},
+    "keyWidth": {"valueMm": 1.8, "toleranceMm": 0.1, "source": "lib:te-5145154", "unknown": "not dimensioned: measured off the top view against its 84.84 dimension, inside the card's key notch of 1.91 +/-0.05 (sheet 2)", "locator": "TE C-5145154 sheet 1 of 4, top view, measured: the key 1.8 mm along the slot"},
+    "slotEndWall": {"valueMm": 1.25, "toleranceMm": 0.2, "source": "lib:te-5145154", "unknown": "not dimensioned: measured off the top view and the front view's hidden lines against 84.84, from each housing end to the end of the card slot", "locator": "TE C-5145154 sheet 1 of 4, top and front views, measured: 1.25 mm end walls"},
+    "lipWidth": {"valueMm": 0.77, "toleranceMm": 0.2, "source": "lib:te-5145154", "unknown": "not dimensioned: measured off section L-L against 7.62, the lip between the card slot and the row of contact cavities", "locator": "TE C-5145154 sheet 1 of 4, section L-L, measured: 0.77 mm lips"},
+    "wallThickness": {"valueMm": 0.9, "toleranceMm": 0.2, "source": "lib:te-5145154", "unknown": "not dimensioned: measured off section L-L against 7.62 and the 8.89 width, the outer side wall at the top", "locator": "TE C-5145154 sheet 1 of 4, section L-L, measured: 0.9 mm side walls"},
+    "cavityWidth": {"valueMm": 0.6, "toleranceMm": 0.2, "source": "lib:te-5145154", "unknown": "not dimensioned: measured off the top view against 84.84, each contact's cavity opening along the slot, between the ribs", "locator": "TE C-5145154 sheet 1 of 4, top view, measured: 0.6 mm cavity openings at the 1.27 pitch"}
+  },
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.1
+}
