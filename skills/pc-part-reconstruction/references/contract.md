@@ -16,7 +16,7 @@ Keep these apart; a "socket" label settles none of them:
 - polarization: the key, chamfer, missing pin, latch or guide, and how it is known.
 - electrical: voltage, current capacity against the load, protocol and signal directions, and their conditions.
 
-Equal counts do not make parts interchangeable: EPS CPU power and PCIe power both have eight contacts with other keying and pinouts; a four-pin fan header does not make a 5 V fan 12 V. Every modelled contact is a mesh tagged `{interfaceId, featureType: "contact", contactPosition}`; tagging proves the count, never the shape.
+Equal counts do not make parts interchangeable: EPS CPU power and PCIe power both have eight contacts with other keying and pinouts; a four-pin fan header does not make a 5 V fan 12 V. Every modelled contact is a mesh tagged `{interfaceId, featureType: "contact", contactPosition, gender}`; tagging proves the count, never the shape.
 
 ## mating_assess
 It judges one interface against another job's in four domains: mechanical (family, key, gender, critical geometry, frames), electrical (a sourced pin map on both sides, complementary directions, voltage and current), firmware and clearance. Each is compatible, incompatible, unknown or not_applicable with its sources. Missing pin 1, pinout, gender, keying or ratings leaves the domain unknown; nothing missing becomes compatible.
