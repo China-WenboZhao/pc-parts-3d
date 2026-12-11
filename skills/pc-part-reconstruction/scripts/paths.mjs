@@ -28,6 +28,8 @@ export const LAYOUT = Object.freeze({
   renderIndex: 'work/renders/index.json',
   sheets: 'work/renders/sheets',
   views: 'work/renders/views',
+  compare: 'work/renders/compare',
+  closeups: 'work/renders/closeups',
   output: 'output',
   glb: 'output/model.glb',
   model: 'output/model.json',
@@ -43,6 +45,8 @@ export const BUILD_OUTPUTS = Object.freeze([LAYOUT.glb, LAYOUT.asset, LAYOUT.inv
 export const cropFile = (sourceId, boxPx) => LAYOUT.crops + '/' + sourceId + '-' + boxPx.join('-') + '.png';
 export const sheetFile = n => LAYOUT.sheets + '/sheet-' + n + '.png';
 export const viewFile = (view, mode) => LAYOUT.views + '/' + view + '-' + mode + '.png';
+export const compareFile = (sourceId, pass) => LAYOUT.compare + '/' + sourceId + '-' + pass + '.png';
+export const closeupFile = component => LAYOUT.closeups + '/' + component + '.png';
 export const resourceFile = (id, extension) => LAYOUT.resources + '/' + id + extension;
 export const MODEL_LAYOUT = Object.freeze({component: 'component.json', model: 'model.mjs'});
 export const componentFile = (name, file) => LAYOUT.components + '/' + name + '/' + MODEL_LAYOUT[file];

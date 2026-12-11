@@ -10,7 +10,7 @@ import {fileURLToPath} from 'node:url';
 import {HOST, DEFAULT_PORT, startViewer} from '../../../viewer/serve.mjs';
 import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from '../../../viewer/model-index.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {createLibrary, createJob, register, call, editJson} from './test-fixture.mjs';
+import {createLibrary, createJob, register, call} from './test-fixture.mjs';
 import {readGeometry, contactCentres} from './glb.mjs';
 import {LAYOUT} from './paths.mjs';
 
@@ -45,13 +45,10 @@ const withViewer = async (options, fn) => {
   }
 };
 
-// The synthetic board, built by part_build in the OS temp folder: its model.glb and model.json. Without its photo
-// texture: GLTFLoader in Node cannot decode an embedded image.
+// The synthetic board, built by part_build in the OS temp folder: its model.glb and model.json. GLTFLoader in Node
+// cannot decode an embedded image, so the test loader skips the photo textures.
 const roots = await createLibrary(), built = await createJob(roots);
 await register(roots.roots, built);
-await editJson(path.join(built, LAYOUT.part), part => {
-  delete part.appearance;
-});
 await call(roots.roots, 'part_build', {job: built});
 const files = Object.fromEntries(await Promise.all([LAYOUT.glb, LAYOUT.model].map(async name => [name, await readFile(path.join(built, name))])));
 // The served URL of a file in the synthetic job, by its job-relative path.
@@ -260,7 +257,8 @@ await test('The import map resolves every module the page loads to a file under 
 
 await test('The interface panel lists each interface with its contacts, matching the GLB the gates measure', async () => {
   const bytes = files[LAYOUT.glb];
-  const gltf = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
+  const loader = new GLTFLoader().register(() => ({name: 'node-skips-textures', loadTexture: () => Promise.resolve(null)}));
+  const gltf = await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
   const interfaces = indexInterfaces(gltf.scene);
   assert.deepEqual([...interfaces.keys()].sort(), ['FAN1', 'JHDR1', 'MH_A', 'MH_C', 'REAR1', 'SOC1', 'TPM1']);
   const header = describeInterface('JHDR1', interfaces.get('JHDR1'));

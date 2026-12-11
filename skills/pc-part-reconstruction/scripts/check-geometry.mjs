@@ -8,7 +8,7 @@ import {THREE, material, box, cylinder, merge, mesh, group} from '#shapes/geomet
 import {rectangle, circle, roundedRect, extrude, roundedRing, block, squarePost, rod, hexMaterial, bake} from '#shapes/profile.mjs';
 import {exportGlb} from '../generators/shared/glb-export.mjs';
 import {IDENTITY, quatFromAxisAngle, quatMultiply, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance, readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb.mjs';
-import {encodePng, renderTriangles, partViews, zlibDeflate, toSrgb} from './render.mjs';
+import {encodePng, renderTriangles, partViews, zlibDeflate, acesFilmic} from './render.mjs';
 import {deflateSync} from 'node:zlib';
 import {decodePng as decodePhoto, gridStep, gridLines, griddedCrop, LABEL_MARGIN, fitHomography, mmPerPx, quadInterpolationError, heldOutResiduals} from './photo.mjs';
 import {homography, projectPoint} from '../generators/shared/appearance.mjs';
@@ -250,7 +250,7 @@ await test('The z-buffer keeps the nearest surface whatever the draw order', asy
   const red = [1, 0, 0], blue = [0, 0, 1];
   for (const camera of [front, {projection: 'perspective', position: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 30}]) {
     for (const triangles of [[...square(1, 1, red), ...square(0, 1.5, blue)], [...square(0, 1.5, blue), ...square(1, 1, red)]]) {
-      const image = renderTriangles({triangles, camera, viewport: [64, 64]});
+      const image = renderTriangles({triangles, camera, viewport: [64, 64], shading: 'unlit'});
       const [r, g, b] = decodePng(image.png).pixel(32, 32);
       assert.ok(r > 0 && g === 0 && b === 0, camera.projection + ' centre should be red, got ' + [r, g, b]);
     }
@@ -268,11 +268,29 @@ await test('Renders are deterministic, sized to the viewport, and perspective sh
   assert.throws(() => renderTriangles({triangles, camera: {...front, up: [0, 0, 1]}, viewport: [8, 8]}), /parallel/);
   assert.throws(() => renderTriangles({triangles, camera: front, viewport: [0, 8]}), /positive integers/);
   assert.equal(renderTriangles({triangles: [], camera: front, viewport: [8, 8]}).foreground, null);
-  // A material colour is linear: a photo grey #808080 (linear 0.2159) lit in full renders back as #808080, not darker.
-  const grey = hexMaterial('grey', '#808080').color.toArray(), lit = renderTriangles({triangles: square(0, 1, grey), camera: front, viewport: [8, 8], background: [0, 0, 0]});
-  const shade = 0.3 + 0.7 / Math.hypot(1, 0.5, 0.3);
-  assert.deepEqual([...lit.rgb.subarray((4 * 8 + 4) * 3, (4 * 8 + 4) * 3 + 3)], grey.map(v => Math.round(toSrgb(v * shade) * 255)));
-  assert.equal(Math.round(toSrgb(grey[0]) * 255), 128);
+  // A material colour is linear: a photo grey #808080 (linear 0.2159) drawn unlit renders back as #808080, not darker.
+  const grey = hexMaterial('grey', '#808080').color.toArray(), centre = image => [...image.rgb.subarray((4 * 8 + 4) * 3, (4 * 8 + 4) * 3 + 3)];
+  assert.deepEqual(centre(renderTriangles({triangles: square(0, 1, grey), camera: front, viewport: [8, 8], shading: 'unlit'})), [128, 128, 128]);
+  // Lit in the studio and ACES tone-mapped, a face toward the camera keeps a mid grey mid, and metal reflects the
+  // environment: a gold face is brighter and warmer than the same colour in matte plastic.
+  const studio = material => centre(renderTriangles({triangles: square(0, 1, grey).map(t => ({...t, color: material.color ?? grey, material})), camera: front, viewport: [8, 8]}));
+  const [r] = studio({metalness: 0, roughness: 0.68});
+  assert.ok(r > 100 && r < 170, 'studio grey ' + r);
+  const gold = studio({color: [1, 0.766, 0.336], metalness: 1, roughness: 0.22});
+  assert.ok(gold[0] > gold[2] + 40 && gold[0] > 150, 'gold ' + gold);
+  assert.deepEqual(acesFilmic([0, 0, 0]), [0, 0, 0]);
+  assert.ok(acesFilmic([100, 100, 100]).every(v => v > 0.99 && v <= 1));
+});
+
+await test('A textured face samples its image through its UVs; a photo-mapped camera draws through a registration', async () => {
+  // SYNTHETIC: a 2 x 1 image, red on the left and blue on the right, on a square whose UVs span it.
+  const image = {width: 2, height: 1, rgb: Buffer.from([255, 0, 0, 0, 0, 255])}, images = new Map([[0, image]]);
+  const triangles = square(0, 1, [1, 1, 1]).map(t => ({...t, material: {metalness: 0, roughness: 1, image: 0}, uvs: t.vertices.map(([x, y]) => [(x + 1) / 2, (1 - y) / 2])}));
+  const drawn = renderTriangles({triangles, camera: front, viewport: [8, 8], images, shading: 'unlit'}), at = (x, y) => [...drawn.rgb.subarray((y * 8 + x) * 3, (y * 8 + x) * 3 + 3)];
+  assert.deepEqual([at(2, 4), at(5, 4)], [[255, 0, 0], [0, 0, 255]]);
+  // A mapped camera puts each point where map() says: here x and y in px, nearer the larger third value.
+  const mapped = renderTriangles({triangles: square(0, 1, [1, 0, 0]), camera: {projection: 'mapped', direction: [0, 0, -1], up: [0, 1, 0], map: ([x, y, z]) => [(x + 1) * 2, (1 - y) * 2, z]}, viewport: [8, 8], shading: 'unlit'});
+  assert.deepEqual(mapped.foreground && [mapped.foreground.minX, mapped.foreground.maxX], [0, 3]);
 });
 
 await test('Whole-part views render a beauty and a colourless geometry_only pass of each view', async () => {

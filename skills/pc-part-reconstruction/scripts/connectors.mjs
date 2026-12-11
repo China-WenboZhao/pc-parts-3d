@@ -134,7 +134,17 @@ export function literalIssues(text, {file, table}) {
   }
   return issues;
 }
-export const codeIssues = (text, where) => [...forbiddenImports(text, where.file), ...purityIssues(text, where.file), ...literalIssues(text, where)];
+// The finish lint of a library connector's core.mjs (where.library): no material(), hexMaterial(), metalness or
+// roughness. A connector names each mesh's surface role with role(); the job gives the roles their colours and
+// finishes. A job connector may still colour itself, so the jobs made before roles keep building.
+const uncommented = text => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+export function finishIssues(text, file) {
+  const code = uncommented(text);
+  return [[/\b(?:hexMaterial|material)\s*\(/, 'material()'], [/\bmetalness\b/, 'metalness'], [/\broughness\b/, 'roughness']].filter(([pattern]) => pattern.test(code)).map(([, what]) => file + ' uses ' + what + '; a connector has no colours or finishes: give each mesh its surface role with role() from #shapes/geometry.mjs');
+}
+// A library connector's standard.json names no colour or finish either.
+export const standardFinishIssues = standard => (/#[0-9a-f]{6}\b|"(?:colou?rs?|finish(?:es)?|metalness|roughness)":/i.test(JSON.stringify(standard)) ? ['standard.json gives a colour or finish; a connector has none: the job gives each surface role its finish'] : []);
+export const codeIssues = (text, where) => [...forbiddenImports(text, where.file), ...purityIssues(text, where.file), ...literalIssues(text, where), ...(where.library ? finishIssues(text, where.file) : [])];
 
 // ---- standard.json ----
 
@@ -150,7 +160,10 @@ const DIMENSION_NAME = /^[a-z][A-Za-z0-9]*$/;
 const UNIT_AXES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 const isUnitAxis = axis => UNIT_AXES.some(u => Array.isArray(axis) && axis.length === 3 && u.every((v, k) => v === axis[k]));
 export const axisIndex = axis => axis.findIndex(v => v !== 0);
-export const isOutlineOnly = standard => standard?.outlineOnly !== undefined;
+// A relief (a heatsink, cover or shroud) is a board-specific job connector of kind relief: a contactless mount whose
+// shape each job model gives (relief.mjs). It needs no core.mjs and, like an outline-only connector, has no contacts.
+export const isRelief = standard => standard?.kind === 'relief';
+export const isOutlineOnly = standard => standard?.outlineOnly !== undefined || isRelief(standard);
 
 // Params are counts and names only: {enum: [integers or names]} or {type: 'integer', min, max}.
 // A param spec: {enum: [integers or names]} or {type: "integer", min, max}, with list: true when an integer param
@@ -253,8 +266,13 @@ export function validateStandard(standard, where, jobSources = null) {
   const citable = s => typeof s === 'string' && (s.startsWith('lib:') || (jobSources?.has(s) ?? false));
   if (!Array.isArray(standard.sources) || (!sources.length && !outline) || !sources.every(citable) || new Set(sources).size !== sources.length) issues.push('sources must list the ' + (jobSources ? 'job source IDs and lib: IDs' : 'lib: IDs') + ' the connector cites');
   const dimensions = Object.entries(standard.dimensions ?? {});
-  if (!dimensions.length && !outline) issues.push('dimensions must hold the sourced dimension table, {<name>: {valueMm, toleranceMm, source, locator}}');
-  if (outline) issues.push(...outlineOnlyIssues(standard, sources));
+  if (standard.kind !== undefined && !isRelief(standard)) issues.push('kind may only be relief');
+  if (isRelief(standard)) {
+    if (!jobSources) issues.push('a relief is a board-specific part: it stays a job connector, never in the library');
+    if (standard.matingRole !== 'mount') issues.push('a relief is a mount');
+    for (const key of ['outlineOnly', 'pinout', 'params']) if (standard[key] !== undefined) issues.push('a relief has no ' + key + '; each job model gives its outline, base and height');
+  } else if (!dimensions.length && !outline) issues.push('dimensions must hold the sourced dimension table, {<name>: {valueMm, toleranceMm, source, locator}}');
+  if (outline && !isRelief(standard)) issues.push(...outlineOnlyIssues(standard, sources));
   for (const [name, d] of dimensions) {
     if (!DIMENSION_NAME.test(name)) issues.push('dimension ' + name + ' must be camelCase, so core.mjs reads it as dims.' + name);
     if (!(d?.valueMm > 0) || !(d?.toleranceMm >= 0) || !words(d?.locator) || !sources.includes(d?.source)) issues.push('dimension ' + name + ' needs valueMm > 0, toleranceMm >= 0, a source listed in sources and a locator');
@@ -281,13 +299,13 @@ export function frameQuaternion(axis) {
 
 export async function loadConnector(dir) {
   const standard = await json(path.join(dir, CONNECTOR_LAYOUT.standard)).catch(e => Promise.reject(Error(CONNECTOR_LAYOUT.standard + ' of ' + dir + ' is missing or not JSON: ' + e.message)));
-  const coreBytes = await readFile(path.join(dir, CONNECTOR_LAYOUT.core)).catch(() => Promise.reject(Error(CONNECTOR_LAYOUT.core + ' of ' + dir + ' is missing')));
+  const coreBytes = await readFile(path.join(dir, CONNECTOR_LAYOUT.core)).catch(() => (isRelief(standard) ? Buffer.from('// A relief: relief.mjs draws each job model\'s outline.\n') : Promise.reject(Error(CONNECTOR_LAYOUT.core + ' of ' + dir + ' is missing'))));
   const coreSource = coreBytes.toString('utf8'), coreSha256 = hash(coreBytes);
   const forbidden = forbiddenImports(coreSource, CONNECTOR_LAYOUT.core);
   if (forbidden.length) throw Error(forbidden.join('; '));
   // The hash in the URL loads a changed core.mjs afresh; the resolve hook resolves '#shapes/...' from any folder.
   registerResolveHooks();
-  const core = await import(pathToFileURL(path.join(dir, CONNECTOR_LAYOUT.core)).href + '?sha256=' + coreSha256);
+  const core = await exists(path.join(dir, CONNECTOR_LAYOUT.core)) ? await import(pathToFileURL(path.join(dir, CONNECTOR_LAYOUT.core)).href + '?sha256=' + coreSha256) : {};
   if (!isOutlineOnly(standard)) for (const name of ['contacts', 'matingFace', 'envelope']) if (typeof core[name] !== 'function') throw Error(CONNECTOR_LAYOUT.core + ' of ' + dir + ' must export contacts, matingFace and envelope, each a function of (dims, params)');
   const dims = Object.freeze(Object.fromEntries(Object.entries(standard.dimensions ?? {}).map(([name, d]) => [name, d?.valueMm])));
   const standardSha256 = hash(await readFile(path.join(dir, CONNECTOR_LAYOUT.standard)));
@@ -424,18 +442,53 @@ export function conformanceIssues({geometry, iface, toleranceMm, axis, core = fa
   return issues;
 }
 
+// ---- Visible contacts ----
+
+const vsub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const vdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const vcross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+// Whether the ray from o along d crosses triangle [a, b, c] ahead of o (Moller-Trumbore).
+function rayHits(o, d, [a, b, c]) {
+  const e1 = vsub(b, a), e2 = vsub(c, a), p = vcross(d, e2), det = vdot(e1, p);
+  if (Math.abs(det) < 1e-12) return false;
+  const s = vsub(o, a), u = vdot(s, p) / det;
+  if (u < 0 || u > 1) return false;
+  const q = vcross(s, e1), v = vdot(d, q) / det;
+  return v >= 0 && u + v <= 1 && vdot(e2, q) / det > 1e-4;
+}
+// Which tagged contacts of a built connector can be seen from its mating side. A contact is visible when a ray from
+// its outermost point along the insertion axis (the way the mate comes in), at its centre across the axis, leaves
+// the model without crossing a triangle of any other mesh. A contact boxed in by its housing is hidden.
+// {total, visible, hidden: [positions]}.
+export function contactVisibility(geometry, axis) {
+  const k = axisIndex(axis), toMm = v => v.map(x => x * 1000);
+  const contacts = geometry.nodes.filter(n => n.extras.featureType === 'contact');
+  const blockers = geometry.nodes.filter(n => n.extras.featureType !== 'contact').flatMap(n => geometry.triangles(n).map(t => t.vertices.map(toMm)));
+  const hidden = [];
+  for (const node of contacts) {
+    const box = bounds(geometry.vertices(node).map(toMm));
+    if (!box) continue;
+    const start = [...box.center];
+    start[k] = axis[k] > 0 ? box.max[k] : box.min[k];
+    if (blockers.some(t => rayHits(start, axis, t))) hidden.push(node.extras.contactPosition);
+  }
+  return {total: contacts.length, visible: contacts.length - hidden.length, hidden};
+}
+
 // ---- The self-test ----
 
 // For every combination: the functions keep their contract and are pure, the static pinout covers the contacts,
-// and buildCore() and housing() with buildCore() conform. check-library runs it on every library connector, and
-// library_promote on the connector it copies.
+// buildCore() and housing() with buildCore() conform, and the housing leaves the contacts visible from the mating
+// side (contactVisibility). check-library runs it on every library connector, and library_promote on the connector it
+// copies. visibility: pass or fail for a connector with housing() and contacts, not_ported for one that draws only
+// the default block, none for a contactless one.
 export async function selfTest(loaded) {
   const {standard, core} = loaded, issues = [];
-  let list;
+  let list, visibility = typeof core.housing === 'function' ? {status: 'pass', visible: Infinity, total: 0} : {status: 'none'};
   try {
     list = paramCombos(standard);
   } catch (e) {
-    return {status: 'fail', issues: [loaded.ref + ': ' + e.message], combos: 0};
+    return {status: 'fail', issues: [loaded.ref + ': ' + e.message], combos: 0, visibility};
   }
   for (const params of list) {
     const label = loaded.ref + ' ' + JSON.stringify(params) + ': ', iface = connectorInterface(loaded, params);
@@ -446,15 +499,24 @@ export async function selfTest(loaded) {
     for (const [name, build, rules] of [['buildCore', () => core.buildCore(loaded.dims, structuredClone(params)), {core: true}], ['housing', async () => groupOf('housing-and-core', [core.housing(loaded.dims, structuredClone(params)), ...(core.buildCore ? [core.buildCore(loaded.dims, structuredClone(params))] : [])]), {}]]) {
       if (typeof core[name] !== 'function') continue;
       try {
-        const bytes = await exportGlb(await build());
+        const bytes = await exportGlb(await build()), geometry = readGeometry(bytes);
         if (!(await exportGlb(await build())).equals(bytes)) issues.push(label + name + '() is not pure: building twice gave different bytes');
-        issues.push(...conformanceIssues({geometry: readGeometry(bytes), iface, toleranceMm: standard.toleranceMm, axis: standard.insertionAxis, ...rules}).map(i => label + name + '(): ' + i));
+        issues.push(...conformanceIssues({geometry, iface, toleranceMm: standard.toleranceMm, axis: standard.insertionAxis, ...rules}).map(i => label + name + '(): ' + i));
+        if (name === 'housing' && iface.expected.populated > 0) {
+          const seen = contactVisibility(geometry, standard.insertionAxis);
+          if (!seen.total) issues.push(label + 'housing() and buildCore() draw no tagged contact meshes; buildCore() draws each contact');
+          else if (!seen.visible) issues.push(label + 'every contact lies inside the housing: none is visible from the mating side along ' + JSON.stringify(standard.insertionAxis));
+          const worst = !visibility.total || seen.visible / Math.max(1, seen.total) < visibility.visible / visibility.total ? seen : visibility;
+          visibility = {status: seen.visible && visibility.status !== 'fail' ? 'pass' : 'fail', visible: worst.visible, total: worst.total};
+        }
       } catch (e) {
         issues.push(label + name + '() failed: ' + e.message);
       }
     }
   }
-  return {status: issues.length ? 'fail' : 'pass', issues, combos: list.length};
+  if (visibility.status === 'none' && list.some(params => connectorInterface(loaded, params).expected?.populated > 0)) visibility = {status: 'not_ported', reason: 'no housing(): part_build draws its envelope as a block over default pins'};
+  if (visibility.visible === Infinity) visibility = {status: 'none'};
+  return {status: issues.length ? 'fail' : 'pass', issues, combos: list.length, visibility};
 }
 
 // ---- Resolution: the job, then the library ----
@@ -475,7 +537,7 @@ export async function resolveConnector({libraryRoot}, ref, root, job) {
   const relative = inJob ? jobConnectorDir(id, version) : 'standards/' + id + '/' + version, dir = inJob ? path.join(root, relative) : path.join(library.root, relative);
   if (!await exists(path.join(dir, CONNECTOR_LAYOUT.standard))) throw Error('Unknown connector ' + ref + ': neither ' + LAYOUT.connectors + '/' + id + '/' + version + ' nor library/standards/' + id + '/' + version + ' has a standard.json');
   const loaded = await loadConnector(dir);
-  const schemaIssues = [...validateStandard(loaded.standard, {id, version}, inJob ? new Set(job.sources.map(s => s.id)) : null), ...codeIssues(loaded.coreSource, {file: CONNECTOR_LAYOUT.core, table: 'standard.json dimensions'})];
+  const schemaIssues = [...validateStandard(loaded.standard, {id, version}, inJob ? new Set(job.sources.map(s => s.id)) : null), ...codeIssues(loaded.coreSource, {file: CONNECTOR_LAYOUT.core, table: 'standard.json dimensions', library: !inJob}), ...(inJob ? [] : standardFinishIssues(loaded.standard))];
   const files = {[relative + '/' + CONNECTOR_LAYOUT.standard]: loaded.standardSha256, [relative + '/' + CONNECTOR_LAYOUT.core]: loaded.coreSha256};
   return {...loaded, origin: inJob ? 'job' : 'library', schemaIssues, files};
 }
@@ -513,7 +575,7 @@ export async function libraryPromote(roots, {job: jobDir, connector, as}) {
   if (!await exists(path.join(dir, CONNECTOR_LAYOUT.standard))) throw Error('The job has no connector ' + connector + ' in ' + LAYOUT.connectors + '/');
   if (await exists(target)) throw Error(to.id + '@' + to.version + ' already exists in the library; promote as a new version or a new id');
   const loaded = await loadConnector(dir);
-  const issues = [...validateStandard(loaded.standard, from, new Set(job.sources.map(s => s.id))), ...codeIssues(loaded.coreSource, {file: CONNECTOR_LAYOUT.core, table: 'standard.json dimensions'})];
+  const issues = [...validateStandard(loaded.standard, from, new Set(job.sources.map(s => s.id))), ...codeIssues(loaded.coreSource, {file: CONNECTOR_LAYOUT.core, table: 'standard.json dimensions', library: true}), ...standardFinishIssues(loaded.standard)];
   if (!issues.length) issues.push(...(await selfTest(loaded)).issues);
   if (issues.length) throw Error(connector + ' is not ready for the library: ' + issues.slice(0, 5).join('; '));
   const slug = path.basename(root), index = await librarySourceEntries(roots.libraryRoot), citations = {}, imported = [];

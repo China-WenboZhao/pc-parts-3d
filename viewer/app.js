@@ -12,8 +12,11 @@ const $ = selector => document.querySelector(selector);
 const stage = $('#stage'), canvas = $('canvas'), status = $('#status');
 
 const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: true});
+// The img2threejs material-view setup, as part_render's studio: a PMREM-filtered neutral room, ACES filmic tone
+// mapping at exposure 1, sRGB output.
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.NoToneMapping;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1;
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(35, 1, 0.0005, 20);

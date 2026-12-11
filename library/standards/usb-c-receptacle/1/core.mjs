@@ -1,4 +1,5 @@
-import {box, material, mesh, group} from '#shapes/geometry.mjs';
+import {box, role, mesh, group} from '#shapes/geometry.mjs';
+// Surface roles: contact (the tongue's contacts).
 // USB Type-C receptacle interface (USB Type-C Cable and Connector Specification Release 2.0, Figure 3-1, pp. 42-44):
 // the shell opening, the tongue and its 24 contacts, 12 on each side. Frame: origin at the centre of the shell
 // opening, which is also the tongue's centre (both are positioned to A B C), +z out of the receptacle along the
@@ -11,7 +12,7 @@ import {box, material, mesh, group} from '#shapes/geometry.mjs';
 // (tongueRootLength from datum A) and the front end of the signal contacts (signalContactLength from datum A). The
 // basic 1.75 places the third contact from datum C at the 0.5 pitch, so the row's first contact is
 // contactOffset + 2 * contactPitch from the centre line and the row is symmetric about it.
-const contactMaterial = material('usb-c-contact', [1, 0.5, 0], 1, 0.5);
+const contactMaterial = role('contact');
 
 const rowEnd = ({contactOffset, contactPitch}) => contactOffset + 2 * contactPitch;
 const perRow = dims => Math.round(2 * rowEnd(dims) / dims.contactPitch) + 1;

@@ -1,5 +1,6 @@
-// Deterministic software renderer for the review's views and contact sheets: orthographic or perspective camera,
-// z-buffered triangles, flat Lambert shading from the material base colour, PNG output.
+// Deterministic software renderer for the review's views, comparison sheets, close-ups and contact sheets:
+// orthographic, perspective or photo-mapped camera, z-buffered flat-shaded triangles in the studio look below
+// (STUDIO), textured where a material has a PNG texture, PNG output.
 // Bytes are identical for identical input on every Node build: the PNG data is compressed by zlibDeflate below, not
 // by node:zlib, whose output changes with the zlib library a Node build links (1.3.1 in Node 22, the system 1.2.12 in
 // a Homebrew Node 26 give different bytes for the same pixels). Recreated crops and renders depend on it.
@@ -134,20 +135,79 @@ const normalize = v => {
   return length ? [v[0] / length, v[1] / length, v[2] / length] : [0, 0, 0];
 };
 
+const SRGB_TO_LINEAR = Float64Array.from({length: 256}, (_, i) => (i / 255 <= 0.04045 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4));
+
+// The look of a beauty render, after img2threejs forge/stage4_review/material_views.py: a neutral studio environment,
+// a linear working space, ACES filmic tone mapping at exposure 1 and sRGB output. The studio is a bright ceiling over a
+// dark floor, which every surface reflects; three lights in camera space give the shape. Surfaces shade as three.js's
+// MeshStandardMaterial does: Lambert diffuse, a GGX highlight per light and the environment reflection weighted by
+// Karis's analytic environment BRDF. A 'geometry_only' pass keeps a flat Lambert in one colour; 'unlit' draws the
+// albedo as it is (img2threejs's albedo-unlit view).
+export const STUDIO = Object.freeze({
+  toneMapping: 'ACESFilmic', exposure: 1, environment: 'neutral studio: radiance 0.2 at the floor to 1.0 at the ceiling',
+  // Each light: [right, up, toward the camera] in camera space, and its intensity.
+  lights: [{name: 'key', direction: [-0.5, 0.6, 1], intensity: 0.55}, {name: 'fill', direction: [0.8, 0.2, 1], intensity: 0.2}, {name: 'rim', direction: [0, 0.7, -0.7], intensity: 0.15}],
+  ambient: {floor: 0.1, ceiling: 0.3}
+});
+const ACES_IN = [[0.59719, 0.35458, 0.04823], [0.076, 0.90834, 0.01566], [0.0284, 0.13383, 0.83777]];
+const ACES_OUT = [[1.60475, -0.53108, -0.07367], [-0.10208, 1.10813, -0.00605], [-0.00327, -0.07276, 1.07602]];
+const rrtOdt = v => (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.432951) + 0.238081);
+// three.js ACESFilmicToneMapping (r180): linear colour in, display-linear colour in 0..1 out.
+export function acesFilmic(rgb, exposure = STUDIO.exposure) {
+  const c = rgb.map(v => (v * exposure) / 0.6), a = ACES_IN.map(row => rrtOdt(row[0] * c[0] + row[1] * c[1] + row[2] * c[2]));
+  return ACES_OUT.map(row => Math.min(1, Math.max(0, row[0] * a[0] + row[1] * a[1] + row[2] * a[2])));
+}
+const clamp01 = v => Math.min(1, Math.max(0, v));
+const studioRadiance = (d, roughness) => {
+  const sharp = 0.2 + 0.8 * clamp01(0.5 + 0.7 * d[1]) ** 2, soft = 0.2 + 0.4 * (0.5 + 0.5 * d[1]);
+  return sharp + (soft - sharp) * roughness;
+};
+// Karis, "Physically Based Shading on Mobile" (2014): the split-sum environment BRDF as scale A and bias B of F0.
+function envBrdf(roughness, nDotV) {
+  const r = [1 - roughness, -0.0275 * roughness + 0.0425, -0.572 * roughness + 1.04, 0.022 * roughness - 0.04];
+  const a004 = Math.min(r[0] * r[0], 2 ** (-9.28 * nDotV)) * r[0] + r[1];
+  return [-1.04 * a004 + r[2], 1.04 * a004 + r[3]];
+}
+// The shading of one flat face: pixel = albedo * scale + bias (linear), for metalness m and roughness.
+function faceShade(normal, view, lights, {metalness: m = 0, roughness = 0.68}) {
+  const nDotV = Math.max(1e-4, dot(normal, view)), alpha = Math.max(0.002, roughness * roughness), k = alpha / 2;
+  let diffuse = STUDIO.ambient.floor + (STUDIO.ambient.ceiling - STUDIO.ambient.floor) * (0.5 + 0.5 * normal[1]), specScale = 0, specBias = 0;
+  for (const {direction, intensity} of lights) {
+    const nDotL = dot(normal, direction);
+    if (nDotL <= 0) continue;
+    diffuse += intensity * nDotL;
+    const half = normalize(direction.map((v, a) => v + view[a])), nDotH = Math.max(0, dot(normal, half)), vDotH = Math.max(0, dot(view, half));
+    const d = (alpha * alpha) / (Math.PI * (nDotH * nDotH * (alpha * alpha - 1) + 1) ** 2), visibility = 1 / (4 * (nDotL * (1 - k) + k) * (nDotV * (1 - k) + k));
+    const fresnel = (1 - vDotH) ** 5, direct = Math.min(8, intensity * nDotL * d * visibility);
+    specScale += direct * (1 - fresnel);
+    specBias += direct * fresnel;
+  }
+  const reflected = normal.map((v, a) => 2 * nDotV * v - view[a]), environment = studioRadiance(reflected, roughness), [scaleA, biasB] = envBrdf(roughness, nDotV);
+  specScale += environment * scaleA;
+  specBias += environment * biasB;
+  return {scale: (1 - m) * diffuse + m * specScale, bias: 0.04 * (1 - m) * specScale + specBias};
+}
+
 // camera: {projection: 'orthographic'|'perspective', position, target, up, orthographicScale (half height) | fov (degrees)}
-// triangles: [{vertices: [[x,y,z] x3], color: [r,g,b] in 0..1}]
+//   or {projection: 'mapped', map: point -> [x px, y px, nearness], direction (the view direction), up}, which draws
+//   through a photo's registration.
+// triangles: [{vertices: [[x,y,z] x3], color: [r,g,b] linear in 0..1, material?: {metalness, roughness, image, unlit},
+//   uvs?: 3 x [u, v]}]; images: image index -> {width, height, rgb} (sRGB bytes) for textured triangles.
+// shading: 'studio' (default), 'unlit', or a uniform sRGB colour for a geometry-only pass (uniformColor).
 // Returns {png, width, height, foreground: {pixels, minX, minY, maxX, maxY} | null}.
-export function renderTriangles({triangles, camera, viewport, background = [1, 1, 1], uniformColor = null}) {
+export function renderTriangles({triangles, camera, viewport, background = [1, 1, 1], uniformColor = null, shading = 'studio', images = new Map()}) {
   const [width, height] = viewport;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) throw Error('Viewport must be two positive integers');
-  const forward = normalize(sub(camera.target, camera.position));
+  const mapped = camera.projection === 'mapped';
+  const forward = mapped ? normalize(camera.direction) : normalize(sub(camera.target, camera.position));
   const right = normalize(cross(forward, camera.up));
   const up = cross(right, forward);
   if (!dot(right, right)) throw Error('Camera up must not be parallel to the view direction');
   const aspect = width / height;
   const perspective = camera.projection === 'perspective';
   const tanHalf = perspective ? Math.tan((camera.fov * Math.PI) / 360) : 0;
-  const light = normalize([-forward[0] + 0.5 * up[0] + 0.3 * right[0], -forward[1] + 0.5 * up[1] + 0.3 * right[1], -forward[2] + 0.5 * up[2] + 0.3 * right[2]]);
+  const toWorld = ([r, u, b]) => normalize([0, 1, 2].map(a => r * right[a] + u * up[a] - b * forward[a]));
+  const light = toWorld([0.3, 0.5, 1]), lights = STUDIO.lights.map(l => ({direction: toWorld(l.direction), intensity: l.intensity}));
   const depth = new Float64Array(width * height).fill(-Infinity);
   const rgb = Buffer.alloc(width * height * 3);
   for (let i = 0; i < width * height; i++) {
@@ -156,6 +216,10 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
     rgb[i * 3 + 2] = Math.round(background[2] * 255);
   }
   const project = v => {
+    if (mapped) {
+      const [x, y, key] = camera.map(v);
+      return {x, y, key};
+    }
     const relative = sub(v, camera.position);
     const x = dot(relative, right), y = dot(relative, up), z = dot(relative, forward);
     if (perspective) {
@@ -164,6 +228,9 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
     }
     return {x: ((x / (camera.orthographicScale * aspect)) * 0.5 + 0.5) * width, y: (0.5 - (y / camera.orthographicScale) * 0.5) * height, key: -z};
   };
+  // A material colour is linear (glTF baseColorFactor, three.js colours), so a shaded value is encoded to sRGB for
+  // the PNG. The uniform colour of a geometry-only view is already sRGB.
+  const encode = linear => (shading === 'unlit' ? linear.map(clamp01) : acesFilmic(linear)).map(v => Math.round(toSrgb(v) * 255));
   for (const triangle of triangles) {
     const [a, b, c] = triangle.vertices.map(project);
     if (!a || !b || !c) continue;
@@ -171,11 +238,11 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
     if (Math.abs(area) < 1e-12) continue;
     let normal = normalize(cross(sub(triangle.vertices[1], triangle.vertices[0]), sub(triangle.vertices[2], triangle.vertices[0])));
     if (dot(normal, forward) > 0) normal = normal.map(n => -n);
-    const shade = 0.3 + 0.7 * Math.max(0, dot(normal, light));
-    // A material colour is linear (glTF baseColorFactor, three.js colours), so the shaded value is encoded to sRGB
-    // for the PNG; written as it is, every colour came out darker than the photo it was read from. The uniform
-    // colour of a geometry-only view is already sRGB.
-    const color = uniformColor ? uniformColor.map(v => Math.round(Math.min(1, Math.max(0, v * shade)) * 255)) : triangle.color.map(v => Math.round(toSrgb(Math.min(1, Math.max(0, v * shade))) * 255));
+    const material = triangle.material ?? {}, image = triangle.uvs && material.image !== null && material.image !== undefined ? images.get(material.image) : null;
+    const centre = [0, 1, 2].map(k => (triangle.vertices[0][k] + triangle.vertices[1][k] + triangle.vertices[2][k]) / 3);
+    const view = perspective ? normalize(sub(camera.position, centre)) : forward.map(v => -v);
+    const {scale, bias} = uniformColor || shading === 'unlit' || material.unlit ? {scale: 1, bias: 0} : faceShade(normal, view, lights, material);
+    const flat = uniformColor ? uniformColor.map(v => Math.round(clamp01(v * (0.3 + 0.7 * Math.max(0, dot(normal, light)))) * 255)) : encode(triangle.color.map(v => v * scale + bias));
     const minX = Math.max(0, Math.floor(Math.min(a.x, b.x, c.x))), maxX = Math.min(width - 1, Math.ceil(Math.max(a.x, b.x, c.x)));
     const minY = Math.max(0, Math.floor(Math.min(a.y, b.y, c.y))), maxY = Math.min(height - 1, Math.ceil(Math.max(a.y, b.y, c.y)));
     for (let y = minY; y <= maxY; y++) {
@@ -189,6 +256,13 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
         const index = y * width + x;
         if (key <= depth[index]) continue;
         depth[index] = key;
+        let color = flat;
+        if (image && !uniformColor) {
+          // The texel at the interpolated UV (perspective-correct), nearest, times the base colour.
+          const q = perspective ? [w0 * a.key, w1 * b.key, w2 * c.key] : [w0, w1, w2], sum = q[0] + q[1] + q[2], uv = [0, 1].map(k => (q[0] * triangle.uvs[0][k] + q[1] * triangle.uvs[1][k] + q[2] * triangle.uvs[2][k]) / sum);
+          const tx = Math.min(image.width - 1, Math.max(0, Math.floor(uv[0] * image.width))), ty = Math.min(image.height - 1, Math.max(0, Math.floor(uv[1] * image.height))), t = (ty * image.width + tx) * 3;
+          color = encode([0, 1, 2].map(k => SRGB_TO_LINEAR[image.rgb[t + k]] * triangle.color[k] * scale + bias));
+        }
         rgb[index * 3] = color[0];
         rgb[index * 3 + 1] = color[1];
         rgb[index * 3 + 2] = color[2];
@@ -210,7 +284,7 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
 // x = 0), set up like the usual product photos. 'front' looks straight down on the top face with the top edge at the
 // top of the image; 'side' is a perspective three-quarter view from above the rear edge; 'rear_io' looks at the rear
 // edge from outside. Each view has a 'beauty' pass in material colours and a colourless 'geometry_only' pass.
-export function partViews({triangles, views, viewport = [1024, 1024]}) {
+export function partViews({triangles, views, viewport = [1024, 1024], images = new Map()}) {
   if (!triangles.length) throw Error('Nothing to render');
   for (const view of views) if (!PART_VIEWS.includes(view)) throw Error('Unknown whole-part view ' + view + '; use ' + PART_VIEWS.join(', '));
   const points = triangles.flatMap(t => t.vertices);
@@ -232,7 +306,19 @@ export function partViews({triangles, views, viewport = [1024, 1024]}) {
     rear_io: {projection: 'orthographic', position: at([-1, 0, 0], radius * 4), target: center, up: [0, 1, 0], orthographicScale: fit([-1, 0, 0], [0, 1, 0])}
   };
   return views.flatMap(view => VIEW_MODES.map(mode => {
-    const image = renderTriangles({triangles, camera: cameras[view], viewport, uniformColor: mode === 'geometry_only' ? [0.7, 0.7, 0.72] : null});
+    const image = renderTriangles({triangles, camera: cameras[view], viewport, images, uniformColor: mode === 'geometry_only' ? GEOMETRY_GREY : null});
     return {view, mode, camera: cameras[view], viewport, png: image.png};
   }));
+}
+export const GEOMETRY_GREY = [0.7, 0.7, 0.72];
+
+// An orthographic camera on points from direction (toward the camera), up as given, framing them with padding: the
+// img2threejs material views' visible-footprint crop (padding 0.12).
+export function framing(points, direction, up, viewport, padding = 0.12) {
+  const box = [0, 1, 2].map(a => points.reduce(([lo, hi], p) => [Math.min(lo, p[a]), Math.max(hi, p[a])], [Infinity, -Infinity]));
+  const center = box.map(([lo, hi]) => (lo + hi) / 2), radius = Math.max(1e-9, Math.hypot(...box.map(([lo, hi]) => hi - lo)) / 2);
+  const f = normalize(direction.map(v => -v)), r = normalize(cross(f, up)), u = cross(r, f);
+  const half = axis => points.reduce((m, p) => Math.max(m, Math.abs(dot(sub(p, center), axis))), 0);
+  const scale = Math.max(half(u), half(r) / (viewport[0] / viewport[1]), 1e-6) * (1 + padding);
+  return {projection: 'orthographic', position: center.map((c, a) => c + normalize(direction)[a] * radius * 4), target: center, up, orthographicScale: scale};
 }

@@ -8,7 +8,8 @@ import {readGeometry, bounds} from './glb.mjs';
 import {LAYOUT, componentFile} from './paths.mjs';
 import {hash} from './files.mjs';
 import {hexMaterial} from '#shapes/profile.mjs';
-import {createLibrary, createJob, register, builtJob, copyJob, call, readJson, editJson, review, writeStandard, writeJobModel, px, rearPx, HOLES, PLACED, STANDARDS, REGISTRATION_POINTS} from './test-fixture.mjs';
+import {createLibrary, createJob, register, builtJob, copyJob, call, readJson, editJson, review, writeStandard, writeJobModel, addJobConnector, px, rearPx, HOLES, PLACED, STANDARDS, REGISTRATION_POINTS, JOB_CONNECTOR, PHOTO} from './test-fixture.mjs';
+import {FINISHES, NEUTRAL_HEX, CAVITY, resolveFinish} from '../generators/shared/finishes.mjs';
 import {holeCentres, registrationPoints, FORM_FACTORS} from '../generators/motherboard/kind-rules.mjs';
 import {PIN1_CUE} from './build.mjs';
 
@@ -97,6 +98,91 @@ await test('Default housings: the connector\'s housing() in the job colour, the 
   }));
   assert.deepEqual([row(bare, 'SOC1').shape, row(bare, 'SOC1').notBuilt], ['unknown', 'outline-socket@1 is outline-only with no envelope: give look width, depth and height, or a model.mjs']);
   assert.equal(bare.confidence.built, 6);
+});
+
+await test('Surface finishes: the job gives each role its colour and finish, the old colors give the hex alone, a role left unset is grey and listed', async () => {
+  const sourced = what => ({sourceId: 'front', locator: 'SYNTHETIC front photo, ' + what});
+  const {job, report: r} = await rebuilt('finish-board', job => editJson(path.join(job, componentFile('pin-header-2x5', 'component')), c => {
+    delete c.colors;
+    c.finishes = {housing: {hex: '#20242a', finish: 'gloss-plastic', ...sourced('JHDR1 housing')}, contact: {finish: 'gold', ...sourced('JHDR1 pins')}};
+  }));
+  const geometry = readGeometry(await readFile(path.join(job, LAYOUT.glb))), material = name => geometry.triangles(geometry.byName.get(name))[0].material;
+  const housing = material('JHDR1/mating-face'), gold = material('JHDR1/pin1');
+  assert.equal(housing.name, 'role:housing gloss-plastic #20242a');
+  near([...housing.color, housing.metalness, housing.roughness], [...hexMaterial('x', '#20242a').color.toArray(), 0, FINISHES['gloss-plastic'].roughness]);
+  // A metal finish alone takes the metal's own colour.
+  near([...gold.color, gold.metalness, gold.roughness], [...FINISHES.gold.f0, 1, FINISHES.gold.roughness], 0.01);
+  // TPM1's colors give its housing the hex with the finish assumed; its contacts have no finish: neutral grey, listed.
+  const byRole = list => [...list].sort((a, b) => a.role.localeCompare(b.role));
+  assert.deepEqual(byRole(r.unsetFinishes.filter(u => u.component === 'gap-header')), [
+    {component: 'gap-header', role: 'contact', missing: 'hex and finish (neutral grey)', instances: ['TPM1']},
+    {component: 'gap-header', role: 'housing', missing: 'finish (matte-plastic assumed)', instances: ['TPM1']}
+  ]);
+  assert.equal(r.unsetFinishes.some(u => u.component === 'pin-header-2x5'), false);
+  const grey = material('TPM1/pin1');
+  assert.equal(grey.name, 'role:contact unset');
+  near(grey.color, hexMaterial('x', NEUTRAL_HEX).color.toArray());
+  // A role with no colour from the job takes its instance's photo region: the albedo part_build sampled, cited.
+  const {job: sampledJob, report: sampled} = await rebuilt('sampled-board', job => editJson(path.join(job, componentFile('gap-header', 'component')), c => {
+    delete c.colors;
+  }));
+  const evidence = sampled.photoEvidence.TPM1, tpm = readGeometry(await readFile(path.join(sampledJob, LAYOUT.glb)));
+  assert.deepEqual([evidence.sourceId, evidence.albedo === evidence.palette[0], evidence.finishHint], ['front', true, 'matte-plastic']);
+  assert.equal(tpm.triangles(tpm.byName.get('TPM1/housing'))[0].material.name, 'role:housing matte-plastic ' + evidence.albedo + ' (photo-sampled)');
+  // A cavity needs no source: near-black.
+  assert.deepEqual(resolveFinish('cavity', {}, null, 'housing'), {...CAVITY, missing: null});
+});
+
+await test('photoTop: the faces the top photo sees take it through the board registration; sides, pins and covered faces keep their finishes', async () => {
+  const {job, report: r} = await rebuilt('phototop-board', editInstance('JHDR1', i => {
+    i.photoTop = true;
+  }));
+  assert.equal(checkOf(r, 'format').status, 'pass');
+  const geometry = readGeometry(await readFile(path.join(job, LAYOUT.glb))), triangles = geometry.subtree(geometry.byName.get('instance:JHDR1')).flatMap(n => geometry.triangles(n));
+  const photo = triangles.filter(t => t.material.name === 'part-top-photo');
+  assert.ok(photo.length >= 2 && photo.length < triangles.length / 2, photo.length + ' photo faces');
+  // The UV of each vertex is the board-top registration at its (x, z): px = 20 + 2 mm on the synthetic photo.
+  for (const t of photo) t.vertices.forEach(([x, , z], k) => near(t.uvs[k], [(20 + 2000 * x) / PHOTO.width, (20 + 2000 * z) / PHOTO.height], 1e-5));
+  assert.ok(photo.every(t => Math.abs(t.vertices[0][1] - 0.0025) < 1e-6), 'only the housing top, at 2.5 mm');
+  assert.equal(geometry.subtree(geometry.byName.get('JHDR1/pin1')).flatMap(n => geometry.triangles(n)).some(t => t.material.image !== null), false);
+  const {report: bad} = await rebuilt('phototop-bad', editInstance('JHDR1', i => {
+    i.photoTop = 'yes';
+  }));
+  assert.match(row(bad, 'JHDR1').notBuilt, /photoTop must be true or false/);
+});
+
+await test('A relief: an outline traced on the registered photo, a height and fins as stacked slabs, placed by its outline with the photo on top', async () => {
+  const {job, report: r} = await rebuilt('relief-board', async job => {
+    await addJobConnector(job, {standard: {...structuredClone(JOB_CONNECTOR.standard), id: 'board-heatsink', title: 'SYNTHETIC finned heatsink', kind: 'relief', dimensions: undefined}, core: '// SYNTHETIC relief\n'});
+    await writeJobModel(job, 'vrm-heatsink', {component: {implements: 'board-heatsink@1', title: 'SYNTHETIC VRM heatsink', relief: {
+      outline: {view: 'front', px: [[140, 170], [150, 170], [150, 190], [140, 190]].map(px)},
+      height: {valueMm: 12, unknown: 'SYNTHETIC: no source gives the height'},
+      fins: {pitchMm: 3, thicknessMm: 1}
+    }}});
+    await editJson(path.join(job, LAYOUT.part), part => {
+      part.instances = part.instances.filter(i => i.id !== 'LED1');
+      part.instances.push({id: 'HS1', component: 'vrm-heatsink', evidence: {identity: {sources: ['front'], locator: 'SYNTHETIC front photo, the heatsink'}}});
+    });
+  });
+  assert.deepEqual([row(r, 'HS1').position, row(r, 'HS1').shape, row(r, 'HS1').housing], ['measured', 'estimated', 'relief']);
+  assert.ok(r.unknowns.includes('HS1 look height: SYNTHETIC: no source gives the height'), r.unknowns.join('; '));
+  const geometry = readGeometry(await readFile(path.join(job, LAYOUT.glb))), box = name => bounds(geometry.subtree(geometry.byName.get(name)).flatMap(n => geometry.vertices(n)).map(v => v.map(x => x * 1000)));
+  near([...box('instance:HS1').min, ...box('instance:HS1').max], [140, 0, 170, 150, 12, 190], 1e-4);
+  // Four 1 mm fins every 3 mm down from the top, over a core shrunk by the 2 mm gap on each side.
+  const fins = [0, 1, 2, 3].map(k => box('HS1/relief-fin' + k));
+  near(fins.map(f => f.min[1]), [11, 8, 5, 2], 1e-4);
+  assert.equal(geometry.byName.has('HS1/relief-fin4'), false);
+  near([box('HS1/relief-core').min[0], box('HS1/relief-core').max[0]], [142, 148], 1e-4);
+  // The top photo on the top fin only: the lower fins are under it.
+  const photoOn = name => geometry.triangles(geometry.byName.get(name)).some(t => t.material.name === 'part-top-photo');
+  assert.deepEqual(['HS1/relief-fin0', 'HS1/relief-fin1', 'HS1/relief-core'].map(photoOn), [true, false, true]);
+  // A relief is placed by its outline: at is refused.
+  const placedAt = await copyJob(job, 'relief-at');
+  await editInstance('HS1', i => {
+    i.at = {mm: [100, 100], source: 'manual', locator: 'SYNTHETIC manual p.2'};
+  })(placedAt);
+  await call(roots, 'part_build', {job: placedAt});
+  assert.match(row(await report(placedAt), 'HS1').notBuilt, /a relief is placed by its outline; leave at and rotationDeg out/);
 });
 
 await test('A default housing builds a pin at each contacts() position, tagged with its position, so a connector without buildCore() passes the contacts check', async () => {

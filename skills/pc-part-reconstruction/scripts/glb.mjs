@@ -107,14 +107,28 @@ export function readGeometry(bytes) {
   for (const node of nodes) if (node.name !== null && !byName.has(node.name)) byName.set(node.name, node);
   const primitives = node => (node.mesh === null ? [] : gltf.meshes?.[node.mesh]?.primitives ?? []);
   const vertices = node => primitives(node).flatMap(p => readAccessor(gltf, bin, p.attributes.POSITION).map(v => transformPoint(node.world, v)));
+  // Each triangle carries its material: linear base colour, metalness, roughness, name, and the image and UVs of a
+  // base-colour texture when it has one.
+  const materialOf = index => {
+    const m = gltf.materials?.[index], pbr = m?.pbrMetallicRoughness ?? {}, texture = pbr.baseColorTexture ? gltf.textures?.[pbr.baseColorTexture.index]?.source ?? null : null;
+    return {name: m?.name ?? null, color: (pbr.baseColorFactor ?? [1, 1, 1, 1]).slice(0, 3), metalness: pbr.metallicFactor ?? 1, roughness: pbr.roughnessFactor ?? 1, image: texture, unlit: Boolean(m?.extensions?.KHR_materials_unlit)};
+  };
   const triangles = node => primitives(node).flatMap(p => {
     const points = readAccessor(gltf, bin, p.attributes.POSITION).map(v => transformPoint(node.world, v));
     const indices = p.indices === undefined ? points.map((_, i) => i) : readAccessor(gltf, bin, p.indices);
-    const factor = gltf.materials?.[p.material]?.pbrMetallicRoughness?.baseColorFactor ?? [1, 1, 1, 1];
+    const material = materialOf(p.material), uv = material.image !== null && p.attributes.TEXCOORD_0 !== undefined ? readAccessor(gltf, bin, p.attributes.TEXCOORD_0) : null;
     const out = [];
-    for (let i = 0; i + 2 < indices.length; i += 3) out.push({vertices: [points[indices[i]], points[indices[i + 1]], points[indices[i + 2]]], color: factor.slice(0, 3), node: node.index});
+    for (let i = 0; i + 2 < indices.length; i += 3) {
+      const corner = [indices[i], indices[i + 1], indices[i + 2]];
+      out.push({vertices: corner.map(k => points[k]), color: material.color, material, ...(uv ? {uvs: corner.map(k => uv[k])} : {}), node: node.index});
+    }
     return out;
   });
+  const imageBytes = index => {
+    const view = gltf.bufferViews?.[gltf.images?.[index]?.bufferView];
+    return view ? bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength) : null;
+  };
+  const materialNames = node => [...new Set(primitives(node).map(p => gltf.materials?.[p.material]?.name).filter(Boolean))];
   const subtree = root => {
     const found = [];
     const walk = index => {
@@ -124,7 +138,7 @@ export function readGeometry(bytes) {
     walk(root.index);
     return found;
   };
-  return {gltf, nodes, byName, vertices, triangles, subtree};
+  return {gltf, nodes, byName, vertices, triangles, subtree, imageBytes, materialNames};
 }
 
 export function bounds(points) {

@@ -47,9 +47,9 @@ const standardJson = (id, fields) => ({id, version: '1', title: 'SYNTHETIC ' + i
 
 // A pin grid centred on the frame origin: columns along +x, rows along +z, numbered column by column, the contacts
 // half a pin length above the board. gap: a position left out.
-const GRID_CORE = `import {box, material, mesh, group} from '#shapes/geometry.mjs';
+const GRID_CORE = `import {box, role, mesh, group} from '#shapes/geometry.mjs';
 // SYNTHETIC test connector: an invented pin grid, not a real connector, centred on the frame origin.
-const pinMaterial = material('synthetic-contact', [1, 0.5, 0], 1, 0.5);
+const pinMaterial = role('contact');
 const first = (count, pitch) => -(count - 1) * pitch / 2;
 function grid({pitch, pinLength}, rows, cols, gap) {
   const pin1Mm = [first(cols, pitch), pinLength / 2, first(rows, pitch)];
@@ -76,7 +76,7 @@ export const contacts = (dims, {rows, cols}) => grid(dims, rows, cols, 0);
 export const envelope = ({pitch, pinLength}, {rows, cols}) => ({min: [-cols * pitch / 2, 0, -rows * pitch / 2], max: [cols * pitch / 2, pinLength, rows * pitch / 2]});
 export const matingFace = ({pitch, housingHeight}, {rows, cols}) => ({min: [-cols * pitch / 2, housingHeight, -rows * pitch / 2], max: [cols * pitch / 2, housingHeight, rows * pitch / 2]});
 export const buildCore = (dims, params) => pins(dims, contacts(dims, params));
-export const housing = ({pitch, housingHeight}, {rows, cols}) => mesh('mating-face', box([cols * pitch, housingHeight, rows * pitch], [0, housingHeight / 2, 0]), material('synthetic-housing', [0, 0, 0]));
+export const housing = ({pitch, housingHeight}, {rows, cols}) => mesh('mating-face', box([cols * pitch, housingHeight, rows * pitch], [0, housingHeight / 2, 0]), role('housing'));
 `
   },
   // Keyed by a ramp; its job model has a model.mjs.
@@ -137,9 +137,9 @@ export const buildCore = dims => pins(dims, contacts(dims));
       family: 'synthetic-side-port', matingRole: 'receptacle', gender: 'spring_contact', pinoutRequired: false, keying: null, insertionAxis: [0, 0, 1],
       dimensions: {pitch: dim(2, 'pitch'), width: dim(12, 'width', 0.1), height: dim(6, 'height', 0.1), depth: dim(10, 'depth', 0.1), pinLength: dim(4, 'contact length', 0.1), pinWidth: dim(0.5, 'contact width')}
     }),
-    core: `import {box, material, mesh, group} from '#shapes/geometry.mjs';
+    core: `import {box, role, mesh, group} from '#shapes/geometry.mjs';
 // SYNTHETIC test connector: an invented rear port, not a real connector; the frame origin at the body centre.
-const pinMaterial = material('synthetic-contact', [1, 0.5, 0], 1, 0.5);
+const pinMaterial = role('contact');
 const COLS = 2 * 2;
 export function contacts({pitch, depth, pinLength}) {
   const pin1Mm = [-(COLS - 1) * pitch / 2, 0, depth / 2 - pinLength / 2];
@@ -306,8 +306,10 @@ export async function builtJob(world, slug = 'synthetic-board') {
 // The reviewer's round: part_render, then part_review with the verdict and issues.
 export async function review(roots, job, {verdict = 'ship', issues = [], by = REVIEWER} = {}) {
   await call(roots, 'part_render', {job});
-  return call(roots, 'part_review', {job, by, verdict, issues});
+  return call(roots, 'part_review', {job, by, verdict, issues, passes: await passes(job)});
 }
+// The reviewer's decision on each comparison sheet of the job's renders.
+export const passes = async (job, decision = 'continue') => (await readJson(path.join(job, LAYOUT.renderIndex))).compare.map(c => ({sheet: c.file, decision, notes: 'SYNTHETIC: the ' + c.pass + ' matches the photo'}));
 
 // A connector the library lacks, written in the job: an invented 1 x 2 LED pad pair citing the job's manual, its job
 // model and an instance LED1 placed from the manual.

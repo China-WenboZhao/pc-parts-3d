@@ -4,7 +4,7 @@
 // self-test.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {readdir, readFile, writeFile, rm} from 'node:fs/promises';
+import {readdir, readFile, writeFile, rm, mkdir} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {repoRoot, resolveRoots, shapesDir, canonicalJson, jsonDigest} from './files.mjs';
@@ -14,15 +14,21 @@ import {readGeometry} from './glb.mjs';
 import {LAYOUT} from './paths.mjs';
 import {registerResolveHooks} from './resolve-hooks.mjs';
 import {exportGlb} from '../generators/shared/glb-export.mjs';
-import {box, material, mesh, group} from '#shapes/geometry.mjs';
+import {applyFinishes, ROLE_PREVIEW} from '../generators/shared/finishes.mjs';
+import {closeupSheet} from './review.mjs';
+import {box, material, role, mesh, group} from '#shapes/geometry.mjs';
 import {createLibrary, createJob, builtJob, register, review, writeStandard, writeConnector, addJobConnector, writeJobModel, tempRoot, STANDARDS, JOB_CONNECTOR, call, editJson, readJson} from './test-fixture.mjs';
 
+// --only <id@version>[,<id@version>]: only the repository library test, on those connectors (a porting loop).
+const onlyAt = process.argv.indexOf('--only'), only = onlyAt > 0 ? process.argv[onlyAt + 1]?.split(',') ?? [] : null;
 let passed = 0;
 async function test(name, fn) {
+  if (only && !name.startsWith(REPOSITORY_TEST)) return;
   await fn();
   passed++;
   console.log('PASS ' + name);
 }
+const REPOSITORY_TEST = 'Every connector in the repository library';
 const world = await createLibrary(), {roots, libraryRoot} = world;
 const dirOf = ref => path.join(libraryRoot, 'standards', ...ref.split('@'));
 const load = ref => loadConnector(dirOf(ref));
@@ -62,7 +68,7 @@ await test('The roots, the resolve hook for code outside the repository, git LFS
       return false;
     }
   };
-  for (const file of ['jobs/motherboard/x/work/crops/front-0-0-10-10.png', 'jobs/motherboard/x/work/renders/sheets/sheet-1.png', 'jobs/motherboard/x/output/model.glb']) assert.equal(ignored(file), true, file);
+  for (const file of ['jobs/motherboard/x/work/crops/front-0-0-10-10.png', 'jobs/motherboard/x/work/renders/sheets/sheet-1.png', 'jobs/motherboard/x/output/model.glb', 'library/renders/x@1.png']) assert.equal(ignored(file), true, file);
   for (const file of ['jobs/motherboard/x/job.json', 'jobs/motherboard/x/evidence/review.json', 'jobs/motherboard/x/spec/connectors/x/1/standard.json', 'library/standards/x/1/core.mjs']) assert.equal(ignored(file), false, file);
 });
 
@@ -227,16 +233,64 @@ await test('library_promote copies a job connector into the library with its sou
   assert.deepEqual(await readdir(path.join(fresh.libraryRoot, 'standards')).then(names => names.includes('broken-led')), false);
 });
 
-await test('Every connector in the repository library passes its schema, lint and self-test', async () => {
+await test('A library connector names surface roles, never colours or finishes; a job connector may still colour itself', async () => {
+  const core = definition('pin-header@1').core, coloured = core.replace("role('housing')", "material('m', [0, 0, 0], 0, 0.5)").replace('{box, role, mesh, group}', '{box, role, material, mesh, group}');
+  await writeStandard(libraryRoot, 'painted-header@1', {standard: {...definition('pin-header@1').standard, id: 'painted-header'}, core: coloured});
+  assert.deepEqual((await resolveConnector(roots, 'painted-header@1', null, null)).schemaIssues, ['core.mjs uses material(); a connector has no colours or finishes: give each mesh its surface role with role() from #shapes/geometry.mjs']);
+  await writeStandard(libraryRoot, 'shiny-header@1', {standard: {...definition('pin-header@1').standard, id: 'shiny-header'}, core: core.replace("role('contact')", "Object.assign(role('contact'), {metalness: 1, roughness: 1})")});
+  assert.deepEqual((await resolveConnector(roots, 'shiny-header@1', null, null)).schemaIssues.length, 2);
+  await writeStandard(libraryRoot, 'tinted-header@1', {standard: {...definition('pin-header@1').standard, id: 'tinted-header', colors: {housing: '#101010'}}, core});
+  assert.ok((await resolveConnector(roots, 'tinted-header@1', null, null)).schemaIssues.includes('standard.json gives a colour or finish; a connector has none: the job gives each surface role its finish'));
+  // The same coloured core in a job resolves: the jobs made before roles keep building.
+  const job = await createJob(world, 'painted-job');
+  await addJobConnector(job, {standard: {...structuredClone(JOB_CONNECTOR.standard)}, core: JOB_CONNECTOR.core.replace(/^/, "import {material} from '#shapes/geometry.mjs';\nexport const paint = () => material('m', [0, 0, 0]);\n")});
+  assert.deepEqual((await resolveConnector(roots, 'debug-led@1', job, await readJson(path.join(job, 'job.json')))).schemaIssues, []);
+});
+
+await test('The visible-contact check: a housing must show its tagged contacts from the mating side', async () => {
+  const header = await selfTest(await load('pin-header@1'));
+  assert.deepEqual(header.visibility, {status: 'pass', visible: 4, total: 4});
+  // SYNTHETIC: a closed box over the pins hides every contact; a build with no tagged contact meshes fails too.
+  const loaded = await load('pin-header@1');
+  const boxed = await selfTest({...loaded, core: {...loaded.core, housing: ({pitch, housingHeight}, {rows, cols}) => group('boxed', [mesh('mating-face', box([cols * pitch, housingHeight, rows * pitch], [0, housingHeight / 2, 0]), role('housing')), mesh('lid', box([cols * pitch, 0.5, rows * pitch], [0, 6.5, 0]), role('housing'))])}});
+  assert.deepEqual([boxed.status, boxed.visibility.status, boxed.visibility.visible], ['fail', 'fail', 0]);
+  assert.match(boxed.issues.join('\n'), /every contact lies inside the housing: none is visible from the mating side along \[0,1,0\]/);
+  const untagged = await selfTest({...loaded, core: {...loaded.core, buildCore: () => mesh('pins', box([1, 6, 1], [0, 3, 0]), role('pin'))}});
+  assert.match(untagged.issues.join('\n'), /housing\(\) and buildCore\(\) draw no tagged contact meshes/);
+  // A connector with contacts and no housing() is listed for porting; a contactless one has nothing to show.
+  assert.deepEqual([(await selfTest(await load('gap-header@1'))).visibility.status, (await selfTest(await load('mount-pad@1'))).visibility.status], ['not_ported', 'none']);
+});
+
+// A library connector's close-up sheet: its build at the first combination, in preview finishes that tell the roles
+// apart, written to library/renders/<id>@<version>.png for a reviewer.
+async function libraryCloseup(repository, loaded) {
+  const params = paramCombos(loaded.standard)[0] ?? {}, parts = [loaded.core.housing?.(loaded.dims, structuredClone(params)), loaded.core.buildCore?.(loaded.dims, structuredClone(params))].filter(Boolean);
+  if (!parts.length) return null;
+  const object = group(loaded.ref, parts);
+  applyFinishes(object, ROLE_PREVIEW);
+  const geometry = readGeometry(await exportGlb(object)), triangles = geometry.nodes.flatMap(n => geometry.triangles(n)).map(t => ({...t, vertices: t.vertices.map(v => v.map(x => x * 1000))}));
+  const file = path.join(repository.libraryRoot, 'renders', loaded.ref + '.png');
+  await mkdir(path.dirname(file), {recursive: true});
+  await writeFile(file, closeupSheet({title: [loaded.ref, JSON.stringify(params).replace(/[{}"]/g, ''), '- preview finishes'].filter(Boolean).join(' '), triangles, normal: loaded.standard.insertionAxis}));
+  return path.relative(repository.repoRoot, file);
+}
+
+await test(REPOSITORY_TEST + ' passes its schema, lint and self-test, with its close-up sheet', async () => {
   const repository = resolveRoots(), refs = [];
   for (const id of await readdir(path.join(repository.libraryRoot, 'standards'))) for (const version of await readdir(path.join(repository.libraryRoot, 'standards', id))) refs.push(id + '@' + version);
   assert.ok(refs.length >= 20, refs.length + ' connectors');
-  const failing = [];
-  for (const ref of refs) {
+  const failing = [], backlog = [], sheets = [];
+  for (const ref of refs.filter(r => !only || only.includes(r))) {
     const loaded = await resolveConnector(repository, ref, null, null), result = await selfTest(loaded);
     if (loaded.schemaIssues.length || result.status !== 'pass') failing.push(ref + ': ' + [...loaded.schemaIssues, ...result.issues].slice(0, 3).join('; '));
+    if (result.visibility.status === 'not_ported') backlog.push(ref);
+    else if (result.visibility.status === 'pass') console.log('  ' + ref + ': ' + result.visibility.visible + ' of ' + result.visibility.total + ' contacts visible from the mating side');
+    const sheet = await libraryCloseup(repository, loaded).catch(e => failing.push(ref + ': close-up: ' + e.message));
+    if (typeof sheet === 'string') sheets.push(sheet);
   }
   assert.deepEqual(failing, []);
+  if (backlog.length) console.log('  to port (no housing(), drawn as a block over default pins): ' + backlog.join(', '));
+  console.log('  close-up sheets: ' + (sheets.length ? path.dirname(sheets[0]) + '/ (' + sheets.length + ')' : 'none'));
   // The library holds only each connector's two files.
   for (const ref of refs) assert.deepEqual((await readdir(path.join(repository.libraryRoot, 'standards', ...ref.split('@')))).sort(), ['core.mjs', 'standard.json'], ref);
 });

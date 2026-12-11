@@ -9,19 +9,19 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {hash, json, jsonDigest, readJsonOr, saveBytes, save, confined, imageInfo, words} from './files.mjs';
 import {readJob, sourceBytes, librarySources, DRAWING_KINDS} from './sources.mjs';
-import {readRegistrations, recreateCrops, invertHomography} from './photo.mjs';
-import {resolveConnector, connectorInterface, conformanceIssues, codeIssues, forbiddenImports, validateParams, withDefaults, frameQuaternion, exportGlb, isOutlineOnly, axisIndex} from './connectors.mjs';
+import {readRegistrations, recreateCrops, invertHomography, decodePng, regionEvidence} from './photo.mjs';
+import {resolveConnector, connectorInterface, conformanceIssues, codeIssues, forbiddenImports, validateParams, withDefaults, frameQuaternion, exportGlb, isOutlineOnly, isRelief, axisIndex} from './connectors.mjs';
 import {readGeometry, contactCentres, bounds, measureContactGrid, compareFrames, placementMatrix, interfaceFrameMatrix, scaleMatrix, fromTRS, transformPoint, transformDirection, invertRigid, validateGlb, DEFAULT_TOLERANCE_MM} from './glb.mjs';
 import {LAYOUT, BUILD_OUTPUTS, MODEL_LAYOUT, componentFile} from './paths.mjs';
 import {registerResolveHooks} from './resolve-hooks.mjs';
 import {variantKey} from '../generators/shared/variants.mjs';
-import {projectPoint} from '../generators/shared/appearance.mjs';
+import {projectPoint, onPlane} from '../generators/shared/appearance.mjs';
 import {lowestLabel, LABELS} from '../generators/shared/contract.mjs';
 import {contactCell} from '../generators/shared/layout.mjs';
 
 export const MODEL_NAME = /^[a-z0-9][a-z0-9-]*$/;
 const NAME = /^[a-z][A-Za-z0-9]*$/, HEX = /^#[0-9a-fA-F]{6}$/;
-const MODEL_KEYS = ['implements', 'title', 'params', 'dimensions', 'look', 'colors'];
+const MODEL_KEYS = ['implements', 'title', 'params', 'dimensions', 'look', 'finishes', 'colors', 'relief'];
 // The board thickness part_build assumes when part.json gives none, labelled estimated: a common PCB thickness.
 export const DEFAULT_THICKNESS_MM = 1.6;
 // pin1Side names a side of the housing centre in the board plane, which is (x, z): +y is the board normal.
@@ -97,19 +97,67 @@ function dimensionOverrides(model, connector, params, job) {
   return {dims: Object.freeze(dims), overrides, issues};
 }
 
-function modelSchemaIssues(model, job) {
+// finishes {<role>: {hex, finish, sourceId, locator}}: each surface role's colour, sampled from the board's photo,
+// and finish preset (generators/shared/finishes.mjs). A metal finish alone takes the metal's own colour. The earlier
+// colors {<role>: {hex, sourceId, locator}} are read as finishes with the hex only.
+function modelSchemaIssues(model, job, presets) {
   const issues = Object.keys(model).filter(key => !MODEL_KEYS.includes(key)).map(key => 'component.json key ' + key + ' is not one of ' + MODEL_KEYS.join(', '));
+  const photo = (c, what) => {
+    if (job.sources.find(s => s.id === c?.sourceId)?.kind !== 'manufacturer_photo' || !words(c?.locator)) issues.push(what + ' needs sourceId, the photo it was read from, and a locator');
+  };
   for (const [name, c] of entries(model.colors)) {
     if (!NAME.test(name) || !HEX.test(c?.hex ?? '')) issues.push('colour ' + name + ' needs a camelCase name and hex #rrggbb');
-    if (job.sources.find(s => s.id === c?.sourceId)?.kind !== 'manufacturer_photo' || !words(c?.locator)) issues.push('colour ' + name + ' needs sourceId, the photo it was read from, and a locator');
+    photo(c, 'colour ' + name);
+  }
+  for (const [name, f] of entries(model.finishes)) {
+    const where = 'finish ' + name;
+    if (!NAME.test(name)) issues.push(where + ' needs a camelCase surface role name');
+    if (f?.hex !== undefined && !HEX.test(f.hex)) issues.push(where + ' hex must be #rrggbb');
+    if (f?.finish !== undefined && !presets[f.finish]) issues.push(where + ' finish must be one of ' + Object.keys(presets).join(', '));
+    if (f?.hex === undefined && !presets[f?.finish]?.f0) issues.push(where + ' needs a hex sampled from the photo (only a metal finish takes its own colour)');
+    photo(f, where);
   }
   return issues;
+}
+
+// A relief job model's shape: {outline: {view, px: [[x, y], ...]} on a registered photo or {mm: [[x, z], ...],
+// source, locator}, base?, height (each {valueMm, sourceId, locator} or {valueMm, unknown}), fins? {pitchMm,
+// thicknessMm}, overhang? {outline, thickness}}. The outline is turned into board mm, the part is centred on its
+// bounding box and placed there: a relief needs no at. {shape (connector frame), placement, envelope, look} or throws.
+function boardOutline(outline, {registrations, job}, where) {
+  if (outline?.px !== undefined) {
+    if (!words(outline.view) || !Array.isArray(outline.px) || outline.px.length < 3 || !outline.px.every(point2)) throw Error(where + ' {view, px: [[x, y], ...]} needs a registered photo and at least three points');
+    const r = registrationFor(outline.view, registrations, job), inverse = invertHomography(r.homography), label = r.basis === 'checked' ? 'measured' : 'estimated';
+    return {mm: outline.px.map(p => projectPoint(inverse, p)), label, on: r.sourceId, evidence: {sources: [r.sourceId], locator: where + ' traced on ' + r.sourceId + ', ' + registrationText(r)}, ...(label === 'estimated' ? {why: where + ' traced on ' + r.sourceId + ', ' + registrationText(r)} : {})};
+  }
+  if (outline?.mm !== undefined) {
+    if (!Array.isArray(outline.mm) || outline.mm.length < 3 || !outline.mm.every(point2) || !words(outline.source) || !words(outline.locator)) throw Error(where + ' {mm: [[x, z], ...], source, locator} needs at least three points and cites them');
+    const cited = job.sources.find(s => s.id === outline.source), drawn = outline.source.startsWith('lib:') || (cited && positionKinds.includes(cited.kind) && !cited.derivedFrom);
+    if (!cited && !outline.source.startsWith('lib:')) throw Error(where + ' cites unknown source ' + outline.source);
+    return {mm: outline.mm, label: drawn ? 'drawn' : 'estimated', evidence: {sources: [outline.source], locator: outline.locator}, ...(drawn ? {} : {why: outline.source + ' is not a drawing, so the outline is estimated'})};
+  }
+  throw Error(where + ' must be {view, px} on a registered photo or {mm, source, locator}');
+}
+function reliefShape(relief, context) {
+  const outline = boardOutline(relief?.outline, context, 'relief.outline'), overhang = relief?.overhang ? boardOutline(relief.overhang.outline, context, 'relief.overhang.outline') : null;
+  // A base above the board (a cover on standoffs) cites its source; without one the part sits on the board.
+  const look = lookEvidence({height: relief?.height, ...(relief?.base?.valueMm > 0 ? {base: relief.base} : {}), ...(overhang ? {overhangThickness: relief.overhang?.thickness} : {})}, context.job);
+  const base = relief?.base?.valueMm ?? 0;
+  if (!(Number.isFinite(base) && base >= 0)) look.issues.push('relief base needs valueMm of at least 0');
+  const fins = relief?.fins;
+  if (fins !== undefined && !(fins?.pitchMm > 0 && fins?.thicknessMm > 0 && fins.thicknessMm < fins.pitchMm)) look.issues.push('relief fins need pitchMm and thicknessMm, the thickness below the pitch');
+  if (look.issues.length) throw Error('relief: ' + look.issues.join('; '));
+  const points = [...outline.mm, ...(overhang?.mm ?? [])], xs = points.map(p => p[0]), zs = points.map(p => p[1]);
+  const centre = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2], local = list => list.map(([x, z]) => [x - centre[0], z - centre[1]]);
+  const shape = {outlineMm: local(outline.mm), baseMm: base, heightMm: relief.height.valueMm, ...(fins ? {fins: {pitchMm: fins.pitchMm, thicknessMm: fins.thicknessMm}} : {}), ...(overhang ? {overhang: {outlineMm: local(overhang.mm), thicknessMm: relief.overhang.thickness.valueMm}} : {})};
+  if (shape.overhang && !(shape.overhang.thicknessMm <= shape.heightMm)) throw Error('relief: the overhang is thicker than the part is high');
+  return {shape, centreMm: centre, placement: outline, look};
 }
 
 // One job model resolved for one variant, in the shape the generator and the checks read. housing: 'model'
 // (model.mjs), 'standard' (the connector's housing()), 'block' (envelope or look block) or null when nothing gives
 // its size. Throws when it cannot be resolved: an unknown model or connector, invalid params, a forbidden import.
-export async function resolveModel(root, name, roots, job, instance, connectors) {
+export async function resolveModel(root, name, roots, job, instance, connectors, registrations = {}) {
   if (typeof name !== 'string' || !MODEL_NAME.test(name)) throw Error('component must name a job model under ' + LAYOUT.components + '/: ' + name);
   const model = await confined(root, componentFile(name, 'component')).then(json).catch(e => Promise.reject(Error('job model ' + name + ' needs ' + componentFile(name, 'component') + ' (' + (e.code ?? e.message) + ')')));
   if (!connectors.has(model.implements)) connectors.set(model.implements, await resolveConnector(roots, model.implements, root, job));
@@ -117,14 +165,26 @@ export async function resolveModel(root, name, roots, job, instance, connectors)
   const {params, issue} = effectiveParams(name, model, connector, instance);
   if (issue) throw Error(issue);
   const sized = dimensionOverrides(model, connector, params, job);
-  const iface = connectorInterface({...connector, dims: sized.dims}, params);
+  let iface = connectorInterface({...connector, dims: sized.dims}, params);
   if (iface.issues.length) throw Error(connector.ref + ' ' + JSON.stringify(params) + (sized.overrides.length ? ' with the job\'s dimensions' : '') + ' breaks its own interface: ' + iface.issues.join('; '));
-  const look = lookEvidence(model.look, job);
+  const look = lookEvidence(model.look, job), {FINISHES} = await import('../generators/shared/finishes.mjs');
+  // The roles' finishes: the job's finishes over the earlier colors, read as the hex only.
+  const finishes = Object.freeze({...Object.fromEntries(entries(model.colors).map(([k, c]) => [k, {hex: c?.hex}])), ...Object.fromEntries(entries(model.finishes).map(([k, f]) => [k, {hex: f?.hex, finish: f?.finish}]))});
+  const colors = Object.freeze(Object.fromEntries(Object.entries(finishes).filter(([, f]) => f.hex).map(([k, f]) => [k, f.hex])));
   const source = await readFile(path.join(root, componentFile(name, 'model'))).catch(() => null);
-  const input = Object.freeze({params: Object.freeze(structuredClone(params)), dims: sized.dims, core: connector.core, look: Object.freeze(Object.fromEntries(entries(model.look).map(([k, d]) => [k, d?.valueMm]))), colors: Object.freeze(Object.fromEntries(entries(model.colors).map(([k, c]) => [k, c?.hex])))});
-  const modelIssues = [...modelSchemaIssues(model, job), ...look.issues, ...sized.issues];
-  let build, housing;
-  if (source) {
+  const input = Object.freeze({params: Object.freeze(structuredClone(params)), dims: sized.dims, core: connector.core, look: Object.freeze(Object.fromEntries(entries(model.look).map(([k, d]) => [k, d?.valueMm]))), finishes, colors});
+  const modelIssues = [...modelSchemaIssues(model, job, FINISHES), ...look.issues, ...sized.issues];
+  let build, housing, relief = null;
+  if (isRelief(s)) {
+    if (source) throw Error(name + ': a relief is drawn from its relief outline; it has no model.mjs');
+    if (model.relief === undefined) throw Error(name + ' implements the relief ' + connector.ref + ': give component.json relief {outline, height, base?, fins?, overhang?}');
+    relief = reliefShape(model.relief, {registrations, job});
+    const {reliefObject, reliefEnvelope} = await import('../generators/shared/relief.mjs'), envelope = reliefEnvelope(relief.shape);
+    iface = {issues: [], expected: {outlineOnly: true, contactCount: 0, positions: [], populated: 0, rows: 0, cols: 0, missing: [], numbering: 'row_major', pitchMm: {row: 0, col: 0}, pin1Mm: null, outlineMm: envelope}, matingFace: null, envelope, outlineOnly: true};
+    look.unknowns.push(...relief.look.unknowns);
+    [build, housing] = [() => reliefObject(relief.shape), 'relief'];
+  } else if (model.relief !== undefined) throw Error(name + ': relief is only for a job model of a relief connector (standard.json kind relief)');
+  else if (source) {
     const text = source.toString('utf8'), forbidden = forbiddenImports(text, MODEL_LAYOUT.model);
     if (forbidden.length) throw Error(name + ': ' + forbidden.join('; '));
     modelIssues.push(...codeIssues(text, {file: MODEL_LAYOUT.model, table: 'component.json look'}));
@@ -138,16 +198,18 @@ export async function resolveModel(root, name, roots, job, instance, connectors)
     [build, housing] = [() => made().object3d, made()?.kind ?? null];
   }
   const fromJob = connector.origin === 'job', interfaceLabel = fromJob || isOutlineOnly(s) ? 'estimated' : 'drawn';
-  const labels = [isOutlineOnly(s) && housing !== 'model' ? 'estimated' : interfaceLabel, ...Object.values(look.labels), ...(housing === 'block' || sized.overrides.length ? ['estimated'] : [])];
+  const labels = [isOutlineOnly(s) && housing !== 'model' ? 'estimated' : interfaceLabel, ...Object.values(look.labels), ...Object.values(relief?.look.labels ?? {}), ...(housing === 'block' || sized.overrides.length ? ['estimated'] : [])];
   const overridden = new Map(sized.overrides.map(o => [o.dimension, o]));
   const frame = {positionMm: [0, 0, 0], quaternion: frameQuaternion(s.insertionAxis)};
   const cited = s.sources ?? [], libraries = await librarySources(roots.libraryRoot, cited.filter(id => id.startsWith('lib:')));
   return {
-    name, label: instance?.params === undefined ? name : variantKey(instance), model, params, iface, connector, housing, origin: connector.origin,
+    name, label: instance?.params === undefined ? name : variantKey(instance), model, params, iface, connector, housing, origin: connector.origin, finishes, relief,
+    // A job connector's tops take the registered top photo by default; a library connector's keep their finishes.
+    photoTop: fromJob,
     shapeLabel: housing === null ? 'unknown' : lowestLabel(labels), lookUnknowns: look.unknowns, overrides: sized.overrides,
     component: {
       family: s.family, matingRole: s.matingRole, gender: s.gender, pinoutRequired: s.pinoutRequired, contacts: s.pinout ? {pinout: s.pinout} : {}, keying: s.keying ?? null, implements: connector.ref, interfaceLabel,
-      ...(isOutlineOnly(s) ? {outlineOnly: {contactCount: s.outlineOnly.contactCount ?? 0, reason: 'no drawing gives the contacts', upgrade: 'a new connector version from a drawing'}} : {}),
+      ...(isOutlineOnly(s) ? {outlineOnly: {contactCount: s.outlineOnly?.contactCount ?? 0, reason: relief ? 'a relief: a board-specific part with no contacts' : 'no drawing gives the contacts', upgrade: relief ? 'none: a relief stays a job connector' : 'a new connector version from a drawing'}} : {}),
       dimensions: Object.fromEntries(entries(s.dimensions).map(([k, d]) => [k, overridden.has(k) ? {value: overridden.get(k).valueMm, toleranceMm: d.toleranceMm, source: overridden.get(k).sourceId} : {value: d.valueMm, toleranceMm: d.toleranceMm, source: d.source}])),
       frame: {insertionAxis: s.insertionAxis}
     },
@@ -202,11 +264,17 @@ const positionKinds = [...DRAWING_KINDS, 'manufacturer_manual'];
 export const registrationText = r => 'registered ' + r.basis.replace('_', ' ') + (r.check?.status === 'fail' ? ' (held-out residual ' + r.check.maxPx + ' px, limit ' + r.check.limitPx + ' px)' : '');
 
 function placeInstance(instance, resolved, box, {registrations, job, ruleIds, otherRuleIds, body}) {
-  const {at, rotationDeg, side = 'top'} = instance;
+  const {at, side = 'top'} = instance, rotationDeg = resolved.relief ? 0 : instance.rotationDeg;
+  // A relief sits where its outline was traced, unturned: its outline is already in the board frame.
+  if (resolved.relief && (at !== undefined || ![undefined, 0].includes(instance.rotationDeg))) throw Error('a relief is placed by its outline; leave at and rotationDeg out');
   if (!Number.isFinite(rotationDeg) || !['top', 'bottom'].includes(side)) throw Error('needs rotationDeg, degrees about +y, and side top or bottom');
   const axis = resolved.connector.standard.insertionAxis, envelope = resolved.iface.envelope ?? box;
   const lift = axisIndex(axis) === 1 ? 0 : -envelope.min[1], y = side === 'bottom' ? -body.thicknessMm.value - lift : lift;
   const place = (x, yy, z) => ({positionMm: [x, yy, z].map(v => round(v)), rotationDeg, side});
+  if (resolved.relief) {
+    const {placement: p, centreMm: [x, z]} = resolved.relief;
+    return {placement: place(x, y, z), label: p.label, rear: false, ...(p.on ? {on: p.on} : {}), evidence: p.evidence, ...(p.why ? {why: p.why} : {})};
+  }
   if (at?.px !== undefined) {
     if (!words(at.view) || !point2(at.px)) throw Error('at {view, px: [x, y]} names a registered photo and a point on it');
     const r = registrationFor(at.view, registrations, job), [u, v] = projectPoint(invertHomography(r.homography), at.px);
@@ -404,7 +472,7 @@ export async function partBuild(root, roots) {
     const key = variantKey(instance);
     if (models.has(key) || modelIssues.some(m => m.key === key)) continue;
     try {
-      const resolved = await resolveModel(root, instance.component, roots, job, instance, connectors), {issues, box} = await conformance(resolved);
+      const resolved = await resolveModel(root, instance.component, roots, job, instance, connectors, registrations), {issues, box} = await conformance(resolved);
       models.set(key, resolved);
       boxes.set(key, box);
       conform.push(...issues);
@@ -436,14 +504,15 @@ export async function partBuild(root, roots) {
     if (instance.manual !== undefined && (!words(instance.manual?.locator) || (instance.manual.pins !== undefined && !(Number.isInteger(instance.manual.pins) && instance.manual.pins >= 0)) || (instance.manual.pin1Side !== undefined && !PIN1_SIDES.includes(instance.manual.pin1Side)))) manualSchema.push(instance.id + ': manual needs a locator, pins a whole number and pin1Side one of ' + PIN1_SIDES.join(', ') + ' (the board plane is x, z; +y is the board normal)');
     if (!resolved) Object.assign(row, {position: 'unknown', shape: 'unknown', notBuilt: modelIssues.find(m => m.key === key).issue});
     else if (!resolved.housing || !boxes.get(key)) Object.assign(row, {position: 'unknown', shape: 'unknown', notBuilt: resolved.housing ? 'its model did not build' : resolved.connector.ref + ' is outline-only with no envelope: give look width, depth and height, or a model.mjs'});
-    else if (instance.at === undefined) Object.assign(row, {position: 'unknown', shape: resolved.shapeLabel, notBuilt: 'no at in ' + LAYOUT.part});
+    else if (instance.at === undefined && !resolved.relief) Object.assign(row, {position: 'unknown', shape: resolved.shapeLabel, notBuilt: 'no at in ' + LAYOUT.part});
     else {
       try {
         const placed = placeInstance(instance, resolved, boxes.get(key), {registrations, job, ruleIds, otherRuleIds, body});
         if (placed.rear) placedRear.add(instance.id);
+        if (instance.photoTop !== undefined && typeof instance.photoTop !== 'boolean') throw Error('photoTop must be true or false');
         const notes = [placed.why, resolved.overrides.length ? 'job dimensions ' + resolved.overrides.map(o => o.dimension + ' ' + o.valueMm + ' mm (library ' + o.libraryMm + ' mm)').join(', ') : null].filter(Boolean);
         Object.assign(row, {position: placed.label, shape: resolved.shapeLabel, housing: resolved.housing, ...(placed.on ? {placedOn: placed.on} : {}), ...(notes.length ? {note: notes.join('; ')} : {}), ...overlayMarks(resolved)});
-        built.push({...instance, placement: placed.placement, evidence: {identity: instance.evidence?.identity ?? {sources: [], locator: ''}, position: placed.evidence}, labels: {position: placed.label, shape: resolved.shapeLabel}});
+        built.push({...instance, placement: placed.placement, photoTop: instance.photoTop ?? resolved.photoTop, placedOn: placed.on ?? null, evidence: {identity: instance.evidence?.identity ?? {sources: [], locator: ''}, position: placed.evidence}, labels: {position: placed.label, shape: resolved.shapeLabel}});
       } catch (e) {
         placeIssues.push(instance.id + ': ' + e.message);
         Object.assign(row, {position: 'unknown', shape: resolved.shapeLabel, notBuilt: 'at: ' + e.message});
@@ -472,6 +541,17 @@ export async function partBuild(root, roots) {
       appearance.push({id: view.id, source: view.source, target: view.target, registration: registrationText(r), ...(r.check?.maxPx != null ? {residualPx: r.check.maxPx} : {}), ...(r.interpolationErrorPx != null ? {interpolationErrorPx: r.interpolationErrorPx} : {})});
     }
   }
+  // With no top view, the board top takes the registered top photo (the front view first), as photoTop parts do.
+  const isPhoto = id => job.sources.find(s => s.id === id)?.kind === 'manufacturer_photo';
+  const photoRegistrations = target => Object.values(registrations).filter(r => r.target === target && isPhoto(r.sourceId)).sort((a, b) => (job.sources.find(s => s.id === b.sourceId)?.view === 'front') - (job.sources.find(s => s.id === a.sourceId)?.view === 'front'));
+  if (!views.some(v => v.target === 'top') && photoRegistrations('top').length) {
+    const r = photoRegistrations('top')[0], boardMm = r.points.slice(0, 4).map(p => p.boardMm);
+    views.push({id: 'top-photo', source: r.sourceId, target: 'top', method: 'by default, the registered top photo projected onto the board top', registration: {boardMm, imagePx: boardMm.map(p => projectPoint(r.homography, p))}});
+    appearance.push({id: 'top-photo', source: r.sourceId, target: 'top', default: true, registration: registrationText(r), ...(r.check?.maxPx != null ? {residualPx: r.check.maxPx} : {}), ...(r.interpolationErrorPx != null ? {interpolationErrorPx: r.interpolationErrorPx} : {})});
+  }
+  // How each view is projected, after img2threejs bake_projected_texture.py: a registered photo onto the board's
+  // surfaces through UVs (the homography), and what it cannot see left to the roles' finishes.
+  for (const a of appearance) Object.assign(a, {projectionMode: 'registered-photo homography to UVs', unseenRegionStrategy: 'leave-unprojected: sides keep their finishes', limitations: 'the photo\'s lighting, shadows and the parallax of tall parts are baked in'});
   const images = new Map();
   for (const view of views) {
     const source = job.sources.find(s => s.id === view.source);
@@ -479,10 +559,40 @@ export async function partBuild(root, roots) {
     const bytes = await sourceBytes(root, source), info = imageInfo(bytes);
     images.set(source.id, {bytes, mimeType: 'image/' + info.format, width: info.width, height: info.height});
   }
-  const buildPart = {...part, body, instances: built, ...(part.appearance ? {appearance: {...part.appearance, views}} : {})};
+  // Per-region evidence: each built instance's region of its photo (its own, the rear one for a rear part, else the
+  // top one) gives the albedo and roughness hint its main role takes when the job gives that role no colour.
+  const decoded = new Map(), photoEvidence = {};
+  const decodedPhoto = async id => {
+    if (!decoded.has(id)) decoded.set(id, await sourceBytes(root, job.sources.find(s => s.id === id)).then(decodePng).catch(() => null));
+    return decoded.get(id);
+  };
+  for (const instance of built) {
+    const own = instance.placedOn && isPhoto(instance.placedOn) ? registrations[instance.placedOn] : null, rear = placedRear.has(instance.id);
+    const r = own && own.target === (rear ? 'rear' : 'top') ? own : photoRegistrations(rear ? 'rear' : 'top')[0], photo = r && await decodedPhoto(r.sourceId);
+    const box = models.get(variantKey(instance)).iface.envelope ?? boxes.get(variantKey(instance));
+    if (!photo || !box) continue;
+    const matrix = placementMatrix(instance.placement), inner = k => [0.15, 0.85].map(f => box.min[k] + f * (box.max[k] - box.min[k]));
+    const corners = inner(0).flatMap(x => inner(1).flatMap(y => inner(2).map(z => projectPoint(r.homography, onPlane(r.target, transformPoint(matrix, [x, y, z]))))));
+    const found = regionEvidence(photo, [Math.min(...corners.map(c => c[0])), Math.min(...corners.map(c => c[1])), Math.max(...corners.map(c => c[0])), Math.max(...corners.map(c => c[1]))]);
+    if (!found) continue;
+    photoEvidence[instance.id] = {sourceId: r.sourceId, locator: 'the central 70% of ' + instance.id + '\'s footprint, px box [' + found.boxPx.join(', ') + '] on ' + r.sourceId, ...found};
+    instance.sampled = {hex: found.albedo, finish: found.finishHint};
+  }
+  if (built.some(i => i.photoTop) && !views.some(v => v.target === 'top')) unknowns.push('photoTop: no registered top photo, so the parts that take it keep their finishes on top');
+  const buildPart = {...part, body, instances: built, ...(part.appearance || views.length ? {appearance: {...part.appearance, views}} : {})};
   const files = await generator.generate({part: buildPart, partSha256: hash(await readFile(path.join(root, LAYOUT.part))), sources: job.sources, components: models, images, layout: LAYOUT});
   if (JSON.stringify(Object.keys(files).sort()) !== JSON.stringify([...BUILD_OUTPUTS].sort())) throw Error('Generator ' + job.generator + ' must return exactly ' + BUILD_OUTPUTS.join(', '));
   const glb = files[LAYOUT.glb], geometry = readGeometry(glb), asset = JSON.parse(files[LAYOUT.asset].toString('utf8'));
+  // The roles the job left without a colour (grey) or a finish (assumed), read back from the model's material names.
+  const {FINISH_NAME} = await import('../generators/shared/finishes.mjs'), unset = new Map();
+  for (const node of geometry.nodes) for (const name of geometry.materialNames(node)) {
+    const found = FINISH_NAME.exec(name), instance = node.name?.split('/')[0];
+    if (!found || (found[2] && found[4] !== 'finish assumed')) continue;
+    const component = built.find(i => i.id === instance)?.component ?? null, key = component + ' ' + found[1];
+    if (!unset.has(key)) unset.set(key, {component, role: found[1], missing: found[2] ? 'finish (' + found[2] + ' assumed)' : 'hex and finish (neutral grey)', instances: new Set()});
+    unset.get(key).instances.add(instance);
+  }
+  const unsetFinishes = [...unset.values()].map(u => ({...u, instances: [...u.instances].sort()}));
 
   // The checks.
   const measured = measureInstances({instances: built, models, geometry, asset}), manual = manualIssues({instances: built, models, geometry});
@@ -529,7 +639,7 @@ export async function partBuild(root, roots) {
   const modelSha256 = hash(glb), reviews = (await readJsonOr(path.join(root, LAYOUT.review), {reviews: []})).reviews;
   const report = {
     job: path.basename(root), modelSha256, inputs: await buildInputs(root), library: {digest: jsonDigest(libraryFiles), files: Object.fromEntries(Object.entries(libraryFiles).sort())},
-    confidence, checks, interfaces, jobConnectors, ...(overrides.length ? {overrides} : {}), ...(appearance.length ? {appearance} : {}), unknowns, knownIssues: knownIssues(checks, reviews, modelSha256)
+    confidence, checks, interfaces, jobConnectors, ...(overrides.length ? {overrides} : {}), ...(appearance.length ? {appearance} : {}), unsetFinishes, photoEvidence, unknowns, knownIssues: knownIssues(checks, reviews, modelSha256)
   };
   for (const name of BUILD_OUTPUTS) await saveBytes(await confined(root, name, false), files[name]);
   await save(await confined(root, LAYOUT.report, false), report);
@@ -539,7 +649,7 @@ export async function partBuild(root, roots) {
     passed: !failing.length, built: built.length, of: interfaces.length, modelSha256, confidence: {score: confidence.score, position: confidence.position, shape: confidence.shape},
     checks: Object.fromEntries(checks.map(c => [c.id, c.status])), failing: failing.flatMap(c => (c.id === 'outline' ? c.issues : c.issues.slice(0, 3)).map(i => c.id + ': ' + i)),
     ...(failing.length ? {failingCounts: Object.fromEntries(failing.map(c => [c.id, c.issues.length]))} : {}),
-    unknowns: unknowns.length, jobConnectors: jobConnectors.map(c => c.connector), crops: crops.length ? crops.length + ' recreated' : undefined, report: LAYOUT.report,
+    unknowns: unknowns.length, unsetFinishes: unsetFinishes.length, photoSampled: Object.keys(photoEvidence).length, jobConnectors: jobConnectors.map(c => c.connector), crops: crops.length ? crops.length + ' recreated' : undefined, report: LAYOUT.report,
     next: failing.length ? 'fix what you can and part_build again; what stays failing goes to the reviewer as known issues' : 'part_render, then the reviewer'
   };
 }

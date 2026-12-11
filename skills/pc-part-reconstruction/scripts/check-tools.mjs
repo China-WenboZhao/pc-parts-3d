@@ -10,7 +10,7 @@ import {toolDefinitions, executeBatch} from './agent-tools.mjs';
 import {LAYOUT, componentFile} from './paths.mjs';
 import {repoRoot} from './files.mjs';
 import {decodePng} from './photo.mjs';
-import {createLibrary, createJob, register, review, builtJob, copyJob, call, tempRoot, saveJson, readJson, editJson, drawnPng, PHOTO, AUTHOR, REVIEWER, REGISTRATION_POINTS, REAR_POINTS} from './test-fixture.mjs';
+import {createLibrary, createJob, register, review, passes, builtJob, copyJob, call, tempRoot, saveJson, readJson, editJson, drawnPng, PHOTO, AUTHOR, REVIEWER, REGISTRATION_POINTS, REAR_POINTS} from './test-fixture.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -201,7 +201,7 @@ await test('part_status walks init, sources, spec, build, review and done, and s
   assert.deepEqual([unrendered.phase, unrendered.next], ['review', 'part_render, then dispatch the reviewer (agents/reviewer.md) for round 1 of 3']);
   await call(roots, 'part_render', {job});
   assert.match((await status()).next, /^dispatch the reviewer \(agents\/reviewer\.md\) for round 1 of 3/);
-  await call(roots, 'part_review', {job, by: REVIEWER, verdict: 'fix', issues: [{instance: 'FAN1', issue: 'SYNTHETIC: one pin is off', severity: 'major'}]});
+  await call(roots, 'part_review', {job, by: REVIEWER, verdict: 'fix', issues: [{instance: 'FAN1', issue: 'SYNTHETIC: one pin is off', severity: 'major'}], passes: await passes(job, 'refine')});
   const fix = await status();
   assert.deepEqual([fix.phase, fix.latest, fix.knownIssues], ['review', {round: 1, verdict: 'fix', issues: 1, onCurrentModel: true}, 1]);
   assert.match(fix.next, /^fix the reviewer's round 1 issues, part_build and part_render, then the reviewer reviews round 2 of 3/);
@@ -225,13 +225,17 @@ await test('part_status walks init, sources, spec, build, review and done, and s
 
 await test('part_review: never the author, only on a current build and its renders, issues with a severity, and three rounds before a final ship', async () => {
   const fresh = await createJob(world, 'review-early');
-  const verdict = (job, input) => call(roots, 'part_review', {job, by: REVIEWER, verdict: 'ship', ...input});
+  const verdict = async (job, input) => call(roots, 'part_review', {job, by: REVIEWER, verdict: 'ship', passes: await passes(job).catch(() => []), ...input});
   await assert.rejects(verdict(fresh, {by: AUTHOR}), /is the author of this job/);
   await register(roots, fresh);
   await assert.rejects(verdict(fresh, {}), /The build is missing or older than the job's files/);
   await call(roots, 'part_build', {job: fresh});
   await assert.rejects(verdict(fresh, {}), /The renders are missing or show another model\.glb; the author runs part_render first/);
   await call(roots, 'part_render', {job: fresh});
+  // A decision on each comparison sheet, as img2threejs records one per pass.
+  const sheets = await passes(fresh);
+  await assert.rejects(verdict(fresh, {passes: sheets.slice(1)}), /Record a decision on each comparison sheet in passes: work\/renders\/compare\/front-structural-pass\.png has none/);
+  await assert.rejects(verdict(fresh, {passes: [{...sheets[0], decision: 'maybe'}, ...sheets.slice(1)]}), /needs sheet .*decision continue \| refine and notes/);
   await assert.rejects(verdict(fresh, {verdict: 'fix'}), /A fix lists the issues to fix/);
   await assert.rejects(verdict(fresh, {verdict: 'maybe'}), /verdict must be ship or fix/);
   await assert.rejects(verdict(fresh, {verdict: 'fix', issues: [{issue: 'x', severity: 'huge'}]}), /needs issue, severity major\|minor/);
@@ -246,16 +250,31 @@ await test('part_review: never the author, only on a current build and its rende
   const status = await call(roots, 'part_status', {job: fresh});
   assert.deepEqual([status.phase, status.knownIssues], ['done', 1]);
   const reviews = (await readJson(path.join(fresh, LAYOUT.review))).reviews;
-  assert.deepEqual(reviews.map(r => [r.round, r.by, r.verdict]), [[1, REVIEWER, 'fix'], [2, REVIEWER, 'fix'], [3, REVIEWER, 'fix'], [4, REVIEWER, 'ship']]);
+  assert.deepEqual(reviews.map(r => [r.round, r.by, r.verdict, r.passes.length]), [[1, REVIEWER, 'fix', 4], [2, REVIEWER, 'fix', 4], [3, REVIEWER, 'fix', 4], [4, REVIEWER, 'ship', 4]]);
 });
 
-await test('part_render writes the whole-part views and contact sheets of each built instance beside its photo region, indexed with the model', async () => {
+await test('part_render writes the whole-part views, a comparison sheet per registered photo and pass, a close-up per component and the contact sheets, indexed with the model', async () => {
   const {job, build} = await builtJob(world, 'render-board');
   const rendered = await call(roots, 'part_render', {job});
-  assert.deepEqual([rendered.views, rendered.sheets, rendered.modelSha256], [6, 1, build.modelSha256]);
-  for (const file of ['work/renders/sheets/sheet-1.png', 'work/renders/views/front-beauty.png', 'work/renders/views/rear_io-geometry_only.png']) assert.ok(await exists(path.join(job, file)), file);
+  assert.deepEqual([rendered.views, rendered.compare, rendered.closeups, rendered.sheets, rendered.modelSha256], [6, 4, 6, 1, build.modelSha256]);
+  for (const file of ['work/renders/sheets/sheet-1.png', 'work/renders/views/front-beauty.png', 'work/renders/views/rear_io-geometry_only.png', 'work/renders/closeups/fan-4pin.png']) assert.ok(await exists(path.join(job, file)), file);
   const index = await readJson(path.join(job, LAYOUT.renderIndex));
   assert.deepEqual(index.sheets, [{file: 'work/renders/sheets/sheet-1.png', instances: ['MH_A', 'MH_C', 'FAN1', 'JHDR1', 'TPM1', 'SOC1', 'REAR1']}]);
+  // The comparison sheets, after img2threejs make_comparison_sheet.py: the photo left, the model drawn through the
+  // photo's registration right, one sheet per pass; the two panels are the same size, so the same scale and crop.
+  assert.deepEqual(index.compare.map(c => [c.file, c.sourceId, c.pass, c.layout]), ['front', 'rear'].flatMap(id => ['structural-pass', 'material-pass'].map(pass => ['work/renders/compare/' + id + '-' + pass + '.png', id, pass, 'left=reference,right=render'])));
+  const compared = decodePng(await readFile(path.join(job, index.compare[1].file))), panel = (compared.width - 3 * 24) / 2;
+  assert.ok(Number.isInteger(panel) && panel > 100, 'two equal panels');
+  // The model's board top on the right takes the photo: the right panel's pixels match the left's on average.
+  const meanAt = x0 => {
+    let sum = 0, n = 0;
+    for (let y = 24 + 28 + 20; y < compared.height - 44; y += 3) for (let x = x0 + 20; x < x0 + panel - 20; x += 3) {
+      sum += compared.rgb[(y * compared.width + x) * 3 + 1];
+      n++;
+    }
+    return sum / n;
+  };
+  assert.ok(Math.abs(meanAt(24) - meanAt(48 + panel)) < 40, 'photo ' + meanAt(24) + ', render ' + meanAt(48 + panel));
   // The overlay marks: TPM1's missing position and FAN1's ramp wall side, drawn over the photo cells with each
   // model's footprint outline and pin 1.
   const report = await readJson(path.join(job, LAYOUT.report)), marks = id => report.interfaces.find(i => i.id === id).marks;
@@ -266,7 +285,7 @@ await test('part_render writes the whole-part views and contact sheets of each b
   };
   assert.deepEqual([[255, 214, 0], [0, 210, 60], [235, 40, 205]].map(has), [true, true, true]);
   const one = await call(roots, 'part_render', {job, interfaces: ['TPM1']});
-  assert.deepEqual([one.views, one.sheets], [0, 1]);
+  assert.deepEqual([one.views, one.compare, one.closeups, one.sheets], [0, 0, 1, 1]);
   await assert.rejects(call(roots, 'part_render', {job, interfaces: ['M2_1']}), /has no built interface M2_1/);
 });
 

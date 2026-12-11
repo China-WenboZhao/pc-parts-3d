@@ -7,9 +7,10 @@
 // manual draws its headers; the single-grid form would number the mirror image, so two rows use one segment
 // whose rows step towards -z. One row is a plain row along +x. The shroud's polarization slot is in the long wall
 // on the pin 1 row side, at +z.
-import {box, material, mesh, group} from '#shapes/geometry.mjs';
+// Surface roles: pin (the posts).
+import {box, role, mesh, group} from '#shapes/geometry.mjs';
 
-const postMaterial = material('pin-header-post', [1, 0.5, 0], 1, 0.5);
+const postMaterial = role('pin');
 const isShrouded = ({housing}) => housing === 'shrouded';
 const span = (count, pitch) => (count - 1) * pitch;
 

@@ -4,9 +4,10 @@
 // rows the odd positions (pin 1's row) lie at +z and the even positions at -z, numbered column by column (1 and 2
 // share the first column), in one segment whose rows step towards -z, as pin-header-2p54@1 numbers its two-row
 // headers. One row is a plain row along +x. Every number comes from standard.json dimensions.
-import {box, material, mesh, group} from '#shapes/geometry.mjs';
+// Surface roles: housing (the strip), pin (the posts).
+import {box, role, mesh, group} from '#shapes/geometry.mjs';
 
-const postMaterial = material('pin-header-post', [1, 0.5, 0], 1, 0.5);
+const postMaterial = role('pin');
 const span = (count, pitch) => (count - 1) * pitch;
 const housingLength = (d, params) => span(params.cols, d.pitch) + d.lengthOverSpan;
 const housingDepth = (d, params) => (params.rows === 1 ? d.singleRowDepth : d.doubleRowDepth);
@@ -46,7 +47,7 @@ export function matingFace(d, params) {
 // The housing strip, the node mating-face, with the posts above it, each tagged with its contact position.
 export function housing(d, params) {
   const length = housingLength(d, params), depth = housingDepth(d, params);
-  return group('housing', [mesh('mating-face', box([length, d.housingHeight, depth], [0, d.housingHeight / 2, 0]), material('pin-header-housing', [0, 0, 0], 0, 0.5))]);
+  return group('housing', [mesh('mating-face', box([length, d.housingHeight, depth], [0, d.housingHeight / 2, 0]), role('housing'))]);
 }
 
 export function buildCore(d, params) {

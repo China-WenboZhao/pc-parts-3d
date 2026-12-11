@@ -1,6 +1,6 @@
 // Motherboard generator: the PCB body (outline, corners and drilled holes), raised board features, the rear I/O
-// shield and the placed instances of the job models. A registered 'top' photo textures the board top and the feature
-// tops, a registered 'rear' photo textures the shield's outer face, and the photo bytes are embedded in the GLB
+// shield and the placed instances of the job models. A registered 'top' photo textures the board top, the feature
+// tops and the tops of photoTop instances, a registered 'rear' photo textures the shield's outer face, and the photo bytes are embedded in the GLB
 // unchanged. Pure: same inputs give the same bytes. part_build resolves the job models, the sources and the image
 // bytes beforehand.
 import {material, group} from '#shapes/geometry.mjs';
@@ -25,6 +25,8 @@ const solderMask = material('pcb-solder-mask', [0.05, 0.22, 0.12], 0, 0.6);
 const topPhoto = material('board-top-photo', [1, 1, 1], 0, 0.69);
 const featurePhoto = material('feature-top-photo', [1, 1, 1], 0.09, 0.69);
 const rearPhoto = material('rear-shield-photo', [1, 1, 1], 0.12, 0.69);
+// The tops of photoTop instances: the img2threejs plastic.matte prior (generators/shared/finishes.mjs).
+const partTopPhoto = material('part-top-photo', [1, 1, 1], 0, 0.68);
 // Feature side materials by part.json name, in the e48523c build.js colours. The shield sides are nickel.
 // Every FEATURE_MATERIALS entry must appear here; generate.mjs checks this at module load.
 export const SIDE_MATERIALS = {
@@ -63,12 +65,13 @@ export async function generate({part, partSha256, sources, components, images = 
   const features = part.body.features ?? [];
   if (features.length) nodes.push(featureGroup(features, SIDE_MATERIALS, top && {...top, material: featurePhoto}));
   if (part.body.rearShield) nodes.push(rearShield(part.body.rearShield, SIDE_MATERIALS.nickel, rear));
-  const {layer, instances} = assembleInstances({part, components});
+  const {layer, instances, photoTopUsed} = assembleInstances({part, components, top: top && {...top, material: partTopPhoto}});
   const glb = await exportGlb(group(assetId(part), [...nodes, layer]));
   const textures = [];
   const texture = (photoMaterial, image) => textures.push({material: photoMaterial.name, mimeType: image.mimeType, bytes: image.bytes});
   if (top) texture(topPhoto, top.image);
   if (top && features.length) texture(featurePhoto, top.image);
+  if (photoTopUsed) texture(partTopPhoto, top.image);
   if (rear) texture(rearPhoto, rear.image);
   const files = {
     [layout.glb]: textures.length ? embedImages(glb, textures) : glb,

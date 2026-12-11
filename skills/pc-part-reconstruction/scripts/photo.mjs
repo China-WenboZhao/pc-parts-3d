@@ -65,6 +65,51 @@ export function decodePng(bytes) {
   return {width, height, rgb};
 }
 
+// ---- Per-region material evidence ----
+
+// After img2threejs extract_pbr_evidence.py and material_region_analysis.py (Apache-2.0, THIRD_PARTY_NOTICES.md):
+// one region of a photo gives a palette by k-means seeded in luma order, its dominant colour as the albedo, and a
+// roughness hint from the plastic prior 0.68, rougher with local gradient (texture) and smoother with bright
+// highlights. Reference-derived evidence, not inverse rendering: the photo's lighting is baked into the pixels.
+const luma = (r, g, b) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+const hexOf = rgb => '#' + rgb.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
+const percentile = (values, f) => [...values].sort((a, b) => a - b)[Math.round(f * (values.length - 1))];
+function kmeans(samples, k) {
+  const ordered = [...samples].sort((a, b) => luma(...a) - luma(...b) || a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+  let centres = Array.from({length: k}, (_, i) => ordered[Math.floor(((i + 0.5) * (ordered.length - 1)) / k)]), groups = [];
+  for (let round = 0; round < 8; round++) {
+    groups = centres.map(() => []);
+    for (const s of samples) {
+      let best = 0, bestD = Infinity;
+      centres.forEach((c, i) => {
+        const d = (s[0] - c[0]) ** 2 + (s[1] - c[1]) ** 2 + (s[2] - c[2]) ** 2;
+        if (d < bestD) [best, bestD] = [i, d];
+      });
+      groups[best].push(s);
+    }
+    centres = groups.map((g, i) => (g.length ? [0, 1, 2].map(c => g.reduce((sum, s) => sum + s[c], 0) / g.length) : centres[i]));
+  }
+  return centres.map((c, i) => ({rgb: c, count: groups[i].length})).filter(c => c.count).sort((a, b) => b.count - a.count);
+}
+// The evidence of the pixel box [x0, y0, x1, y1] of a decoded photo, or null for a box under 2 px.
+export function regionEvidence(photo, box, maxSamples = 2500) {
+  const [x0, y0, x1, y1] = [Math.max(1, Math.round(box[0])), Math.max(1, Math.round(box[1])), Math.min(photo.width - 1, Math.round(box[2])), Math.min(photo.height - 1, Math.round(box[3]))];
+  if (x1 - x0 < 2 || y1 - y0 < 2) return null;
+  const step = Math.max(1, Math.floor(Math.sqrt(((x1 - x0) * (y1 - y0)) / maxSamples))), at = (x, y) => [...photo.rgb.subarray((y * photo.width + x) * 3, (y * photo.width + x) * 3 + 3)];
+  const samples = [], gradients = [];
+  for (let y = y0; y < y1; y += step) for (let x = x0; x < x1; x += step) {
+    samples.push(at(x, y));
+    gradients.push(Math.abs(luma(...at(x + 1, y)) - luma(...at(x - 1, y))) + Math.abs(luma(...at(x, y + 1)) - luma(...at(x, y - 1))));
+  }
+  const palette = kmeans(samples, 3), lumas = samples.map(s => luma(...s)), p95 = percentile(lumas, 0.95);
+  const rough = samples.map((s, i) => Math.min(1, Math.max(0, 0.68 + Math.min(0.22, gradients[i] * 2.6) - (Math.max(0, lumas[i] - p95) / Math.max(0.02, 1 - p95)) * 0.22)));
+  const roughnessHint = Math.round(percentile(rough, 0.5) * 1000) / 1000, saturation = samples.reduce((sum, s) => sum + (Math.max(...s) ? (Math.max(...s) - Math.min(...s)) / Math.max(...s) : 0), 0) / samples.length;
+  return {
+    boxPx: [x0, y0, x1, y1], samples: samples.length, palette: palette.map(c => hexOf(c.rgb)), albedo: hexOf(palette[0].rgb), share: Math.round((palette[0].count / samples.length) * 1000) / 1000,
+    roughnessHint, finishHint: roughnessHint < 0.45 ? 'gloss-plastic' : 'matte-plastic', observations: [saturation < 0.18 ? 'near-neutral colour response' : 'chromatic base-colour response']
+  };
+}
+
 // ---- Text and gridded crops ----
 
 export const GRID_STEPS = [5, 10, 20, 50];

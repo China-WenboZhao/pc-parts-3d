@@ -6,11 +6,11 @@ import path from 'node:path';
 import {hash, json, readJsonOr, save, saveBytes, withFileLock, confined, words} from './files.mjs';
 import {readJob, sourceBytes} from './sources.mjs';
 import {readRegistrations, decodePng, drawText, ADVANCE, GLYPH_HEIGHT} from './photo.mjs';
-import {readGeometry, bounds, transformPoint, invertRigid} from './glb.mjs';
-import {partViews, wholePartViews, renderTriangles, encodePng} from './render.mjs';
+import {readGeometry, bounds, transformPoint, transformDirection, invertRigid} from './glb.mjs';
+import {partViews, wholePartViews, renderTriangles, encodePng, framing, GEOMETRY_GREY} from './render.mjs';
 import {resolveConnector, connectorInterface, libraryVersions, parseRef} from './connectors.mjs';
 import {effectiveParams, buildInputs, loadGenerator, knownIssues, MODEL_NAME} from './build.mjs';
-import {LAYOUT, componentFile, sheetFile, viewFile} from './paths.mjs';
+import {LAYOUT, componentFile, sheetFile, viewFile, compareFile, closeupFile} from './paths.mjs';
 import {onPlane, projectPoint} from '../generators/shared/appearance.mjs';
 import {variantKey} from '../generators/shared/variants.mjs';
 
@@ -73,39 +73,148 @@ function overlay(cell, {geometry, node, registration, marks, toCell}) {
   }
 }
 
-// One instance's pair of cells: its model drawn through the registration (board mm to photo px, nearer the camera
-// in front) and the same square of the photo, with the overlay marks on it; pin 1 in green on both.
-function pairCells(geometry, node, registration, photo, marks) {
-  const tris = geometry.subtree(node).flatMap(n => geometry.triangles(n).map(t => ({...t, color: n.extras.featureType === 'contact' && n.extras.contactPosition === 1 ? PIN1 : t.color})));
-  const toPx = p => {
-    const mmPoint = p.map(v => v * 1000), [u, v] = projectPoint(registration.homography, onPlane(registration.target, mmPoint));
-    return [u, registration.target === 'rear' ? -mmPoint[0] : mmPoint[1], v];
+// A camera that draws board points (mm) through a photo's registration into its px box [x0, y0, x1, y1], scaled to
+// the viewport: the model at the photo's own scale and crop, lit from the photo's side. Nearer the camera is higher
+// for the top and further out for the rear.
+function photoCamera(registration, [x0, y0, x1, y1], [width, height]) {
+  const rear = registration.target === 'rear';
+  return {
+    projection: 'mapped', direction: rear ? [1, 0, 0] : [0, -1, 0], up: rear ? [0, 1, 0] : [0, 0, -1],
+    map: p => {
+      const [u, v] = projectPoint(registration.homography, onPlane(registration.target, p));
+      return [((u - x0) * width) / (x1 - x0), ((v - y0) * height) / (y1 - y0), rear ? -p[0] : p[1]];
+    }
   };
-  const mapped = tris.map(t => ({color: t.color, vertices: t.vertices.map(toPx)})), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (const t of mapped) for (const p of t.vertices) for (let k = 0; k < 3; k++) [lo[k], hi[k]] = [Math.min(lo[k], p[k]), Math.max(hi[k], p[k])];
-  const centre = [(lo[0] + hi[0]) / 2, (lo[2] + hi[2]) / 2], side = Math.max(hi[0] - lo[0], hi[2] - lo[2]) * 1.3 + 2 * MARGIN_PX, top = hi[1] + 1e3;
-  const camera = {projection: 'orthographic', position: [centre[0], top, centre[1]], target: [centre[0], top - 1, centre[1]], up: [0, 0, -1], orthographicScale: side / 2};
-  const model = renderTriangles({triangles: mapped, camera, viewport: [CELL, CELL]});
-  const crop = Buffer.alloc(CELL * CELL * 3, 255);
-  for (let j = 0; j < CELL; j++) for (let i = 0; i < CELL; i++) {
-    const x = Math.floor(centre[0] - side / 2 + ((i + 0.5) * side) / CELL), y = Math.floor(centre[1] - side / 2 + ((j + 0.5) * side) / CELL);
-    if (x >= 0 && y >= 0 && x < photo.width && y < photo.height) photo.rgb.copy(crop, (j * CELL + i) * 3, (y * photo.width + x) * 3, (y * photo.width + x) * 3 + 3);
+}
+// The photo's px box [x0, y0, x1, y1] resampled (nearest) to width x height, white outside the photo.
+function photoCrop(photo, [x0, y0, x1, y1], width, height) {
+  const crop = Buffer.alloc(width * height * 3, 255);
+  for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
+    const x = Math.floor(x0 + ((i + 0.5) * (x1 - x0)) / width), y = Math.floor(y0 + ((j + 0.5) * (y1 - y0)) / height);
+    if (x >= 0 && y >= 0 && x < photo.width && y < photo.height) photo.rgb.copy(crop, (j * width + i) * 3, (y * photo.width + x) * 3, (y * photo.width + x) * 3 + 3);
   }
+  return crop;
+}
+const mmTriangles = triangles => triangles.map(t => ({...t, vertices: t.vertices.map(v => v.map(x => x * 1000))}));
+
+// One instance's pair of cells: its model drawn through the registration and the same square of the photo, with the
+// overlay marks on it; pin 1 in green on both.
+function pairCells(geometry, node, registration, photo, marks, images) {
+  const pin1 = n => n.extras.featureType === 'contact' && n.extras.contactPosition === 1;
+  const tris = mmTriangles(geometry.subtree(node).flatMap(n => geometry.triangles(n).map(t => (pin1(n) ? {...t, color: PIN1, material: {metalness: 0, roughness: 0.6, image: null}} : t))));
+  const px = tris.flatMap(t => t.vertices.map(p => projectPoint(registration.homography, onPlane(registration.target, p))));
+  const lo = [0, 1].map(k => Math.min(...px.map(p => p[k]))), hi = [0, 1].map(k => Math.max(...px.map(p => p[k])));
+  const centre = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2], side = Math.max(hi[0] - lo[0], hi[1] - lo[1]) * 1.3 + 2 * MARGIN_PX;
+  const box = [centre[0] - side / 2, centre[1] - side / 2, centre[0] + side / 2, centre[1] + side / 2];
+  const model = renderTriangles({triangles: tris, camera: photoCamera(registration, box, [CELL, CELL]), viewport: [CELL, CELL], images});
+  const crop = photoCrop(photo, box, CELL, CELL);
   const toCell = boardMm => {
     const [u, v] = projectPoint(registration.homography, onPlane(registration.target, boardMm));
-    return [((u - (centre[0] - side / 2)) * CELL) / side, ((v - (centre[1] - side / 2)) * CELL) / side];
+    return [((u - box[0]) * CELL) / side, ((v - box[1]) * CELL) / side];
   };
   overlay(crop, {geometry, node, registration, marks, toCell});
   return [model.rgb, crop];
 }
 
-// Contact sheets of PAIRS x ROWS instances each: the label (id, connector, labels), the model, the photo.
-async function contactSheets(root, job, geometry, rows) {
-  const registrations = await readRegistrations(root), photos = new Map(), sheets = [];
-  const photoOf = async r => {
-    if (!photos.has(r.sourceId)) photos.set(r.sourceId, decodePng(await sourceBytes(root, job.sources.find(s => s.id === r.sourceId))));
-    return photos.get(r.sourceId);
+// The sheet layout of img2threejs forge/stage4_review/make_comparison_sheet.py: on a warm-white canvas, panels side by
+// side under dark title bars, separated by a gold divider. panels: [{title, width, height, rgb}], equal heights.
+const CANVAS = [246, 242, 236], BAR = [40, 45, 48], PANEL = [230, 230, 230], DIVIDER = [170, 146, 92], BAR_H = 28;
+function panelRow(panels, gutter = 24) {
+  const width = panels.reduce((s, p) => s + p.width, 0) + gutter * (panels.length + 1), height = Math.max(...panels.map(p => p.height)) + 2 * gutter + BAR_H;
+  const image = {width, height, rgb: Buffer.alloc(width * height * 3)};
+  for (let p = 0; p < width * height; p++) image.rgb.set(CANVAS, p * 3);
+  const fill = (x0, y0, w, h, colour) => {
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) if (x >= 0 && y >= 0 && x < width && y < height) image.rgb.set(colour, (y * width + x) * 3);
   };
+  let x0 = gutter;
+  for (const [k, panel] of panels.entries()) {
+    fill(x0, gutter, panel.width, BAR_H, BAR);
+    drawText(image, panel.title.slice(0, Math.floor((panel.width - 16) / ADVANCE)), x0 + 8, gutter + (BAR_H - GLYPH_HEIGHT) / 2, CANVAS);
+    fill(x0, gutter + BAR_H, panel.width, panel.height, PANEL);
+    for (let j = 0; j < panel.height; j++) panel.rgb.copy(image.rgb, ((gutter + BAR_H + j) * width + x0) * 3, j * panel.width * 3, (j + 1) * panel.width * 3);
+    const line = Math.max(2, Math.floor(gutter / 5));
+    if (k < panels.length - 1) fill(x0 + panel.width + Math.floor((gutter - line) / 2), gutter, line, height - 2 * gutter, DIVIDER);
+    x0 += panel.width + gutter;
+  }
+  return image;
+}
+const stack = rows => {
+  const width = Math.max(...rows.map(r => r.width)), height = rows.reduce((s, r) => s + r.height, 0), rgb = Buffer.alloc(width * height * 3);
+  for (let p = 0; p < width * height; p++) rgb.set(CANVAS, p * 3);
+  let y0 = 0;
+  for (const row of rows) {
+    for (let j = 0; j < row.height; j++) row.rgb.copy(rgb, ((y0 + j) * width) * 3, j * row.width * 3, (j + 1) * row.width * 3);
+    y0 += row.height;
+  }
+  return {width, height, rgb};
+};
+
+// The comparison passes, after img2threejs's one sheet per pass: the structure in one grey, then the materials.
+export const COMPARE_PASSES = ['structural-pass', 'material-pass'];
+const PANEL_W = 720, PANEL_MAX_H = 1080;
+// One sheet per registered whole-part photo and pass: the photo, cropped to the model with a margin, beside the model
+// drawn through the photo's registration at the same scale and crop (orthographic top for the front photo, the rear
+// for the rear photo). Left the reference, right the render.
+async function comparisonSheets(root, job, geometry, triangles, images, registrations, photoOf) {
+  const sheets = [], {min: lo, max: hi} = bounds(triangles.flatMap(t => t.vertices));
+  for (const r of Object.values(registrations)) {
+    if (job.sources.find(s => s.id === r.sourceId)?.kind !== 'manufacturer_photo') continue;
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(k => projectPoint(r.homography, onPlane(r.target, [k & 1 ? hi[0] : lo[0], k & 2 ? hi[1] : lo[1], k & 4 ? hi[2] : lo[2]])));
+    // The model's extent on the photo, within the photo (a rear photo shows the I/O end only), with a margin.
+    const photo = await photoOf(r), size = [photo.width, photo.height];
+    const box0 = [0, 1].map(k => Math.max(0, Math.min(...corners.map(c => c[k])))), box1 = [0, 1].map(k => Math.min(size[k], Math.max(...corners.map(c => c[k]))));
+    if (!(box1[0] > box0[0] && box1[1] > box0[1])) continue;
+    const margin = 0.04 * Math.max(box1[0] - box0[0], box1[1] - box0[1]), box = [box0[0] - margin, box0[1] - margin, box1[0] + margin, box1[1] + margin], aspect = (box[3] - box[1]) / (box[2] - box[0]);
+    const panelW = Math.round(Math.min(PANEL_W, PANEL_MAX_H / aspect)), panelH = Math.round(panelW * aspect);
+    const reference = {title: 'reference ' + r.sourceId, width: panelW, height: panelH, rgb: photoCrop(photo, box, panelW, panelH)};
+    for (const pass of COMPARE_PASSES) {
+      const render = renderTriangles({triangles, camera: photoCamera(r, box, [panelW, panelH]), viewport: [panelW, panelH], images, background: PANEL.map(v => v / 255), uniformColor: pass === 'structural-pass' ? GEOMETRY_GREY : null});
+      const image = panelRow([reference, {title: 'render ' + pass + ' - ' + (r.target === 'rear' ? 'rear' : 'orthographic top'), width: panelW, height: panelH, rgb: render.rgb}]);
+      sheets.push({file: compareFile(r.sourceId, pass), png: encodePng(image.width, image.height, image.rgb), sourceId: r.sourceId, pass, layout: 'left=reference,right=render'});
+    }
+  }
+  return sheets;
+}
+
+// A close-up sheet of one part, after img2threejs material_views.py: the mating face, the neutral studio from three
+// sides, grazing light (elevation 8 degrees), the unlit albedo and the geometry in one grey, each framed on the part
+// with its visible-footprint padding. triangles in mm; normal: the mating face's outward normal.
+export function closeupSheet({title, triangles, normal, images = new Map(), tile = 320}) {
+  const points = triangles.flatMap(t => t.vertices), heading = Math.abs(normal[1]) > 0.9 ? 0 : Math.atan2(normal[0], normal[2]);
+  const from = (azimuthDeg, elevationDeg) => {
+    const a = heading + (azimuthDeg * Math.PI) / 180, e = (elevationDeg * Math.PI) / 180;
+    return [Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)];
+  };
+  const views = [
+    ['mating face', normal, Math.abs(normal[1]) > 0.9 ? [0, 0, -1] : [0, 1, 0], {}],
+    ['studio front-left', from(-45, 30), [0, 1, 0], {}], ['studio front-right', from(45, 30), [0, 1, 0], {}], ['studio back', from(225, 30), [0, 1, 0], {}],
+    ['grazing', from(45, 8), [0, 1, 0], {}], ['albedo unlit', from(45, 30), [0, 1, 0], {shading: 'unlit'}], ['geometry', from(45, 30), [0, 1, 0], {uniformColor: GEOMETRY_GREY}]
+  ].map(([name, direction, up, options]) => ({title: name, width: tile, height: tile, rgb: renderTriangles({triangles, camera: framing(points, direction, up, [tile, tile]), viewport: [tile, tile], images, background: PANEL.map(v => v / 255), ...options}).rgb}));
+  const rows = [panelRow(views.slice(0, 4), 12), panelRow(views.slice(4), 12)], head = {width: rows[0].width, height: BAR_H + 12, rgb: Buffer.alloc(rows[0].width * (BAR_H + 12) * 3)};
+  for (let p = 0; p < head.width * head.height; p++) head.rgb.set(p < head.width * BAR_H ? BAR : CANVAS, p * 3);
+  drawText(head, title.slice(0, Math.floor((head.width - 16) / ADVANCE)), 8, (BAR_H - GLYPH_HEIGHT) / 2, CANVAS);
+  const image = stack([head, ...rows]);
+  return encodePng(image.width, image.height, image.rgb);
+}
+
+// The close-up of each component, on its first built instance, in the instance's own frame.
+function closeups(geometry, rows, images) {
+  const seen = new Set(), sheets = [];
+  for (const row of rows) {
+    if (seen.has(row.component)) continue;
+    seen.add(row.component);
+    const node = geometry.byName.get('instance:' + row.id), frame = geometry.byName.get('interface:' + row.id), toLocal = invertRigid(node.world);
+    const triangles = mmTriangles(geometry.subtree(node).flatMap(n => geometry.triangles(n)).map(t => ({...t, vertices: t.vertices.map(p => transformPoint(toLocal, p))})));
+    const local = transformDirection(toLocal, transformDirection(frame.world, [0, 0, 1]));
+    const png = closeupSheet({title: row.component + ' - ' + row.connector + ' - ' + row.id, triangles, normal: local.map(v => v / Math.hypot(...local)), images});
+    sheets.push({file: closeupFile(row.component), png, component: row.component, instance: row.id});
+  }
+  return sheets;
+}
+
+// Contact sheets of PAIRS x ROWS instances each: the label (id, connector, labels), the model, the photo.
+async function contactSheets(geometry, rows, registrations, photoOf, images) {
+  const sheets = [];
   for (let start = 0; start < rows.length; start += PAIRS * ROWS) {
     const batch = rows.slice(start, start + PAIRS * ROWS), height = PAD + Math.ceil(batch.length / PAIRS) * ROW_H;
     const image = {width: SHEET_W, height, rgb: Buffer.alloc(SHEET_W * height * 3, 235)};
@@ -115,7 +224,7 @@ async function contactSheets(root, job, geometry, rows) {
       const normal = [8, 9, 10].map(i => frame.world[i]), registration = comparedOn(row, normal, registrations);
       const text = (row.id + ' ' + row.connector + ' ' + row.position + '/' + row.shape).slice(0, Math.floor(PAIR_W / ADVANCE));
       drawText(image, text, x0, y0 + 2);
-      const cells = registration ? pairCells(geometry, node, registration, await photoOf(registration), row.marks) : null;
+      const cells = registration ? pairCells(geometry, node, registration, await photoOf(registration), row.marks, images) : null;
       for (const [c, cell] of [0, 1].map(c => [c, cells?.[c]])) for (let j = 0; j < CELL; j++) {
         const at = ((y0 + LABEL + j) * SHEET_W + x0 + c * (CELL + 4)) * 3;
         if (cell) cell.copy(image.rgb, at, j * CELL * 3, (j + 1) * CELL * 3);
@@ -128,21 +237,44 @@ async function contactSheets(root, job, geometry, rows) {
   return sheets;
 }
 
-// part_render: the whole-part views (or those given) and the contact sheets of every built instance (or those given),
-// into work/renders/, indexed in work/renders/index.json with the model they show.
+// The model's embedded PNG textures, decoded for the renderer; a texture it cannot decode draws in its base colour.
+function modelImages(geometry) {
+  const images = new Map();
+  for (const [index] of (geometry.gltf.images ?? []).entries()) {
+    try {
+      images.set(index, decodePng(geometry.imageBytes(index)));
+    } catch {
+      // not a PNG
+    }
+  }
+  return images;
+}
+
+// part_render: the whole-part views (or those given), one comparison sheet per registered whole-part photo and pass,
+// a close-up of each component and the contact sheets of every built instance (or of those given), into
+// work/renders/, indexed in work/renders/index.json with the model they show. Given interfaces, only their sheets
+// and close-ups.
 export async function partRender(root, {interfaces = null, views = null}) {
   const job = await readJob(root), glb = await readFile(path.join(root, LAYOUT.glb)).catch(() => Promise.reject(Error(LAYOUT.glb + ' is missing; run part_build first')));
-  const report = await json(path.join(root, LAYOUT.report)), geometry = readGeometry(glb), files = [];
+  const report = await json(path.join(root, LAYOUT.report)), geometry = readGeometry(glb), files = [], images = modelImages(geometry);
   const rows = report.interfaces.filter(i => i.housing && (!interfaces || interfaces.includes(i.id)));
   for (const id of interfaces ?? []) if (!rows.some(r => r.id === id)) throw Error(LAYOUT.glb + ' has no built interface ' + id);
-  const kinds = views ?? (interfaces ? [] : wholePartViews(job.part.kind));
-  const toMm = t => ({...t, vertices: t.vertices.map(v => v.map(x => x * 1000))});
-  if (kinds.length) for (const view of partViews({triangles: geometry.nodes.flatMap(n => geometry.triangles(n)).map(toMm), views: kinds, viewport: [1024, 1024]})) files.push({file: viewFile(view.view, view.mode), png: view.png});
-  const sheets = await contactSheets(root, job, geometry, rows);
-  for (const {file, png} of [...files, ...sheets]) await saveBytes(await confined(root, file, false), png);
-  const index = {modelSha256: hash(glb), views: files.map(f => f.file), sheets: sheets.map(({file, instances}) => ({file, instances}))};
+  const kinds = views ?? (interfaces ? [] : wholePartViews(job.part.kind)), triangles = mmTriangles(geometry.nodes.flatMap(n => geometry.triangles(n)));
+  if (kinds.length) for (const view of partViews({triangles, views: kinds, viewport: [1024, 1024], images})) files.push({file: viewFile(view.view, view.mode), png: view.png});
+  const registrations = await readRegistrations(root), photos = new Map();
+  const photoOf = async r => {
+    if (!photos.has(r.sourceId)) photos.set(r.sourceId, decodePng(await sourceBytes(root, job.sources.find(s => s.id === r.sourceId))));
+    return photos.get(r.sourceId);
+  };
+  const compare = interfaces ? [] : await comparisonSheets(root, job, geometry, triangles, images, registrations, photoOf);
+  const close = closeups(geometry, rows, images), sheets = await contactSheets(geometry, rows, registrations, photoOf, images);
+  for (const {file, png} of [...files, ...compare, ...close, ...sheets]) await saveBytes(await confined(root, file, false), png);
+  const index = {
+    modelSha256: hash(glb), views: files.map(f => f.file), compare: compare.map(({file, sourceId, pass, layout}) => ({file, sourceId, pass, layout})),
+    closeups: close.map(({file, component, instance}) => ({file, component, instance})), sheets: sheets.map(({file, instances}) => ({file, instances}))
+  };
   await save(await confined(root, LAYOUT.renderIndex, false), index);
-  return {modelSha256: index.modelSha256, views: files.length, sheets: sheets.length, folder: LAYOUT.renders, index: LAYOUT.renderIndex};
+  return {modelSha256: index.modelSha256, views: files.length, compare: compare.length, closeups: close.length, sheets: sheets.length, folder: LAYOUT.renders, index: LAYOUT.renderIndex};
 }
 
 // ---- part_review ----
@@ -155,10 +287,13 @@ async function current(root) {
   return {report, glb, fresh};
 }
 
-// part_review {by, verdict: ship | fix, issues}: one review round by a reviewer who is not the job's author, bound to
-// the current model.glb, after part_render. After ROUNDS rounds the reviewer records a final ship with what remains
-// as known issues. The round's issues join report.json's knownIssues.
-export async function partReview(root, {by, verdict, issues = []}) {
+// part_review {by, verdict: ship | fix, issues, passes}: one review round by a reviewer who is not the job's author,
+// bound to the current model.glb, after part_render. passes: a decision on each comparison sheet part_render made,
+// as img2threejs append_review.py records one per pass: [{sheet, decision: continue | refine, notes}]. After ROUNDS
+// rounds the reviewer records a final ship with what remains as known issues. The round's issues join report.json's
+// knownIssues.
+export const PASS_DECISIONS = ['continue', 'refine'];
+export async function partReview(root, {by, verdict, issues = [], passes = []}) {
   const job = await readJob(root);
   if (by === job.author) throw Error(by + ' is the author of this job; the reviewer is another agent');
   if (!['ship', 'fix'].includes(verdict)) throw Error('verdict must be ship or fix');
@@ -169,10 +304,14 @@ export async function partReview(root, {by, verdict, issues = []}) {
   const part = await json(path.join(root, LAYOUT.part)), ids = new Set([...(part.instances ?? []), ...(part.unplaced ?? [])].map(i => i.id));
   for (const i of issues) if (!words(i?.issue) || !SEVERITIES.includes(i?.severity) || (i.instance !== undefined && !ids.has(i.instance)) || Object.keys(i).some(k => !['instance', 'issue', 'severity'].includes(k))) throw Error('issue ' + JSON.stringify(i) + ' needs issue, severity major|minor and, optionally, instance, an instance id of part.json');
   if (verdict === 'fix' && !issues.length) throw Error('A fix lists the issues to fix');
+  const sheets = (rendered.compare ?? []).map(c => c.file);
+  for (const p of passes) if (!sheets.includes(p?.sheet) || !PASS_DECISIONS.includes(p?.decision) || !words(p?.notes) || Object.keys(p).some(k => !['sheet', 'decision', 'notes'].includes(k))) throw Error('pass ' + JSON.stringify(p) + ' needs sheet (one of the comparison sheets: ' + sheets.join(', ') + '), decision ' + PASS_DECISIONS.join(' | ') + ' and notes');
+  const undecided = sheets.filter(s => !passes.some(p => p.sheet === s));
+  if (undecided.length) throw Error('Record a decision on each comparison sheet in passes: ' + undecided.join(', ') + ' has none');
   return withFileLock(path.join(root, LAYOUT.lock), 'The job ' + root + ' is locked by another tool; retry', async () => {
     const reviews = await readReviews(root);
     if (verdict === 'fix' && reviews.length >= ROUNDS) throw Error('The revision budget of ' + ROUNDS + ' rounds is spent: record ship, listing what remains as issues; they ship as known issues');
-    const record = {round: reviews.length + 1, by, verdict, issues, modelSha256: glb};
+    const record = {round: reviews.length + 1, by, verdict, issues, ...(passes.length ? {passes} : {}), modelSha256: glb};
     await save(path.join(root, LAYOUT.review), {reviews: [...reviews, record]});
     await save(path.join(root, LAYOUT.report), {...report, knownIssues: knownIssues(report.checks, [...reviews, record], glb)});
     return {round: record.round, verdict, issues: issues.length, bound: 'model.glb ' + glb.slice(0, 12), roundsLeft: Math.max(0, ROUNDS - record.round), done: verdict === 'ship'};
@@ -188,7 +327,8 @@ const DOCUMENTS = ['manufacturer_manual', 'manufacturer_drawing', 'manufacturer_
 async function specIssues(root, roots, job, part, registrations) {
   const issues = [], connectors = new Map(), seen = new Set();
   for (const instance of part.instances ?? []) {
-    if (instance.at === undefined) issues.push(instance.id + ' has no at: place it, or list it under unplaced');
+    // A relief is placed by its outline, so it needs no at.
+    if (instance.at === undefined && !(MODEL_NAME.test(instance.component ?? '') && (await readJsonOr(path.join(root, componentFile(instance.component, 'component')), {})).relief)) issues.push(instance.id + ' has no at: place it, or list it under unplaced');
     else if (instance.at?.view !== undefined && !registrations[instance.at.view] && !Object.values(registrations).some(r => job.sources.find(s => s.id === r.sourceId)?.view === instance.at.view)) issues.push(instance.id + ' is placed on ' + instance.at.view + ', which is not registered: photo_register it');
     const key = variantKey(instance);
     if (seen.has(key)) continue;

@@ -1,4 +1,5 @@
-import {box, material, mesh, group} from '#shapes/geometry.mjs';
+import {box, role, mesh, group} from '#shapes/geometry.mjs';
+// Surface roles: pin (the posts).
 // USB 3.0 internal connector board header (Intel USB 3.0 Internal Connector and Cable Specification Rev 1.0, Figure
 // 2-1 p. 8 and Figure 3-1 pp. 17-18): two rows of ten 2.00 mm positions, 19 pins with position 20 removed, in a
 // shroud keyed by a slot in the wall on the pin 1-10 side. Frame: origin at the housing centre on the board's top
@@ -6,7 +7,7 @@ import {box, material, mesh, group} from '#shapes/geometry.mjs';
 // 1-10 from left to right; row 1 holds pins 11-19 from right to left, so pin 11 sits beside pin 10 and the removed
 // position 20 beside pin 1: the zigzag numbering of Figure 2-1. Contacts sit at the middle of the exposed pin, which
 // rises pinLength from the shroud floor; the floor lies cavityDepth below the mating face (Section D-D).
-const pinMaterial = material('usb3-header-pin', [1, 0.5, 0], 1, 0.5);
+const pinMaterial = role('pin');
 const ROWS = 2;
 const columns = ({pinSpan, pitch}) => Math.round(pinSpan / pitch) + 1;
 
