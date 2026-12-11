@@ -294,6 +294,50 @@
       "sha256": "003fddebb4ea1cea6d1a29f24b15c58070b9493ae2f9ed47f1c5ee5262398dcd",
       "bytes": 147018,
       "file": "samtec-tmm-mkt1.pdf"
+    },
+    {
+      "id": "microatx-specification-1-2",
+      "kind": "standard",
+      "title": "microATX Motherboard Interface Specification Version 1.2, Intel Corporation 2003-2004",
+      "url": "https://web.archive.org/web/20040221041404id_/http://www.formfactors.org:80/developer/specs/matxspe1.2.pdf",
+      "locator": "the whole document",
+      "license": "redistributable",
+      "sha256": "4ebbc59cb97e586e7d87e893fafbcb1fd73aa068ad70d932d0c87201e480545a",
+      "bytes": 278065,
+      "file": "microatx-specification-1-2.pdf"
+    },
+    {
+      "id": "mini-itx-addendum-2-0",
+      "kind": "standard",
+      "title": "Mini-ITX Addendum Version 2.0 to the microATX Motherboard Interface Specification Version 1.2, Intel Corporation, October 2010",
+      "url": "https://web.archive.org/web/20101207141958id_/http://www.formfactors.org/developer/specs/Mini_ITX_Spec_V2_0.pdf",
+      "locator": "the whole document",
+      "license": "redistributable",
+      "sha256": "97da5ba81783bb9ce41d40328688f060aa0451f7cfe454d3e29fc05018c3aa7d",
+      "bytes": 538741,
+      "file": "mini-itx-addendum-2-0.pdf"
+    },
+    {
+      "id": "ssi-eeb-2011-1-0-1",
+      "kind": "standard",
+      "title": "SSI Enterprise Electronics Bay (EEB) Specification for 2011 Dual-Socket Servers and Workstations, Version 1.0.1, SSI Forum, April 2012 (hosted by SNIA)",
+      "url": "https://www.snia.org/sites/default/files/SSIF/2018-05-31/SSI%20EEB%202011%201.0.1.pdf",
+      "locator": "the whole document",
+      "license": "restricted",
+      "sha256": "1cfc70b9a6383bff4a9acee920d66a14d9234969d794f9e0d2d8ea08384e19de",
+      "bytes": 2066060,
+      "file": "ssi-eeb-2011-1-0-1.pdf"
+    },
+    {
+      "id": "usb-front-panel-cabcon-1-1",
+      "kind": "standard",
+      "title": "USB-IF USB 3.1/USB Type-C Desktop Front Panel Cable and Connector Implementation Document, Revision 1.1, July 2017",
+      "url": "https://www.usb.org/sites/default/files/USB3p1_Front_Panel_CabCon_Implment_Doc_Rev1p1.pdf",
+      "locator": "the whole document",
+      "license": "restricted",
+      "sha256": "7ae8e1bdc17e80e525012ce4cbe4711bbbb5e89a2c5098fb0e48d6e3e805881e",
+      "bytes": 3010985,
+      "file": "usb-front-panel-cabcon-1-1.pdf"
     }
   ]
 }
