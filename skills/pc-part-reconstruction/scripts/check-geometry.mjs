@@ -8,7 +8,7 @@ import {THREE, material, box, cylinder, merge, mesh, group} from '#shapes/geomet
 import {rectangle, circle, roundedRect, extrude, roundedRing, block, squarePost, rod, hexMaterial, bake} from '#shapes/profile.mjs';
 import {exportGlb} from '../generators/shared/glb-export.mjs';
 import {IDENTITY, quatFromAxisAngle, quatMultiply, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance, readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb.mjs';
-import {encodePng, renderTriangles, partViews, zlibDeflate} from './render.mjs';
+import {encodePng, renderTriangles, partViews, zlibDeflate, toSrgb} from './render.mjs';
 import {deflateSync} from 'node:zlib';
 import {decodePng as decodePhoto, gridStep, gridLines, griddedCrop, LABEL_MARGIN, fitHomography, mmPerPx, quadInterpolationError, heldOutResiduals} from './photo.mjs';
 import {homography, projectPoint} from '../generators/shared/appearance.mjs';
@@ -268,6 +268,11 @@ await test('Renders are deterministic, sized to the viewport, and perspective sh
   assert.throws(() => renderTriangles({triangles, camera: {...front, up: [0, 0, 1]}, viewport: [8, 8]}), /parallel/);
   assert.throws(() => renderTriangles({triangles, camera: front, viewport: [0, 8]}), /positive integers/);
   assert.equal(renderTriangles({triangles: [], camera: front, viewport: [8, 8]}).foreground, null);
+  // A material colour is linear: a photo grey #808080 (linear 0.2159) lit in full renders back as #808080, not darker.
+  const grey = hexMaterial('grey', '#808080').color.toArray(), lit = renderTriangles({triangles: square(0, 1, grey), camera: front, viewport: [8, 8], background: [0, 0, 0]});
+  const shade = 0.3 + 0.7 / Math.hypot(1, 0.5, 0.3);
+  assert.deepEqual([...lit.rgb.subarray((4 * 8 + 4) * 3, (4 * 8 + 4) * 3 + 3)], grey.map(v => Math.round(toSrgb(v * shade) * 255)));
+  assert.equal(Math.round(toSrgb(grey[0]) * 255), 128);
 });
 
 await test('Whole-part views render a beauty and a colourless geometry_only pass of each view', async () => {
@@ -432,10 +437,17 @@ await test('A gridded crop shows 8 to 30 grid lines every 5, 10, 20 or 50 px, wi
   assert.deepEqual(at([cx, cy + 3]), [255, 0, 255]);
   assert.deepEqual(at([cx + 5, cy + 5]), [0, 0, 0]);
   assert.deepEqual(at([cx - 5, cy + 5]), [200, 200, 200]);
-  // The label of column 25 is drawn in black in the top margin, to the right of its line.
-  let ink = 0;
-  for (let y = 0; y < LABEL_MARGIN.top; y++) for (let x = cx; x < cx + 24; x++) if (at([x, y])[0] === 0) ink++;
-  assert.ok(ink > 20, 'the top ruler labels column 25');
+  // The label of column 25 is drawn in black in the top margin, centred on its line: as much ink either side.
+  const inkIn = (from, to, y0, y1) => {
+    let ink = 0;
+    for (let y = y0; y < y1; y++) for (let x = from; x < to; x++) if (at([x, y])[0] === 0) ink++;
+    return ink;
+  };
+  const [leftInk, rightInk] = [inkIn(cx - 16, cx, 0, LABEL_MARGIN.top), inkIn(cx + 1, cx + 17, 0, LABEL_MARGIN.top)];
+  assert.ok(leftInk > 10 && rightInk > 10 && Math.abs(leftInk - rightInk) <= 8, 'the top ruler labels column 25 centred on its line: ' + leftInk + ' / ' + rightInk);
+  // Row 15's label sits in the left margin, centred on its line.
+  const [above, below] = [inkIn(0, LABEL_MARGIN.left, cy - 8, cy), inkIn(0, LABEL_MARGIN.left, cy + 1, cy + 9)];
+  assert.ok(above > 4 && below > 4, 'the left ruler labels row 15 centred on its line: ' + above + ' / ' + below);
   const again = griddedCrop(photo, [10, 5, 55, 40], 5, 11);
   assert.equal(hash(encodePng(again.width, again.height, again.rgb)), hash(encodePng(crop.width, crop.height, crop.rgb)));
 });

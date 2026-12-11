@@ -11,7 +11,7 @@ import {pathToFileURL} from 'node:url';
 import {hash, json, readJsonOr, save, canonicalJson, words} from './files.mjs';
 import {readJob, sourceAdd, sourceBytes, librarySourceEntries} from './sources.mjs';
 import {readGeometry, contactCentres, bounds, measureContactGrid, DEFAULT_TOLERANCE_MM} from './glb.mjs';
-import {genders, roles} from './asset-contract.mjs';
+import {genders, roles, contactless} from './asset-contract.mjs';
 import {CONNECTOR_LAYOUT, LAYOUT, jobConnectorDir, libraryPaths, componentFile} from './paths.mjs';
 import {registerResolveHooks} from './resolve-hooks.mjs';
 import {contactCell, contactSegments, contactTotal} from '../generators/shared/layout.mjs';
@@ -153,22 +153,41 @@ export const axisIndex = axis => axis.findIndex(v => v !== 0);
 export const isOutlineOnly = standard => standard?.outlineOnly !== undefined;
 
 // Params are counts and names only: {enum: [integers or names]} or {type: 'integer', min, max}.
+// A param spec: {enum: [integers or names]} or {type: "integer", min, max}, with list: true when an integer param
+// may also be a list of distinct integers in the range (the missing positions of a header), and default, the value
+// an omitted param takes.
+const paramIssue = (spec, value) => {
+  if (spec.enum) return spec.enum.includes(value) ? null : 'must be one of ' + spec.enum.join(', ');
+  const one = v => Number.isInteger(v) && v >= spec.min && v <= spec.max;
+  if (spec.list && Array.isArray(value)) return value.every(one) && new Set(value).size === value.length ? null : 'must be a list of distinct integers from ' + spec.min + ' to ' + spec.max;
+  return one(value) ? null : 'must be an integer from ' + spec.min + ' to ' + spec.max + (spec.list ? ', or a list of them' : '');
+};
 function paramSpecIssues(params) {
   if (params !== undefined && (!params || typeof params !== 'object' || Array.isArray(params))) return ['params must be an object'];
   return Object.entries(params ?? {}).flatMap(([name, spec]) => {
-    const enumOk = Array.isArray(spec?.enum) && spec.enum.length > 0 && new Set(spec.enum).size === spec.enum.length && spec.enum.every(v => Number.isInteger(v) || words(v));
-    const intOk = spec?.type === 'integer' && Number.isInteger(spec.min) && Number.isInteger(spec.max) && spec.min <= spec.max;
-    return [...(/px$/i.test(name) ? ['param ' + name + ' is in photo pixels; params are counts and names'] : []), ...(!enumOk && !intOk ? ['param ' + name + ' must be {enum: [integers or names]} or {type: "integer", min, max}; a length belongs in the dimension table'] : [])];
+    const enumOk = Array.isArray(spec?.enum) && spec.enum.length > 0 && new Set(spec.enum).size === spec.enum.length && spec.enum.every(v => Number.isInteger(v) || words(v)) && spec.list === undefined;
+    const intOk = spec?.type === 'integer' && Number.isInteger(spec.min) && Number.isInteger(spec.max) && spec.min <= spec.max && [undefined, true].includes(spec.list);
+    const defaultOk = !(enumOk || intOk) || spec.default === undefined || paramIssue(spec, spec.default) === null;
+    return [
+      ...(/px$/i.test(name) ? ['param ' + name + ' is in photo pixels; params are counts and names'] : []),
+      ...(!enumOk && !intOk ? ['param ' + name + ' must be {enum: [integers or names]} or {type: "integer", min, max, list?: true}; a length belongs in the dimension table'] : []),
+      ...(defaultOk ? [] : ['param ' + name + ' default ' + paramIssue(spec, spec.default)])
+    ];
   });
 }
+// The params with each omitted one that has a default filled in.
+export const withDefaults = (declared, params) => ({...Object.fromEntries(Object.entries(declared ?? {}).filter(([, s]) => s.default !== undefined).map(([k, s]) => [k, structuredClone(s.default)])), ...params});
 export function validateParams(declared, params) {
   if (!params || typeof params !== 'object' || Array.isArray(params)) return ['params must be an object'];
   const issues = Object.keys(params).filter(key => !(key in (declared ?? {}))).map(key => 'unknown param ' + key);
   for (const [key, spec] of Object.entries(declared ?? {})) {
     const value = params[key];
-    if (value === undefined) issues.push('missing param ' + key);
-    else if (spec.enum && !spec.enum.includes(value)) issues.push('param ' + key + ' must be one of ' + spec.enum.join(', '));
-    else if (spec.type === 'integer' && (!Number.isInteger(value) || value < spec.min || value > spec.max)) issues.push('param ' + key + ' must be an integer from ' + spec.min + ' to ' + spec.max);
+    if (value === undefined) {
+      if (spec.default === undefined) issues.push('missing param ' + key);
+    } else {
+      const issue = paramIssue(spec, value);
+      if (issue) issues.push('param ' + key + ' ' + issue);
+    }
   }
   return issues;
 }
@@ -181,7 +200,7 @@ export function paramCombos(standard) {
       const issues = validateParams(declared, params);
       if (issues.length) throw Error('combos ' + JSON.stringify(params) + ': ' + issues.join('; '));
     }
-    return standard.combos.map(p => structuredClone(p));
+    return standard.combos.map(p => withDefaults(declared, structuredClone(p)));
   }
   const names = Object.keys(declared).sort(), integers = names.filter(n => !declared[n].enum);
   if (integers.length) throw Error('integer params (' + integers.join(', ') + ') need an explicit combos list');
@@ -199,8 +218,8 @@ function outlineOnlyIssues(standard, sources) {
   const o = standard.outlineOnly;
   if (!o || typeof o !== 'object' || Array.isArray(o)) return ['outlineOnly must be {contactCount, source, locator, drawingSearch}'];
   const issues = [];
-  if (standard.matingRole === 'mount') {
-    if (o.contactCount !== undefined) issues.push('a mount has no contacts; leave outlineOnly.contactCount out');
+  if (contactless(standard.matingRole)) {
+    if (o.contactCount !== undefined) issues.push('a ' + standard.matingRole + ' has no contacts; leave outlineOnly.contactCount out');
   } else {
     if (!Number.isInteger(o.contactCount) || o.contactCount < 1) issues.push('outlineOnly.contactCount must be the contact count a source gives');
     if (!sources.includes(o.source) || !words(o.locator)) issues.push('outlineOnly.source must be a source listed in sources, with the locator of the count');
@@ -217,15 +236,19 @@ function outlineOnlyIssues(standard, sources) {
 // a job connector may also cite the job's own sources, jobSources (their IDs).
 export function validateStandard(standard, where, jobSources = null) {
   if (!standard || typeof standard !== 'object' || Array.isArray(standard)) return ['standard.json must be an object'];
-  const issues = [], outline = isOutlineOnly(standard), mount = standard.matingRole === 'mount';
+  const issues = [], outline = isOutlineOnly(standard), mount = contactless(standard.matingRole);
   if (standard.id !== where.id || standard.version !== where.version) issues.push('standard.json id and version must match its directory ' + where.id + '@' + where.version);
   for (const key of ['title', 'family']) if (!words(standard[key])) issues.push(key + ' is required');
   if (!roles.has(standard.matingRole) || standard.matingRole === 'unknown') issues.push('matingRole must be a known role other than unknown');
   if (!genders.has(standard.gender)) issues.push('gender must be one of ' + [...genders].join(', '));
-  else if (mount !== (standard.gender === 'unknown')) issues.push(mount ? 'a contactless mount has gender unknown' : 'a connector states its contact gender');
+  else if (mount !== (standard.gender === 'unknown')) issues.push(mount ? 'a contactless ' + standard.matingRole + ' has gender unknown' : 'a connector states its contact gender');
   if (typeof standard.pinoutRequired !== 'boolean') issues.push('pinoutRequired must be true or false');
   if (standard.pinout !== undefined && (!Array.isArray(standard.pinout) || !standard.pinout.length || new Set(standard.pinout.map(p => p?.pos)).size !== standard.pinout.length || standard.pinout.some(p => !Number.isInteger(p?.pos) || p.pos < 1 || !words(p.function) || !PIN_DIRECTIONS.includes(p.direction)))) issues.push('pinout must list unique positions from 1, each with a function and a direction (' + PIN_DIRECTIONS.join(', ') + ')');
   if (standard.keying !== undefined && standard.keying !== null && !words(standard.keying)) issues.push('keying must be a name or null');
+  // orientation: where the key, wall or latch sits relative to pin 1, in words, and keySide, the side of the
+  // connector frame it is on (+x, -x, +z or -z), which the contact sheets mark.
+  const o = standard.orientation;
+  if (o !== undefined && (!words(o?.text) || (o.keySide !== undefined && !['+x', '-x', '+z', '-z'].includes(o.keySide)))) issues.push('orientation needs text saying where the key or wall sits relative to pin 1, and keySide, if given, one of +x, -x, +z, -z');
   const sources = Array.isArray(standard.sources) ? standard.sources : [];
   const citable = s => typeof s === 'string' && (s.startsWith('lib:') || (jobSources?.has(s) ?? false));
   if (!Array.isArray(standard.sources) || (!sources.length && !outline) || !sources.every(citable) || new Set(sources).size !== sources.length) issues.push('sources must list the ' + (jobSources ? 'job source IDs and lib: IDs' : 'lib: IDs') + ' the connector cites');
@@ -357,8 +380,8 @@ export function connectorInterface(loaded, params) {
     else if (box && (!inBox(matingFace.min, box) || !inBox(matingFace.max, box))) issues.push('the mating face ' + boxText(matingFace) + ' mm lies outside the envelope ' + boxText(box) + ' mm');
   }
   if (box) for (const p of expected.positions) if (finite3(p?.mm) && !inBox(p.mm, box)) issues.push('contact ' + p.position + ' lies outside the envelope');
-  const mount = standard.matingRole === 'mount';
-  if (!outline && mount && expected.populated !== 0) issues.push('a mount has no contacts');
+  const mount = contactless(standard.matingRole);
+  if (!outline && mount && expected.populated !== 0) issues.push('a ' + standard.matingRole + ' has no contacts');
   if (!outline && !mount && !(expected.populated > 0)) issues.push('a connector models its contacts; contacts() lists none');
   if (k >= 0 && box) {
     const {offset, distance} = originOffset(box, axis);
@@ -519,10 +542,24 @@ export async function libraryPromote(roots, {job: jobDir, connector, as}) {
     await rm(target, {recursive: true, force: true});
     throw e;
   }
-  const ref = to.id + '@' + to.version;
+  const ref = to.id + '@' + to.version, switched = [];
+  // Promoted under its own id, the job switches to the library copy: its own copy goes, and each job model that
+  // implemented it implements the library version, so the id is never in both places.
+  if (to.id === from.id) {
+    const models = path.join(root, LAYOUT.components);
+    for (const name of await readdir(models).catch(() => [])) {
+      const file = path.join(root, componentFile(name, 'component')), model = await json(file).catch(() => null);
+      if (model?.implements !== connector) continue;
+      await save(file, {...model, implements: ref});
+      switched.push(name);
+    }
+    await rm(dir, {recursive: true, force: true});
+    const idDir = path.dirname(dir);
+    if (!(await readdir(idDir).catch(() => [])).length) await rm(idDir, {recursive: true, force: true});
+  }
   return {
     connector: ref, from: connector, library: path.relative(roots.repoRoot, target), citations, imported,
     doneJobsOnOlderVersions: (await jobsUsing(roots.jobsRoot, to.id, Number(to.version))).filter(j => j.done),
-    ...(to.id === from.id ? {next: path.relative(roots.repoRoot, root) + ' now has ' + to.id + ' in both places: its agent removes ' + LAYOUT.connectors + '/' + to.id + ' and implements ' + ref + ' from the library'} : {})
+    ...(to.id === from.id ? {switched, next: path.relative(roots.repoRoot, root) + ' now implements ' + ref + ' from the library (' + LAYOUT.connectors + '/' + from.id + '/' + from.version + ' removed' + (switched.length ? ', ' + switched.join(', ') + ' switched' : '') + '): part_build it'} : {})
   };
 }

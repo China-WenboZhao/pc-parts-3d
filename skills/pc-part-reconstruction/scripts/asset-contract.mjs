@@ -2,7 +2,9 @@
 const states=new Set(['verified','nominal','estimated','unknown']);
 const domains=['mechanical','electrical','firmware','clearance'];
 export const genders=new Set(['male_pin','female_contact','edge_pad','spring_contact','unknown']);
-export const roles=new Set(['board_header','cable_plug','receptacle','edge_card_receptacle','card_edge','cpu_socket','cpu_package','mount','unknown']);
+export const roles=new Set(['board_header','cable_plug','receptacle','edge_card_receptacle','card_edge','cpu_socket','cpu_package','mount','optical_receptacle','unknown']);
+// Roles with no electrical contacts: a mount, and an optical port (TOSLINK), which mates by light.
+export const contactless=role=>role==='mount'||role==='optical_receptacle';
 const known=f=>f&&f.status==='verified'&&f.value!==null&&f.value!=='unknown';
 export function validateAsset(a){
  const errors=[],fail=m=>errors.push(m);
@@ -27,7 +29,7 @@ export function validateAsset(a){
   const c=i.contacts;if(!c||!genders.has(c.gender?.value)){fail(i.id+': explicit contact gender required');continue;}
   field(c.gender,i.id+' contact gender');
   for(const n of ['positions','populated']){field(c[n],i.id+' '+n);if(c[n]?.value!==null&&(!Number.isInteger(c[n]?.value)||c[n].value<0))fail(i.id+': invalid contact count');}
-  if(i.matingRole==='mount'&&(c.positions?.value!==0||c.populated?.value!==0))fail(i.id+': contactless mount must declare zero positions and contacts');
+  if(contactless(i.matingRole)&&(c.positions?.value!==0||c.populated?.value!==0))fail(i.id+': a contactless '+i.matingRole+' must declare zero positions and contacts');
   if(Number.isInteger(c.positions?.value)&&Number.isInteger(c.populated?.value)&&c.populated.value>c.positions.value)fail(i.id+': populated contacts exceed positions');
   if(!states.has(c.layout?.status))fail(i.id+': contact layout evidence required');
   if(c.layout?.status==='verified'){refs(c.layout.sourceIds,i.id+' layout');if(c.layout.rows!==null&&c.layout.columns!==null&&c.layout.rows*c.layout.columns!==c.positions.value)fail(i.id+': grid dimensions disagree with positions');
@@ -40,7 +42,7 @@ export function validateAsset(a){
   if(!states.has(c.pin1?.status))fail(i.id+': pin-1 orientation evidence required');
   if(c.pin1?.status==='verified')refs(c.pin1.sourceIds,i.id+' pin-1 orientation');
   if(!states.has(c.pinout?.status))fail(i.id+': pinout evidence required');
-  if(c.pinout?.status==='verified'){refs(c.pinout.sourceIds,i.id+' pinout');const pins=c.pinout.pins??[],seen=new Set();if(!pins.length&&!(i.matingRole==='mount'&&c.populated?.value===0))fail(i.id+': verified pinout has no pins');if(['verified','nominal'].includes(c.populated?.status)&&pins.length!==c.populated.value)fail(i.id+': verified pinout must cover every populated contact');for(const p of pins){if(!Number.isInteger(p.position)||seen.has(p.position)||p.position<1||p.position>c.positions.value||(Array.isArray(missing)&&missing.includes(p.position)))fail(i.id+': invalid/duplicate pin number');seen.add(p.position);if(!p.function||!p.direction)fail(i.id+': pin function and direction required');refs(p.sourceIds,i.id+' pin '+p.position);}}
+  if(c.pinout?.status==='verified'){refs(c.pinout.sourceIds,i.id+' pinout');const pins=c.pinout.pins??[],seen=new Set();if(!pins.length&&!(contactless(i.matingRole)&&c.populated?.value===0))fail(i.id+': verified pinout has no pins');if(['verified','nominal'].includes(c.populated?.status)&&pins.length!==c.populated.value)fail(i.id+': verified pinout must cover every populated contact');for(const p of pins){if(!Number.isInteger(p.position)||seen.has(p.position)||p.position<1||p.position>c.positions.value||(Array.isArray(missing)&&missing.includes(p.position)))fail(i.id+': invalid/duplicate pin number');seen.add(p.position);if(!p.function||!p.direction)fail(i.id+': pin function and direction required');refs(p.sourceIds,i.id+' pin '+p.position);}}
   if(!states.has(i.polarization?.status))fail(i.id+': keying/polarization evidence required');
   if(i.polarization?.status==='verified')refs(i.polarization.sourceIds,i.id+' keying');
   for(const [n,v] of Object.entries(i.electrical??{}))if(v&&typeof v==='object'&&'value' in v)field(v,i.id+' electrical '+n);
@@ -73,7 +75,7 @@ export function assessMating(a,idA,b,idB){
  const reject=(d,r)=>result.domains[d]={status:'incompatible',reasons:[r]};
  if(x.identityStatus==='verified'&&y.identityStatus==='verified'&&x.family!==y.family)reject('mechanical','Different interface families; pin count alone does not establish mating');
  else if(x.identityStatus==='verified'&&y.identityStatus==='verified'&&keyOf(x)&&keyOf(y)&&keyOf(x)!==keyOf(y))reject('mechanical','Different keying or generation; an explicit adapter/configuration would need its own interfaces');
- if(known(x.contacts.gender)&&known(y.contacts.gender)&&!contactPair(x.contacts.gender.value,y.contacts.gender.value)&&x.matingRole!=='mount'&&y.matingRole!=='mount')reject('mechanical','Non-complementary contact genders: '+x.contacts.gender.value+' / '+y.contacts.gender.value);
+ if(known(x.contacts.gender)&&known(y.contacts.gender)&&!contactPair(x.contacts.gender.value,y.contacts.gender.value)&&!contactless(x.matingRole)&&!contactless(y.matingRole))reject('mechanical','Non-complementary contact genders: '+x.contacts.gender.value+' / '+y.contacts.gender.value);
  const vx=x.electrical?.voltageV,vy=y.electrical?.voltageV;if(known(vx)&&known(vy)&&vx.value!==vy.value)reject('electrical','Verified operating voltage mismatch');
  for(const [supply,load] of [[x,y],[y,x]])if(known(supply.electrical?.maxCurrentA)&&known(load.electrical?.demandCurrentA)&&load.electrical.demandCurrentA.value>supply.electrical.maxCurrentA.value)reject('electrical','Load current exceeds verified header rating');
  for(const d of domains){

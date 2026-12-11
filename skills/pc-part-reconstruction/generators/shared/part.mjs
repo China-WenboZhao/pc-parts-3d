@@ -129,6 +129,9 @@ function bodyIssues(body, instances, cited) {
     if (!described(feature?.method)) issues.push(where + ': method must say how the feature was measured');
     cited(feature?.sources, where + '.sources');
   }
+  // color: the board's solder-mask colour {hex: '#rrggbb', sourceId, locator}, read from a photo.
+  if (body?.color !== undefined && (!/^#[0-9a-fA-F]{6}$/.test(body.color?.hex ?? '') || !described(body.color?.locator))) issues.push('body.color needs hex #rrggbb, the sourceId of the photo it was read from and a locator');
+  if (body?.color !== undefined) cited([body.color?.sourceId].filter(Boolean), 'body.color.sourceId');
   // rearShield: the rear I/O plate, with rear-plane (z, -y) outlines.
   const shield = body?.rearShield;
   if (shield !== undefined) {
@@ -192,6 +195,8 @@ export function validatePart(part, {kind, sources, components}) {
     const placement = instance?.placement;
     if (placement !== undefined && (!finite3(placement?.positionMm) || !Number.isFinite(placement?.rotationDeg) || !SIDES.includes(placement?.side))) issues.push(where + ': placement needs positionMm [x, y, z], rotationDeg and side top|bottom');
     if (instance?.evidence?.position?.sources !== undefined) evidence(instance.evidence.position, where + ' evidence.position');
+    // stack: ports stacked in one housing share an id and may overlap one another.
+    if (instance?.stack !== undefined && !described(instance.stack)) issues.push(where + ': stack must name the housing its stacked ports share');
     evidence(instance?.evidence?.identity, where + ' evidence.identity');
     if (typeof instance?.evidence?.identity?.locator !== 'string' || !instance.evidence.identity.locator.trim()) issues.push(where + ' evidence.identity.locator is required');
     if (instance?.pinout !== undefined) {

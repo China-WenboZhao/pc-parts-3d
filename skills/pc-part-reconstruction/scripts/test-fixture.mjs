@@ -8,7 +8,7 @@ import path from 'node:path';
 import {executeTool} from './agent-tools.mjs';
 import {encodePng} from './render.mjs';
 import {LAYOUT, componentFile, jobConnectorDir} from './paths.mjs';
-import {atxHoleCentres} from '../generators/motherboard/kind-rules.mjs';
+import {holeCentres} from '../generators/motherboard/kind-rules.mjs';
 
 // ---- Temporary roots ----
 
@@ -83,6 +83,7 @@ export const housing = ({pitch, housingHeight}, {rows, cols}) => mesh('mating-fa
   'fan-4pin@1': {
     standard: standardJson('fan-4pin', {
       family: 'synthetic-fan-4pin', matingRole: 'board_header', gender: 'male_pin', pinoutRequired: true, keying: 'synthetic-ramp',
+      orientation: {text: 'SYNTHETIC: the ramp wall runs along the +z side, behind pins 1 to 4; pin 1 is the -x end', keySide: '+z'},
       pinout: [{pos: 1, function: 'ground', direction: 'reference'}, {pos: 2, function: 'fan_power', direction: 'output'}, {pos: 3, function: 'tach', direction: 'input'}, {pos: 4, function: 'pwm', direction: 'output'}],
       dimensions: {pitch: dim(2.54, 'pitch'), pinLength: dim(6, 'pin length', 0.1), pinWidth: dim(0.64, 'pin width'), housingHeight: dim(2.5, 'housing height', 0.1), housingDepth: dim(3.81, 'housing depth with the ramp', 0.1), rampDepth: dim(1.27, 'ramp depth', 0.1)}
     }),
@@ -165,7 +166,7 @@ export const writeStandard = (libraryRoot, ref, definition) => writeConnector(pa
 export async function createLibrary(standards = STANDARDS) {
   const root = await tempRoot(), libraryRoot = path.join(root, 'library'), jobsRoot = path.join(root, 'jobs'), roots = {libraryRoot, jobsRoot};
   await mkdir(jobsRoot, {recursive: true});
-  for (const [id, kind, text] of [['synthetic-drawing', 'manufacturer_drawing', 'SYNTHETIC drawing sheet 1'], ['atx-specification-2-2', 'standard', 'SYNTHETIC stand-in for the ATX specification']]) {
+  for (const [id, kind, text] of [['synthetic-drawing', 'manufacturer_drawing', 'SYNTHETIC drawing sheet 1'], ['atx-specification-2-2', 'standard', 'SYNTHETIC stand-in for the ATX specification'], ['mini-itx-addendum-2-0', 'standard', 'SYNTHETIC stand-in for the Mini-ITX addendum']]) {
     const file = path.join(root, id + '.txt');
     await writeFile(file, text + ', for software tests; not real hardware\n');
     await executeTool('source_add', {library: true, id, file, kind, license: 'redistributable', title: 'SYNTHETIC ' + id, locator: 'SYNTHETIC sheet 1'}, {roots});
@@ -183,7 +184,7 @@ export const BOARD = {width: 243.84, depth: 304.8};
 export const px = ([x, z]) => [20 + 2 * x, 20 + 2 * z];
 export const rearPx = ([z, ny]) => [20 + 2 * z, 60 + 2 * ny];
 export const PHOTO = {width: 528, height: 650}, REAR_PHOTO = {width: 528, height: 100};
-export const HOLES = atxHoleCentres({rearEdgeMm: 0, slotEdgeMm: BOARD.depth});
+export const HOLES = holeCentres();
 // Where the author places each instance on a photo, and its housing half-sizes along x and z, for the photo.
 export const PLACED = {JHDR1: {at: [60, 100], half: [6.35, 2.54]}, TPM1: {at: [120, 150], half: [6.35, 2.54]}, SOC1: {at: [180, 60], half: [10, 7.5]}};
 export const REAR1 = {at: [50, -3], half: [6, 3]};
@@ -237,8 +238,8 @@ export function syntheticPart() {
     instances: [
       {id: 'MH_A', component: 'mount-pad', at: {mm: HOLES.A, source: ATX_SOURCE, locator: 'ATX hole A'}, rotationDeg: 0, evidence: identity('MH_A')},
       {id: 'MH_C', component: 'mount-pad', at: {mm: HOLES.C, source: ATX_SOURCE, locator: 'ATX hole C'}, rotationDeg: 0, evidence: identity('MH_C')},
-      {id: 'FAN1', component: 'fan-4pin', at: {mm: [100, 220], source: 'manual', locator: 'SYNTHETIC manual p.2, FAN1 position'}, rotationDeg: 0, manual: manual({pins: 4, pin1Side: '-x'}, 'FAN1 pinout'), evidence: identity('FAN1')},
-      {id: 'JHDR1', component: 'pin-header-2x5', at: {view: 'front', px: px(PLACED.JHDR1.at)}, rotationDeg: 0, manual: manual({pins: 10, pin1Side: '-x'}, 'JHDR1 pinout'), evidence: identity('JHDR1')},
+      {id: 'FAN1', component: 'fan-4pin', at: {mm: [100, 220], source: 'manual', locator: 'SYNTHETIC manual p.2, FAN1 position'}, rotationDeg: 0, manual: manual({pins: 4, pin1Side: '-x'}, 'FAN1 pinout, the ramp wall'), evidence: identity('FAN1')},
+      {id: 'JHDR1', component: 'pin-header-2x5', at: {view: 'front', px: px(PLACED.JHDR1.at)}, rotationDeg: 0, manual: manual({pins: 10, pin1Side: '-x'}, 'JHDR1 pinout, the PIN 1 label'), evidence: identity('JHDR1')},
       {id: 'TPM1', component: 'gap-header', at: {view: 'front', px: px(PLACED.TPM1.at)}, rotationDeg: 0, evidence: identity('TPM1')},
       {id: 'SOC1', component: 'outline-socket', at: {view: 'front', px: px(PLACED.SOC1.at)}, rotationDeg: 0, manual: manual({pins: 24}, 'SOC1 contacts'), evidence: identity('SOC1')},
       {id: 'REAR1', component: 'side-port', at: {view: 'rear_io', px: rearPx(REAR1.at)}, rotationDeg: 270, evidence: identity('REAR1')}

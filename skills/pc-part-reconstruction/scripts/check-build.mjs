@@ -8,7 +8,23 @@ import {readGeometry, bounds} from './glb.mjs';
 import {LAYOUT, componentFile} from './paths.mjs';
 import {hash} from './files.mjs';
 import {hexMaterial} from '#shapes/profile.mjs';
-import {createLibrary, createJob, register, builtJob, copyJob, call, readJson, editJson, review, writeStandard, px, rearPx, HOLES, PLACED, STANDARDS, REGISTRATION_POINTS} from './test-fixture.mjs';
+import {createLibrary, createJob, register, builtJob, copyJob, call, readJson, editJson, review, writeStandard, writeJobModel, px, rearPx, HOLES, PLACED, STANDARDS, REGISTRATION_POINTS} from './test-fixture.mjs';
+import {holeCentres, registrationPoints, FORM_FACTORS} from '../generators/motherboard/kind-rules.mjs';
+import {PIN1_CUE} from './build.mjs';
+
+// A SYNTHETIC expansion slot: two contacts in a 40 mm long housing along x, for the slot-pitch rule.
+const CARD_SLOT = {
+  standard: {
+    id: 'card-slot', version: '1', title: 'SYNTHETIC card slot (test fixture, not real hardware)', family: 'synthetic-pcie-slot', matingRole: 'edge_card_receptacle', gender: 'spring_contact', pinoutRequired: false, keying: null,
+    sources: ['lib:synthetic-drawing'], insertionAxis: [0, 1, 0], toleranceMm: 0.05,
+    dimensions: {length: {valueMm: 40, toleranceMm: 0.1, source: 'lib:synthetic-drawing', locator: 'SYNTHETIC sheet 2, length'}, depth: {valueMm: 6, toleranceMm: 0.1, source: 'lib:synthetic-drawing', locator: 'SYNTHETIC sheet 2, depth'}, height: {valueMm: 8, toleranceMm: 0.1, source: 'lib:synthetic-drawing', locator: 'SYNTHETIC sheet 2, height'}}
+  },
+  core: `// SYNTHETIC test connector: an invented card slot, not a real connector, centred on the frame origin.
+export const contacts = ({length, height}) => ({positions: [{position: 1, mm: [-length / 2 / 2, height / 2, 0]}, {position: 2, mm: [length / 2 / 2, height / 2, 0]}], populated: 2, rows: 1, cols: 2, missing: [], numbering: 'row_major', pitchMm: {row: 0, col: length / 2}, pin1Mm: [-length / 2 / 2, height / 2, 0]});
+export const envelope = ({length, depth, height}) => ({min: [-length / 2, 0, -depth / 2], max: [length / 2, height, depth / 2]});
+export const matingFace = ({length, depth, height}) => ({min: [-length / 2, height, -depth / 2], max: [length / 2, height, depth / 2]});
+`
+};
 
 let passed = 0;
 async function test(name, fn) {
@@ -83,12 +99,42 @@ await test('Default housings: the connector\'s housing() in the job colour, the 
   assert.equal(bare.confidence.built, 6);
 });
 
+await test('A default housing builds a pin at each contacts() position, tagged with its position, so a connector without buildCore() passes the contacts check', async () => {
+  const world2 = await createLibrary({...STANDARDS, 'card-slot@1': CARD_SLOT});
+  const job = await createJob(world2, 'default-pins-board');
+  await register(world2.roots, job);
+  await writeJobModel(job, 'card-slot', {component: {implements: 'card-slot@1', title: 'SYNTHETIC card slot', colors: {housing: {hex: '#202024', sourceId: 'front', locator: 'SYNTHETIC front photo, slot housing'}}}});
+  await editJson(path.join(job, LAYOUT.part), part => {
+    part.instances.push({id: 'SLOT1', component: 'card-slot', at: {mm: [200, 100], source: 'manual', locator: 'SYNTHETIC manual p.2, SLOT1'}, rotationDeg: 0, evidence: {identity: {sources: ['manual'], locator: 'SYNTHETIC manual p.3, SLOT1'}}});
+  });
+  const built = await call(world2.roots, 'part_build', {job});
+  assert.deepEqual([built.checks.contacts, built.checks.conformance], ['pass', 'pass']);
+  const geometry = readGeometry(await readFile(path.join(job, LAYOUT.glb)));
+  const pins = geometry.subtree(geometry.byName.get('instance:SLOT1')).filter(n => n.extras?.featureType === 'contact').map(n => n.extras.contactPosition);
+  assert.deepEqual(pins.sort(), [1, 2]);
+});
+
+await test('A job model may override a housing size with a sourced value: the shape is estimated and the report lists it; one that moves a contact is refused', async () => {
+  const sized = job => editJson(path.join(job, componentFile('pin-header-2x5', 'component')), c => {
+    c.dimensions = {housingHeight: {valueMm: 3.2, sourceId: 'front', locator: 'SYNTHETIC front photo, JHDR1 read off the crop'}};
+  });
+  const {build, report: r} = await rebuilt('sized-board', sized);
+  assert.deepEqual([build.checks.conformance, row(r, 'JHDR1').shape], ['pass', 'estimated']);
+  assert.match(row(r, 'JHDR1').note, /job dimensions housingHeight 3\.2 mm \(library 2\.5 mm\)/);
+  assert.deepEqual(r.overrides, [{component: 'pin-header-2x5', connector: 'pin-header@1', dimension: 'housingHeight', valueMm: 3.2, libraryMm: 2.5, sourceId: 'front', locator: 'SYNTHETIC front photo, JHDR1 read off the crop'}]);
+  const {build: moved, report: m} = await rebuilt('pitch-board', job => editJson(path.join(job, componentFile('pin-header-2x5', 'component')), c => {
+    c.dimensions = {pitch: {valueMm: 2, sourceId: 'front', locator: 'SYNTHETIC front photo, JHDR1 pitch'}};
+  }));
+  assert.match(moved.failing.join('\n'), /pin-header-2x5: dimensions pitch would move the contacts; only housing and envelope sizes may be overridden, so the library values are used/);
+  assert.deepEqual([row(m, 'JHDR1').shape, m.overrides], ['drawn', undefined]);
+});
+
 await test('The manual cross-check fails a pin count that is not the connector\'s and a pin 1 on the wrong side; a field left out checks nothing', async () => {
   const {build: count, report: r} = await rebuilt('count-board', editInstance('JHDR1', i => {
     i.manual.pins = 8;
   }));
   assert.deepEqual([count.passed, count.checks.manual], [false, 'fail']);
-  assert.deepEqual(checkOf(r, 'manual').issues, ['JHDR1: the manual gives 8 pins (SYNTHETIC manual p.3, JHDR1 pinout), but pin-header@1 has 10 contacts; the connector is the wrong type or size']);
+  assert.deepEqual(checkOf(r, 'manual').issues, ['JHDR1: the manual gives 8 pins (SYNTHETIC manual p.3, JHDR1 pinout, the PIN 1 label), but pin-header@1 has 10 contacts; the connector is the wrong type or size']);
   // The outline-only socket's count is the sourced contact count.
   const {build: socket} = await rebuilt('socket-count-board', editInstance('SOC1', i => {
     i.manual.pins = 20;
@@ -99,7 +145,16 @@ await test('The manual cross-check fails a pin count that is not the connector\'
     i.rotationDeg = 180;
   }));
   assert.deepEqual([turned.checks.manual, turned.checks.contacts, turned.checks.outline], ['fail', 'pass', 'pass']);
-  assert.match(checkOf(t, 'manual').issues[0], /^JHDR1: the manual puts pin 1 on the -x side \(SYNTHETIC manual p\.3, JHDR1 pinout\), but the built pin 1 lies 5\.08 mm along x from the housing centre; turn it by 180° or 90°/);
+  assert.match(checkOf(t, 'manual').issues[0], /^JHDR1: the manual puts pin 1 on the -x side \(SYNTHETIC manual p\.3, JHDR1 pinout, the PIN 1 label\), but the built pin 1 lies 5\.08 mm along x from the housing centre; turn it by 180° or 90°/);
+  // A pin1Side whose locator names no visual cue is not compared: it may only echo the rotation the author chose.
+  const {build: echo, report: e} = await rebuilt('echo-board', editInstance('JHDR1', i => {
+    i.rotationDeg = 180;
+    i.manual.locator = 'SYNTHETIC manual p.3, turned as the photo shows';
+  }));
+  assert.equal(echo.checks.manual, 'not_assessable');
+  assert.deepEqual(checkOf(e, 'manual').reasons, ['JHDR1: pin1Side is not compared: its locator names no visual cue it was read from (a wall, key, missing pin, silkscreen triangle or pin label)']);
+  // A PIN 1 printed in capitals, as the manual prints it, is a pin label; "pin 1 at the left" in prose is not.
+  assert.deepEqual([PIN1_CUE.test('p. 2-19 figure: PIN 1 (+3 Volts) at the bottom'), PIN1_CUE.test('pin 1 at the left'), PIN1_CUE.test('the ramp wall')], [true, false, true]);
   const {build: side} = await rebuilt('pin1-z-board', editInstance('FAN1', i => {
     i.manual.pin1Side = '+z';
   }));
@@ -119,12 +174,30 @@ await test('The outline check fails a part off the board and two parts that over
     i.at.px = px([PLACED.JHDR1.at[0] + 4, PLACED.JHDR1.at[1]]);
   }));
   assert.deepEqual([overlap.passed, overlap.checks.outline], [false, 'fail']);
-  assert.deepEqual(checkOf(r, 'outline').issues, ['JHDR1 and TPM1 overlap by 5.08 mm; move one, or declare overlaps if one sits over the other (an M.2 under its heatsink)']);
+  assert.deepEqual(checkOf(r, 'outline').issues, ['JHDR1 and TPM1 overlap by 5.08 mm; move one, give ports stacked in one housing the same stack, or declare overlaps if one sits over the other (an M.2 under its heatsink)']);
   const {build: declared} = await rebuilt('declared-board', editInstance('TPM1', i => {
     i.at.px = px([PLACED.JHDR1.at[0] + 4, PLACED.JHDR1.at[1]]);
     i.overlaps = ['JHDR1'];
   }));
   assert.equal(declared.checks.outline, 'pass');
+  // Three parts on one spot: every overlap is listed in one build, in report.json and in part_build's result; a
+  // shared stack id lets ports stacked in one housing overlap without pairwise lists.
+  const onJhdr = i => {
+    i.at = {view: 'front', px: px([PLACED.JHDR1.at[0] + 4, PLACED.JHDR1.at[1]])};
+  };
+  const {build: three, report: t} = await rebuilt('three-overlap-board', job => editJson(path.join(job, LAYOUT.part), part => {
+    for (const id of ['TPM1', 'SOC1']) onJhdr(part.instances.find(i => i.id === id));
+  }));
+  assert.deepEqual(checkOf(t, 'outline').issues.map(i => i.split(' overlap')[0]), ['JHDR1 and TPM1', 'JHDR1 and SOC1', 'TPM1 and SOC1']);
+  assert.equal(three.failing.filter(f => f.startsWith('outline: ')).length, 3);
+  const {build: stacked} = await rebuilt('stacked-board', job => editJson(path.join(job, LAYOUT.part), part => {
+    for (const id of ['JHDR1', 'TPM1', 'SOC1']) {
+      const i = part.instances.find(n => n.id === id);
+      if (id !== 'JHDR1') onJhdr(i);
+      i.stack = 'SYNTHETIC-stack-1';
+    }
+  }));
+  assert.equal(stacked.checks.outline, 'pass');
   const {build: off} = await rebuilt('off-board', editInstance('FAN1', i => {
     i.at.mm = [1, 220];
   }));
@@ -149,15 +222,67 @@ await test('The mating check fails a rear I/O port that does not face out of the
   assert.match(header.failing.join('\n'), /mating: JHDR1: it is placed on the rear I\/O photo, so it faces out of the rear edge \(-x\), but it faces \[0, 1, 0\]; its connector is inserted from the top, not a rear I\/O connector/);
 });
 
-await test('The ATX kind rule fails a pad off its hole and a board of another size; the rule places the holes as drawn', async () => {
+await test('The form-factor rule fails a pad off its hole and a board over its size, takes a smaller board with the holes on it, and a Mini-ITX board with its own holes', async () => {
   const {build: off} = await rebuilt('off-hole', editInstance('MH_C', i => {
     i.at.mm = [HOLES.C[0] + 1, HOLES.C[1]];
   }));
-  assert.match(off.failing.join('\n'), /kind-rules: kind rule atx: MH_C is 1\.0000 mm from ATX hole C \(tolerance 0\.01 mm\)/);
-  const {build: small} = await rebuilt('small-board', job => editJson(path.join(job, LAYOUT.part), part => {
-    part.body.outlineMm.width = 240;
+  assert.match(off.failing.join('\n'), /kind-rules: kind rule form-factor: MH_C is 1\.0000 mm from ATX hole C \(tolerance 0\.01 mm\)/);
+  const {build: big} = await rebuilt('big-board', job => editJson(path.join(job, LAYOUT.part), part => {
+    part.body.outlineMm.width = 250;
   }));
-  assert.match(small.failing.join('\n'), /kind rule atx: ATX board width \(x\) is 240\.0000 mm, expected 243\.84 mm/);
+  assert.match(big.failing.join('\n'), /kind rule form-factor: ATX board width \(x\) is 250\.0000 mm, more than the 243\.84 mm the form factor allows/);
+  // A 9 in deep ATX board: smaller than the maximum, its K, L and M locations off the board and skipped.
+  const {build: narrow, job: narrowJob} = await rebuilt('narrow-board', job => editJson(path.join(job, LAYOUT.part), part => {
+    part.body.outlineMm.width = 228.6;
+  }));
+  assert.equal(narrow.checks['kind-rules'], 'pass');
+  assert.deepEqual(registrationPoints(await readJson(path.join(narrowJob, LAYOUT.part)))[0].points.map(p => p.name), ['hole A', 'hole C', 'hole F', 'hole G', 'hole H', 'hole J']);
+  // A Mini-ITX board, 170 mm square, with pads on its own holes C and J from the Mini-ITX addendum.
+  const MINI = 'lib:mini-itx-addendum-2-0', mini = holeCentres({formFactor: FORM_FACTORS['Mini-ITX'], widthMm: 170, depthMm: 170});
+  const {build: itx, report: m} = await rebuilt('mini-itx-board', job => editJson(path.join(job, LAYOUT.part), part => {
+    Object.assign(part.identity, {formFactor: 'Mini-ITX'});
+    Object.assign(part.body.outlineMm, {width: 170, depth: 170});
+    part.instances.find(i => i.id === 'MH_A').at = {mm: mini.C, source: MINI, locator: 'Mini-ITX hole C'};
+    part.instances.find(i => i.id === 'MH_C').at = {mm: mini.J, source: MINI, locator: 'Mini-ITX hole J'};
+  }));
+  assert.deepEqual([itx.checks['kind-rules'], row(m, 'MH_A').position, row(m, 'MH_C').position], ['pass', 'drawn', 'drawn']);
+  assert.deepEqual(Object.keys(mini), ['C', 'F', 'H', 'J']);
+  // The ATX specification does not place a Mini-ITX board's holes: a position citing it is estimated, and a pad
+  // citing the addendum off its holes fails.
+  const {build: wrongSet, report: w} = await rebuilt('mini-itx-atx-hole', job => editJson(path.join(job, LAYOUT.part), part => {
+    Object.assign(part.identity, {formFactor: 'Mini-ITX'});
+    Object.assign(part.body.outlineMm, {width: 170, depth: 170});
+    part.instances.find(i => i.id === 'MH_C').at = {mm: [mini.J[0] + 1, mini.J[1]], source: MINI, locator: 'Mini-ITX hole J'};
+  }));
+  assert.equal(row(w, 'MH_A').position, 'estimated');
+  assert.match(wrongSet.failing.join('\n'), /kind rule form-factor: MH_C is 1\.0000 mm from Mini-ITX hole J/);
+});
+
+await test('An unknown form factor has no hole rule: positions citing the ATX holes are estimated, never a failure', async () => {
+  const {build, report: r} = await rebuilt('unknown-form-board', job => editJson(path.join(job, LAYOUT.part), part => {
+    part.identity.formFactor = 'unknown';
+  }));
+  assert.equal(build.checks['kind-rules'], 'pass');
+  assert.deepEqual([row(r, 'MH_A').position, row(r, 'MH_A').note], ['estimated', 'lib:atx-specification-2-2 places this position only on a part its kind rule covers, so it is estimated']);
+  assert.deepEqual(registrationPoints({identity: {formFactor: 'other'}, body: {outlineMm: {width: 200, depth: 200}}}), []);
+});
+
+await test('Expansion slots of one family sit on the 20.32 mm slot pitch; a slot off it is a known issue, never a block', async () => {
+  const world2 = await createLibrary({...STANDARDS, 'card-slot@1': CARD_SLOT});
+  const job = await createJob(world2, 'slot-board');
+  await register(world2.roots, job);
+  await writeJobModel(job, 'card-slot', {component: {implements: 'card-slot@1', title: 'SYNTHETIC card slot', colors: {housing: {hex: '#202024', sourceId: 'front', locator: 'SYNTHETIC front photo, slot housing'}}}});
+  const slot = (id, z) => ({id, component: 'card-slot', at: {mm: [200, z], source: 'manual', locator: 'SYNTHETIC manual p.2, ' + id}, rotationDeg: 0, evidence: {identity: {sources: ['manual'], locator: 'SYNTHETIC manual p.3, ' + id}}});
+  await editJson(path.join(job, LAYOUT.part), part => {
+    part.instances.push(slot('SLOT1', 100), slot('SLOT2', 100 + 2 * 20.32), slot('SLOT3', 100 + 3 * 20.32));
+  });
+  assert.equal((await call(world2.roots, 'part_build', {job})).checks['kind-rules'], 'pass');
+  await editJson(path.join(job, LAYOUT.part), part => {
+    part.instances.find(i => i.id === 'SLOT3').at.mm[1] += 3;
+  });
+  const off = await call(world2.roots, 'part_build', {job});
+  assert.match(off.failing.join('\n'), /kind rule slot-pitch: SLOT2 and SLOT3 \(synthetic-pcie-slot\) are 23\.32 mm apart across the slots, 3\.00 mm off 1 x the 20\.32 mm slot pitch/);
+  assert.equal(off.built, 10);
 });
 
 await test('The connectors check names a model that cannot resolve; with nothing placed there is nothing to build', async () => {
@@ -199,7 +324,7 @@ await test('Failing checks and the reviewer\'s issues are known issues in report
     i.manual.pins = 8;
   }));
   assert.equal(build.passed, false);
-  assert.deepEqual((await report(job)).knownIssues, [{check: 'manual', issue: 'JHDR1: the manual gives 8 pins (SYNTHETIC manual p.3, JHDR1 pinout), but pin-header@1 has 10 contacts; the connector is the wrong type or size'}]);
+  assert.deepEqual((await report(job)).knownIssues, [{check: 'manual', issue: 'JHDR1: the manual gives 8 pins (SYNTHETIC manual p.3, JHDR1 pinout, the PIN 1 label), but pin-header@1 has 10 contacts; the connector is the wrong type or size'}]);
   await review(roots, job, {issues: [{instance: 'TPM1', issue: 'SYNTHETIC: the housing reads taller in the photo', severity: 'minor'}]});
   const r = await report(job);
   assert.deepEqual(r.knownIssues.map(i => i.check ?? 'review ' + i.review), ['manual', 'review 1']);

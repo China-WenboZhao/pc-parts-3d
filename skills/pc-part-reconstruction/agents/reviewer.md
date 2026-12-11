@@ -6,7 +6,7 @@ You review one job, jobs/<kind>/<slug>, once per round, as an agent independent 
 ## Read
 - `part_status {job}`: the phase, the failing checks, the known issues and the round.
 - output/report.json: each interface's labels and notes, every check, the unknowns and the job connectors.
-- The renders (work/renders/index.json lists them): each contact sheet shows every built instance's model beside the same region of its registered photo, labelled with its id, connector and labels, pin 1 in green; the whole-part views show the board.
+- The renders (work/renders/index.json lists them): each contact sheet shows every built instance's model beside the same region of its registered photo, labelled with its id, connector and labels, pin 1 in green. Over the photo it draws the model's footprint outline (yellow), its pin 1 (a green ring) and, in magenta, its missing positions (rings) and the side its key or wall is on (a bar): check each against the photo's own key, wall, gap or PIN 1 mark. The whole-part views show the board.
 - The sources in job.json (resources/), at the locators the report cites. The author's notes and reasons are not evidence.
 
 ## Look for
@@ -20,6 +20,7 @@ Failing checks are already known issues; add what the checks cannot see.
 ## Record
 `part_review {job, by, verdict, issues: [{instance?, issue, severity}]}`, one call per round:
 - `fix` with the issues the author should fix: what is wrong, where, and what the source shows. `major` for a wrong position, orientation, type or count; `minor` for a look or colour.
+- Every issue gives exact numbers, never "a little left" or "about here": rows x columns and the empty positions for a header, or board coordinates in mm (or photo pixels), and the crop or page it read them from, by file (work/crops/<file>.png, or the source id and page).
 - `ship` when nothing major remains, listing what remains as minor issues. After 3 rounds, ship with every remaining issue: they ship as known issues.
 
 If a render is missing or shows another model, stop and say so; the author renders again.

@@ -6,7 +6,7 @@ import path from 'node:path';
 import {hash, json, readJsonOr, save, saveBytes, withFileLock, confined, words} from './files.mjs';
 import {readJob, sourceBytes} from './sources.mjs';
 import {readRegistrations, decodePng, drawText, ADVANCE, GLYPH_HEIGHT} from './photo.mjs';
-import {readGeometry} from './glb.mjs';
+import {readGeometry, bounds, transformPoint, invertRigid} from './glb.mjs';
 import {partViews, wholePartViews, renderTriangles, encodePng} from './render.mjs';
 import {resolveConnector, connectorInterface, libraryVersions, parseRef} from './connectors.mjs';
 import {effectiveParams, buildInputs, loadGenerator, knownIssues, MODEL_NAME} from './build.mjs';
@@ -32,9 +32,50 @@ function comparedOn(row, normal, registrations) {
   return all.find(r => r.target === (rear ? 'rear' : 'top') && r.basis !== 'layout_drawing') ?? all.find(r => r.basis === 'layout_drawing' && !rear) ?? null;
 }
 
+// The marks drawn over the photo cell, so a part turned or mirrored on the board shows against the photo: the
+// model's footprint outline, pin 1 (a green ring) and, in magenta, each missing position (a ring) and the side of
+// the housing the key or wall is on (a bar), from the report row's marks.
+const OUTLINE = [255, 214, 0], PIN1_RING = [0, 210, 60], KEY = [235, 40, 205];
+function drawLine(rgb, [x0, y0], [x1, y1], colour) {
+  const steps = Math.min(4 * CELL, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))) + 1);
+  for (let s = 0; s <= steps; s++) {
+    const x = Math.round(x0 + ((x1 - x0) * s) / steps), y = Math.round(y0 + ((y1 - y0) * s) / steps);
+    for (const [i, j] of [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]]) if (i >= 0 && j >= 0 && i < CELL && j < CELL) rgb.set(colour, (j * CELL + i) * 3);
+  }
+}
+const polygon = (rgb, points, colour) => points.forEach((p, k) => drawLine(rgb, p, points[(k + 1) % points.length], colour));
+const ring = (rgb, [x, y], r, colour) => polygon(rgb, Array.from({length: 20}, (_, k) => [x + r * Math.cos((k * Math.PI) / 10), y + r * Math.sin((k * Math.PI) / 10)]), colour);
+function overlay(cell, {geometry, node, registration, marks, toCell}) {
+  const toLocal = invertRigid(node.world), toBoard = mm => transformPoint(node.world, mm.map(v => v / 1000)).map(v => v * 1000);
+  const local = bounds(geometry.subtree(node).flatMap(n => geometry.vertices(n)).map(p => transformPoint(toLocal, p)));
+  if (local) {
+    const [lo, hi] = [local.min.map(v => v * 1000), local.max.map(v => v * 1000)];
+    if (registration.target === 'top') polygon(cell, [[lo[0], lo[2]], [hi[0], lo[2]], [hi[0], hi[2]], [lo[0], hi[2]]].map(([x, z]) => toCell(toBoard([x, 0, z]))), OUTLINE);
+    else {
+      const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(k => toCell(toBoard([k & 1 ? hi[0] : lo[0], k & 2 ? hi[1] : lo[1], k & 4 ? hi[2] : lo[2]])));
+      const [x0, x1, y0, y1] = [Math.min(...corners.map(c => c[0])), Math.max(...corners.map(c => c[0])), Math.min(...corners.map(c => c[1])), Math.max(...corners.map(c => c[1]))];
+      polygon(cell, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], OUTLINE);
+    }
+  }
+  const pin1 = geometry.subtree(node).filter(n => n.extras.featureType === 'contact' && n.extras.contactPosition === 1).flatMap(n => geometry.vertices(n));
+  if (pin1.length) ring(cell, toCell(bounds(pin1).center.map(v => v * 1000)), 6, PIN1_RING);
+  for (const mm of marks?.missingMm ?? []) ring(cell, toCell(toBoard(mm)), 5, KEY);
+  if (marks?.keySide) {
+    const {min, max} = marks.envelopeMm, [sign, axis] = [marks.keySide[0], marks.keySide[1] === 'x' ? 0 : 2], other = 2 - axis, at = sign === '+' ? max[axis] : min[axis];
+    const end = v => {
+      const p = [0, max[1], 0];
+      [p[axis], p[other]] = [at, v];
+      return toCell(toBoard(p));
+    };
+    const [a, b] = [end(min[other]), end(max[other])];
+    drawLine(cell, a, b, KEY);
+    drawLine(cell, a.map(v => v + 2), b.map(v => v + 2), KEY);
+  }
+}
+
 // One instance's pair of cells: its model drawn through the registration (board mm to photo px, nearer the camera
-// in front) and the same square of the photo, pin 1 in green.
-function pairCells(geometry, node, registration, photo) {
+// in front) and the same square of the photo, with the overlay marks on it; pin 1 in green on both.
+function pairCells(geometry, node, registration, photo, marks) {
   const tris = geometry.subtree(node).flatMap(n => geometry.triangles(n).map(t => ({...t, color: n.extras.featureType === 'contact' && n.extras.contactPosition === 1 ? PIN1 : t.color})));
   const toPx = p => {
     const mmPoint = p.map(v => v * 1000), [u, v] = projectPoint(registration.homography, onPlane(registration.target, mmPoint));
@@ -50,6 +91,11 @@ function pairCells(geometry, node, registration, photo) {
     const x = Math.floor(centre[0] - side / 2 + ((i + 0.5) * side) / CELL), y = Math.floor(centre[1] - side / 2 + ((j + 0.5) * side) / CELL);
     if (x >= 0 && y >= 0 && x < photo.width && y < photo.height) photo.rgb.copy(crop, (j * CELL + i) * 3, (y * photo.width + x) * 3, (y * photo.width + x) * 3 + 3);
   }
+  const toCell = boardMm => {
+    const [u, v] = projectPoint(registration.homography, onPlane(registration.target, boardMm));
+    return [((u - (centre[0] - side / 2)) * CELL) / side, ((v - (centre[1] - side / 2)) * CELL) / side];
+  };
+  overlay(crop, {geometry, node, registration, marks, toCell});
   return [model.rgb, crop];
 }
 
@@ -69,7 +115,7 @@ async function contactSheets(root, job, geometry, rows) {
       const normal = [8, 9, 10].map(i => frame.world[i]), registration = comparedOn(row, normal, registrations);
       const text = (row.id + ' ' + row.connector + ' ' + row.position + '/' + row.shape).slice(0, Math.floor(PAIR_W / ADVANCE));
       drawText(image, text, x0, y0 + 2);
-      const cells = registration ? pairCells(geometry, node, registration, await photoOf(registration)) : null;
+      const cells = registration ? pairCells(geometry, node, registration, await photoOf(registration), row.marks) : null;
       for (const [c, cell] of [0, 1].map(c => [c, cells?.[c]])) for (let j = 0; j < CELL; j++) {
         const at = ((y0 + LABEL + j) * SHEET_W + x0 + c * (CELL + 4)) * 3;
         if (cell) cell.copy(image.rgb, at, j * CELL * 3, (j + 1) * CELL * 3);
@@ -178,9 +224,9 @@ export async function partStatus(root, roots) {
   const documents = job.sources.some(s => DOCUMENTS.includes(s.kind));
   if (!documents || !photos.length || sourceIssues.length) return {...result('sources'), counts, missing: list([...sourceIssues, ...(documents ? [] : ['the exact part\'s manual or drawing']), ...(photos.length ? [] : ['a photo of each whole-part view (' + wholePartViews(job.part.kind).join(', ') + ')'])]), next: 'source_add the missing sources'};
   const part = await json(path.join(root, LAYOUT.part)).catch(() => null), knowledge = await json(path.join(root, LAYOUT.knowledge)).catch(() => null);
-  const registrations = await readRegistrations(root), missing = [];
+  const registrations = await readRegistrations(root), missing = [], INVENTORY = LAYOUT.part + ' inventory.complete is not true';
   if (!part) missing.push(LAYOUT.part + ' is missing or not JSON');
-  else if (part.inventory?.complete !== true) missing.push(LAYOUT.part + ' inventory.complete is not true');
+  else if (part.inventory?.complete !== true) missing.push(INVENTORY);
   if (!knowledge?.facts?.length) missing.push(LAYOUT.knowledge + ' has no facts');
   const spec = part ? await specIssues(root, roots, job, part, registrations) : {issues: [], connectors: []};
   missing.push(...spec.issues);
@@ -198,6 +244,8 @@ export async function partStatus(root, roots) {
   if (missing.length) {
     const generator = await loadGenerator(roots.generatorsRoot, job.generator).catch(() => null);
     const points = part && typeof generator?.registrationPoints === 'function' ? generator.registrationPoints(part).filter(set => !Object.values(registrations).some(r => r.target === set.target && r.basis !== 'layout_drawing')) : [];
+    const onlyInventory = missing.length === 1 && missing[0] === INVENTORY;
+    if (onlyInventory) return {...result('spec'), counts, missing, ...withNotes, next: 'only inventory.complete: false is left: set it to true in ' + LAYOUT.part + ' once every part the inventory sources list is an instance or in unplaced, then part_build'};
     return {...result('spec'), counts, missing: list(missing), ...withNotes, ...(points.length ? {registrationPoints: points} : {}), next: 'write ' + LAYOUT.part + ', ' + LAYOUT.knowledge + ' and the job models (a connector the library lacks goes in ' + LAYOUT.connectors + '/), photo_register the photos, and give each instance at and rotationDeg'};
   }
   const {report, glb, fresh} = await current(root);

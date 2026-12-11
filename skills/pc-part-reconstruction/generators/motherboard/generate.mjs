@@ -57,7 +57,9 @@ export async function generate({part, partSha256, sources, components, images = 
   const {width, depth, cornerRadiusMm = 0} = part.body.outlineMm;
   const placed = new Map(part.instances.map(i => [i.id, i.placement.positionMm]));
   const holes = (part.body.holes?.instances ?? []).map(id => ({centerMm: [placed.get(id)[0], placed.get(id)[2]], diameterMm: part.body.holes.diameterMm}));
-  const nodes = [boardBody({width, depth, thickness: part.body.thicknessMm.value, cornerRadius: cornerRadiusMm, holes, sideMaterial: solderMask, top})];
+  // body.color, read from a photo, replaces the default green solder mask (a white, black or brown board).
+  const board = part.body.color ? hexMaterial('pcb-solder-mask', part.body.color.hex, 0, 0.6) : solderMask;
+  const nodes = [boardBody({width, depth, thickness: part.body.thicknessMm.value, cornerRadius: cornerRadiusMm, holes, sideMaterial: board, top})];
   const features = part.body.features ?? [];
   if (features.length) nodes.push(featureGroup(features, SIDE_MATERIALS, top && {...top, material: featurePhoto}));
   if (part.body.rearShield) nodes.push(rearShield(part.body.rearShield, SIDE_MATERIALS.nickel, rear));

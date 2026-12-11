@@ -1,7 +1,6 @@
 // Board bodies and board-level features in the board frame: millimetres, the top surface at y = 0, +Y the board normal.
 import {THREE, mesh, group} from '#shapes/geometry.mjs';
 import {rectangle, roundedRect, circle, extrude, bake} from '#shapes/profile.mjs';
-import {interpolationError} from './appearance.mjs';
 
 // The e48523c rear I/O basis: local X runs along board +Z, local Y points out of the board (-X) and local Z points
 // down (-Y). An outline in rear-plane (z, -y) coordinates, extruded along local Y, becomes a plate in that plane.
@@ -9,18 +8,15 @@ const REAR_FACE = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new 
 
 // One extruded mesh whose top cap may carry a photo. extrude() puts both caps in group 0, the bottom cap first, and
 // the side walls in group 1. With photo = {material, uv, viewId, image}, the top cap takes photo.material and the
-// bottom cap and sides keep sideMaterial. Every UV must be finite. When the image size is known, the UVs a triangle
-// interpolates must stay within 1 px of the registration; a perspective registration would render incorrectly.
+// bottom cap and sides keep sideMaterial. Every UV must be finite. A perspective registration is drawn by linear
+// interpolation inside each face, so its texture may be off by a few pixels there; part_build labels the view by its
+// registration's residual and interpolation error instead of refusing it.
 function photoTop(name, geometry, sideMaterial, photo) {
   if (!photo) return mesh(name, geometry, sideMaterial);
   for (const value of geometry.attributes.uv.array) {
     if (!Number.isFinite(value)) throw Error('Appearance view ' + photo.viewId + ' gives a non-finite UV on ' + name + '; check its registration and image size');
   }
   const [caps, sides] = geometry.groups, half = caps.count / 2;
-  if (photo.image) {
-    const err = interpolationError(geometry.attributes.position.array, geometry.attributes.uv.array, geometry.index?.array ?? null, caps.start + half, half, photo.uv, photo.image);
-    if (err > 1) throw Error('Appearance view ' + photo.viewId + ' needs perspective: its texture would be off by ' + err.toFixed(1) + ' px inside faces (limit 1 px); register a rectified or orthographic photo');
-  }
   geometry.clearGroups();
   geometry.addGroup(caps.start, half, 1);
   geometry.addGroup(caps.start + half, half, 0);

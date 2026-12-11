@@ -126,6 +126,8 @@ export function encodePng(width, height, rgb) {
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+// Linear to sRGB, IEC 61966-2-1.
+export const toSrgb = v => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const normalize = v => {
   const length = Math.hypot(v[0], v[1], v[2]);
@@ -170,8 +172,10 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
     let normal = normalize(cross(sub(triangle.vertices[1], triangle.vertices[0]), sub(triangle.vertices[2], triangle.vertices[0])));
     if (dot(normal, forward) > 0) normal = normal.map(n => -n);
     const shade = 0.3 + 0.7 * Math.max(0, dot(normal, light));
-    const base = uniformColor ?? triangle.color;
-    const color = base.map(v => Math.round(Math.min(1, Math.max(0, v * shade)) * 255));
+    // A material colour is linear (glTF baseColorFactor, three.js colours), so the shaded value is encoded to sRGB
+    // for the PNG; written as it is, every colour came out darker than the photo it was read from. The uniform
+    // colour of a geometry-only view is already sRGB.
+    const color = uniformColor ? uniformColor.map(v => Math.round(Math.min(1, Math.max(0, v * shade)) * 255)) : triangle.color.map(v => Math.round(toSrgb(Math.min(1, Math.max(0, v * shade))) * 255));
     const minX = Math.max(0, Math.floor(Math.min(a.x, b.x, c.x))), maxX = Math.min(width - 1, Math.ceil(Math.max(a.x, b.x, c.x)));
     const minY = Math.max(0, Math.floor(Math.min(a.y, b.y, c.y))), maxY = Math.min(height - 1, Math.ceil(Math.max(a.y, b.y, c.y)));
     for (let y = minY; y <= maxY; y++) {

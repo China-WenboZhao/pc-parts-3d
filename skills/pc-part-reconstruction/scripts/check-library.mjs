@@ -30,7 +30,7 @@ const definition = ref => structuredClone(STANDARDS[ref]);
 
 await test('source_add library writes library/sources/<id>.<ext> once and indexes it; changed or missing bytes are refused', async () => {
   const index = JSON.parse(await readFile(path.join(libraryRoot, 'sources', 'index.json'), 'utf8')).sources;
-  assert.deepEqual(index.map(s => [s.id, s.file, s.kind]), [['synthetic-drawing', 'synthetic-drawing.txt', 'manufacturer_drawing'], ['atx-specification-2-2', 'atx-specification-2-2.txt', 'standard']]);
+  assert.deepEqual(index.map(s => [s.id, s.file, s.kind]), [['synthetic-drawing', 'synthetic-drawing.txt', 'manufacturer_drawing'], ['atx-specification-2-2', 'atx-specification-2-2.txt', 'standard'], ['mini-itx-addendum-2-0', 'mini-itx-addendum-2-0.txt', 'standard']]);
   const found = await librarySources(libraryRoot, ['lib:synthetic-drawing', 'lib:nope', 'synthetic-drawing']);
   assert.deepEqual([[...found.entries.keys()], found.issues], [['lib:synthetic-drawing'], ['library source lib:nope is not in library/sources/index.json', 'library source synthetic-drawing is not in library/sources/index.json']]);
   const file = path.join(await tempRoot(), 'again.txt');
@@ -77,6 +77,12 @@ await test('Malformed standard.json files are refused with what to fix; a job co
   assert.deepEqual(issues(s => ({...s, version: '2'})), ['standard.json id and version must match its directory pin-header@1']);
   assert.deepEqual(issues(s => ({...s, matingRole: 'unknown'})), ['matingRole must be a known role other than unknown']);
   assert.deepEqual(issues(s => ({...s, matingRole: 'mount'})), ['a contactless mount has gender unknown']);
+  // An optical port (TOSLINK) mates by light: contactless, like a mount.
+  assert.deepEqual(issues(s => ({...s, matingRole: 'optical_receptacle'})), ['a contactless optical_receptacle has gender unknown']);
+  assert.deepEqual(issues(s => ({...s, matingRole: 'optical_receptacle', gender: 'unknown'})), []);
+  // orientation says in words where the key or wall sits relative to pin 1; keySide is a connector-frame side.
+  assert.deepEqual(issues(s => ({...s, orientation: {text: 'the shroud slot on the pin-1 row wall', keySide: '+z'}})), []);
+  assert.deepEqual(issues(s => ({...s, orientation: {text: '', keySide: 'up'}})), ['orientation needs text saying where the key or wall sits relative to pin 1, and keySide, if given, one of +x, -x, +z, -z']);
   assert.deepEqual(issues(s => ({...s, dimensions: {}})), ['dimensions must hold the sourced dimension table, {<name>: {valueMm, toleranceMm, source, locator}}']);
   assert.deepEqual(issues(s => ({...s, dimensions: {...s.dimensions, pitch: {...s.dimensions.pitch, source: 'lib:other'}}})), ['dimension pitch needs valueMm > 0, toleranceMm >= 0, a source listed in sources and a locator']);
   assert.deepEqual(issues(s => ({...s, insertionAxis: [0, 0.6, 0.8]})), ['insertionAxis must be a unit axis, such as [0, 1, 0] for a part inserted from the top']);
@@ -207,10 +213,13 @@ await test('library_promote copies a job connector into the library with its sou
   const second = await call(fresh.roots, 'library_promote', {job: source, connector: 'debug-led@1', as: 'status-led@2'});
   assert.deepEqual([second.imported, second.citations, second.doneJobsOnOlderVersions], [[], {manual: 'lib:promo-board-manual'}, [{job: 'jobs/motherboard/user-board', uses: ['status-led@1'], done: true}]]);
   assert.equal((await call(fresh.roots, 'part_status', {job: user})).notes[0], 'a newer version status-led@2 exists');
-  // Promoted under its own id, the source job then has the id in both places.
+  // Promoted under its own id, the source job switches to the library copy: its own copy goes and it builds.
   const same = await call(fresh.roots, 'library_promote', {job: source, connector: 'debug-led@1'});
-  assert.match(same.next, /now has debug-led in both places/);
-  await assert.rejects(resolveConnector(fresh.roots, 'debug-led@1', source, await readJson(path.join(source, LAYOUT.job))), /is both a job connector/);
+  assert.deepEqual(same.switched, ['debug-led']);
+  assert.match(same.next, /now implements debug-led@1 from the library \(spec\/connectors\/debug-led\/1 removed, debug-led switched\): part_build it/);
+  assert.equal((await resolveConnector(fresh.roots, 'debug-led@1', source, await readJson(path.join(source, LAYOUT.job)))).origin ?? 'library', 'library');
+  assert.deepEqual(await readdir(path.join(source, 'spec/connectors')).catch(() => []), []);
+  assert.deepEqual((await call(fresh.roots, 'part_build', {job: source})).checks.connectors, 'pass');
   // A connector that fails its checks is refused and leaves nothing behind.
   const broken = await createJob(fresh, 'broken-board');
   await addJobConnector(broken, {...structuredClone(JOB_CONNECTOR), core: JOB_CONNECTOR.core + 'export const extra = () => 7;\n'});

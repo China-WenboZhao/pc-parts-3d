@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {toolDefinitions, executeBatch} from './agent-tools.mjs';
 import {LAYOUT, componentFile} from './paths.mjs';
 import {repoRoot} from './files.mjs';
+import {decodePng} from './photo.mjs';
 import {createLibrary, createJob, register, review, builtJob, copyJob, call, tempRoot, saveJson, readJson, editJson, drawnPng, PHOTO, AUTHOR, REVIEWER, REGISTRATION_POINTS, REAR_POINTS} from './test-fixture.mjs';
 
 let passed = 0;
@@ -149,8 +150,18 @@ await test('photo_register is checked by leave-one-out over five points or by ch
   // A point read 6 px off: the held-out residual fails, the registration is recorded unchecked and passed is false.
   const off = REGISTRATION_POINTS.map((p, i) => (i === 4 ? {...p, imagePx: [p.imagePx[0] + 6, p.imagePx[1]]} : p));
   const failed = await call(roots, 'photo_register', {job, sourceId: 'front', target: 'top', points: off});
-  assert.deepEqual([failed.basis, failed.check.status, failed.passed], ['unchecked', 'fail', false]);
+  assert.deepEqual([failed.basis, failed.check.status, failed.passed, failed.saved], ['unchecked', 'fail', false, true]);
+  assert.match(failed.note, /^saved unchecked: the held-out residual .* exceeds .*, so what is placed on it is estimated/);
   assert.equal((await readJson(path.join(job, LAYOUT.registrations))).registrations.front.basis, 'unchecked');
+  // A photo in strong perspective: the fit is kept and checked; how far it departs from a flat interpolation is
+  // reported, never refused.
+  const tilted = REGISTRATION_POINTS.map(p => {
+    const [x, z] = p.boardMm, w = 1 + 0.002 * z;
+    return {...p, imagePx: [(20 + 2 * x) / w, (20 + 2 * z) / w]};
+  });
+  const perspective = await call(roots, 'photo_register', {job, sourceId: 'front', target: 'top', points: tilted});
+  assert.deepEqual([perspective.saved, perspective.basis, perspective.check.status], [true, 'checked', 'pass']);
+  assert.ok(perspective.interpolationErrorPx > 1, 'expected a perspective of more than 1 px, got ' + perspective.interpolationErrorPx);
   await assert.rejects(call(roots, 'photo_register', {job, sourceId: 'front', target: 'top', points: REGISTRATION_POINTS.map(p => ({...p, sourceId: 'unknown'}))}), /cites unknown source unknown/);
   await assert.rejects(call(roots, 'photo_register', {job, sourceId: 'front', target: 'top', points: REGISTRATION_POINTS.slice(0, 3)}), /at least four points/);
   const page = path.join(await tempRoot(), 'layout.png');
@@ -177,10 +188,13 @@ await test('part_status walks init, sources, spec, build, review and done, and s
   // The kind's registration points: the nine ATX holes on top, the I/O shield's inner panel corners at the rear.
   assert.deepEqual(spec.registrationPoints.map(set => [set.target, set.points.length]), [['top', 9], ['rear', 4]]);
   assert.match(spec.registrationPoints[1].what, /inner corners of the I\/O shield's flat panel/);
+  await register(roots, job);
+  // With the photos registered, inventory.complete is the only thing left, and next names it.
+  const inventory = await status();
+  assert.deepEqual([inventory.missing, inventory.next], [['spec/part.json inventory.complete is not true'], 'only inventory.complete: false is left: set it to true in spec/part.json once every part the inventory sources list is an instance or in unplaced, then part_build']);
   await editJson(path.join(job, LAYOUT.part), part => {
     part.inventory.complete = true;
   });
-  await register(roots, job);
   assert.deepEqual([(await status()).phase, (await status()).missing], ['build', ['no output/report.json']]);
   assert.equal((await call(roots, 'part_build', {job})).passed, true);
   const unrendered = await status();
@@ -242,6 +256,15 @@ await test('part_render writes the whole-part views and contact sheets of each b
   for (const file of ['work/renders/sheets/sheet-1.png', 'work/renders/views/front-beauty.png', 'work/renders/views/rear_io-geometry_only.png']) assert.ok(await exists(path.join(job, file)), file);
   const index = await readJson(path.join(job, LAYOUT.renderIndex));
   assert.deepEqual(index.sheets, [{file: 'work/renders/sheets/sheet-1.png', instances: ['MH_A', 'MH_C', 'FAN1', 'JHDR1', 'TPM1', 'SOC1', 'REAR1']}]);
+  // The overlay marks: TPM1's missing position and FAN1's ramp wall side, drawn over the photo cells with each
+  // model's footprint outline and pin 1.
+  const report = await readJson(path.join(job, LAYOUT.report)), marks = id => report.interfaces.find(i => i.id === id).marks;
+  assert.deepEqual([marks('TPM1').missingMm.length, marks('FAN1').keySide, marks('JHDR1')], [1, '+z', undefined]);
+  const sheet = decodePng(await readFile(path.join(job, 'work/renders/sheets/sheet-1.png'))), has = colour => {
+    for (let i = 0; i < sheet.rgb.length; i += 3) if (colour.every((v, k) => sheet.rgb[i + k] === v)) return true;
+    return false;
+  };
+  assert.deepEqual([[255, 214, 0], [0, 210, 60], [235, 40, 205]].map(has), [true, true, true]);
   const one = await call(roots, 'part_render', {job, interfaces: ['TPM1']});
   assert.deepEqual([one.views, one.sheets], [0, 1]);
   await assert.rejects(call(roots, 'part_render', {job, interfaces: ['M2_1']}), /has no built interface M2_1/);

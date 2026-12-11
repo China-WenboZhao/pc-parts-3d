@@ -49,7 +49,8 @@ const unknown = () => ({status: 'unknown', sourceIds: []});
 function interfaceContract(placed) {
   const {instance, resolved, expected, worldFrame} = placed;
   const component = resolved.component;
-  const mount = component.matingRole === 'mount';
+  // Contactless: a mount, or an optical port (TOSLINK), which mates by light (scripts/asset-contract.mjs contactless).
+  const mount = ['mount', 'optical_receptacle'].includes(component.matingRole);
   const libIds = [...resolved.sources.map(s => s.id), ...(resolved.jobSourceIds ?? [])];
   const identitySources = instance.evidence.identity.sources;
   const positionSources = instance.evidence.position?.sources ?? [];

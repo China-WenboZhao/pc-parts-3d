@@ -123,9 +123,10 @@ export function griddedCrop(photo, [x0, y0, x1, y1], step, scale) {
   for (const c of columns) for (let y = top; y < height; y++) setPixel(image, toCrop([c, y0])[0], y, GRID);
   for (const r of rows) for (let x = left; x < width; x++) setPixel(image, x, toCrop([x0, r])[1], GRID);
   const every = Math.max(1, Math.ceil((String(Math.max(x1, y1)).length * ADVANCE + ADVANCE) / (step * scale)));
-  for (const c of columns.filter(c => (c / step) % every === 0)) drawText(image, String(c), toCrop([c, y0])[0] + 2, 3);
+  // Each label is centred on its grid line: a column's over it in the top margin, a row's beside it in the left one.
+  for (const c of columns.filter(c => (c / step) % every === 0)) drawText(image, String(c), Math.round(toCrop([c, y0])[0] - (String(c).length * ADVANCE - FONT_SCALE) / 2), 3);
   const everyRow = Math.max(1, Math.ceil((GLYPH_HEIGHT + 4) / (step * scale)));
-  for (const r of rows.filter(r => (r / step) % everyRow === 0)) drawText(image, String(r), left - 4 - String(r).length * ADVANCE, toCrop([x0, r])[1] + 2);
+  for (const r of rows.filter(r => (r / step) % everyRow === 0)) drawText(image, String(r), left - 4 - String(r).length * ADVANCE, Math.round(toCrop([x0, r])[1] - GLYPH_HEIGHT / 2));
   return {...image, toCrop};
 }
 
@@ -189,7 +190,7 @@ export async function recreateCrops(root, job) {
 
 // ---- Registration ----
 
-export const INTERPOLATION_LIMIT_PX = 1, CHECK_LIMIT_MM = 0.25, CHECK_LIMIT_MIN_PX = 2, MIN_CHECK_POINTS = 2;
+export const CHECK_LIMIT_MM = 0.25, CHECK_LIMIT_MIN_PX = 2, MIN_CHECK_POINTS = 2;
 const mul3 = (a, b) => [0, 1, 2].flatMap(r => [0, 1, 2].map(c => a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c]));
 const round = (value, places = 4) => Math.round(value * 10 ** places) / 10 ** places;
 const point2 = v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
@@ -275,9 +276,12 @@ function pointIssues(list, label, job) {
 
 // photo_register: fit the homography of one photo (or layout drawing) onto the top or rear plane from at least four
 // points, each with the board position a cited source gives, and save it in evidence/registrations.json under the
-// photo's ID, replacing an earlier one. Its check is automatic: the held-out residuals, leave-one-out over the points
-// or of the checkPoints given. Within the limit the registration is checked, and positions read through it are
-// measured; otherwise it is unchecked and they are estimated. A layout drawing is never to scale: layout_drawing.
+// photo's ID, replacing an earlier one. It never refuses a fit for its quality: perspective is part of the
+// homography, and the error of drawing the photo by linear interpolation across the points is reported, not a limit.
+// Its check is automatic: the held-out residuals, leave-one-out over the points or of the checkPoints given. Within
+// the limit the registration is checked, and positions read through it are measured; otherwise it is saved
+// unchecked, with its residual, and they are estimated. A layout drawing is never to scale: layout_drawing. Only
+// malformed points are refused: fewer than four, uncited, crossed or mirrored, or folding the board.
 export async function photoRegister(root, {sourceId, target, points, checkPoints = []}) {
   if (!APPEARANCE_TARGETS.includes(target)) throw Error('target must be ' + APPEARANCE_TARGETS.join(' or '));
   const {job, source, bytes, drawing} = await photoSource(root, sourceId);
@@ -290,7 +294,6 @@ export async function photoRegister(root, {sourceId, target, points, checkPoints
   const h = fitHomography(boardMm, imagePx);
   if (boardMm.some(([x, z]) => h[6] * x + h[7] * z + h[8] <= 0)) throw Error('The registration flips the board');
   const interpolationPx = quadInterpolationError(h, boardMm);
-  if (interpolationPx > INTERPOLATION_LIMIT_PX) throw Error('The photo needs perspective: linear interpolation across the points is off by ' + interpolationPx.toFixed(1) + ' px (limit ' + INTERPOLATION_LIMIT_PX + ' px); register a straight-on photo');
   const centre = [0, 1].map(k => boardMm.reduce((s, p) => s + p[k], 0) / boardMm.length), scale = mmPerPx(h, centre);
   const check = heldOutResiduals(points, checkPoints, Math.max(CHECK_LIMIT_MIN_PX, CHECK_LIMIT_MM / scale));
   const {width, height} = imageInfo(bytes);
@@ -302,7 +305,10 @@ export async function photoRegister(root, {sourceId, target, points, checkPoints
   return withFileLock(path.join(root, LAYOUT.lock), 'The job ' + root + ' is locked by another tool; retry', async () => {
     await save(path.join(root, LAYOUT.registrations), {registrations: {...await readRegistrations(root), [sourceId]: registration}});
     const {residuals: _, ...summary} = check;
-    return {sourceId, target, basis: registration.basis, mmPerPx: registration.mmPerPx, check: summary, passed: check.status !== 'fail'};
+    return {
+      sourceId, target, basis: registration.basis, saved: true, mmPerPx: registration.mmPerPx, interpolationErrorPx: registration.interpolationErrorPx, check: summary, passed: check.status !== 'fail',
+      ...(check.status === 'fail' ? {note: 'saved unchecked: the held-out residual ' + check.maxPx + ' px exceeds ' + check.limitPx + ' px, so what is placed on it is estimated; add or re-read points to check it'} : {})
+    };
   });
 }
 

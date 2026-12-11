@@ -17,13 +17,13 @@ The output is `{ok, tool, result}`. Exit 0 is success, 1 an error, 2 a tool that
 |---|---|
 | `part_init {job, kind, manufacturer, name, revision?, generator, author}` | writes job.json; the author id is yours |
 | `source_add {job or library, id, url or file, kind, license, locator?, title?, view?, derivedFrom?, sha256?}` | fetches HTTPS or imports a file into resources/, recording url, kind, license and sha256. `derivedFrom` names the document a PNG page came from |
-| `photo_crop {job, sourceId, boxPx, scale?}` | a gridded crop into work/crops/ to read pixel coordinates off its rulers |
-| `photo_register {job, sourceId, target, points, checkPoints?}` | the homography of a photo onto the top or rear plane, from points a cited source places; checked automatically by leave-one-out over five or more points, or by the checkPoints |
+| `photo_crop {job, sourceId, boxPx: [x0, y0, x1, y1], scale?}` | a gridded crop into work/crops/ to read full-image pixel coordinates off its rulers, each label centred on its line. The box's longer side is about 40 to 1500 px (8 to 30 grid lines every 5, 10, 20 or 50 px); `scale` is a whole number, at least ceil(480 / longer side), the default |
+| `photo_register {job, sourceId, target, points, checkPoints?}` | the homography of a photo onto the top or rear plane, from points a cited source places; checked automatically by leave-one-out over five or more points, or by the checkPoints. It always saves the fit: within the limit it is checked (measured), beyond it unchecked (estimated), with the residual stated; a strong perspective is reported, never refused |
 | `part_build {job}` | builds output/ and runs every check into output/report.json |
 | `part_render {job, interfaces?, views?}` | the whole-part views and the contact sheets: each instance's model beside the same region of its photo |
 | `part_review {job, by, verdict, issues}` | the reviewer's round: `ship` or `fix`, with `[{instance?, issue, severity: major\|minor}]`, bound to model.glb |
 | `part_status {job}` | the phase, what is missing or failing, notes, and what to do next |
-| `library_promote {job, connector, as?}` | between batches only: a job connector into the library as a new id or version |
+| `library_promote {job, connector, as?}` | between batches only: a job connector into the library as a new id or version; under its own id the job switches to the library copy |
 | `knowledge_query {job, query}` | the job's sourced facts |
 | `mating_assess {job, interfaceId, otherJob, otherInterfaceId}` | one interface against another job's, by domain |
 
@@ -31,13 +31,13 @@ The output is `{ok, tool, result}`. Exit 0 is success, 1 an error, 2 a tool that
 Call part_status, act on its `next`, and call it again. The phases:
 1. **init**: part_init.
 2. **sources**: source_add the exact part's manual, drawing or CAD, and a PNG photo of each whole-part view (front, side, rear_io for a motherboard), with `view`. A manual page rendered to PNG, added with `derivedFrom` the manual, is a layout drawing: registered like a top photo, never to scale.
-3. **spec**: write spec/part.json, spec/knowledge.json and a job model per kind of part in spec/components/ ([format.md](references/format.md)). Use the library's connectors; a connector the library lacks goes in spec/connectors/ ([connectors.md](references/connectors.md)). photo_register each photo on the points part_status lists, and give each instance `at` and `rotationDeg`, plus `manual {pins?, pin1Side?, locator}` where the manual shows them.
+3. **spec**: write spec/part.json, spec/knowledge.json and a job model per kind of part in spec/components/ ([format.md](references/format.md)). Use the library's connectors; a connector the library lacks goes in spec/connectors/ ([connectors.md](references/connectors.md)). photo_register each photo on the points part_status lists, and give each instance `at` and `rotationDeg`, plus `manual {pins?, pin1Side?, locator}` where the manual shows them. Read pin 1 from the source first (its wall, key, missing pin, silkscreen triangle or pin label), then choose the rotation that puts the connector's pin 1 there; the pin1Side locator names that cue, or the side is not compared.
 4. **build**: part_build. Fix what fails and build again; what you cannot fix becomes a known issue.
 5. **review**: part_render, then dispatch the reviewer as a fresh subagent with [agents/reviewer.md](agents/reviewer.md). It records ship or fix. On fix, fix its issues, build, render and dispatch it again. After 3 rounds it ships with what remains as known issues.
 6. **done**: commit the job.
 
 ## Labels
-Every interface gets a position label and a shape label: `measured` (placed on a checked registration), `drawn` (a kind rule, a drawing, a manual's layout dimension, a library connector's dimension table), `estimated` (an unchecked registration, the layout drawing, a photo read by mm, a default block, an outline-only or job connector) or `unknown`. The lower of each pair goes into asset.json. Missing evidence lowers a label and is listed under the report's unknowns; it never blocks.
+Every interface gets a position label and a shape label: `measured` (placed on a checked registration), `drawn` (a kind rule, a drawing, a manual's layout dimension, a library connector's dimension table), `estimated` (an unchecked registration, the layout drawing, a photo read by mm, a default block, a job size override, an outline-only or job connector, a form-factor position on a board of another or unknown form factor) or `unknown`. The lower of each pair goes into asset.json. Missing evidence lowers a label and is listed under the report's unknowns; it never blocks.
 
 ## Roles
 - **Author**: you. You write spec/, register, place, build and fix. Your id is job.json's `author`.
@@ -55,7 +55,7 @@ Every interface gets a position label and a shape label: `measured` (placed on a
 ## Working fast
 - **Batch**: give source_add, photo_crop and photo_register a JSON array of inputs in one call.
 - **Crop once**: crop the whole board once to read coarse positions, then zoom only where a point needs it.
-- **Default housings**: a job model needs no model.mjs. part_build draws the connector's housing(), or its envelope as a block, sized by the job's look for an outline-only connector. Write a model.mjs only where the housing's shape matters.
+- **Default housings**: a job model needs no model.mjs. part_build draws the connector's housing(), or its envelope as a block, sized by the job's look for an outline-only connector, with a pin at each contact. Write a model.mjs only where the housing's shape matters. A housing size this part differs in goes in component.json `dimensions`, sourced.
 - **Parallel jobs**: each job writes only its own folder, and commits with `git commit -- <job path>`.
 
 ## References

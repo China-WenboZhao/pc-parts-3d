@@ -10,21 +10,27 @@ import {pathToFileURL} from 'node:url';
 import {hash, json, jsonDigest, readJsonOr, saveBytes, save, confined, imageInfo, words} from './files.mjs';
 import {readJob, sourceBytes, librarySources, DRAWING_KINDS} from './sources.mjs';
 import {readRegistrations, recreateCrops, invertHomography} from './photo.mjs';
-import {resolveConnector, connectorInterface, conformanceIssues, codeIssues, forbiddenImports, validateParams, frameQuaternion, exportGlb, isOutlineOnly, axisIndex} from './connectors.mjs';
+import {resolveConnector, connectorInterface, conformanceIssues, codeIssues, forbiddenImports, validateParams, withDefaults, frameQuaternion, exportGlb, isOutlineOnly, axisIndex} from './connectors.mjs';
 import {readGeometry, contactCentres, bounds, measureContactGrid, compareFrames, placementMatrix, interfaceFrameMatrix, scaleMatrix, fromTRS, transformPoint, transformDirection, invertRigid, validateGlb, DEFAULT_TOLERANCE_MM} from './glb.mjs';
 import {LAYOUT, BUILD_OUTPUTS, MODEL_LAYOUT, componentFile} from './paths.mjs';
 import {registerResolveHooks} from './resolve-hooks.mjs';
 import {variantKey} from '../generators/shared/variants.mjs';
 import {projectPoint} from '../generators/shared/appearance.mjs';
 import {lowestLabel, LABELS} from '../generators/shared/contract.mjs';
+import {contactCell} from '../generators/shared/layout.mjs';
 
 export const MODEL_NAME = /^[a-z0-9][a-z0-9-]*$/;
 const NAME = /^[a-z][A-Za-z0-9]*$/, HEX = /^#[0-9a-fA-F]{6}$/;
-const MODEL_KEYS = ['implements', 'title', 'params', 'look', 'colors'];
+const MODEL_KEYS = ['implements', 'title', 'params', 'dimensions', 'look', 'colors'];
 // The board thickness part_build assumes when part.json gives none, labelled estimated: a common PCB thickness.
 export const DEFAULT_THICKNESS_MM = 1.6;
 // pin1Side names a side of the housing centre in the board plane, which is (x, z): +y is the board normal.
 export const PIN1_SIDES = ['+x', '-x', '+z', '-z'];
+// The visual cue a pin1Side is read from, which its locator must name: a wall, a key or latch, a missing pin, a
+// silkscreen triangle or a pin label (the word, or a PIN 1 printed in capitals as the source prints it). Without one
+// the pin1Side is not compared: it may echo the chosen rotation.
+const CUE_WORDS = /\b(wall|key|keyed|keying|notch|latch|missing|empty|absent|removed|blank|gap|triangle|arrow|silkscreen\w*|label\w*|marked|marking)\b/i;
+export const PIN1_CUE = {test: text => CUE_WORDS.test(text) || /\bPIN ?1\b/.test(text)};
 const PIN1_MIN_MM = 0.01, OVERLAP_TOLERANCE_MM = 0.05, OUTLINE_TOLERANCE_MM = 0.05;
 const entries = value => (value && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value) : []);
 const round = (v, places = 4) => Math.round(v * 10 ** places) / 10 ** places;
@@ -40,14 +46,14 @@ export async function loadGenerator(generatorsRoot, id) {
 }
 
 // The params a model builds with for one instance: component.json's, then the instance's own, each declared by the
-// connector. {params} or {issue}.
+// connector, and the connector's default for each left out. {params} or {issue}.
 export function effectiveParams(name, model, connector, instance) {
   const declared = connector.standard.params, own = model.params ?? {};
   const modelIssues = validateParams(declared, own);
   if (modelIssues.length) return {issue: componentFile(name, 'component') + ' params are invalid for ' + connector.ref + ': ' + modelIssues.join('; ')};
-  if (instance?.params === undefined) return {params: own};
+  if (instance?.params === undefined) return {params: withDefaults(declared, own)};
   const params = {...own, ...instance.params}, issues = validateParams(declared, params);
-  return issues.length ? {issue: instance.id + ' params ' + JSON.stringify(instance.params) + ' are invalid for ' + connector.ref + ': ' + issues.join('; ')} : {params};
+  return issues.length ? {issue: instance.id + ' params ' + JSON.stringify(instance.params) + ' are invalid for ' + connector.ref + ': ' + issues.join('; ')} : {params: withDefaults(declared, params)};
 }
 
 // ---- The job models ----
@@ -70,6 +76,27 @@ function lookEvidence(look, job) {
   return {issues, labels, unknowns};
 }
 
+// A job model's overrides of its connector's dimension table, {<dimension>: {valueMm, sourceId, locator}}: a housing
+// or envelope size the job sourced or measured (a shroud length, a SATA width), where the library's differs from the
+// board. The library stays unchanged; the shape is estimated and the report lists each override. An override that
+// moves a contact is refused: only housing and envelope sizes may differ. {dims, overrides, issues}.
+function dimensionOverrides(model, connector, params, job) {
+  const issues = [], overrides = [], dims = {...connector.dims};
+  for (const [name, d] of entries(model.dimensions)) {
+    const where = 'dimensions ' + name;
+    if (!(name in connector.dims)) issues.push(where + ' is not a dimension of ' + connector.ref);
+    else if (!(d?.valueMm > 0) || !words(d?.locator) || !job.sources.some(s => s.id === d?.sourceId)) issues.push(where + ' needs valueMm > 0, the sourceId of a job source and a locator');
+    else {
+      dims[name] = d.valueMm;
+      overrides.push({dimension: name, valueMm: d.valueMm, libraryMm: connector.dims[name], sourceId: d.sourceId, locator: d.locator});
+    }
+  }
+  if (!overrides.length) return {dims: connector.dims, overrides, issues};
+  const contactsOf = values => JSON.stringify(connectorInterface({...connector, dims: values}, params).expected?.positions ?? null);
+  if (contactsOf(dims) !== contactsOf(connector.dims)) return {dims: connector.dims, overrides: [], issues: [...issues, 'dimensions ' + overrides.map(o => o.dimension).join(', ') + ' would move the contacts; only housing and envelope sizes may be overridden, so the library values are used']};
+  return {dims: Object.freeze(dims), overrides, issues};
+}
+
 function modelSchemaIssues(model, job) {
   const issues = Object.keys(model).filter(key => !MODEL_KEYS.includes(key)).map(key => 'component.json key ' + key + ' is not one of ' + MODEL_KEYS.join(', '));
   for (const [name, c] of entries(model.colors)) {
@@ -89,12 +116,13 @@ export async function resolveModel(root, name, roots, job, instance, connectors)
   const connector = connectors.get(model.implements), s = connector.standard;
   const {params, issue} = effectiveParams(name, model, connector, instance);
   if (issue) throw Error(issue);
-  const iface = connectorInterface(connector, params);
-  if (iface.issues.length) throw Error(connector.ref + ' ' + JSON.stringify(params) + ' breaks its own interface: ' + iface.issues.join('; '));
+  const sized = dimensionOverrides(model, connector, params, job);
+  const iface = connectorInterface({...connector, dims: sized.dims}, params);
+  if (iface.issues.length) throw Error(connector.ref + ' ' + JSON.stringify(params) + (sized.overrides.length ? ' with the job\'s dimensions' : '') + ' breaks its own interface: ' + iface.issues.join('; '));
   const look = lookEvidence(model.look, job);
   const source = await readFile(path.join(root, componentFile(name, 'model'))).catch(() => null);
-  const input = Object.freeze({params: Object.freeze(structuredClone(params)), dims: connector.dims, core: connector.core, look: Object.freeze(Object.fromEntries(entries(model.look).map(([k, d]) => [k, d?.valueMm]))), colors: Object.freeze(Object.fromEntries(entries(model.colors).map(([k, c]) => [k, c?.hex])))});
-  const modelIssues = [...modelSchemaIssues(model, job), ...look.issues];
+  const input = Object.freeze({params: Object.freeze(structuredClone(params)), dims: sized.dims, core: connector.core, look: Object.freeze(Object.fromEntries(entries(model.look).map(([k, d]) => [k, d?.valueMm]))), colors: Object.freeze(Object.fromEntries(entries(model.colors).map(([k, c]) => [k, c?.hex])))});
+  const modelIssues = [...modelSchemaIssues(model, job), ...look.issues, ...sized.issues];
   let build, housing;
   if (source) {
     const text = source.toString('utf8'), forbidden = forbiddenImports(text, MODEL_LAYOUT.model);
@@ -106,20 +134,21 @@ export async function resolveModel(root, name, roots, job, instance, connectors)
     [build, housing] = [() => module.build(input), 'model'];
   } else {
     const {defaultHousing} = await import('../generators/shared/default-housing.mjs');
-    const made = () => defaultHousing({...input, iface, axis: s.insertionAxis});
+    const made = () => defaultHousing({...input, iface, axis: s.insertionAxis, toleranceMm: connector.toleranceMm});
     [build, housing] = [() => made().object3d, made()?.kind ?? null];
   }
   const fromJob = connector.origin === 'job', interfaceLabel = fromJob || isOutlineOnly(s) ? 'estimated' : 'drawn';
-  const labels = [isOutlineOnly(s) && housing !== 'model' ? 'estimated' : interfaceLabel, ...Object.values(look.labels), ...(housing === 'block' ? ['estimated'] : [])];
+  const labels = [isOutlineOnly(s) && housing !== 'model' ? 'estimated' : interfaceLabel, ...Object.values(look.labels), ...(housing === 'block' || sized.overrides.length ? ['estimated'] : [])];
+  const overridden = new Map(sized.overrides.map(o => [o.dimension, o]));
   const frame = {positionMm: [0, 0, 0], quaternion: frameQuaternion(s.insertionAxis)};
   const cited = s.sources ?? [], libraries = await librarySources(roots.libraryRoot, cited.filter(id => id.startsWith('lib:')));
   return {
     name, label: instance?.params === undefined ? name : variantKey(instance), model, params, iface, connector, housing, origin: connector.origin,
-    shapeLabel: housing === null ? 'unknown' : lowestLabel(labels), lookUnknowns: look.unknowns,
+    shapeLabel: housing === null ? 'unknown' : lowestLabel(labels), lookUnknowns: look.unknowns, overrides: sized.overrides,
     component: {
       family: s.family, matingRole: s.matingRole, gender: s.gender, pinoutRequired: s.pinoutRequired, contacts: s.pinout ? {pinout: s.pinout} : {}, keying: s.keying ?? null, implements: connector.ref, interfaceLabel,
       ...(isOutlineOnly(s) ? {outlineOnly: {contactCount: s.outlineOnly.contactCount ?? 0, reason: 'no drawing gives the contacts', upgrade: 'a new connector version from a drawing'}} : {}),
-      dimensions: Object.fromEntries(entries(s.dimensions).map(([k, d]) => [k, {value: d.valueMm, toleranceMm: d.toleranceMm, source: d.source}])),
+      dimensions: Object.fromEntries(entries(s.dimensions).map(([k, d]) => [k, overridden.has(k) ? {value: overridden.get(k).valueMm, toleranceMm: d.toleranceMm, source: overridden.get(k).sourceId} : {value: d.valueMm, toleranceMm: d.toleranceMm, source: d.source}])),
       frame: {insertionAxis: s.insertionAxis}
     },
     mating: {
@@ -131,7 +160,7 @@ export async function resolveModel(root, name, roots, job, instance, connectors)
       frame: () => structuredClone(frame),
       expected: () => structuredClone(iface.expected)
     },
-    sources: [...libraries.entries.values()], jobSourceIds: fromJob ? cited.filter(id => !id.startsWith('lib:')) : [], sourceIssues: libraries.issues,
+    sources: [...libraries.entries.values()], jobSourceIds: [...new Set([...(fromJob ? cited.filter(id => !id.startsWith('lib:')) : []), ...sized.overrides.map(o => o.sourceId)])], sourceIssues: libraries.issues,
     componentSha256: jsonDigest(model), modelSha256: source ? hash(source) : null, connectorFiles: connector.files,
     modelIssues
   };
@@ -169,7 +198,10 @@ const positionKinds = [...DRAWING_KINDS, 'manufacturer_manual'];
 // {view, px: [x, y]} on a registered photo or layout drawing, or {mm: [x, z], source, locator}. The height and, for
 // rear I/O, the depth come from the model: it rests on the board, and a rear port sits flush with the rear shield's
 // face (the rear edge, x = 0, without one). Throws what is wrong with at.
-function placeInstance(instance, resolved, box, {registrations, job, ruleIds, body}) {
+// How a registration is described: its basis and, when it was checked over the limit, its held-out residual.
+export const registrationText = r => 'registered ' + r.basis.replace('_', ' ') + (r.check?.status === 'fail' ? ' (held-out residual ' + r.check.maxPx + ' px, limit ' + r.check.limitPx + ' px)' : '');
+
+function placeInstance(instance, resolved, box, {registrations, job, ruleIds, otherRuleIds, body}) {
   const {at, rotationDeg, side = 'top'} = instance;
   if (!Number.isFinite(rotationDeg) || !['top', 'bottom'].includes(side)) throw Error('needs rotationDeg, degrees about +y, and side top or bottom');
   const axis = resolved.connector.standard.insertionAxis, envelope = resolved.iface.envelope ?? box;
@@ -179,8 +211,8 @@ function placeInstance(instance, resolved, box, {registrations, job, ruleIds, bo
     if (!words(at.view) || !point2(at.px)) throw Error('at {view, px: [x, y]} names a registered photo and a point on it');
     const r = registrationFor(at.view, registrations, job), [u, v] = projectPoint(invertHomography(r.homography), at.px);
     const basis = r.basis, label = basis === 'checked' ? 'measured' : 'estimated';
-    const evidence = {sources: [r.sourceId], locator: 'at px [' + at.px.join(', ') + '] on ' + r.sourceId + ', registered ' + basis.replace('_', ' ')};
-    const result = {label, rear: r.target === 'rear', on: r.sourceId, evidence, ...(label === 'estimated' ? {why: 'placed on ' + r.sourceId + ', registered ' + basis.replace('_', ' ')} : {})};
+    const evidence = {sources: [r.sourceId], locator: 'at px [' + at.px.join(', ') + '] on ' + r.sourceId + ', ' + registrationText(r)};
+    const result = {label, rear: r.target === 'rear', on: r.sourceId, evidence, ...(label === 'estimated' ? {why: 'placed on ' + r.sourceId + ', ' + registrationText(r)} : {})};
     if (r.target === 'top') return {...result, placement: place(u, y, v)};
     // The rear plane is (z, -y): the point is the housing centre. Flush: the model's rearmost point at the shield face.
     const turned = placementMatrix({positionMm: [0, 0, 0], rotationDeg, side});
@@ -191,10 +223,23 @@ function placeInstance(instance, resolved, box, {registrations, job, ruleIds, bo
     if (!point2(at.mm) || !words(at.source) || !words(at.locator)) throw Error('at {mm: [x, z], source, locator} cites where the position comes from');
     const cited = at.source.startsWith('lib:') ? null : job.sources.find(s => s.id === at.source);
     if (!at.source.startsWith('lib:') && !cited) throw Error('at cites unknown source ' + at.source);
+    // A kind rule's standard places a position only on a part the rule covers (an ATX hole on an unknown form factor
+    // is estimated, never a failure).
+    if (otherRuleIds.has(at.source)) return {placement: place(at.mm[0], y, at.mm[1]), label: 'estimated', ruled: false, rear: false, evidence: {sources: [at.source], locator: at.locator}, why: at.source + ' places this position only on a part its kind rule covers, so it is estimated'};
     const ruled = ruleIds.has(at.source), drawn = ruled || at.source.startsWith('lib:') || (positionKinds.includes(cited.kind) && !cited.derivedFrom);
     return {placement: place(at.mm[0], y, at.mm[1]), label: drawn ? 'drawn' : 'estimated', ruled, rear: false, evidence: {sources: [at.source], locator: at.locator}, ...(drawn ? {} : {why: at.source + ' is not a drawing, so the position is estimated'})};
   }
   throw Error('at must be {view, px} or {mm, source, locator}');
+}
+
+// What a contact sheet draws over the photo besides pin 1, in the connector frame: the missing positions, and the
+// side of the envelope its key or wall is on (standard.json orientation.keySide). {} when there is neither.
+function overlayMarks(resolved) {
+  const expected = resolved.iface.expected, envelope = resolved.iface.envelope, keySide = resolved.connector.standard.orientation?.keySide;
+  const missingMm = expected?.positions?.length ? (expected.missing ?? []).map(p => contactCell(expected, p)).filter(Boolean).map(c => c.map(v => round(v, 3))) : [];
+  const keyed = PIN1_SIDES.includes(keySide) && envelope;
+  if (!missingMm.length && !keyed) return {};
+  return {marks: {...(missingMm.length ? {missingMm} : {}), ...(keyed ? {keySide, envelopeMm: {min: envelope.min.map(v => round(v, 3)), max: envelope.max.map(v => round(v, 3))}} : {})}};
 }
 
 // ---- Checks on the built model ----
@@ -222,7 +267,8 @@ function measureInstances({instances, models, geometry, asset}) {
 
 // The manual cross-check: manual.pins against the connector's populated contacts (or an outline-only connector's
 // contact count), and manual.pin1Side against the side of the housing centre where the built pin-1 contact lies. A
-// field left out is unknown and checks nothing. This is what catches a wrong connector or a turned header.
+// field left out is unknown and checks nothing; a pin1Side whose locator names no visual cue (PIN1_CUE) is not
+// compared, as it may only repeat the rotation chosen. This is what catches a wrong connector or a turned header.
 function manualIssues({instances, models, geometry}) {
   const issues = [], reasons = [];
   for (const instance of instances.filter(i => i.manual)) {
@@ -230,6 +276,10 @@ function manualIssues({instances, models, geometry}) {
     const count = expected.outlineOnly ? expected.contactCount : expected.populated;
     if (pins !== undefined && pins !== count) issues.push(instance.id + ': the manual gives ' + pins + ' pins (' + instance.manual.locator + '), but ' + resolved.connector.ref + ' has ' + count + ' contacts; the connector is the wrong type or size');
     if (pin1Side === undefined) continue;
+    if (!PIN1_CUE.test(instance.manual.locator)) {
+      reasons.push(instance.id + ': pin1Side is not compared: its locator names no visual cue it was read from (a wall, key, missing pin, silkscreen triangle or pin label)');
+      continue;
+    }
     const pin1 = contactCentres(geometry, instance.id).find(c => c.position === 1), centre = geometry.byName.get('interface:' + instance.id);
     if (!pin1?.center || !centre) {
       reasons.push(instance.id + ': no built pin-1 contact to compare with the manual\'s pin1Side');
@@ -265,48 +315,57 @@ function overlapDepth(a, b) {
 }
 
 // Each footprint inside the board outline (a rear I/O part may reach past the rear edge), and no two overlapping
-// unless one of them declares the other in overlaps.
-function outlineIssues({instances, geometry, body, placedRear}) {
-  const issues = [], {width, depth} = body.outlineMm, prints = new Map();
+// unless they share a stack id (ports stacked in one housing) or one declares the other in overlaps. Every issue is
+// reported in one build.
+function outlineIssues({instances, geometry, body, placedRear, prints}) {
+  const issues = [], {width, depth} = body.outlineMm;
   for (const i of instances) {
-    const f = footprint(geometry, i.id);
+    const f = prints.get(i.id);
     if (!f) continue;
-    prints.set(i.id, f);
     const lo = placedRear.has(i.id) ? -Infinity : -OUTLINE_TOLERANCE_MM;
     if (f.some(([x, z]) => x < lo || x > width + OUTLINE_TOLERANCE_MM || z < -OUTLINE_TOLERANCE_MM || z > depth + OUTLINE_TOLERANCE_MM)) issues.push(i.id + ' reaches outside the board outline ' + width + ' x ' + depth + ' mm');
   }
-  const declared = (a, b) => (a.overlaps ?? []).includes(b.id) || (b.overlaps ?? []).includes(a.id);
+  const declared = (a, b) => (words(a.stack) && a.stack === b.stack) || (a.overlaps ?? []).includes(b.id) || (b.overlaps ?? []).includes(a.id);
   for (let p = 0; p < instances.length; p++) for (let q = p + 1; q < instances.length; q++) {
     const [a, b] = [instances[p], instances[q]];
     if (!prints.has(a.id) || !prints.has(b.id) || declared(a, b)) continue;
     const d = overlapDepth(prints.get(a.id), prints.get(b.id));
-    if (d > OVERLAP_TOLERANCE_MM) issues.push(a.id + ' and ' + b.id + ' overlap by ' + round(d, 2) + ' mm; move one, or declare overlaps if one sits over the other (an M.2 under its heatsink)');
+    if (d > OVERLAP_TOLERANCE_MM) issues.push(a.id + ' and ' + b.id + ' overlap by ' + round(d, 2) + ' mm; move one, give ports stacked in one housing the same stack, or declare overlaps if one sits over the other (an M.2 under its heatsink)');
   }
   return issues;
 }
 
-// The kind rules (the ATX holes): each instance whose position cites the rule's standard, by lib: ID or a job source
-// with its bytes, is measured at its interface node, and the board outline against the rule.
-async function kindRuleIssues({generator, part, instances, geometry, job, roots}) {
+// The IDs that stand for a kind rule's sources (given a part, the ones it uses for that part: a form factor's own
+// standard): each lib: ID and each job source with the same bytes.
+const sourcesOf = (rule, part) => (part && rule.sourcesFor ? rule.sourcesFor(part) : rule.sources);
+async function ruleSourceIds(rule, job, roots, part = null) {
+  const sources = sourcesOf(rule, part), ids = new Set(sources);
+  const {entries: found} = await librarySources(roots.libraryRoot, sources);
+  for (const entry of found.values()) for (const s of job.sources) if (s.sha256 === entry.sha256) ids.add(s.id);
+  return ids;
+}
+
+// The kind rules that apply to the part (the form factor's outline and holes, the slot pitch): each instance whose
+// position cites a rule's standard, by lib: ID or a job source with its bytes, is measured at its interface node, and
+// the board outline against the rule. A rule that does not apply checks nothing.
+async function kindRuleIssues({generator, part, instances, models, geometry, job, roots, prints}) {
   const issues = [];
-  for (const rule of generator.kindRules ?? []) {
-    const {entries: found} = await librarySources(roots.libraryRoot, [rule.source]), entry = found.get(rule.source);
-    const ids = new Set([rule.source, ...job.sources.filter(s => entry && s.sha256 === entry.sha256).map(s => s.id)]);
-    const citing = instances.filter(i => (i.evidence?.position?.sources ?? []).some(id => ids.has(id)));
-    if (!rule.applies(part)) {
-      issues.push(...citing.map(i => i.id + ' position cites ' + rule.source + ', but the ' + rule.id + ' rule covers only ' + rule.scope));
-      continue;
-    }
+  for (const rule of (generator.kindRules ?? []).filter(r => r.applies(part))) {
+    const ids = await ruleSourceIds(rule, job, roots, part), centreOf = id => {
+      const node = geometry.byName.get('interface:' + id);
+      return node ? [node.world[12] * 1000, node.world[14] * 1000] : null;
+    };
     const body = geometry.byName.get('body'), box = body && bounds(geometry.subtree(body).flatMap(n => geometry.vertices(n)));
     if (!box) {
       issues.push('kind rule ' + rule.id + ': model.glb has no body to measure');
       continue;
     }
-    const claims = citing.map(i => {
-      const node = geometry.byName.get('interface:' + i.id);
-      return {id: i.id, centreMm: node ? [node.world[12] * 1000, node.world[14] * 1000] : null};
+    const claims = instances.filter(i => (i.evidence?.position?.sources ?? []).some(id => ids.has(id))).map(i => ({id: i.id, centreMm: centreOf(i.id)}));
+    const all = instances.map(i => {
+      const c = models.get(variantKey(i)).component;
+      return {id: i.id, family: c.family, matingRole: c.matingRole, centreMm: centreOf(i.id), footprint: prints.get(i.id) ?? null};
     });
-    issues.push(...rule.measure({outline: {min: box.min.map(v => v * 1000), max: box.max.map(v => v * 1000)}, claims}).issues.map(i => 'kind rule ' + rule.id + ': ' + i));
+    issues.push(...rule.measure({part, outline: {min: box.min.map(v => v * 1000), max: box.max.map(v => v * 1000)}, claims, instances: all}).issues.map(i => 'kind rule ' + rule.id + ': ' + i));
   }
   return issues;
 }
@@ -362,11 +421,14 @@ export async function partBuild(root, roots) {
     unknowns.push('body thickness: none given, ' + DEFAULT_THICKNESS_MM + ' mm assumed');
   } else body.thicknessMm.label = body.thicknessMm.sources?.length ? 'drawn' : 'estimated';
   // Placements and labels: an instance is built when its model resolves, has a housing to draw and at places it.
-  const ruleIds = new Set((generator.kindRules ?? []).map(r => r.source));
-  for (const rule of generator.kindRules ?? []) {
-    const entry = (await librarySources(roots.libraryRoot, [rule.source])).entries.get(rule.source);
-    for (const s of job.sources) if (entry && s.sha256 === entry.sha256) ruleIds.add(s.id);
+  // A position citing a placing rule's standard is drawn when the rule applies to the part and uses that standard
+  // for it (its form factor's), else estimated.
+  const ruleIds = new Set(), otherRuleIds = new Set();
+  for (const rule of (generator.kindRules ?? []).filter(r => r.placesPositions)) {
+    if (rule.applies(part)) for (const id of await ruleSourceIds(rule, job, roots, part)) ruleIds.add(id);
+    for (const id of await ruleSourceIds(rule, job, roots)) otherRuleIds.add(id);
   }
+  for (const id of ruleIds) otherRuleIds.delete(id);
   const interfaces = [], built = [], placedRear = new Set(), placeIssues = [], manualSchema = [];
   for (const instance of part.instances ?? []) {
     const key = variantKey(instance), resolved = models.get(key), row = {id: instance.id, component: instance.component, connector: resolved?.connector.ref ?? null, origin: resolved?.origin ?? null};
@@ -377,9 +439,10 @@ export async function partBuild(root, roots) {
     else if (instance.at === undefined) Object.assign(row, {position: 'unknown', shape: resolved.shapeLabel, notBuilt: 'no at in ' + LAYOUT.part});
     else {
       try {
-        const placed = placeInstance(instance, resolved, boxes.get(key), {registrations, job, ruleIds, body});
+        const placed = placeInstance(instance, resolved, boxes.get(key), {registrations, job, ruleIds, otherRuleIds, body});
         if (placed.rear) placedRear.add(instance.id);
-        Object.assign(row, {position: placed.label, shape: resolved.shapeLabel, housing: resolved.housing, ...(placed.on ? {placedOn: placed.on} : {}), ...(placed.why ? {note: placed.why} : {})});
+        const notes = [placed.why, resolved.overrides.length ? 'job dimensions ' + resolved.overrides.map(o => o.dimension + ' ' + o.valueMm + ' mm (library ' + o.libraryMm + ' mm)').join(', ') : null].filter(Boolean);
+        Object.assign(row, {position: placed.label, shape: resolved.shapeLabel, housing: resolved.housing, ...(placed.on ? {placedOn: placed.on} : {}), ...(notes.length ? {note: notes.join('; ')} : {}), ...overlayMarks(resolved)});
         built.push({...instance, placement: placed.placement, evidence: {identity: instance.evidence?.identity ?? {sources: [], locator: ''}, position: placed.evidence}, labels: {position: placed.label, shape: resolved.shapeLabel}});
       } catch (e) {
         placeIssues.push(instance.id + ': ' + e.message);
@@ -394,13 +457,21 @@ export async function partBuild(root, roots) {
     unknowns.push(entry.id + ': unplaced, ' + entry.hidden);
   }
   if (!built.length) throw Error('Nothing to build: no instance of ' + LAYOUT.part + ' is placed with a model that resolves; ' + (placeIssues[0] ?? unknowns[0] ?? 'list the instances'));
-  // Appearance views without their own registration take the photo's registration: its first four points.
-  const views = (part.appearance?.views ?? []).map(view => {
+  // Appearance views without their own registration take the photo's saved registration, checked or not, and are
+  // labelled by it; a view whose photo has none is listed and not projected.
+  const views = [], appearance = [];
+  for (const view of part.appearance?.views ?? []) {
     const r = registrations[view.source];
-    if (view.registration || !r) return view;
-    const boardMm = r.points.slice(0, 4).map(p => p.boardMm);
-    return {...view, registration: {boardMm, imagePx: boardMm.map(p => projectPoint(r.homography, p))}};
-  });
+    if (view.registration) {
+      views.push(view);
+      appearance.push({id: view.id, source: view.source, target: view.target, registration: 'given in part.json'});
+    } else if (!r) unknowns.push('appearance view ' + view.id + ': ' + view.source + ' is not registered, so it is not projected');
+    else {
+      const boardMm = r.points.slice(0, 4).map(p => p.boardMm);
+      views.push({...view, registration: {boardMm, imagePx: boardMm.map(p => projectPoint(r.homography, p))}});
+      appearance.push({id: view.id, source: view.source, target: view.target, registration: registrationText(r), ...(r.check?.maxPx != null ? {residualPx: r.check.maxPx} : {}), ...(r.interpolationErrorPx != null ? {interpolationErrorPx: r.interpolationErrorPx} : {})});
+    }
+  }
   const images = new Map();
   for (const view of views) {
     const source = job.sources.find(s => s.id === view.source);
@@ -435,10 +506,11 @@ export async function partBuild(root, roots) {
   } catch (e) {
     format = {id: 'format', status: 'not_assessable', reasons: ['the Khronos glTF Validator cannot run (' + e.message + '); run npm ci']};
   }
+  const prints = new Map(built.map(i => [i.id, footprint(geometry, i.id)]).filter(([, f]) => f));
   const checks = [
     check('sources', sourceIssues), check('connectors', connectorIssues), check('conformance', conform), check('contacts', measured.contacts), check('frames', measured.frames),
-    check('manual', [...manualSchema, ...manual.issues], manual.reasons), check('mating', mating), check('outline', [...placeIssues, ...outlineIssues({instances: built, geometry, body, placedRear})]),
-    check('registration', registration, registrationNa), check('kind-rules', await kindRuleIssues({generator, part: buildPart, instances: built, geometry, job, roots})), format
+    check('manual', [...manualSchema, ...manual.issues], manual.reasons), check('mating', mating), check('outline', [...placeIssues, ...outlineIssues({instances: built, geometry, body, placedRear, prints})]),
+    check('registration', registration, registrationNa), check('kind-rules', await kindRuleIssues({generator, part: buildPart, instances: built, models, geometry, job, roots, prints})), format
   ];
   const count = (key, label) => interfaces.filter(i => i[key] === label).length;
   const confidence = {
@@ -450,19 +522,23 @@ export async function partBuild(root, roots) {
   const libraryFiles = {};
   for (const c of connectors.values()) if (c.origin === 'library') Object.assign(libraryFiles, c.files);
   for (const resolved of models.values()) for (const s of resolved.sources) libraryFiles['sources/' + s.file] = s.sha256;
-  for (const rule of (generator.kindRules ?? []).filter(r => r.applies(buildPart))) for (const s of (await librarySources(roots.libraryRoot, [rule.source])).entries.values()) libraryFiles['sources/' + s.file] = s.sha256;
+  for (const rule of (generator.kindRules ?? []).filter(r => r.applies(buildPart))) for (const s of (await librarySources(roots.libraryRoot, sourcesOf(rule, buildPart))).entries.values()) libraryFiles['sources/' + s.file] = s.sha256;
   const jobConnectors = [...connectors.values()].filter(c => c.origin === 'job').map(c => ({connector: c.ref, sources: c.standard.sources ?? [], instances: interfaces.filter(i => i.connector === c.ref).map(i => i.id), shape: 'estimated'}));
+  // Each job model's overrides of its connector's dimensions, once per model.
+  const overrides = [...new Map([...models.values()].flatMap(m => m.overrides.map(o => [m.name + ' ' + o.dimension, {component: m.name, connector: m.connector.ref, ...o}]))).values()];
   const modelSha256 = hash(glb), reviews = (await readJsonOr(path.join(root, LAYOUT.review), {reviews: []})).reviews;
   const report = {
     job: path.basename(root), modelSha256, inputs: await buildInputs(root), library: {digest: jsonDigest(libraryFiles), files: Object.fromEntries(Object.entries(libraryFiles).sort())},
-    confidence, checks, interfaces, jobConnectors, unknowns, knownIssues: knownIssues(checks, reviews, modelSha256)
+    confidence, checks, interfaces, jobConnectors, ...(overrides.length ? {overrides} : {}), ...(appearance.length ? {appearance} : {}), unknowns, knownIssues: knownIssues(checks, reviews, modelSha256)
   };
   for (const name of BUILD_OUTPUTS) await saveBytes(await confined(root, name, false), files[name]);
   await save(await confined(root, LAYOUT.report, false), report);
   const failing = checks.filter(c => c.status === 'fail');
+  // The outline's issues are listed in full, so every overlap can be fixed in one pass; the others' first three.
   return {
     passed: !failing.length, built: built.length, of: interfaces.length, modelSha256, confidence: {score: confidence.score, position: confidence.position, shape: confidence.shape},
-    checks: Object.fromEntries(checks.map(c => [c.id, c.status])), failing: failing.flatMap(c => c.issues.slice(0, 3).map(i => c.id + ': ' + i)).slice(0, 8),
+    checks: Object.fromEntries(checks.map(c => [c.id, c.status])), failing: failing.flatMap(c => (c.id === 'outline' ? c.issues : c.issues.slice(0, 3)).map(i => c.id + ': ' + i)),
+    ...(failing.length ? {failingCounts: Object.fromEntries(failing.map(c => [c.id, c.issues.length]))} : {}),
     unknowns: unknowns.length, jobConnectors: jobConnectors.map(c => c.connector), crops: crops.length ? crops.length + ' recreated' : undefined, report: LAYOUT.report,
     next: failing.length ? 'fix what you can and part_build again; what stays failing goes to the reviewer as known issues' : 'part_render, then the reviewer'
   };
