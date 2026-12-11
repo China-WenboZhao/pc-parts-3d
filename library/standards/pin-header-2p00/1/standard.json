@@ -1,0 +1,60 @@
+{
+  "id": "pin-header-2p00",
+  "version": "1",
+  "title": "2.00 mm vertical pin header, two rows, open (Samtec TMM terminal strip, -D body, -01 terminal)",
+  "family": "pin-header-2p00",
+  "matingRole": "board_header",
+  "gender": "male_pin",
+  "pinoutRequired": true,
+  "keying": null,
+  "sources": ["lib:samtec-tmm-mkt1"],
+  "dimensions": {
+    "pitch": {
+      "valueMm": 2,
+      "toleranceMm": 0.05,
+      "source": "lib:samtec-tmm-mkt1",
+      "locator": "Samtec TMM-1XX-XX-XX-X-XX-XXX rev AZ, sheet 1 of 2: FIG. 1 side view, .0787 REF [2.00] between neighbouring posts; -D end view, .0787 [2.00] between the two rows; FIG. 1 top view, the body length is the number of positions x .07874 [2.00]; four-place inch tolerance +/-.0020 [.05]"
+    },
+    "lengthOverSpan": {
+      "valueMm": 2,
+      "toleranceMm": 0.25,
+      "source": "lib:samtec-tmm-mkt1",
+      "locator": "Samtec TMM-1XX-XX-XX-X-XX-XXX rev AZ, sheet 1 of 2, FIG. 1 top view: body length (NO OF POSITIONS x .07874 [2.00]) +.000/-.010 [+.00/-.25], a critical dimension; the outer post span is (positions - 1) x 2.00, so the body is 2.00 longer than the span, 1.00 beyond each end post"
+    },
+    "doubleRowDepth": {
+      "valueMm": 3.94,
+      "toleranceMm": 0.13,
+      "source": "lib:samtec-tmm-mkt1",
+      "locator": "Samtec TMM-1XX-XX-XX-X-XX-XXX rev AZ, sheet 1 of 2, FIG. 1 top view: .155 REF [3.94] across the body of a double row (-D, rows 01 and 02; a single row is .078 REF [1.97], a quad .315 REF [8.00]); three-place inch tolerance +/-.005 [.13]"
+    },
+    "housingHeight": {
+      "valueMm": 1.5,
+      "toleranceMm": 0.13,
+      "source": "lib:samtec-tmm-mkt1",
+      "locator": "Samtec TMM-1XX-XX-XX-X-XX-XXX rev AZ, sheet 1 of 2, FIG. 1 side view: body height .0590 REF [1.50] (sheet 2, FIG. 2: .059 +.008/-.005 [1.50 +.20/-.13]); the larger side, 0.13, as the tolerance"
+    },
+    "postAboveHousing": {
+      "valueMm": 3.2,
+      "toleranceMm": 0.13,
+      "source": "lib:samtec-tmm-mkt1",
+      "locator": "Samtec TMM-1XX-XX-XX-X-XX-XXX rev AZ, sheet 1 of 2, TABLE 1, terminal spec -01 (T-1S13-20-XX-2): POST \"A\" .126 [3.20] from the body top to the post tip, a critical dimension (FIG. 1 side view); the other terminal specs give 3.70, 4.00, 1.90, 1.65 and 3.20; three-place inch tolerance +/-.005 [.13]"
+    },
+    "postWidth": {
+      "valueMm": 0.5,
+      "toleranceMm": 0.05,
+      "source": "lib:samtec-tmm-mkt1",
+      "locator": "Samtec TMM-1XX-XX-XX-X-XX-XXX rev AZ, sheet 1 of 2, FIG. 1 side view: .0197 SQ. POST [.500]; four-place inch tolerance +/-.0020 [.05]"
+    }
+  },
+  "params": {
+    "rows": {"enum": [2]},
+    "cols": {"type": "integer", "min": 2, "max": 25},
+    "missing": {"type": "integer", "min": 0, "max": 50}
+  },
+  "combos": [
+    {"rows": 2, "cols": 7, "missing": 11},
+    {"rows": 2, "cols": 7, "missing": 14}
+  ],
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.13
+}
