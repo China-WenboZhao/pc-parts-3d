@@ -338,6 +338,193 @@
       "sha256": "7ae8e1bdc17e80e525012ce4cbe4711bbbb5e89a2c5098fb0e48d6e3e805881e",
       "bytes": 3010985,
       "file": "usb-front-panel-cabcon-1-1.pdf"
+    },
+    {
+      "id": "asus-m5a97-asus-manual-e6441",
+      "kind": "manufacturer_manual",
+      "title": "ASUS M5A97 user manual E6441 (English, First Edition V1, May 2011)",
+      "url": "https://dlcdnets.asus.com/pub/ASUS/mb/SocketAM3+/M5A97/E6441_M5A97.zip?model=M5A97",
+      "locator": "E6441_M5A97.pdf extracted from the zip listed as 'M5A97 User's Manual (English)', version E6441, 2011/06/30, on the ASUS support manual list (GetPDManual, model M5A97; www.asus.com/supportonly/M5A97/HelpDesk_Manual/); the cover prints M5A97, E6441, First Edition (V1) May 2011; 112 PDF pages; manual page 2-n is PDF page 16+n, page x is PDF page 10; pages cited per fact",
+      "license": "restricted",
+      "sha256": "2b5db1a68465bad97dcd8b15a78dc2bff973752ae1b540708e57a6cdd42f234c",
+      "bytes": 4242817,
+      "file": "asus-m5a97-asus-manual-e6441.pdf"
+    },
+    {
+      "id": "asus-m5a97-wikipedia-conventional-pci",
+      "kind": "reference_encyclopedia",
+      "title": "Wikipedia, Peripheral Component Interconnect (Conventional PCI) (CC BY-SA)",
+      "url": "https://en.wikipedia.org/wiki/Conventional_PCI",
+      "locator": "Connector pinout: 'The PCI connector is defined as having 62 contacts on each side of the edge connector, but two or four of them are replaced by key notches, so a card has 60 or 58 contacts on each side'; keying: 3.3 V notch at positions 12-13, 5 V notch at 50-51. A secondary source: the PCI Local Bus Specification is not public",
+      "license": "redistributable",
+      "sha256": "5c9272cfd16639c330a3f7921e396e15455bd82f901ffce8d4f6402521dd7e42",
+      "bytes": 426405,
+      "file": "asus-m5a97-wikipedia-conventional-pci.html"
+    },
+    {
+      "id": "asus-m5a97-wikipedia-socket-am3plus",
+      "kind": "reference_encyclopedia",
+      "title": "Wikipedia, Socket AM3+ (CC BY-SA)",
+      "url": "https://en.wikipedia.org/wiki/Socket_AM3%2B",
+      "locator": "infobox: Type PGA - ZIF, Contacts 942 (Socket); Technical specifications: 'The 942 pin count for the AM3+'. A secondary source: no public AMD socket drawing was found",
+      "license": "redistributable",
+      "sha256": "6fccd92ad68052cd9dd2e01172de6c6cdd9e3d10905a32615690ae6e6f37c5da",
+      "bytes": 119789,
+      "file": "asus-m5a97-wikipedia-socket-am3plus.html"
+    },
+    {
+      "id": "asus-m5a97-wikipedia-ps2-port",
+      "kind": "reference_encyclopedia",
+      "title": "Wikipedia, PS/2 port (CC BY-SA)",
+      "url": "https://en.wikipedia.org/wiki/PS/2_port",
+      "locator": "lead: 'The PS/2 port is a six-pin mini-DIN connector'; colour table: green PS/2 mouse, purple PS/2 keyboard, 6-pin mini-DIN female on the PC. A secondary source",
+      "license": "redistributable",
+      "sha256": "1f36482bfb582799bbb8b43274297e61843d3b2843b43a2a1eb0be3ba0943cb6",
+      "bytes": 217505,
+      "file": "asus-m5a97-wikipedia-ps2-port.html"
+    },
+    {
+      "id": "molex-sdae-6410-n",
+      "kind": "manufacturer_drawing",
+      "title": "Molex SDAE-6410-N rev BC1, KK 254 wafer, friction lock, 2.54 mm for 0.64 mm square pins (6410 series, 2 to 16 circuits; 22-27-2031 is 3 circuits)",
+      "url": "https://www.molex.com/pdm_docs/sd/022272031_sd.pdf",
+      "locator": "sheet 1 of 4: front and side views, notes; sheets 2 and 3: the part-number tables (DIMN C, D, F by circuit count and plating)",
+      "license": "restricted",
+      "sha256": "dc6c60a81debdf6e45b39a1741cfef5d82d9c89487f69a1d5eac9de4ec244ee3",
+      "bytes": 268219,
+      "file": "molex-sdae-6410-n.pdf"
+    },
+    {
+      "id": "te-5145154",
+      "kind": "manufacturer_drawing",
+      "title": "TE Connectivity customer drawing C-5145154 rev F, Connector assembly, 60 dual position, 1.27 mm series, card edge (the 120-position conventional PCI 5 V slot, 5145154-1/-2/-4/-8, 1-5145154-2)",
+      "url": "https://www.te.com/commerce/DocumentDelivery/DDEController?Action=srchrtrv&DocType=Customer+Drawing&DocLang=English&DocNm=5145154",
+      "locator": "sheet 1 of 4: top, front, bottom views and section L-L; sheet 2: the mating board edge and the hole pattern; sheets 3 and 4: the select-loaded type",
+      "license": "restricted",
+      "sha256": "f64b1ca8641577d81dbe77e86c82aeac6392777b7ede331d759795622818bb7a",
+      "bytes": 391693,
+      "file": "te-5145154.pdf"
+    },
+    {
+      "id": "te-5749266",
+      "kind": "manufacturer_drawing",
+      "title": "TE Connectivity customer drawing C-5749266 rev 0, Receptacle assy, 6 pos, right angle, miniature circular DIN (PS/2 mini-DIN 6 receptacle, 5749266-1)",
+      "url": "https://www.te.com/commerce/DocumentDelivery/DDEController?Action=srchrtrv&DocType=Customer+Drawing&DocLang=English&DocNm=5749266",
+      "locator": "sheet 1 of 1: front, side, top and bottom views, detail D 6 pin face, the 6 pin PCB layout",
+      "license": "restricted",
+      "sha256": "76a0385464ba8f6c7824d9f92d2fad956742cd29f46bc314752dce39e60e7fc5",
+      "bytes": 71249,
+      "file": "te-5749266.pdf"
+    },
+    {
+      "id": "gct-usb4085",
+      "kind": "manufacturer_drawing",
+      "title": "GCT USB4085, USB 2.0 Type-C receptacle, 16 pin, dip type, PCB top mount, product drawing",
+      "url": "https://gct.co/files/drawings/usb4085.pdf",
+      "locator": "Drawing USB4085 revision B (2023-02-28), sheet 1 of 3: top view, section A-A, section B-B, front and side views; units mm, tolerances X. +/-0.50, X.X +/-0.30, X.XX +/-0.20, X.XXX +/-0.10",
+      "license": "restricted",
+      "sha256": "39afb82c5104579e8c2db4f4e758825c48cab1c4b06d4c61c62056470ff09e9e",
+      "bytes": 201409,
+      "file": "gct-usb4085.pdf"
+    },
+    {
+      "id": "wurth-9774025243r",
+      "kind": "manufacturer_drawing",
+      "title": "Wurth Elektronik datasheet 9774025243R, WA-SMSI SMT steel spacer with internal thread M2, length 2.5 mm",
+      "url": "https://www.we-online.com/components/products/datasheet/9774025243R.pdf",
+      "locator": "Datasheet 9774025243R, revision 001.003 of 2025-12-31, page 1 of 6: Dimensions, sectional drawing A-A, Recommended Land Pattern, Article Properties",
+      "license": "restricted",
+      "sha256": "af9632079187161c7e7565e5a58dabbeab6636aae0bb15b4df796302bbd382cc",
+      "bytes": 544931,
+      "file": "wurth-9774025243r.pdf"
+    },
+    {
+      "id": "kingston-kf552c40bb-16",
+      "kind": "manufacturer_drawing",
+      "title": "Kingston FURY Beast DDR5-5200 288-pin DIMM datasheet KF552C40BB-16, with the module dimension drawing",
+      "url": "https://www.kingston.com/datasheets/KF552C40BB-16.pdf",
+      "locator": "Document No. 4810306B, page 2 of 2: MODULE DIMENSIONS drawing (all measurements in millimetres, tolerances +/-0.12 unless otherwise specified)",
+      "license": "restricted",
+      "sha256": "f037b80b82eb6554974ffe1fcd9cf256aa2a810d269b508e03934bd07d2ff368",
+      "bytes": 629597,
+      "file": "kingston-kf552c40bb-16.pdf"
+    },
+    {
+      "id": "wikipedia-ddr4-sdram",
+      "kind": "reference_encyclopedia",
+      "title": "Wikipedia, DDR4 SDRAM (CC BY-SA)",
+      "url": "https://en.wikipedia.org/wiki/DDR4_SDRAM",
+      "locator": "Modules section: 288-pin DIMMs, pins spaced at 0.85 mm, the DIMM 133.35 mm long, 1.2 mm thick, 31.25 mm tall; a slightly curved edge connector. A secondary source: the JEDEC module outline is not public",
+      "license": "redistributable",
+      "sha256": "8798328999aa6583c05ef0feb36e6aa92bdcae1f7ca6c12618522c1b76b890a9",
+      "bytes": 381486,
+      "file": "wikipedia-ddr4-sdram.html"
+    },
+    {
+      "id": "wikipedia-button-cell",
+      "kind": "reference_encyclopedia",
+      "title": "Wikipedia, Button cell (CC BY-SA)",
+      "url": "https://en.wikipedia.org/wiki/Button_cell",
+      "locator": "Designation section: the IEC code gives the diameter in whole millimetres and the height in tenths of a millimetre; CR2032: lithium, 20 mm diameter, 3.2 mm height. A secondary source for IEC 60086",
+      "license": "redistributable",
+      "sha256": "33bd1c1e7117515f2da2956349590d155792e63ff2228748d654a653ab2d7e25",
+      "bytes": 214852,
+      "file": "wikipedia-button-cell.html"
+    },
+    {
+      "id": "wikipedia-socket-am5",
+      "kind": "reference_encyclopedia",
+      "title": "Wikipedia, Socket AM5 (CC BY-SA)",
+      "url": "https://en.wikipedia.org/wiki/Socket_AM5",
+      "locator": "infobox and Technical specifications: zero insertion force flip-chip land grid array (LGA), 1718 contacts, processor dimensions 40 x 40 mm (1,600 mm2), Socket Actuation Mechanism (SAM); heatsink holes at the corners of a 54 x 90 mm rectangle. A secondary source: no public AMD socket drawing was found",
+      "license": "redistributable",
+      "sha256": "4b51efdef384002e914b2990dcc03fb66c6dedda88ceb8884d9276d2ea5bb82e",
+      "bytes": 262316,
+      "file": "wikipedia-socket-am5.html"
+    },
+    {
+      "id": "kingston-kvr1333d3n9-4g",
+      "kind": "manufacturer_drawing",
+      "title": "Kingston ValueRAM KVR1333D3N9/4G DDR3-1333 CL9 240-pin DIMM datasheet, with the module dimension drawing",
+      "url": "https://www.kingston.com/datasheets/KVR1333D3N9_4G.pdf",
+      "locator": "Document No. VALUERAM0843-001.E00, page 2: MODULE DIMENSIONS drawing (units millimetres)",
+      "license": "restricted",
+      "sha256": "2eb65c9f168fbcd52fc4859a0daadb1c214f90aa09e15f1ed80e303ad55201d6",
+      "bytes": 80776,
+      "file": "kingston-kvr1333d3n9-4g.pdf"
+    },
+    {
+      "id": "we-615008137421",
+      "kind": "manufacturer_drawing",
+      "title": "Wurth Elektronik WR-MJ 615008137421, modular jack RJ45 8P8C, tab up, horizontal, shielded, with LEDs and EMI panel fingers, datasheet",
+      "url": "https://www.we-online.com/components/products/datasheet/615008137421.pdf",
+      "locator": "Datasheet 615008137421 revision 002.001 (2025-07-09), page 1 of 9: dimensions (front, side and rear views, LED1 and LED2), recommended hole pattern; general tolerance DIN ISO 2768-1m",
+      "license": "restricted",
+      "sha256": "6a829db06b58e0998d5d8d3eb4abffdc961872844ba66879e6cb82c0f4e302b7",
+      "bytes": 839055,
+      "file": "we-615008137421.pdf"
+    },
+    {
+      "id": "wikimedia-socket-am5-pinmap",
+      "kind": "reference_encyclopedia",
+      "title": "Wikimedia Commons, Socket AM5 pinmap.svg: Pinout of the AM5 socket from AMD (QuietRub, 11 May 2023, after WikiChip; public domain)",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/2/2d/Socket_AM5_pinmap.svg",
+      "locator": "the SVG pin groups: 1718 lands named by row letter (A to BD, 44 rows, I O Q S X Z not used) and column (1 to 41) on a square lattice of one pitch (100 units in x and y); rows C, E ... AA, AD ... BB hold columns 1 to 41 less 21, rows D ... Y, AB, AC, AE ... BA columns 2 to 40, rows B and BC columns 3 to 39, rows A and BD columns 3 to 39 less 16 to 19 and 21. The default view is the map Bottom View (class b0); its Top View is the mirror in x. No pitch in mm is given",
+      "license": "redistributable",
+      "sha256": "7c24b8caf9a605648ee82d7c9ab7d0d1856fcbf65e60aa2acc0f858ef212e3f4",
+      "bytes": 280670,
+      "file": "wikimedia-socket-am5-pinmap.svg"
+    },
+    {
+      "id": "samtec-sma-j-p-x-ra-th1",
+      "kind": "manufacturer_drawing",
+      "title": "Samtec SMA-J-P-X-RA-TH1, SMA jack, 50 ohm, right angle, PCB through hole, customer print",
+      "url": "https://suddendocs.samtec.com/prints/sma-j-p-x-ra-th1-mkt.pdf",
+      "locator": "Revision K, sheet 1 of 2: front view (6.36 REF axis height above the seating plane, 13.80 REF overall with the 3.94 REF legs, 1.02 REF square legs 5.08 REF apart, 1.27 REF centre leg), top view (15.10 +/-0.10 overall, 11.60 REF from the centre leg to the end of the thread, 7.00 REF body, 6.33 REF over the 1/4-36 UNS-2A thread), section A-A (4.63 REF bore, 1.93 REF), detail B (0.84 socket), recommended PCB layout (1.60 holes on a 5.08 square)",
+      "license": "restricted",
+      "sha256": "30067b6002718ca9f8f4bed1e5478df5b14424c81335c28bcd05e8e021029ef8",
+      "bytes": 156289,
+      "file": "samtec-sma-j-p-x-ra-th1.pdf"
     }
   ]
 }
