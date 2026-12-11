@@ -7,8 +7,24 @@
 // manual draws its headers; the single-grid form would number the mirror image, so two rows use one segment
 // whose rows step towards -z. One row is a plain row along +x. The shroud's polarization slot is in the long wall
 // on the pin 1 row side, at +z.
-// Surface roles: pin (the posts).
-import {box, role, mesh, group} from '#shapes/geometry.mjs';
+// Surface roles: housing (the strip or the shroud), pin (the posts).
+// The detailed shape, after the earlier hand-built model's header() (c1afc65 build.js), every number from
+// standard.json:
+// - open (TE C-146256, C-146280): the breakaway strip, openHousingHeight tall, with a V notch in both long faces at
+//   every column boundary (breakNotchWidth x breakNotchDepth, estimated from the C-146256 top view) and, under each
+//   column, the standoff recess the front views draw (standoffRecessHeight, sourced; standoffRecessWidth, estimated),
+//   so the strip stands on feet between the posts. The strip above the recesses is the node mating-face.
+// - shrouded (TE C-5103308): the end walls shroudEndWall thick standing on the board (the end standoffs), the body
+//   between them raised shroudStandoffHeight off the board, its cavity floor shroudPostLength below the rim, and the
+//   long walls shroudSideWall thick (estimated) up to the rim. The +z wall has the centre polarization slot,
+//   keySlotWidth wide; the -z wall has the double bar polarization slots, doubleBarSlotWidth wide and
+//   doubleBarSlotInset from each end wall's inner face, the +x one omitted where the two would overlap (note 3: the
+//   10-position assembly). Both kinds of slot are cut from the rim down to the cavity floor (the front view draws the
+//   double bar slots so; no view gives the centre slot's depth). The walls are the node mating-face.
+// - each post a square shaft with the swaged tip of profile.mjs squarePost(), from the strip top (open) or the
+//   cavity floor (shrouded) to the tip, tagged as its contact. The tails below the housing are not drawn.
+import {box, role, mesh, group, merge} from '#shapes/geometry.mjs';
+import {extrude, squarePost} from '#shapes/profile.mjs';
 
 const postMaterial = role('pin');
 const isShrouded = ({housing}) => housing === 'shrouded';
@@ -64,8 +80,62 @@ export function matingFace(d, params) {
   return {min: [-x, y, -z], max: [x, y, z]};
 }
 
-// The exposed posts as square boxes, each tagged with its contact position.
+// The x of each column, pin 1's at -x, and of each boundary half-way between two columns.
+const columnsX = (d, {cols}) => Array.from({length: cols}, (_, i) => -span(cols, d.pitch) / 2 + i * d.pitch);
+const boundariesX = (d, params) => columnsX(d, params).slice(1).map(x => x - d.pitch / 2);
+
+// The open strip's top-view outline from x0 to x1, [x, z] points, with a V notch in both long faces at each column
+// boundary strictly inside (x0, x1).
+function stripOutline(d, x0, x1, depth, boundaries) {
+  const half = depth / 2, w = d.breakNotchWidth / 2, inside = boundaries.filter(b => b - w > x0 && b + w < x1);
+  const front = [[x0, -half], ...inside.flatMap(b => [[b - w, -half], [b, d.breakNotchDepth - half], [b + w, -half]]), [x1, -half]];
+  const back = [[x1, half], ...[...inside].reverse().flatMap(b => [[b + w, half], [b, half - d.breakNotchDepth], [b - w, half]]), [x0, half]];
+  return [...front, ...back];
+}
+
+// The open strip: the notched strip above the standoff recesses (the node mating-face) and the feet between them.
+function openHousing(d, params) {
+  const length = housingLength(d, params), depth = housingDepth(d, params), boundaries = boundariesX(d, params);
+  const recess = d.standoffRecessHeight, w = d.standoffRecessWidth / 2, xs = columnsX(d, params);
+  const strip = extrude(stripOutline(d, -length / 2, length / 2, depth, boundaries), [], recess, d.openHousingHeight - recess);
+  const edges = [-length / 2, ...xs.flatMap(x => [x - w, x + w]), length / 2];
+  const feet = Array.from({length: xs.length + 1}, (_, i) => extrude(stripOutline(d, edges[2 * i], edges[2 * i + 1], depth, boundaries), [], 0, recess));
+  return group('housing', [mesh('mating-face', strip, role('housing')), mesh('standoff-feet', merge(feet), role('housing'))]);
+}
+
+// The intervals of [from, to] left after cutting the gaps [[a, b], ...] out of it.
+function segments(from, to, gaps) {
+  const result = [];
+  let at = from;
+  for (const [a, b] of [...gaps].sort((p, q) => p[0] - q[0])) {
+    if (a > at) result.push([at, a]);
+    at = Math.max(at, b);
+  }
+  if (to > at) result.push([at, to]);
+  return result;
+}
+
+// The shroud: end walls on the board, the raised body with the cavity floor, and the slotted long walls.
+function shroudedHousing(d, params) {
+  const length = housingLength(d, params), depth = housingDepth(d, params), rim = d.shroudHeight, floor = rim - d.shroudPostLength;
+  const inner = length / 2 - d.shroudEndWall, wallZ = depth / 2 - d.shroudSideWall / 2;
+  const key = [[-d.keySlotWidth / 2, d.keySlotWidth / 2]];
+  const minusEnd = [d.doubleBarSlotInset - inner, d.doubleBarSlotInset + d.doubleBarSlotWidth - inner];
+  const plusEnd = [inner - d.doubleBarSlotInset - d.doubleBarSlotWidth, inner - d.doubleBarSlotInset];
+  const bars = plusEnd[0] > minusEnd[1] ? [minusEnd, plusEnd] : [minusEnd];
+  const wall = (z, gaps) => segments(-inner, inner, gaps).map(([a, b]) => box([b - a, rim - floor, d.shroudSideWall], [(a + b) / 2, (rim + floor) / 2, z]));
+  const ends = [-1, 1].map(s => box([d.shroudEndWall, rim, depth], [s * (length / 2 - d.shroudEndWall / 2), rim / 2, 0]));
+  const walls = merge([...ends, ...wall(wallZ, key), ...wall(-wallZ, bars)]);
+  const body = box([2 * inner, floor - d.shroudStandoffHeight, depth], [0, (floor + d.shroudStandoffHeight) / 2, 0]);
+  return group('housing', [mesh('mating-face', walls, role('housing')), mesh('cavity-floor', body, role('housing'))]);
+}
+
+export function housing(d, params) {
+  return isShrouded(params) ? shroudedHousing(d, params) : openHousing(d, params);
+}
+
+// The exposed posts, square with swaged tips, each tagged with its contact position.
 export function buildCore(d, params) {
-  const {length, width} = post(d, params);
-  return group('contacts', contacts(d, params).positions.map(p => mesh('post' + p.position, box([width, length, width], p.mm), postMaterial, {featureType: 'contact', contactPosition: p.position})));
+  const {length, width, y} = post(d, params), bottom = y - length / 2, top = y + length / 2;
+  return group('contacts', contacts(d, params).positions.map(p => mesh('post' + p.position, squarePost(p.mm[0], p.mm[2], bottom, top, width), postMaterial, {featureType: 'contact', contactPosition: p.position})));
 }

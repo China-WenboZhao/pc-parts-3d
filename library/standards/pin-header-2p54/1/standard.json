@@ -107,6 +107,69 @@
       "source": "lib:te-5103308",
       "locator": "TE C-5103308 rev E2, sheet 1 of 1, top view and note 2 (CENTER POLARIZATION SLOT): the slot is .165 [4.19] wide, centred on the housing length, in the long wall on the PIN 1 row side",
       "tier": "T2"
+    },
+    "shroudEndWall": {
+      "valueMm": 1.14,
+      "toleranceMm": 0.13,
+      "source": "lib:te-5103308",
+      "locator": "TE C-5103308 rev E2, sheet 1 of 1, top view: 2X .045 [1.14], the thickness of each end wall; the front view draws the end walls down to the board as the end standoffs; three-place inch tolerance +/-.005 [.13]",
+      "tier": "T2"
+    },
+    "shroudStandoffHeight": {
+      "valueMm": 1.04,
+      "toleranceMm": 0.13,
+      "source": "lib:te-5103308",
+      "locator": "TE C-5103308 rev E2, sheet 1 of 1, front view: .041 [1.04] from the bottom of the end standoffs (on the board) to the underside of the housing between them; three-place inch tolerance +/-.005 [.13]",
+      "tier": "T2"
+    },
+    "shroudSideWall": {
+      "valueMm": 1.14,
+      "toleranceMm": 0.4,
+      "source": "lib:te-5103308",
+      "locator": "TE C-5103308 rev E2, sheet 1 of 1, top view: the long walls are drawn about as thick as the 1.14 end walls (about 1.0 to 1.4 mm at the drawing's scale), not dimensioned; estimated as the end wall thickness",
+      "unknown": "the drawing does not dimension the long walls' thickness"
+    },
+    "doubleBarSlotWidth": {
+      "valueMm": 4.7,
+      "toleranceMm": 0.13,
+      "source": "lib:te-5103308",
+      "locator": "TE C-5103308 rev E2, sheet 1 of 1, top view and note 1 (DOUBLE BAR POLARIZATION SLOTS): 2X .185 [4.70], the width of each slot in the long wall on the PIN 2 row side; the front view draws them as windows from the rim down to the cavity floor; three-place inch tolerance +/-.005 [.13]",
+      "tier": "T2"
+    },
+    "doubleBarSlotInset": {
+      "valueMm": 4.7,
+      "toleranceMm": 0.13,
+      "source": "lib:te-5103308",
+      "locator": "TE C-5103308 rev E2, sheet 1 of 1, top view: 2X .185 [4.70] from each end wall's inner face to the near double bar slot; note 3: for the 10-position assembly the slot is omitted at the end away from PIN 1 (the two would overlap); three-place inch tolerance +/-.005 [.13]",
+      "tier": "T2"
+    },
+    "standoffRecessHeight": {
+      "valueMm": 0.64,
+      "toleranceMm": 0.05,
+      "source": "lib:te-146256",
+      "locator": "TE C-146256 rev J, sheet 1 of 1, front view: 0.64+/-0.05 [.025+/-.002] from the housing's underside to the top of the recess under each post, so the strip stands on feet between the posts (TE C-146280 rev J draws the same 0.64+/-0.05 for one row)",
+      "tier": "T2"
+    },
+    "standoffRecessWidth": {
+      "valueMm": 1.0,
+      "toleranceMm": 0.3,
+      "source": "lib:te-146256",
+      "locator": "TE C-146256 rev J, sheet 1 of 1, front view: the recess under each post is drawn about 1.0 mm wide along the row (62 px against the 160 px pitch at 400 dpi), not dimensioned",
+      "unknown": "the drawing does not dimension the recess width"
+    },
+    "breakNotchWidth": {
+      "valueMm": 0.8,
+      "toleranceMm": 0.3,
+      "source": "lib:te-146256",
+      "locator": "TE C-146256 rev J, sheet 1 of 1, top view and front view: a V notch in both long faces at every boundary between columns (note 1, ASSEMBLY MAY BE BROKEN TO THE DESIRED NUMBER OF POSITIONS), drawn about 0.8 to 0.9 mm wide at the face, not dimensioned",
+      "unknown": "the drawing does not dimension the breakaway notch"
+    },
+    "breakNotchDepth": {
+      "valueMm": 0.8,
+      "toleranceMm": 0.3,
+      "source": "lib:te-146256",
+      "locator": "TE C-146256 rev J, sheet 1 of 1, top view: the V notches are drawn about 0.8 mm deep into the 4.88 housing width from each long face, not dimensioned",
+      "unknown": "the drawing does not dimension the breakaway notch"
     }
   },
   "params": {
