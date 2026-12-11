@@ -14,16 +14,17 @@ export function placementQuaternion(placement) {
   return turn;
 }
 
-// Prefix every node name with the instance ID and tag contact meshes with interfaceId.
+// Prefix every node name with the instance ID and tag contact meshes with interfaceId, and with the connector's
+// gender where the model gives none: part_build's contacts check compares every tag with standard.json.
 // Later repeats of the same prefixed name get a '#n' suffix to prevent duplicate node names in the GLB.
-function tagInstance(object, id) {
+function tagInstance(object, id, gender) {
   const seen = new Map();
   object.traverse(node => {
     const base = id + '/' + (node.name || node.type.toLowerCase());
     const count = seen.get(base) ?? 0;
     node.name = count === 0 ? base : base + '#' + count;
     seen.set(base, count + 1);
-    if (node.userData?.featureType === 'contact') node.userData.interfaceId = id;
+    if (node.userData?.featureType === 'contact') Object.assign(node.userData, {interfaceId: id, gender: node.userData.gender ?? gender});
   });
 }
 
@@ -38,7 +39,7 @@ export function assembleInstances({part, components}) {
     const resolved = components.get(variantKey(instance));
     const built = resolved.mating.build();
     const expected = resolved.mating.expected();
-    tagInstance(built.object3d, instance.id);
+    tagInstance(built.object3d, instance.id, resolved.component.gender);
     const placed = new THREE.Group();
     placed.name = 'instance:' + instance.id;
     placed.position.fromArray(instance.placement.positionMm);
@@ -72,7 +73,7 @@ export function buildManifest({generator, partSha256, part, sources, components,
     part: {file: layout.part, sha256: partSha256},
     components: [...new Set(part.instances.map(i => i.component))].sort().map(name => {
       const c = components.get(variantKey(part.instances.find(i => i.component === name)));
-      return {name, implements: c.component.implements, componentSha256: c.componentSha256, modelSha256: c.modelSha256, standardFilesSha256: c.standardFilesSha256, frozen: c.frozen};
+      return {name, implements: c.component.implements, origin: c.origin, componentSha256: c.componentSha256, modelSha256: c.modelSha256, connectorFiles: c.connectorFiles};
     }),
     sources: sources.filter(s => cited.has(s.id)).map(s => ({id: s.id, sha256: s.sha256})),
     // Only a build whose views cite photo_register files has this key, so earlier manifests keep their bytes.

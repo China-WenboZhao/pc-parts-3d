@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {toolDefinitions, executeBatch} from './agent-tools.mjs';
 import {LAYOUT, componentFile} from './paths.mjs';
 import {repoRoot} from './files.mjs';
-import {createLibrary, createJob, markBlind, place, reviewAll, builtJob, copyJob, call, tempRoot, saveJson, readJson, editJson, drawnPng, PHOTO, AUTHOR, REVIEWER, REGISTRATION_POINTS} from './test-fixture.mjs';
+import {createLibrary, createJob, register, review, builtJob, copyJob, call, tempRoot, saveJson, readJson, editJson, drawnPng, PHOTO, AUTHOR, REVIEWER, REGISTRATION_POINTS, REAR_POINTS} from './test-fixture.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -26,7 +26,7 @@ const exists = file => access(file).then(() => true, () => false);
 const world = await createLibrary(), {roots} = world;
 
 await test('The CLI lists the tools, prints {ok, tool, result}, runs a JSON array as a batch stopped at its first failure, and exits 0, 1 or 2', async () => {
-  const names = ['part_init', 'source_add', 'photo_crop', 'photo_mark', 'photo_register', 'standard_check', 'standard_freeze', 'part_build', 'part_render', 'part_review', 'part_status', 'knowledge_query', 'mating_assess'];
+  const names = ['part_init', 'source_add', 'photo_crop', 'photo_register', 'part_build', 'part_render', 'part_review', 'part_status', 'library_promote', 'knowledge_query', 'mating_assess'];
   const listed = run('list');
   assert.equal(listed.status, 0);
   assert.deepEqual(listed.out.tools.map(t => t.name), names);
@@ -48,15 +48,15 @@ await test('The CLI lists the tools, prints {ok, tool, result}, runs a JSON arra
   const unknown = run('call', 'no_such_tool', '--job', job);
   assert.deepEqual([unknown.status, unknown.out.ok, unknown.out.error], [1, false, 'Unknown tool: no_such_tool']);
   assert.equal(run('call', 'part_status').status, 1);
-  // Exit 2: the tool ran and its result did not pass. A placed pad of the repository's atx-mounting-hole@1, then
-  // the manual's bytes changed, fails part_build's sources check.
+  // Exit 2: the tool ran and its result did not pass. A pad of the repository's atx-mounting-hole@1 placed from
+  // the manual, then the manual's bytes changed, fails part_build's sources check.
   await executeBatch('source_add', [{job, id: 'photo', file: await (async () => {
     const file = path.join(scratch, 'photo.png');
     await writeFile(file, drawnPng(64, 64));
     return file;
   })(), kind: 'manufacturer_photo', license: 'restricted', view: 'front'}]);
   await saveJson(path.join(job, componentFile('hole', 'component')), {implements: 'atx-mounting-hole@1'});
-  await saveJson(path.join(job, LAYOUT.part), {schemaVersion: '1.0', identity: {kind: 'motherboard', manufacturer: 'SYNTHETIC', model: 'SYNTHETIC CLI board'}, extends: null, body: {outlineMm: {width: 100, depth: 100}}, inventory: {complete: true, sources: ['a']}, instances: [{id: 'MH1', component: 'hole', placement: {positionMm: [10, 0, 10], rotationDeg: 0, side: 'top'}, evidence: {identity: {sources: ['a'], locator: 'SYNTHETIC p.1'}}}]});
+  await saveJson(path.join(job, LAYOUT.part), {schemaVersion: '1.0', identity: {kind: 'motherboard', manufacturer: 'SYNTHETIC', model: 'SYNTHETIC CLI board'}, extends: null, body: {outlineMm: {width: 100, depth: 100}}, inventory: {complete: true, sources: ['a']}, instances: [{id: 'MH1', component: 'hole', at: {mm: [10, 10], source: 'a', locator: 'SYNTHETIC p.1'}, rotationDeg: 0, evidence: {identity: {sources: ['a'], locator: 'SYNTHETIC p.1'}}}]});
   const built = run('call', 'part_build', '--job', job);
   assert.deepEqual([built.status, built.out.result.passed, built.out.result.checks.sources], [0, true, 'pass']);
   await writeFile(path.join(job, 'resources', 'a.pdf'), 'SYNTHETIC other bytes\n');
@@ -66,7 +66,7 @@ await test('The CLI lists the tools, prints {ok, tool, result}, runs a JSON arra
 });
 
 await test('No tool module loads three.js or shapes/ on import', async () => {
-  const modules = ['agent-tools', 'files', 'paths', 'sources', 'photo', 'standards', 'build', 'review', 'glb', 'render', 'asset-contract'].map(m => new URL('./' + m + '.mjs', import.meta.url).href);
+  const modules = ['agent-tools', 'files', 'paths', 'sources', 'photo', 'connectors', 'build', 'review', 'glb', 'render', 'asset-contract'].map(m => new URL('./' + m + '.mjs', import.meta.url).href);
   // The probe records every three, #shapes/ and generator module resolved: none for the tools, then, as the
   // control, three for the GLB exporter.
   const probe = `import * as m from 'node:module';
@@ -121,42 +121,36 @@ await test('source_add imports a file or fetches HTTPS through redirects, record
   await assert.rejects(call(roots, 'source_add', {job, library: true, id: 'both', file: page, kind: 'standard', license: 'redistributable'}), /Give job, a job directory, or library: true/);
 });
 
-await test('photo_crop records ruled crops part_build recreates; photo_mark refuses the author\'s blind marks, points off the crop and unrecorded crops', async () => {
+await test('photo_crop writes ruled crops, records them, and refuses boxes off the photo and sources that are not photos', async () => {
   const job = await createJob(world, 'photo-board');
   const crop = await call(roots, 'photo_crop', {job, sourceId: 'front', boxPx: [100, 200, 200, 260]});
   assert.deepEqual([crop.file, crop.scale, crop.gridStepPx], ['work/crops/front-100-200-200-260.png', 5, 5]);
+  assert.ok(await exists(path.join(job, crop.file)));
   await assert.rejects(call(roots, 'photo_crop', {job, sourceId: 'front', boxPx: [100, 200, 200, 260], scale: 2}), /too small; use at least 5/);
   await assert.rejects(call(roots, 'photo_crop', {job, sourceId: 'front', boxPx: [0, 0, PHOTO.width + 1, 10]}), /boxPx must be four integers/);
   await assert.rejects(call(roots, 'photo_crop', {job, sourceId: 'manual', boxPx: [0, 0, 10, 10]}), /not a manufacturer_photo or a layout drawing/);
   const index = await readJson(path.join(job, LAYOUT.cropIndex));
   assert.deepEqual(index.crops.map(c => [c.file, c.boxPx]), [[crop.file, [100, 200, 200, 260]]]);
-  const mark = input => call(roots, 'photo_mark', {job, sourceId: 'front', crop: crop.file, purpose: 'blind', subject: 'TPM1 key', by: REVIEWER, ...input});
-  await assert.rejects(mark({imagePx: [150, 230], by: AUTHOR}), /Blind marks come from the reviewer/);
-  await assert.rejects(mark({imagePx: [250, 230]}), /outside the crop box/);
-  await assert.rejects(mark({imagePx: [150, 230], crop: 'work/crops/front-0-0-1-1.png'}), /crop it first/);
-  await assert.rejects(mark({}), /Give imagePx, or hidden/);
-  await assert.rejects(mark({purpose: 'placement', hidden: 'covered'}), /Only a blind mark may be hidden/);
-  await assert.rejects(mark({purpose: 'placement', imagePx: [[150, 230]]}), /gives 4 points/);
-  assert.deepEqual(await mark({imagePx: [150, 230]}), {mark: 'm-1', subject: 'TPM1 key'});
-  await rm(path.join(job, crop.file));
-  await call(roots, 'photo_crop', {job, sourceId: 'front', boxPx: [0, 0, PHOTO.width, PHOTO.height]});
-  const marks = await readJson(path.join(job, LAYOUT.marks));
-  assert.deepEqual(marks.marks.map(m => [m.id, m.purpose, m.by]), [['m-1', 'blind', REVIEWER]]);
-  return job;
 });
 
-await test('photo_register is checked when the reviewer\'s blind check points match, refused when they miss, unchecked without them, and a layout drawing registers only top', async () => {
+await test('photo_register is checked by leave-one-out over five points or by check points, unchecked with four, and a layout drawing registers only top', async () => {
   const job = await createJob(world, 'register-board');
-  const unchecked = await call(roots, 'photo_register', {job, sourceId: 'front', target: 'top', points: REGISTRATION_POINTS});
-  assert.deepEqual([unchecked.basis, unchecked.crossCheck.status], ['unchecked', 'not_assessable']);
-  assert.match(unchecked.crossCheck.reason, /fewer than 2 blind mounting-hole marks/);
-  await markBlind(roots, job);
   const checked = await call(roots, 'photo_register', {job, sourceId: 'front', target: 'top', points: REGISTRATION_POINTS});
-  assert.deepEqual([checked.basis, checked.mmPerPx, checked.crossCheck.status, checked.crossCheck.limitPx], ['checked', 0.5, 'pass', 2]);
-  // Board corners read 3 px off along x: the blind holes no longer match.
-  const shifted = REGISTRATION_POINTS.map(p => ({...p, imagePx: [p.imagePx[0] + 3, p.imagePx[1]]}));
-  await assert.rejects(call(roots, 'photo_register', {job, sourceId: 'front', target: 'top', points: shifted}), /misses the blind check points/);
-  assert.equal((await readJson(path.join(job, LAYOUT.registrations))).registrations.front.basis, 'checked');
+  assert.deepEqual([checked.basis, checked.mmPerPx, checked.check.method, checked.check.status, checked.check.maxPx, checked.check.limitPx, checked.passed], ['checked', 0.5, 'leave-one-out', 'pass', 0, 2, true]);
+  const stored = (await readJson(path.join(job, LAYOUT.registrations))).registrations.front;
+  assert.deepEqual(stored.check.residuals.map(r => r.name), REGISTRATION_POINTS.map(p => p.name));
+  // Four points fix the homography and leave nothing to check: unchecked.
+  const four = await call(roots, 'photo_register', {job, sourceId: 'front', target: 'top', points: REGISTRATION_POINTS.slice(0, 4)});
+  assert.deepEqual([four.basis, four.check.status, four.passed], ['unchecked', 'not_assessable', true]);
+  assert.match(four.check.reason, /give a fifth point or checkPoints/);
+  // With explicit check points, measured against the fit of the points.
+  const withChecks = await call(roots, 'photo_register', {job, sourceId: 'front', target: 'top', points: REGISTRATION_POINTS.slice(0, 4), checkPoints: [REGISTRATION_POINTS[4], {...REGISTRATION_POINTS[4], name: 'datum 6', boardMm: [150, 200], imagePx: [320, 420]}]});
+  assert.deepEqual([withChecks.basis, withChecks.check.method, withChecks.check.status], ['checked', 'check points', 'pass']);
+  // A point read 6 px off: the held-out residual fails, the registration is recorded unchecked and passed is false.
+  const off = REGISTRATION_POINTS.map((p, i) => (i === 4 ? {...p, imagePx: [p.imagePx[0] + 6, p.imagePx[1]]} : p));
+  const failed = await call(roots, 'photo_register', {job, sourceId: 'front', target: 'top', points: off});
+  assert.deepEqual([failed.basis, failed.check.status, failed.passed], ['unchecked', 'fail', false]);
+  assert.equal((await readJson(path.join(job, LAYOUT.registrations))).registrations.front.basis, 'unchecked');
   await assert.rejects(call(roots, 'photo_register', {job, sourceId: 'front', target: 'top', points: REGISTRATION_POINTS.map(p => ({...p, sourceId: 'unknown'}))}), /cites unknown source unknown/);
   await assert.rejects(call(roots, 'photo_register', {job, sourceId: 'front', target: 'top', points: REGISTRATION_POINTS.slice(0, 3)}), /at least four points/);
   const page = path.join(await tempRoot(), 'layout.png');
@@ -166,9 +160,9 @@ await test('photo_register is checked when the reviewer\'s blind check points ma
   assert.equal((await call(roots, 'photo_register', {job, sourceId: 'layout', target: 'top', points: REGISTRATION_POINTS})).basis, 'layout_drawing');
 });
 
-await test('part_status walks init, sources, spec, blind, placement, build, review and done, with the reviewer\'s subjects and verdicts', async () => {
+await test('part_status walks init, sources, spec, build, review and done, and says what to do next', async () => {
   const job = path.join(world.jobsRoot, 'motherboard', 'loop-board');
-  const status = async (role) => call(roots, 'part_status', {job, ...(role ? {role} : {})});
+  const status = () => call(roots, 'part_status', {job});
   assert.equal((await status()).phase, 'init');
   await call(roots, 'part_init', {job, kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC test board', generator: 'motherboard', author: AUTHOR});
   const sources = await status();
@@ -179,74 +173,77 @@ await test('part_status walks init, sources, spec, blind, placement, build, revi
     part.inventory.complete = false;
   });
   const spec = await status();
-  assert.deepEqual([spec.phase, spec.missing], ['spec', ['spec/part.json inventory.complete is not true']]);
+  assert.deepEqual([spec.phase, spec.missing], ['spec', ['spec/part.json inventory.complete is not true', 'JHDR1 is placed on front, which is not registered: photo_register it', 'TPM1 is placed on front, which is not registered: photo_register it', 'SOC1 is placed on front, which is not registered: photo_register it', 'REAR1 is placed on rear_io, which is not registered: photo_register it']]);
+  // The kind's registration points: the nine ATX holes on top, the I/O shield's inner panel corners at the rear.
+  assert.deepEqual(spec.registrationPoints.map(set => [set.target, set.points.length]), [['top', 9], ['rear', 4]]);
+  assert.match(spec.registrationPoints[1].what, /inner corners of the I\/O shield's flat panel/);
   await editJson(path.join(job, LAYOUT.part), part => {
     part.inventory.complete = true;
   });
-  const blind = await status('reviewer');
-  assert.deepEqual([blind.phase, blind.counts.blind], ['blind', {done: 0, total: 4}]);
-  assert.deepEqual(blind.subjects, ['pending mounting-hole (9 on one front photo)', 'pending TPM1 key (one front photo)', 'pending TPM1 missing_contact:10 (one front photo)', 'pending M2_1 housing (every photo)']);
-  assert.match(blind.next, /not synthetic-author/);
-  const crop = await markBlind(roots, job);
-  const placement = await status();
-  assert.deepEqual([placement.phase, placement.counts.blind, placement.missing], ['placement', {done: 4, total: 4}, ['a top registration of the front photo', 'JHDR1 has no placement', 'TPM1 has no placement', 'SOC1 has no placement']]);
-  await place(roots, job, crop);
-  assert.deepEqual((await status()).missing, ['no output/report.json']);
-  const build = await call(roots, 'part_build', {job});
-  assert.equal(build.passed, true);
+  await register(roots, job);
+  assert.deepEqual([(await status()).phase, (await status()).missing], ['build', ['no output/report.json']]);
+  assert.equal((await call(roots, 'part_build', {job})).passed, true);
+  const unrendered = await status();
+  assert.deepEqual([unrendered.phase, unrendered.next], ['review', 'part_render, then dispatch the reviewer (agents/reviewer.md) for round 1 of 3']);
   await call(roots, 'part_render', {job});
-  const review = await status('reviewer');
-  assert.deepEqual([review.phase, review.counts.verdicts], ['review', {passed: 0, total: 13}]);
-  assert.deepEqual(review.verdicts.map(v => v.split(' ').slice(1).join(' ')), ['standard mount-pad@1', 'standard fan-4pin@1', 'standard pin-header@1', 'standard gap-header@1', 'standard outline-socket@1', 'model mount-pad', 'model fan-4pin', 'model pin-header-2x5', 'model gap-header', 'model outline-socket', 'instance FAN1', 'instance TPM1', 'appearance']);
-  await reviewAll(roots, job);
-  const done = await status();
-  assert.deepEqual([done.phase, done.done, done.counts.verdicts, done.confidence.score, done.unknowns], ['done', true, {passed: 13, total: 13}, 0.571, 3]);
-  // A change to part.json makes the report stale; a rebuild of other bytes makes the job verdicts stale.
+  assert.match((await status()).next, /^dispatch the reviewer \(agents\/reviewer\.md\) for round 1 of 3/);
+  await call(roots, 'part_review', {job, by: REVIEWER, verdict: 'fix', issues: [{instance: 'FAN1', issue: 'SYNTHETIC: one pin is off', severity: 'major'}]});
+  const fix = await status();
+  assert.deepEqual([fix.phase, fix.latest, fix.knownIssues], ['review', {round: 1, verdict: 'fix', issues: 1, onCurrentModel: true}, 1]);
+  assert.match(fix.next, /^fix the reviewer's round 1 issues, part_build and part_render, then the reviewer reviews round 2 of 3/);
   await editJson(path.join(job, LAYOUT.part), part => {
-    part.instances.find(i => i.id === 'FAN1').placement.positionMm = [101, 0, 220];
+    part.instances.find(i => i.id === 'FAN1').at.mm = [101, 220];
   });
   assert.deepEqual([(await status()).phase, (await status()).missing], ['build', ['output/report.json is older than the job\'s files']]);
   await call(roots, 'part_build', {job});
-  const stale = await status();
-  assert.equal(stale.phase, 'review');
-  assert.deepEqual(stale.missing, ['stale model mount-pad', 'stale model fan-4pin', 'stale model pin-header-2x5', 'stale model gap-header', 'stale model outline-socket', 'stale instance FAN1', 'stale instance TPM1', 'stale appearance']);
+  await review(roots, job);
+  const done = await status();
+  assert.deepEqual([done.phase, done.done, done.counts.rounds, done.confidence, done.unknowns, done.knownIssues], ['done', true, 2, 0.563, 3, 0]);
+  assert.match(done.next, /^commit the job: git commit -- .*loop-board; the commit is the release$/);
+  // Done is a ship on the current model.glb: a rebuild of other bytes reopens the review.
+  await editJson(path.join(job, LAYOUT.part), part => {
+    part.instances.find(i => i.id === 'FAN1').at.mm = [102, 220];
+  });
+  await call(roots, 'part_build', {job});
+  const reopened = await status();
+  assert.deepEqual([reopened.phase, reopened.latest.onCurrentModel], ['review', false]);
 });
 
-await test('part_review refuses the author and verdicts before the blind marks; a functional feature not modelled fails a model verdict; standard verdicts bind the standard\'s files', async () => {
+await test('part_review: never the author, only on a current build and its renders, issues with a severity, and three rounds before a final ship', async () => {
   const fresh = await createJob(world, 'review-early');
-  const verdict = (job, input) => call(roots, 'part_review', {job, by: REVIEWER, verdict: 'pass', notes: 'SYNTHETIC notes', ...input});
-  await assert.rejects(verdict(fresh, {target: 'appearance', by: AUTHOR}), /is the author of this job/);
-  await assert.rejects(verdict(fresh, {target: 'appearance'}), /Mark every subject blind first \(4 pending: mounting-hole; TPM1 key; TPM1 missing_contact:10; M2_1 housing\)/);
-  const {job} = await builtJob(world, 'review-board');
-  await assert.rejects(verdict(job, {target: 'model fan-4pin'}), /lists the housing features checked/);
-  await assert.rejects(verdict(job, {target: 'model fan-4pin', features: [{name: 'ramp', kind: 'ridge', status: 'modelled'}]}), /needs name, kind/);
-  const failed = await verdict(job, {target: 'model fan-4pin', features: [{name: 'polarizing ramp', kind: 'ramp', status: 'modelled'}, {name: 'latch window', kind: 'latch', status: 'missing'}, {name: 'logo', kind: 'cosmetic', status: 'seen_not_modelled'}]});
-  assert.deepEqual([failed.verdict, failed.why], ['fail', 'functional features not modelled: latch window']);
-  await assert.rejects(verdict(job, {target: 'instance M2_1'}), /is not built/);
-  await assert.rejects(verdict(job, {target: 'model nope', features: []}), /No instance places job model nope/);
-  await assert.rejects(verdict(job, {target: 'everything'}), /target must be/);
-  await assert.rejects(verdict(job, {target: 'appearance', verdict: 'maybe'}), /verdict must be pass or fail/);
-  const status = await call(roots, 'part_status', {job, role: 'reviewer'});
-  assert.ok(status.verdicts.includes('fail model fan-4pin'));
-  // A standard's verdict lives in its review.json, bound to its files: an edit leaves it stale.
-  assert.equal((await verdict(job, {target: 'standard fan-4pin@1'})).bound, 'the files of fan-4pin@1');
-  const dir = path.join(world.libraryRoot, 'standards', 'fan-4pin', '1');
-  const latest = (await readJson(path.join(dir, 'review.json'))).verdicts.at(-1);
-  assert.deepEqual([latest.by, latest.verdict, latest.job], [REVIEWER, 'pass', 'review-board']);
-  const note = await readFile(path.join(dir, 'standard.md'), 'utf8');
-  await writeFile(path.join(dir, 'standard.md'), note + '\nSYNTHETIC edit.\n');
-  assert.ok((await call(roots, 'part_status', {job, role: 'reviewer'})).verdicts.includes('stale standard fan-4pin@1'));
-  await writeFile(path.join(dir, 'standard.md'), note);
-  assert.ok((await call(roots, 'part_status', {job, role: 'reviewer'})).verdicts.includes('pass standard fan-4pin@1'));
+  const verdict = (job, input) => call(roots, 'part_review', {job, by: REVIEWER, verdict: 'ship', ...input});
+  await assert.rejects(verdict(fresh, {by: AUTHOR}), /is the author of this job/);
+  await register(roots, fresh);
+  await assert.rejects(verdict(fresh, {}), /The build is missing or older than the job's files/);
+  await call(roots, 'part_build', {job: fresh});
+  await assert.rejects(verdict(fresh, {}), /The renders are missing or show another model\.glb; the author runs part_render first/);
+  await call(roots, 'part_render', {job: fresh});
+  await assert.rejects(verdict(fresh, {verdict: 'fix'}), /A fix lists the issues to fix/);
+  await assert.rejects(verdict(fresh, {verdict: 'maybe'}), /verdict must be ship or fix/);
+  await assert.rejects(verdict(fresh, {verdict: 'fix', issues: [{issue: 'x', severity: 'huge'}]}), /needs issue, severity major\|minor/);
+  await assert.rejects(verdict(fresh, {verdict: 'fix', issues: [{instance: 'NOPE', issue: 'x', severity: 'minor'}]}), /an instance id of part\.json/);
+  const issue = {instance: 'TPM1', issue: 'SYNTHETIC: the housing reads taller in the photo', severity: 'minor'};
+  for (const round of [1, 2, 3]) assert.deepEqual(await verdict(fresh, {verdict: 'fix', issues: [issue]}), {round, verdict: 'fix', issues: 1, bound: 'model.glb ' + (await readJson(path.join(fresh, LAYOUT.report))).modelSha256.slice(0, 12), roundsLeft: 3 - round, done: false});
+  await assert.rejects(verdict(fresh, {verdict: 'fix', issues: [issue]}), /The revision budget of 3 rounds is spent: record ship/);
+  const spent = await call(roots, 'part_status', {job: fresh});
+  assert.match(spent.next, /^the revision budget of 3 rounds is spent/);
+  const shipped = await verdict(fresh, {issues: [issue]});
+  assert.deepEqual([shipped.round, shipped.done], [4, true]);
+  const status = await call(roots, 'part_status', {job: fresh});
+  assert.deepEqual([status.phase, status.knownIssues], ['done', 1]);
+  const reviews = (await readJson(path.join(fresh, LAYOUT.review))).reviews;
+  assert.deepEqual(reviews.map(r => [r.round, r.by, r.verdict]), [[1, REVIEWER, 'fix'], [2, REVIEWER, 'fix'], [3, REVIEWER, 'fix'], [4, REVIEWER, 'ship']]);
 });
 
-await test('part_render writes close-ups of each built interface, the whole-part views and an overlay per instance on the registered photo', async () => {
-  const {job} = await builtJob(world, 'render-board');
+await test('part_render writes the whole-part views and contact sheets of each built instance beside its photo region, indexed with the model', async () => {
+  const {job, build} = await builtJob(world, 'render-board');
   const rendered = await call(roots, 'part_render', {job});
-  assert.deepEqual([rendered.closeups, rendered.views, rendered.overlays], [18, 6, 6]);
-  for (const file of ['work/renders/closeups/TPM1-mating_face.png', 'work/renders/views/front-beauty.png', 'work/renders/overlays/TPM1-front.png']) assert.ok(await exists(path.join(job, file)), file);
+  assert.deepEqual([rendered.views, rendered.sheets, rendered.modelSha256], [6, 1, build.modelSha256]);
+  for (const file of ['work/renders/sheets/sheet-1.png', 'work/renders/views/front-beauty.png', 'work/renders/views/rear_io-geometry_only.png']) assert.ok(await exists(path.join(job, file)), file);
+  const index = await readJson(path.join(job, LAYOUT.renderIndex));
+  assert.deepEqual(index.sheets, [{file: 'work/renders/sheets/sheet-1.png', instances: ['MH_A', 'MH_C', 'FAN1', 'JHDR1', 'TPM1', 'SOC1', 'REAR1']}]);
   const one = await call(roots, 'part_render', {job, interfaces: ['TPM1']});
-  assert.deepEqual([one.closeups, one.views, one.overlays], [3, 0, 1]);
+  assert.deepEqual([one.views, one.sheets], [0, 1]);
   await assert.rejects(call(roots, 'part_render', {job, interfaces: ['M2_1']}), /has no built interface M2_1/);
 });
 

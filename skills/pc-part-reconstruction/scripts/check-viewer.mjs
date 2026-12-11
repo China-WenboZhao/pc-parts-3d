@@ -10,7 +10,7 @@ import {fileURLToPath} from 'node:url';
 import {HOST, DEFAULT_PORT, startViewer} from '../../../viewer/serve.mjs';
 import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from '../../../viewer/model-index.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {createLibrary, createJob, markBlind, place, call, editJson} from './test-fixture.mjs';
+import {createLibrary, createJob, register, call, editJson} from './test-fixture.mjs';
 import {readGeometry, contactCentres} from './glb.mjs';
 import {LAYOUT} from './paths.mjs';
 
@@ -48,7 +48,7 @@ const withViewer = async (options, fn) => {
 // The synthetic board, built by part_build in the OS temp folder: its model.glb and model.json. Without its photo
 // texture: GLTFLoader in Node cannot decode an embedded image.
 const roots = await createLibrary(), built = await createJob(roots);
-await place(roots.roots, built, await markBlind(roots.roots, built));
+await register(roots.roots, built);
 await editJson(path.join(built, LAYOUT.part), part => {
   delete part.appearance;
 });
@@ -262,7 +262,7 @@ await test('The interface panel lists each interface with its contacts, matching
   const bytes = files[LAYOUT.glb];
   const gltf = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
   const interfaces = indexInterfaces(gltf.scene);
-  assert.deepEqual([...interfaces.keys()].sort(), ['FAN1', 'JHDR1', 'MH_A', 'MH_C', 'SOC1', 'TPM1']);
+  assert.deepEqual([...interfaces.keys()].sort(), ['FAN1', 'JHDR1', 'MH_A', 'MH_C', 'REAR1', 'SOC1', 'TPM1']);
   const header = describeInterface('JHDR1', interfaces.get('JHDR1'));
   assert.deepEqual({...header, contacts: undefined}, {id: 'JHDR1', component: 'pin-header-2x5', matingRole: 'board_header', contactCount: 10, contacts: undefined});
   const measured = contactCentres(readGeometry(bytes), 'JHDR1').sort((a, b) => a.position - b.position);

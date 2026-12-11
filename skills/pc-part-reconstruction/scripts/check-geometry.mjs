@@ -8,9 +8,9 @@ import {THREE, material, box, cylinder, merge, mesh, group} from '#shapes/geomet
 import {rectangle, circle, roundedRect, extrude, roundedRing, block, squarePost, rod, hexMaterial, bake} from '#shapes/profile.mjs';
 import {exportGlb} from '../generators/shared/glb-export.mjs';
 import {IDENTITY, quatFromAxisAngle, quatMultiply, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance, readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb.mjs';
-import {encodePng, renderTriangles, interfaceViews, zlibDeflate} from './render.mjs';
+import {encodePng, renderTriangles, partViews, zlibDeflate} from './render.mjs';
 import {deflateSync} from 'node:zlib';
-import {decodePng as decodePhoto, gridStep, gridLines, griddedCrop, LABEL_MARGIN, fitHomography, mmPerPx, quadInterpolationError, crossCheck} from './photo.mjs';
+import {decodePng as decodePhoto, gridStep, gridLines, griddedCrop, LABEL_MARGIN, fitHomography, mmPerPx, quadInterpolationError, heldOutResiduals} from './photo.mjs';
 import {homography, projectPoint} from '../generators/shared/appearance.mjs';
 
 let passed = 0;
@@ -270,30 +270,26 @@ await test('Renders are deterministic, sized to the viewport, and perspective sh
   assert.equal(renderTriangles({triangles: [], camera: front, viewport: [8, 8]}).foreground, null);
 });
 
-await test('Interface views render the mating face, an oblique view and a colourless geometry view', async () => {
+await test('Whole-part views render a beauty and a colourless geometry_only pass of each view', async () => {
   const geometry = readGeometry(await exportGlb(syntheticHeader()));
   const triangles = geometry.subtree(geometry.byName.get('interface:J1')).flatMap(n => geometry.triangles(n));
-  const views = interfaceViews({triangles, normal: [0, 1, 0], viewport: [128, 96]});
-  assert.deepEqual(views.map(v => v.mode), ['mating_face', 'oblique', 'geometry_only']);
-  for (const view of views) {
-    assert.deepEqual(imageInfo(view.png), {format: 'png', width: 128, height: 96});
-    assert.deepEqual(view.viewport, [128, 96]);
-    assert.ok(view.interfacePixels >= 40, view.mode + ' interface spans only ' + view.interfacePixels + ' pixels');
-  }
-  const recoloured = interfaceViews({triangles: triangles.map(t => ({...t, color: [1, 0, 0]})), normal: [0, 1, 0], viewport: [128, 96]});
+  const views = partViews({triangles, views: ['front', 'rear_io'], viewport: [128, 96]});
+  assert.deepEqual(views.map(v => v.view + '-' + v.mode), ['front-beauty', 'front-geometry_only', 'rear_io-beauty', 'rear_io-geometry_only']);
+  for (const view of views) assert.deepEqual(imageInfo(view.png), {format: 'png', width: 128, height: 96});
+  const recoloured = partViews({triangles: triangles.map(t => ({...t, color: [1, 0, 0]})), views: ['front'], viewport: [128, 96]});
   assert.notDeepEqual(recoloured[0].png, views[0].png);
-  assert.deepEqual(recoloured[2].png, views[2].png);
-  assert.throws(() => interfaceViews({triangles: [], normal: [0, 1, 0]}), /Nothing to render/);
+  assert.deepEqual(recoloured[1].png, views[1].png);
+  assert.throws(() => partViews({triangles: [], views: ['front']}), /Nothing to render/);
+  assert.throws(() => partViews({triangles, views: ['top']}), /Unknown whole-part view top/);
 });
 
-await test('Interface views handle dense geometry without argument-spread limits', () => {
+await test('Whole-part views handle dense geometry without argument-spread limits', () => {
   // SYNTHETIC: 50,000 tiny triangles (150,000 points), more than a spread call can pass as arguments.
   const triangles = Array.from({length: 50000}, (_, i) => ({
     vertices: [[i * 0.001, 0, 0], [i * 0.001 + 0.0005, 0, 0], [i * 0.001, 0, 0.0005]],
     color: [0.5, 0.5, 0.5]
   }));
-  const views = interfaceViews({triangles, normal: [0, 1, 0], viewport: [32, 32]});
-  assert.equal(Object.keys(views).length, 3);
+  assert.equal(partViews({triangles, views: ['front'], viewport: [32, 32]}).length, 2);
 });
 
 // Axis-aligned bounds of a geometry's vertices, read from its position attribute.
@@ -444,7 +440,7 @@ await test('A gridded crop shows 8 to 30 grid lines every 5, 10, 20 or 50 px, wi
   assert.equal(hash(encodePng(again.width, again.height, again.rgb)), hash(encodePng(crop.width, crop.height, crop.rgb)));
 });
 
-await test('fitHomography fits four or more point pairs, mmPerPx reads the scale, and crossCheck matches unlabelled observations', async () => {
+await test('fitHomography fits four or more point pairs, mmPerPx reads the scale, and the held-out residuals check a registration', async () => {
   // SYNTHETIC: a 2 px per mm board with a slight perspective, and six points it maps exactly.
   const truth = homography([[0, 0], [100, 0], [100, 80], [0, 80]], [[10, 20], [212, 18], [214, 182], [8, 180]]);
   const board = [[0, 0], [100, 0], [100, 80], [0, 80], [30, 40], [70, 10]], image = board.map(p => projectPoint(truth, p));
@@ -457,18 +453,27 @@ await test('fitHomography fits four or more point pairs, mmPerPx reads the scale
   assert.ok(Math.abs(mmPerPx(affine, [50, 40]) - 0.5) < 1e-9);
   assert.ok(quadInterpolationError(affine, [[0, 0], [100, 0], [100, 80], [0, 80]]) < 1e-9);
   assert.ok(quadInterpolationError(truth, [[0, 0], [100, 0], [100, 80], [0, 80]]) > 0.1, 'perspective shows as interpolation error');
-  // Two check points against three unlabelled observations in any order: each takes its nearest.
-  const checkPoints = [{name: 'P', boardMm: [20, 20]}, {name: 'Q', boardMm: [80, 60]}];
-  const observations = [{id: 'obs-9', imagePx: [171, 141]}, {id: 'obs-3', imagePx: [300, 10]}, {id: 'obs-5', imagePx: [50, 60]}];
-  const passed = crossCheck({h: affine, checkPoints, observations, limitPx: 2});
-  assert.deepEqual(passed.points.map(p => [p.name, p.observationId, p.errorPx]), [['P', 'obs-5', 0], ['Q', 'obs-9', 1.4142]]);
-  assert.deepEqual([passed.rmsPx, passed.maxPx, passed.maxAt, passed.passed], [1, 1.4142, 'Q', true]);
-  assert.equal(crossCheck({h: affine, checkPoints, observations, limitPx: 1.2}).passed, false);
-  assert.equal(crossCheck({h: affine, checkPoints: checkPoints.slice(0, 1), observations, limitPx: 2}).passed, false, 'one check point is not enough');
-  assert.equal(crossCheck({h: affine, checkPoints, observations: [], limitPx: 2}).passed, false);
-  // Two check points may not share one observation.
-  assert.equal(crossCheck({h: affine, checkPoints: [{name: 'P', boardMm: [20, 20]}, {name: 'P2', boardMm: [21, 20]}], observations, limitPx: 2}).passed, false, 'two check points may not share one observation');
-  assert.equal(crossCheck({h: affine, checkPoints, observations, limitPx: 2}).shared, false);
+  // Leave-one-out: each of five or more points, predicted by the fit of the others. Exact points give 0 px.
+  const named = (list, prefix) => list.map((boardMm, i) => ({name: prefix + (i + 1), boardMm, imagePx: projectPoint(affine, boardMm)}));
+  const five = named([[0, 0], [100, 0], [100, 80], [0, 80], [30, 50]], 'P');
+  // The board centre lies on both diagonals: left out, a corner leaves three points on a line.
+  const centred = heldOutResiduals(named([[0, 0], [100, 0], [100, 80], [0, 80], [50, 40]], 'P'), [], 2);
+  assert.deepEqual([centred.status, centred.reason], ['not_assessable', 'without P1, P2, P3, P4 three of the other points lie on a line: add points off the board diagonals']);
+  const exact = heldOutResiduals(five, [], 2);
+  assert.deepEqual([exact.method, exact.status, exact.maxPx, exact.residuals.length], ['leave-one-out', 'pass', 0, 5]);
+  // The centre point read 3 px off: left out, it misses the fit of the four corners by 3 px.
+  const off = five.map(p => (p.name === 'P5' ? {...p, imagePx: [p.imagePx[0] + 3, p.imagePx[1]]} : p));
+  const failed = heldOutResiduals(off, [], 2);
+  assert.deepEqual([failed.status, failed.residuals.find(r => r.name === 'P5').px >= 2.9], ['fail', true]);
+  // Left out, a corner is extrapolated through the bad point, so its residual shows the error too.
+  assert.ok(failed.maxPx >= failed.residuals.find(r => r.name === 'P5').px, JSON.stringify(failed.residuals));
+  // Four points fix the homography exactly and leave nothing to check.
+  assert.deepEqual([heldOutResiduals(five.slice(0, 4), [], 2).status, heldOutResiduals(five.slice(0, 4), [], 2).method], ['not_assessable', null]);
+  // Explicit check points: two or more, measured against the fit of all the points.
+  const checks = named([[20, 20], [80, 60]], 'C');
+  assert.deepEqual([heldOutResiduals(five.slice(0, 4), checks, 2).method, heldOutResiduals(five.slice(0, 4), checks, 2).status], ['check points', 'pass']);
+  assert.equal(heldOutResiduals(five.slice(0, 4), [{...checks[0], imagePx: [checks[0].imagePx[0], checks[0].imagePx[1] + 2.5]}, checks[1]], 2).status, 'fail');
+  assert.equal(heldOutResiduals(five.slice(0, 4), checks.slice(0, 1), 2).status, 'not_assessable', 'one check point is not enough');
 });
 
 console.log(passed + ' geometry, export, reader and renderer tests passed; all geometry is synthetic.');

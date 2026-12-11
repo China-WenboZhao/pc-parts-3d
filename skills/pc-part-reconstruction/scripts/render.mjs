@@ -1,11 +1,10 @@
-// Deterministic software renderer for job review captures and standard renders: orthographic or perspective camera,
+// Deterministic software renderer for the review's views and contact sheets: orthographic or perspective camera,
 // z-buffered triangles, flat Lambert shading from the material base colour, PNG output.
 // Bytes are identical for identical input on every Node build: the PNG data is compressed by zlibDeflate below, not
 // by node:zlib, whose output changes with the zlib library a Node build links (1.3.1 in Node 22, the system 1.2.12 in
 // a Homebrew Node 26 give different bytes for the same pixels). Recreated crops and renders depend on it.
 
-// The close-up modes of an interface, the modes of a whole-part view, and the whole-part views of a part kind.
-export const CLOSEUP_MODES = ['mating_face', 'oblique', 'geometry_only'];
+// The modes of a whole-part view, and the whole-part views of a part kind.
 export const VIEW_MODES = ['beauty', 'geometry_only'];
 export const PART_VIEWS = ['front', 'side', 'rear_io'];
 export const wholePartViews = kind => (kind === 'motherboard' ? [...PART_VIEWS] : ['front', 'side']);
@@ -200,7 +199,7 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
     fMinY = Math.min(fMinY, y); fMaxY = Math.max(fMaxY, y);
   }
   const foreground = pixels ? {pixels, minX: fMinX, minY: fMinY, maxX: fMaxX, maxY: fMaxY} : null;
-  return {png: encodePng(width, height, rgb), width, height, foreground};
+  return {png: encodePng(width, height, rgb), rgb, width, height, foreground};
 }
 
 // Whole-part comparison views in the board frame (+Y the top-face normal, the top edge at z = 0, the rear edge at
@@ -232,39 +231,4 @@ export function partViews({triangles, views, viewport = [1024, 1024]}) {
     const image = renderTriangles({triangles, camera: cameras[view], viewport, uniformColor: mode === 'geometry_only' ? [0.7, 0.7, 0.72] : null});
     return {view, mode, camera: cameras[view], viewport, png: image.png};
   }));
-}
-
-// Three inspection cameras around a set of triangles, given the outward mating normal.
-// mating_face looks straight down the normal; oblique is a perspective three-quarter view;
-// geometry_only is an orthographic side view rendered in one neutral colour, so shape is judged without colour cues.
-export function interfaceViews({triangles, normal, viewport = [256, 256]}) {
-  if (!triangles.length) throw Error('Nothing to render');
-  const points = triangles.flatMap(t => t.vertices);
-  // Loops, not Math.min(...points): dense connectors exceed the engine's argument limit.
-  const min = [0, 1, 2].map(a => points.reduce((m, p) => Math.min(m, p[a]), Infinity));
-  const max = [0, 1, 2].map(a => points.reduce((m, p) => Math.max(m, p[a]), -Infinity));
-  const center = [0, 1, 2].map(a => (min[a] + max[a]) / 2);
-  const radius = Math.max(1e-9, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2);
-  const n = normalize(normal);
-  const inPlaneUp = Math.abs(n[1]) > 0.9 ? [0, 0, -1] : [0, 1, 0];
-  const side = normalize(cross(inPlaneUp, n));
-  const fit = (direction, cameraUp) => {
-    const f = normalize(direction.map(v => -v)), r = normalize(cross(f, cameraUp)), u = cross(r, f);
-    const halfWidth = points.reduce((m, p) => Math.max(m, Math.abs(dot(sub(p, center), r))), 0);
-    const halfHeight = points.reduce((m, p) => Math.max(m, Math.abs(dot(sub(p, center), u))), 0);
-    return Math.max(halfHeight, halfWidth / (viewport[0] / viewport[1])) * 1.15;
-  };
-  const at = (direction, distance) => center.map((c, a) => c + normalize(direction)[a] * distance);
-  const oblique = normalize([0, 1, 2].map(a => 0.7 * n[a] + 0.6 * side[a] - 0.6 * inPlaneUp[a]));
-  const cameras = {
-    mating_face: {projection: 'orthographic', position: at(n, radius * 4), target: center, up: inPlaneUp, orthographicScale: fit(n, inPlaneUp)},
-    oblique: {projection: 'perspective', position: at(oblique, (radius * 1.25) / Math.tan((30 * Math.PI) / 360)), target: center, up: n, fov: 30},
-    geometry_only: {projection: 'orthographic', position: at(side, radius * 4), target: center, up: n, orthographicScale: fit(side, n)}
-  };
-  return CLOSEUP_MODES.map(mode => {
-    const camera = cameras[mode];
-    const image = renderTriangles({triangles, camera, viewport, uniformColor: mode === 'geometry_only' ? [0.7, 0.7, 0.72] : null});
-    const f = image.foreground;
-    return {mode, camera, viewport, png: image.png, interfacePixels: f ? Math.min(f.maxX - f.minX + 1, f.maxY - f.minY + 1) : 0};
-  });
 }

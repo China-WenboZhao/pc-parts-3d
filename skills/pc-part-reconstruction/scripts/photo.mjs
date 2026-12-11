@@ -1,6 +1,6 @@
-// Photos: gridded crops an agent reads coordinates off (photo_crop), marks read off those crops (photo_mark), the
-// homography from board mm to photo px (photo_register) and the measurement maths that maps marks back to the board.
-// Nothing here detects anything in an image by itself. PNG decoding uses node:zlib, encoding render.mjs. No three.js.
+// Photos: gridded crops an agent reads coordinates off (photo_crop) and the homography from board mm to photo px
+// (photo_register), checked by its own held-out residuals. Nothing here detects anything in an image by itself. PNG
+// decoding uses node:zlib, encoding render.mjs. No three.js.
 import {inflateSync} from 'node:zlib';
 import {access} from 'node:fs/promises';
 import path from 'node:path';
@@ -8,7 +8,7 @@ import {confined, hash, imageInfo, readJsonOr, save, saveBytes, withFileLock, wo
 import {encodePng} from './render.mjs';
 import {readJob, sourceBytes} from './sources.mjs';
 import {LAYOUT, cropFile} from './paths.mjs';
-import {APPEARANCE_TARGETS, checkPointOrientation, homography, interpolationError, onPlane, projectPoint, solve8} from '../generators/shared/appearance.mjs';
+import {APPEARANCE_TARGETS, checkPointOrientation, homography, interpolationError, projectPoint, solve8} from '../generators/shared/appearance.mjs';
 
 // ---- PNG decoding ----
 
@@ -65,7 +65,7 @@ export function decodePng(bytes) {
   return {width, height, rgb};
 }
 
-// ---- Gridded crops ----
+// ---- Text and gridded crops ----
 
 export const GRID_STEPS = [5, 10, 20, 50];
 export const MIN_LINES = 8, MAX_LINES = 30, MIN_CROP_PX = 480;
@@ -83,21 +83,28 @@ export function gridStep([x0, y0, x1, y1]) {
   return step;
 }
 
-// A 3 x 5 digit font, one string of 15 bits per digit, drawn at FONT_SCALE.
-const DIGITS = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001', '111100111001111', '111100111101111', '111001001001001', '111101111101111', '111101111001111'];
-const FONT_SCALE = 2, ADVANCE = 4 * FONT_SCALE, GLYPH_HEIGHT = 5 * FONT_SCALE;
+// A 3 x 5 font, 15 bits per glyph row by row: digits, capitals (lower case is drawn as capitals) and a few marks.
+const GLYPHS = {
+  0: '111101101101111', 1: '010110010010111', 2: '111001111100111', 3: '111001111001111', 4: '101101111001001', 5: '111100111001111', 6: '111100111101111', 7: '111001001001001', 8: '111101111101111', 9: '111101111001111',
+  A: '010101111101101', B: '110101110101110', C: '011100100100011', D: '110101101101110', E: '111100110100111', F: '111100110100100', G: '011100101101011', H: '101101111101101', I: '111010010010111',
+  J: '001001001101010', K: '101101110101101', L: '100100100100111', M: '101111111101101', N: '110101101101101', O: '010101101101010', P: '110101110100100', Q: '010101101110011', R: '110101110101101',
+  S: '011100010001110', T: '111010010010010', U: '101101101101111', V: '101101101101010', W: '101101111111101', X: '101101010101101', Y: '101101010010010', Z: '111001010100111',
+  '-': '000000111000000', _: '000000000000111', '.': '000000000000010', '/': '001001010100100', '@': '010101111100011', ':': '000010000010000', '+': '000010111010000', ' ': '000000000000000'
+};
+const FONT_SCALE = 2;
+export const ADVANCE = 4 * FONT_SCALE, GLYPH_HEIGHT = 5 * FONT_SCALE;
 export const LABEL_MARGIN = {left: 6 * ADVANCE, top: GLYPH_HEIGHT + 6};
 const GRID = [255, 0, 255], INK = [0, 0, 0];
-function setPixel(image, x, y, color) {
+export function setPixel(image, x, y, color) {
   if (x < 0 || y < 0 || x >= image.width || y >= image.height) return;
   image.rgb.set(color, (y * image.width + x) * 3);
 }
-function drawText(image, text, x, y) {
-  [...text].forEach((ch, k) => {
-    const glyph = DIGITS[Number(ch)];
+export function drawText(image, text, x, y, color = INK) {
+  [...String(text).toUpperCase()].forEach((ch, k) => {
+    const glyph = GLYPHS[ch] ?? '111001010000010';
     for (let row = 0; row < 5; row++) for (let col = 0; col < 3; col++) {
       if (glyph[row * 3 + col] !== '1') continue;
-      for (let dy = 0; dy < FONT_SCALE; dy++) for (let dx = 0; dx < FONT_SCALE; dx++) setPixel(image, x + k * ADVANCE + col * FONT_SCALE + dx, y + row * FONT_SCALE + dy, INK);
+      for (let dy = 0; dy < FONT_SCALE; dy++) for (let dx = 0; dx < FONT_SCALE; dx++) setPixel(image, x + k * ADVANCE + col * FONT_SCALE + dx, y + row * FONT_SCALE + dy, color);
     }
   });
 }
@@ -122,34 +129,14 @@ export function griddedCrop(photo, [x0, y0, x1, y1], step, scale) {
   return {...image, toCrop};
 }
 
-// Overlay marks drawn by part_render on a gridded crop: lines, dots (filled squares) and rings, in crop pixels.
-export const MARK_COLORS = {outline: [0, 200, 255], contact: [255, 220, 0], pin1: [0, 255, 0], landmark: [255, 0, 0]};
-export function drawMarks(image, marks) {
-  for (const mark of marks) {
-    if (mark.type === 'line') {
-      const [x0, y0] = mark.from, [x1, y1] = mark.to, steps = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))));
-      for (let k = 0; k <= steps; k++) setPixel(image, Math.round(x0 + ((x1 - x0) * k) / steps), Math.round(y0 + ((y1 - y0) * k) / steps), mark.color);
-    } else if (mark.type === 'dot') {
-      const x = Math.round(mark.at[0]), y = Math.round(mark.at[1]);
-      for (let dy = -mark.radius; dy <= mark.radius; dy++) for (let dx = -mark.radius; dx <= mark.radius; dx++) setPixel(image, x + dx, y + dy, mark.color);
-    } else if (mark.type === 'ring') {
-      const samples = Math.max(16, Math.ceil(4 * Math.PI * mark.radius));
-      for (let k = 0; k < samples; k++) setPixel(image, Math.round(mark.at[0] + mark.radius * Math.cos((2 * Math.PI * k) / samples)), Math.round(mark.at[1] + mark.radius * Math.sin((2 * Math.PI * k) / samples)), mark.color);
-    } else throw Error('Unknown mark type ' + mark.type);
-  }
-  return image;
-}
-
 export function cropPng(photo, box, scale) {
   const step = gridStep(box), image = griddedCrop(photo, box, step, scale);
   return {png: encodePng(image.width, image.height, image.rgb), gridStepPx: step, widthPx: image.width, heightPx: image.height};
 }
 
-// A layout drawing: a page of the part's manual or drawing rendered to PNG and added with derivedFrom. It is cropped,
-// marked and registered like a photo, but it is not to scale, so what it places is labelled estimated.
+// A layout drawing: a page of the part's manual or drawing rendered to PNG and added with derivedFrom. It is cropped
+// and registered like a photo, but it is not to scale, so what it places is labelled estimated.
 export const isLayoutDrawing = source => ['manufacturer_manual', 'manufacturer_drawing'].includes(source?.kind) && source.derivedFrom != null;
-// The PNG photos a reviewer can crop: the photos "every photo" means for a hidden housing.
-export const croppable = ({width, height}) => gridLines(0, Math.max(width, height), GRID_STEPS[0]).length >= MIN_LINES;
 
 // A photo or layout drawing of the job, with its intact PNG bytes.
 export async function photoSource(root, sourceId, job = null) {
@@ -200,66 +187,23 @@ export async function recreateCrops(root, job) {
   return results;
 }
 
-// ---- Marks ----
-
-export const MARK_PURPOSES = ['blind', 'placement', 'look'];
-const POINTS = {blind: 1, placement: 4, look: 2};
-const point2 = v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
-export const readMarks = async root => (await readJsonOr(path.join(root, LAYOUT.marks), {marks: []})).marks;
-
-// photo_mark: one mark read off a recorded crop, appended to evidence/marks.json. purpose blind: the reviewer's point
-// for a check point, a landmark ("<instance> <landmark id>") or a hidden housing ("<instance> housing"), or hidden with
-// why; placement: an instance's four housing corners in order; look: the two ends of a look dimension. On a
-// registered photo the result gives the placement (centre, axis, size) or the distance in board mm.
-export async function photoMark(root, {sourceId, crop, purpose, subject, imagePx, hidden, by}) {
-  if (!MARK_PURPOSES.includes(purpose)) throw Error('purpose must be ' + MARK_PURPOSES.join(', '));
-  const {job, source} = await photoSource(root, sourceId);
-  if (purpose === 'blind' && by === job.author) throw Error('Blind marks come from the reviewer; ' + by + ' is the author of this job');
-  if ((imagePx === undefined) === (hidden === undefined)) throw Error('Give imagePx, or hidden with why the subject cannot be seen');
-  if (hidden !== undefined && (purpose !== 'blind' || !words(hidden))) throw Error('Only a blind mark may be hidden, with a nonempty reason');
-  const record = (await readCrops(root)).find(c => c.file === crop);
-  if (!record || record.sourceId !== sourceId || record.sourceSha256 !== source.sha256) throw Error(crop + ' is not a photo_crop crop of the current ' + sourceId + '; crop it first');
-  let points = [];
-  if (imagePx !== undefined) {
-    points = POINTS[purpose] === 1 ? [imagePx] : imagePx;
-    if (!Array.isArray(points) || points.length !== POINTS[purpose] || !points.every(point2)) throw Error('A ' + purpose + ' mark gives ' + (POINTS[purpose] === 1 ? 'imagePx [x, y]' : POINTS[purpose] + ' points [[x, y], ...]') + ' in full-image pixels');
-    const [x0, y0, x1, y1] = record.boxPx;
-    for (const [x, y] of points) if (x < x0 || x > x1 || y < y0 || y > y1) throw Error('[' + x + ', ' + y + '] lies outside the crop box [' + record.boxPx.join(', ') + ']');
-  }
-  return withFileLock(path.join(root, LAYOUT.lock), 'The job ' + root + ' is locked by another tool; retry', async () => {
-    const marks = await readMarks(root);
-    const mark = {id: 'm-' + (marks.length + 1), sourceId, sourceSha256: source.sha256, crop, purpose, subject, ...(hidden !== undefined ? {hidden} : {imagePx}), by};
-    await save(path.join(root, LAYOUT.marks), {marks: [...marks, mark]});
-    const registration = (await readRegistrations(root))[sourceId];
-    const measured = !registration || hidden !== undefined || purpose === 'blind' ? null : purpose === 'placement' ? measureCorners(registration, points) : measureDistance(registration, points);
-    return {mark: mark.id, subject, ...(measured ? {measured} : {})};
-  });
-}
-
-// The marks that count for a subject on one source: per reviewer, only their latest blind mark of it. Check points
-// (several marks of one subject on one photo) keep every mark: latest false.
-export function blindMarks(marks, {subject, sourceId, sourceSha256, author, latest = true}) {
-  const found = marks.filter(m => m.purpose === 'blind' && m.subject === subject && m.sourceId === sourceId && m.sourceSha256 === sourceSha256 && m.by !== author);
-  return latest ? [...new Map(found.map(m => [m.by, m])).values()] : found;
-}
-
 // ---- Registration ----
 
 export const INTERPOLATION_LIMIT_PX = 1, CHECK_LIMIT_MM = 0.25, CHECK_LIMIT_MIN_PX = 2, MIN_CHECK_POINTS = 2;
 const mul3 = (a, b) => [0, 1, 2].flatMap(r => [0, 1, 2].map(c => a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c]));
 const round = (value, places = 4) => Math.round(value * 10 ** places) / 10 ** places;
+const point2 = v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
 function normalizer(points) {
   const cx = points.reduce((s, p) => s + p[0], 0) / points.length, cy = points.reduce((s, p) => s + p[1], 0) / points.length;
   const k = Math.SQRT2 / (points.reduce((s, p) => s + Math.hypot(p[0] - cx, p[1] - cy), 0) / points.length);
   return {forward: [k, 0, -k * cx, 0, k, -k * cy, 0, 0, 1], inverse: [1 / k, 0, cx, 0, 1 / k, cy, 0, 0, 1]};
 }
 
-// The homography from board mm to photo px (row-major, H[8] = 1): exact for four pairs, else the least-squares fit on
-// Hartley-normalised coordinates. The first four pairs must have no three on one line.
+// The homography from board mm to photo px (row-major, H[8] = 1): exact for four pairs, which must have no three on
+// one line, else the least-squares fit on Hartley-normalised coordinates.
 export function fitHomography(from, to) {
   if (from.length < 4 || from.length !== to.length) throw Error('registration needs at least four point pairs');
-  const exact = homography(from.slice(0, 4), to.slice(0, 4));
-  if (from.length === 4) return exact;
+  if (from.length === 4) return homography(from, to);
   const a = normalizer(from), b = normalizer(to), n = (t, [x, y]) => [t[0] * x + t[1] * y + t[2], t[3] * x + t[4] * y + t[5]];
   const normal = Array.from({length: 8}, () => new Array(9).fill(0));
   for (let i = 0; i < from.length; i++) {
@@ -285,45 +229,61 @@ export function quadInterpolationError(h, boardMm) {
   return interpolationError(corners.flatMap(([x, z]) => [x, 0, z]), corners.flatMap(p => projectPoint(h, p)), null, 0, 6, (x, z) => projectPoint(h, [x, z]), {width: 1, height: 1});
 }
 
-// Each check point [{name, boardMm}], mapped into the photo, against its nearest blind mark [{id, imagePx}]: passes
-// with at least two check points, each matched to its own mark, RMS and largest error within limitPx.
-export function crossCheck({h, checkPoints, observations, limitPx}) {
-  const points = checkPoints.map(({name, boardMm}) => {
-    const expectedPx = projectPoint(h, boardMm);
-    let best = null;
-    for (const o of observations) {
-      const errorPx = Math.hypot(o.imagePx[0] - expectedPx[0], o.imagePx[1] - expectedPx[1]);
-      if (!best || errorPx < best.errorPx) best = {observationId: o.id, errorPx};
-    }
-    return {name, expectedPx: expectedPx.map(v => round(v)), observationId: best?.observationId ?? null, errorPx: best ? round(best.errorPx) : null};
-  });
-  const ids = points.map(p => p.observationId).filter(id => id !== null), shared = ids.length !== new Set(ids).size;
-  const matched = points.filter(p => p.errorPx !== null), worst = matched.reduce((a, b) => (!a || b.errorPx > a.errorPx ? b : a), null);
-  const rmsPx = matched.length ? round(Math.sqrt(matched.reduce((s, p) => s + p.errorPx ** 2, 0) / matched.length)) : null;
-  const passed = checkPoints.length >= MIN_CHECK_POINTS && matched.length === points.length && !shared && rmsPx <= limitPx && worst.errorPx <= limitPx;
-  return {points, shared, rmsPx, maxPx: worst?.errorPx ?? null, maxAt: worst?.name ?? null, limitPx: round(limitPx), passed};
+const offPx = (h, p) => Math.hypot(...projectPoint(h, p.boardMm).map((v, k) => v - p.imagePx[k]));
+// The held-out residuals of a registration, in photo px: each point against the fit of all the others
+// (leave-one-out), or, with checkPoints, each check point against the fit of the points. Passes when every residual
+// is within limitPx. [{name, px}] is null for a point the other points cannot fix a homography without.
+export function heldOutResiduals(points, checkPoints, limitPx) {
+  let method, residuals;
+  if (checkPoints?.length) {
+    const h = fitHomography(points.map(p => p.boardMm), points.map(p => p.imagePx));
+    [method, residuals] = ['check points', checkPoints.map(p => ({name: p.name, px: round(offPx(h, p))}))];
+  } else if (points.length > 4) {
+    method = 'leave-one-out';
+    residuals = points.map((p, i) => {
+      const rest = points.filter((_, j) => j !== i);
+      try {
+        return {name: p.name, px: round(offPx(fitHomography(rest.map(q => q.boardMm), rest.map(q => q.imagePx)), p))};
+      } catch {
+        return {name: p.name, px: null};
+      }
+    });
+  } else return {method: null, status: 'not_assessable', reason: 'four points fix the homography exactly and leave none to check it: give a fifth point or checkPoints', limitPx: round(limitPx)};
+  const known = residuals.filter(r => r.px !== null), worst = known.reduce((a, b) => (!a || b.px > a.px ? b : a), null);
+  const rmsPx = known.length ? round(Math.sqrt(known.reduce((s, r) => s + r.px ** 2, 0) / known.length)) : null;
+  const unfixed = residuals.filter(r => r.px === null).map(r => r.name);
+  const reason = residuals.length < (method === 'leave-one-out' ? 0 : MIN_CHECK_POINTS) ? 'fewer than ' + MIN_CHECK_POINTS + ' check points'
+    : unfixed.length ? 'without ' + unfixed.join(', ') + ' three of the other points lie on a line: add points off the board diagonals' : null;
+  const status = worst && worst.px > limitPx ? 'fail' : reason ? 'not_assessable' : 'pass';
+  return {method, residuals, rmsPx, maxPx: worst?.px ?? null, maxAt: worst?.name ?? null, limitPx: round(limitPx), status, ...(reason && status !== 'fail' ? {reason} : {})};
 }
 
 export const readRegistrations = async root => (await readJsonOr(path.join(root, LAYOUT.registrations), {registrations: {}})).registrations;
 
+function pointIssues(list, label, job) {
+  const issues = [], names = new Set();
+  for (const [i, p] of list.entries()) {
+    const where = label + '[' + i + ']';
+    if (!words(p?.name) || names.has(p.name)) issues.push(where + ' needs a unique name');
+    names.add(p?.name);
+    if (!point2(p?.imagePx) || !point2(p?.boardMm)) issues.push(where + ' needs imagePx [x, y] and boardMm [x, z]');
+    if (!words(p?.sourceId) || !words(p?.locator)) issues.push(where + ' boardMm needs the sourceId and locator of the source that gives it');
+    else if (!p.sourceId.startsWith('lib:') && !job.sources.some(s => s.id === p.sourceId)) issues.push(where + ' cites unknown source ' + p.sourceId);
+  }
+  return issues;
+}
+
 // photo_register: fit the homography of one photo (or layout drawing) onto the top or rear plane from at least four
 // points, each with the board position a cited source gives, and save it in evidence/registrations.json under the
-// photo's ID, replacing an earlier one. checkPoints (default: the kind rule's for this view, kindSet) are cross-checked
-// against the reviewer's blind marks of kindSet.subject on this photo; a miss is refused. With fewer than two marked
-// check points the registration is accepted unchecked, and what is measured through it is labelled estimated.
-export async function photoRegister(root, {sourceId, target, points, checkPoints, kindSet = null}) {
+// photo's ID, replacing an earlier one. Its check is automatic: the held-out residuals, leave-one-out over the points
+// or of the checkPoints given. Within the limit the registration is checked, and positions read through it are
+// measured; otherwise it is unchecked and they are estimated. A layout drawing is never to scale: layout_drawing.
+export async function photoRegister(root, {sourceId, target, points, checkPoints = []}) {
   if (!APPEARANCE_TARGETS.includes(target)) throw Error('target must be ' + APPEARANCE_TARGETS.join(' or '));
   const {job, source, bytes, drawing} = await photoSource(root, sourceId);
   if (drawing && target !== 'top') throw Error(sourceId + ' is a layout drawing, a top view; register it with target top');
   if (points.length < 4) throw Error('A registration needs at least four points');
-  const issues = [], names = new Set();
-  for (const [i, p] of points.entries()) {
-    if (!words(p?.name) || names.has(p.name)) issues.push('points[' + i + '] needs a unique name');
-    names.add(p?.name);
-    if (!point2(p?.imagePx) || !point2(p?.boardMm)) issues.push('points[' + i + '] needs imagePx [x, y] and boardMm [x, z]');
-    if (!words(p?.sourceId) || !words(p?.locator)) issues.push('points[' + i + '] boardMm needs the sourceId and locator of the source that gives it');
-    else if (!p.sourceId.startsWith('lib:') && !job.sources.some(s => s.id === p.sourceId)) issues.push('points[' + i + '] cites unknown source ' + p.sourceId);
-  }
+  const issues = [...pointIssues(points, 'points', job), ...pointIssues(checkPoints, 'checkPoints', job)];
   if (issues.length) throw Error(issues.join('; '));
   const boardMm = points.map(p => p.boardMm), imagePx = points.map(p => p.imagePx);
   checkPointOrientation(boardMm.slice(0, 4), imagePx.slice(0, 4));
@@ -332,101 +292,23 @@ export async function photoRegister(root, {sourceId, target, points, checkPoints
   const interpolationPx = quadInterpolationError(h, boardMm);
   if (interpolationPx > INTERPOLATION_LIMIT_PX) throw Error('The photo needs perspective: linear interpolation across the points is off by ' + interpolationPx.toFixed(1) + ' px (limit ' + INTERPOLATION_LIMIT_PX + ' px); register a straight-on photo');
   const centre = [0, 1].map(k => boardMm.reduce((s, p) => s + p[k], 0) / boardMm.length), scale = mmPerPx(h, centre);
-  const checks = (checkPoints ?? kindSet?.points ?? []).map(p => ({name: p.name, boardMm: p.boardMm}));
-  const marks = kindSet ? blindMarks(await readMarks(root), {subject: kindSet.subject, sourceId, sourceSha256: source.sha256, author: job.author, latest: false}).filter(m => m.imagePx) : [];
-  let check;
-  if (checks.length >= MIN_CHECK_POINTS && marks.length >= MIN_CHECK_POINTS) {
-    check = crossCheck({h, checkPoints: checks, observations: marks, limitPx: Math.max(CHECK_LIMIT_MIN_PX, CHECK_LIMIT_MM / scale)});
-    if (check.shared) throw Error('Two check points match the same blind mark; each check point needs its own mark');
-    if (!check.passed) throw Error('The registration misses the blind check points: RMS ' + check.rmsPx + ' px, max ' + check.maxPx + ' px at ' + check.maxAt + ' (limit ' + check.limitPx + ' px)');
-    check = {status: 'pass', subject: kindSet.subject, rmsPx: check.rmsPx, maxPx: check.maxPx, limitPx: check.limitPx, points: check.points};
-  } else check = {status: 'not_assessable', reason: !kindSet ? 'the kind rules give no check points for the ' + target + ' view' : marks.length < MIN_CHECK_POINTS ? 'fewer than ' + MIN_CHECK_POINTS + ' blind ' + kindSet.subject + ' marks on ' + sourceId : 'fewer than ' + MIN_CHECK_POINTS + ' check points'};
+  const check = heldOutResiduals(points, checkPoints, Math.max(CHECK_LIMIT_MIN_PX, CHECK_LIMIT_MM / scale));
   const {width, height} = imageInfo(bytes);
   const registration = {
     sourceId, sourceSha256: source.sha256, image: {width, height}, target, basis: drawing ? 'layout_drawing' : check.status === 'pass' ? 'checked' : 'unchecked',
-    points, homography: h, mmPerPx: round(scale, 6), interpolationErrorPx: round(interpolationPx),
-    residualsPx: points.map(p => round(Math.hypot(...projectPoint(h, p.boardMm).map((v, k) => v - p.imagePx[k])))), crossCheck: check
+    points, ...(checkPoints.length ? {checkPoints} : {}), homography: h, mmPerPx: round(scale, 6), interpolationErrorPx: round(interpolationPx),
+    residualsPx: points.map(p => round(offPx(h, p))), check
   };
   return withFileLock(path.join(root, LAYOUT.lock), 'The job ' + root + ' is locked by another tool; retry', async () => {
     await save(path.join(root, LAYOUT.registrations), {registrations: {...await readRegistrations(root), [sourceId]: registration}});
-    const {points: _, ...summary} = check;
-    return {sourceId, target, basis: registration.basis, mmPerPx: registration.mmPerPx, crossCheck: summary};
+    const {residuals: _, ...summary} = check;
+    return {sourceId, target, basis: registration.basis, mmPerPx: registration.mmPerPx, check: summary, passed: check.status !== 'fail'};
   });
 }
 
-// ---- Measurement maths ----
-
-export const MARKING_UNCERTAINTY_PX = 1;
-const mod = (value, m) => ((value % m) + m) % m;
-// The angle between two axes in degrees, 0 to 90: an axis has no sign.
-export const axisDifference = (a, b) => Math.abs(mod(a - b + 90, 180) - 90);
 export function invertHomography(h) {
   const [a, b, c, d, e, f, g, k, l] = h;
   const inverse = [e * l - f * k, c * k - b * l, b * f - c * e, f * g - d * l, a * l - c * g, c * d - a * f, d * k - e * g, b * g - a * k, a * e - b * d];
   if (Math.abs(inverse[8]) < 1e-15) throw Error('registration homography cannot be inverted');
   return inverse.map(v => v / inverse[8]);
-}
-const uncertaintyPx = registration => Math.hypot(MARKING_UNCERTAINTY_PX, registration.crossCheck?.rmsPx ?? 0);
-
-// A housing's four corners [x, y] in order, mapped to the registration's plane: centre, long-axis angle mod 180 (null
-// when the sides are equal within the uncertainty), side lengths and the uncertainty in mm.
-export function measureCorners(registration, cornersPx) {
-  const area = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-  const turns = [0, 1, 2, 3].map(i => area(cornersPx[i], cornersPx[(i + 1) % 4], cornersPx[(i + 2) % 4]));
-  if (!(turns.every(t => t > 0) || turns.every(t => t < 0))) throw Error('the four housing corners must go around the housing in order, with no three on one line');
-  const toMm = invertHomography(registration.homography), cornersMm = cornersPx.map(p => projectPoint(toMm, p));
-  const centreMm = [0, 1].map(k => cornersMm.reduce((s, p) => s + p[k], 0) / 4);
-  const side = (i, j) => [cornersMm[j][0] - cornersMm[i][0], cornersMm[j][1] - cornersMm[i][1]];
-  const [s01, s12, s32, s03] = [side(0, 1), side(1, 2), side(3, 2), side(0, 3)];
-  const along = [(s01[0] + s32[0]) / 2, (s01[1] + s32[1]) / 2], across = [(s12[0] + s03[0]) / 2, (s12[1] + s03[1]) / 2];
-  const [long, short] = Math.hypot(...along) >= Math.hypot(...across) ? [along, across] : [across, along];
-  const lengthMm = Math.hypot(...long), widthMm = Math.hypot(...short), uncertaintyMm = mmPerPx(registration.homography, centreMm) * uncertaintyPx(registration);
-  // A board axis (x, z) at angle a points along (cos a, -sin a): the direction local +x takes at rotationDeg a.
-  const axisDeg = lengthMm - widthMm > 2 * uncertaintyMm ? round(mod(Math.atan2(-long[1], long[0]) * 180 / Math.PI, 180)) : null;
-  return {target: registration.target, centreMm: centreMm.map(v => round(v)), axisDeg, lengthMm: round(lengthMm), widthMm: round(widthMm), uncertaintyMm: round(uncertaintyMm), axisUncertaintyDeg: axisDeg === null ? null : round(Math.atan2(2 * uncertaintyMm, lengthMm) * 180 / Math.PI)};
-}
-
-// The distance between two marked points, with √2 times the point uncertainty.
-export function measureDistance(registration, [aPx, bPx]) {
-  const toMm = invertHomography(registration.homography), [a, b] = [aPx, bPx].map(p => projectPoint(toMm, p));
-  const scale = mmPerPx(registration.homography, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
-  return {distanceMm: round(Math.hypot(b[0] - a[0], b[1] - a[1])), uncertaintyMm: round(scale * uncertaintyPx(registration) * Math.SQRT2)};
-}
-
-// ---- Landmarks against blind marks ----
-
-export const LANDMARK_LIMIT_MIN_PX = 3;
-const SEEN_AS = {missing_contact: 'gap', contact: 'contact', key: 'key', latch: 'latch', polarizing_wall: 'polarizing wall', notch: 'notch'};
-
-// One landmark, placed on the board as modelled, turned 180° and with mirrored numbering (points, board mm), against
-// the latest blind mark of "<id> <landmark id>" on every registered photo of its view. Returns {status: pass | fail |
-// not_assessable, reason}: a miss fails and names what matches instead; an unmarked, hidden or ambiguous landmark is
-// not assessable.
-export function judgeLandmark({subject, landmark, points, registrations, marks, author}) {
-  const views = registrations.filter(r => r.target === landmark.view && r.basis !== 'layout_drawing');
-  if (!views.length) return {status: 'not_assessable', reason: 'no registered ' + landmark.view + ' photo'};
-  const misses = [], notes = [];
-  let hit = false;
-  for (const registration of views) {
-    for (const seen of blindMarks(marks, {subject, sourceId: registration.sourceId, sourceSha256: registration.sourceSha256, author})) {
-      if (seen.hidden !== undefined) {
-        notes.push('hidden on ' + registration.sourceId);
-        continue;
-      }
-      const plane = p => onPlane(registration.target, p), limitPx = Math.max(LANDMARK_LIMIT_MIN_PX, landmark.toleranceMm / mmPerPx(registration.homography, plane(points.modelled)));
-      const offPx = p => Math.hypot(...projectPoint(registration.homography, plane(p)).map((v, k) => v - seen.imagePx[k]));
-      const same = p => Math.hypot(...p.map((v, k) => v - points.modelled[k])) <= 1e-6;
-      if (offPx(points.modelled) <= limitPx) {
-        const alike = [['a 180° turn', points.turned], ['mirrored numbering', points.mirrored]].filter(([, p]) => !same(p) && offPx(p) <= limitPx).map(([n]) => n);
-        if (alike.length) notes.push('ambiguous on ' + registration.sourceId + ': ' + alike.join(' and ') + ' also land within ' + limitPx.toFixed(1) + ' px');
-        else hit = true;
-        continue;
-      }
-      const turn = offPx(points.turned) <= limitPx, mirror = offPx(points.mirrored) <= limitPx;
-      misses.push(subject + ' lands ' + offPx(points.modelled).toFixed(1) + ' px from ' + seen.by + '\'s ' + SEEN_AS[landmark.kind] + ' on ' + registration.sourceId + ' (limit ' + limitPx.toFixed(1) + ' px); ' + (turn && mirror ? 'a 180° turn or mirrored numbering matches' : turn ? 'a 180° turn matches' : mirror ? 'mirrored numbering matches' : 'neither a 180° turn nor mirrored numbering matches'));
-    }
-  }
-  if (misses.length) return {status: 'fail', reason: misses.join('; ')};
-  if (hit) return {status: 'pass'};
-  return {status: 'not_assessable', reason: notes.length ? notes.join('; ') : 'not marked blind on a registered ' + landmark.view + ' photo'};
 }

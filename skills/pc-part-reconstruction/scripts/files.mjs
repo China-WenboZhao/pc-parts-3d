@@ -118,6 +118,7 @@ export function resolveRoots(roots = {}) {
   return {
     repoRoot: path.resolve(roots.repoRoot ?? repoRoot),
     libraryRoot: path.resolve(roots.libraryRoot ?? path.join(repoRoot, 'library')),
+    jobsRoot: path.resolve(roots.jobsRoot ?? path.join(repoRoot, 'jobs')),
     generatorsRoot: path.resolve(roots.generatorsRoot ?? path.join(skillRoot, 'generators')),
     shapesDir: path.resolve(roots.shapesDir ?? shapesDir())
   };

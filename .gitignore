@@ -5,8 +5,6 @@ node_modules/
 # work/ by photo_crop and part_render, output/ by part_build, which also recreates the recorded crops
 jobs/**/work/
 jobs/**/output/
-# A standard's review renders, written again by standard_check
-library/standards/*/*/renders/
 
 # Scratch: agent workspaces. Tests write their temporary roots to the OS temp folder, never into the repository.
 .superpowers/

@@ -50,7 +50,7 @@ function interfaceContract(placed) {
   const {instance, resolved, expected, worldFrame} = placed;
   const component = resolved.component;
   const mount = component.matingRole === 'mount';
-  const libIds = resolved.sources.map(s => s.id);
+  const libIds = [...resolved.sources.map(s => s.id), ...(resolved.jobSourceIds ?? [])];
   const identitySources = instance.evidence.identity.sources;
   const positionSources = instance.evidence.position?.sources ?? [];
   const identity = identityState(identitySources);
@@ -107,6 +107,8 @@ function jobSource(s) {
 // asset.json lists every job source the part cites, the photos embedded in model.glb among them, then the library sources.
 export function assetJson({part, sources, instances}) {
   const cited = citedSourceIds(part);
+  // A job connector cites the job's own sources, which its interfaces name.
+  for (const placed of instances) for (const id of placed.resolved.jobSourceIds ?? []) cited.add(id);
   const jobSources = sources.filter(s => cited.has(s.id)).map(jobSource);
   const libSources = new Map();
   for (const placed of instances) for (const entry of placed.resolved.sources) libSources.set(entry.id, librarySource(entry));

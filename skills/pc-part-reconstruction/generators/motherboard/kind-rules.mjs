@@ -84,10 +84,13 @@ export const kindRules = [
 //     slots is 5.196 +0.010 in from DATUM 0,0, hole A, toward the rear I/O end, the datum being (0.650) from the board
 //     edge beyond the slots; its bottom edge is (0.150) below the top surface of the board, a reference dimension that
 //     assumes a 0.062 in board (note 4), as 0.088 +0.010 below its bottom surface.
-// Its corners are the rear-photo check points. The rear plane is (z, -y), y = 0 on the board's top surface, so the
-// unknown board thickness is not needed: the bottom edge is at -y = +3.81 mm and the top edge 1.600 in (40.64 mm)
-// above the top surface, at -y = -40.64 mm. Along z the aperture runs from slotEnd - 25.4 (0.650 + 5.196) toward the
-// rear I/O end, 6.250 in, so it reaches 0.096 in past the board's rear I/O end edge.
+// Its corners are the rear-photo registration points. On a photo they are the inner corners of the I/O shield's
+// flat panel, the plate that fills the aperture, where it bends into the flange; never the flange's outer edge,
+// which lies outside the aperture (about 69 px away on a 4000 px photo). The rear plane is (z, -y), y = 0 on the
+// board's top surface, so the unknown board thickness is not needed: the bottom edge is at -y = +3.81 mm and the top
+// edge 1.600 in (40.64 mm) above the top surface, at -y = -40.64 mm. Along z the aperture runs from
+// slotEnd - 25.4 (0.650 + 5.196) toward the rear I/O end, 6.250 in, so it reaches 0.096 in past the board's rear I/O
+// end edge.
 ATX.ioApertureIn = {width: 6.25, height: 1.75, edgeFromDatum: 5.196, bottomBelowTop: 0.15};
 const APERTURE_LOCATOR = '3.3.5 I/O Connector Placement, p. 13, and Figure 4, I/O Shield Zone, p. 14: aperture 6.250 x 1.750 in, 5.196 in from DATUM 0,0 (hole A, 0.650 in from the edge beyond the slots), bottom edge (0.150) in below the top surface';
 
@@ -99,35 +102,28 @@ export function atxApertureCorners({slotEdgeMm}) {
   return {'slot-end bottom': [r(near), r(bottom)], 'rear-end bottom': [r(far), r(bottom)], 'rear-end top': [r(far), r(top)], 'slot-end top': [r(near), r(top)]};
 }
 
-// The check points the reviewer marks blind, which photo_register cross-checks each registration with: on a top
-// photo the board's mounting holes, and on a rear photo of an ATX board the four corners of the I/O aperture, where
-// the I/O shield or cover that fills it meets its edge. [{subject, view, what, count, bound}]: count is how many the
-// reviewer accounts for on one photo, each marked or recorded hidden.
-// An ATX board has one hole at each ATX hole location; another board one per mount of its inventory, mounts, the
-// number of part.json instances whose job model implements a mount standard. count is null when neither gives a
-// number; bound says where it comes from. A view with no set here, such as the rear of a board that is not ATX, is
-// registered unchecked, and what is measured through it is labelled estimated. A count is not a position: the
-// reviewer is told how many, never where. part_status and photo_register read these; they change no output.
-export function checkPoints(part, {mounts = 0} = {}) {
-  const atx = kindRules[0].applies(part);
-  const count = atx ? Object.keys(ATX.holesIn).length : mounts > 0 ? mounts : null;
+// The registration points the kind rule's standard places, for photo_register: [{target, what, points: [{name,
+// boardMm, sourceId, locator}]}], board (x, z) on the top and rear (z, -y). On a top photo the nine ATX hole centres
+// (with the board corners, enough for the leave-one-out check), on a rear photo the four I/O aperture corners, read
+// at the shield panel's inner corners. Only an ATX board has them; part_status lists them.
+export function registrationPoints(part) {
+  if (!kindRules[0].applies(part)) return [];
+  const depth = part?.body?.outlineMm?.depth;
+  if (!Number.isFinite(depth)) return [];
+  const holes = atxHoleCentres({rearEdgeMm: 0, slotEdgeMm: depth}), corners = atxApertureCorners({slotEdgeMm: depth});
   return [
-    {subject: 'mounting-hole', view: 'top', what: 'the centre of a plated mounting hole of the board', count, bound: atx ? 'one per ATX hole location' : count ? 'one per mount in the part inventory' : null},
-    ...(atx ? [{subject: 'io-aperture-corner', view: 'rear', what: 'a corner of the rear I/O opening: a corner of the I/O shield or cover that fills the rectangular opening around the rear connectors', count: 4, bound: 'the four corners of the ATX rear I/O aperture'}] : [])
+    {target: 'top', what: 'the centre of each plated ATX mounting hole', points: Object.entries(holes).map(([letter, boardMm]) => ({name: 'hole ' + letter, boardMm: boardMm.map(v => Math.round(v * 1e4) / 1e4), sourceId: ATX.source, locator: '3.2 Mounting Hole Placement, Table 2, and Figure 3, p. 12: hole ' + letter + ' from datum hole A, 0.400 in from the rear edge and 0.650 in from the edge beyond the slots'}))},
+    {target: 'rear', what: 'the inner corners of the I/O shield\'s flat panel, where it bends into the flange (not the flange\'s outer edge)', points: Object.entries(corners).map(([name, boardMm]) => ({name: 'aperture ' + name, boardMm, sourceId: ATX.source, locator: APERTURE_LOCATOR}))}
   ];
 }
 
-// Where the kind rule's standard puts each check point, for the author's photo_register checkPoints:
-// [{subject, view, points: [{name, boardMm, sourceId, locator}]}], board (x, z) on the top and rear (z, -y). Only the
-// author reads these; the reviewer is never given a position. Only an ATX board has them.
-export function checkPointPositions(part) {
-  if (!kindRules[0].applies(part)) return [];
-  const width = part?.body?.outlineMm?.width, depth = part?.body?.outlineMm?.depth;
-  if (!Number.isFinite(width) || !Number.isFinite(depth)) return [];
-  const holes = atxHoleCentres({rearEdgeMm: 0, slotEdgeMm: depth});
-  const corners = atxApertureCorners({slotEdgeMm: depth});
-  return [
-    {subject: 'mounting-hole', view: 'top', points: Object.entries(holes).map(([letter, boardMm]) => ({name: 'hole ' + letter, boardMm: boardMm.map(v => Math.round(v * 1e4) / 1e4), sourceId: ATX.source, locator: '3.2 Mounting Hole Placement, Table 2, and Figure 3, p. 12: hole ' + letter + ' from datum hole A, 0.400 in from the rear edge and 0.650 in from the edge beyond the slots'}))},
-    {subject: 'io-aperture-corner', view: 'rear', points: Object.entries(corners).map(([name, boardMm]) => ({name: 'aperture ' + name, boardMm, sourceId: ATX.source, locator: APERTURE_LOCATOR}))}
-  ];
+// The mating rule: which way an interface must face after its rotation. Rear I/O, an instance placed on a rear
+// photo, faces out of the rear edge (-x; the rear edge is x = 0); a part inserted from the top faces up, away from
+// its side of the board; a part inserted from the side (right-angle SATA, M.2) faces sideways, along the board.
+// normal: the interface's outward mating normal in the board frame. Returns null or the issue.
+export function facingIssue({rear, insertionAxis, side, normal}) {
+  const [x, y] = normal, up = side === 'bottom' ? -1 : 1;
+  if (rear) return -x < 1 - 1e-6 ? 'it is placed on the rear I/O photo, so it faces out of the rear edge (-x), but it faces [' + normal.map(v => Math.round(v * 1000) / 1000).join(', ') + ']' + (Math.abs(insertionAxis[1]) === 1 ? '; its connector is inserted from the top, not a rear I/O connector' : '') : null;
+  if (Math.abs(insertionAxis[1]) === 1) return y * up < 1 - 1e-6 ? 'its connector is inserted from the top, so it faces up from its side of the board, but it faces [' + normal.map(v => Math.round(v * 1000) / 1000).join(', ') + ']' : null;
+  return Math.abs(y) > 1e-6 ? 'its connector is inserted from the side, so it faces along the board, but it faces [' + normal.map(v => Math.round(v * 1000) / 1000).join(', ') + ']' : null;
 }

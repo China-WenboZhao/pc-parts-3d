@@ -1,26 +1,24 @@
-// Library standards: the interface of one connector or mount type, at library/standards/<id>/<version>/.
+// Connectors: the interface of one connector or mount type, in two places. The shared library,
+// library/standards/<id>/<version>/, is read-only during a job; a type it lacks goes in the job,
+// spec/connectors/<id>/<version>/, in the same format. Lookup is the job, then the library; an id in both is an error.
 // standard.json holds the sourced dimension table, the params and the insertion axis; core.mjs the pure functions of
-// (dims, params) giving the contacts, the mating face, the envelope, the landmarks, optionally buildCore() (the
-// contacts) and housing() (the maker drawing's housing, with no colours); standard.md says how to use it.
-// standard_check runs the schema, the lint, the self-test and the renders; standard_freeze pins every file once a
-// reviewer passed it. core.mjs loads three.js through '#shapes/...' only when a tool loads the standard.
-import {readFile, readdir, access, mkdir, writeFile} from 'node:fs/promises';
+// (dims, params) giving the contacts, the mating face, the envelope, optionally buildCore() (the contacts) and
+// housing() (the maker drawing's housing, with no colours). library_promote copies a job connector into the library
+// between batches. core.mjs loads three.js through '#shapes/...' only when a tool loads the connector.
+import {readFile, readdir, access, mkdir, writeFile, rm} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {hash, json, jsonDigest, canonicalJson, readJsonOr, save, words} from './files.mjs';
-import {librarySources} from './sources.mjs';
-import {interfaceViews} from './render.mjs';
+import {hash, json, readJsonOr, save, canonicalJson, words} from './files.mjs';
+import {readJob, sourceAdd, sourceBytes, librarySourceEntries} from './sources.mjs';
 import {readGeometry, contactCentres, bounds, measureContactGrid, DEFAULT_TOLERANCE_MM} from './glb.mjs';
 import {genders, roles} from './asset-contract.mjs';
-import {STANDARD_LAYOUT, libraryPaths} from './paths.mjs';
+import {CONNECTOR_LAYOUT, LAYOUT, jobConnectorDir, libraryPaths, componentFile} from './paths.mjs';
 import {registerResolveHooks} from './resolve-hooks.mjs';
-import {statedKeying} from '../generators/shared/keying.mjs';
 import {contactCell, contactSegments, contactTotal} from '../generators/shared/layout.mjs';
 
-// glb-export.mjs and standard-figure.mjs load three.js, so they are imported on first use.
-let exportModule = null, figureModule = null;
+// glb-export.mjs loads three.js, so it is imported on first use.
+let exportModule = null;
 export const exportGlb = async object => (await (exportModule ??= import('../generators/shared/glb-export.mjs'))).exportGlb(object);
-const figure = async input => (await (figureModule ??= import('../generators/shared/standard-figure.mjs'))).standardFigure(input);
 const groupOf = async (name, children) => (await import('#shapes/geometry.mjs')).group(name, children);
 
 const finite3 = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
@@ -52,7 +50,7 @@ export function literalIssues(text, {file, table}) {
     for (; i < end && i < text.length; i++) if (text[i] === '\n') line++;
   };
   const colour = (value, at) => {
-    if (COLOUR.test(value)) issues.push(file + ' line ' + at + ' writes the colour "' + value + '"; ' + (table === 'standard.json dimensions' ? 'a standard has no colours' : 'put it in component.json colors with the photo it was read from'));
+    if (COLOUR.test(value)) issues.push(file + ' line ' + at + ' writes the colour "' + value + '"; ' + (table === 'standard.json dimensions' ? 'a connector has no colours' : 'put it in component.json colors with the photo it was read from'));
   };
   const templateText = () => {
     const start = i, at = line;
@@ -140,9 +138,9 @@ export const codeIssues = (text, where) => [...forbiddenImports(text, where.file
 
 // ---- standard.json ----
 
-export function parseStandardRef(ref) {
+export function parseRef(ref) {
   const match = /^([a-z0-9][a-z0-9-]*)@([1-9]\d*)$/.exec(typeof ref === 'string' ? ref : '');
-  if (!match) throw Error('A standard reference looks like id@1, such as sata-7pin@1: ' + ref);
+  if (!match) throw Error('A connector reference looks like id@1, such as sata-7pin@1: ' + ref);
   return {id: match[1], version: match[2]};
 }
 export const NUMBERINGS = ['row_major', 'column_major', 'zigzag'];
@@ -174,7 +172,7 @@ export function validateParams(declared, params) {
   }
   return issues;
 }
-// The combinations the self-test and the renders cover: standard.combos, else every enum combination.
+// The combinations the self-test covers: standard.combos, else every enum combination.
 export function paramCombos(standard) {
   const declared = standard.params ?? {};
   if (standard.combos !== undefined) {
@@ -195,8 +193,8 @@ export function paramCombos(standard) {
   return combos;
 }
 
-// An outline-only standard (no public drawing): the contact count a source gives, no contact geometry, and the
-// record of the drawing search, which its review judges.
+// An outline-only connector (no drawing gives the contacts): the contact count a source gives, no contact geometry,
+// and the record of the drawing search.
 function outlineOnlyIssues(standard, sources) {
   const o = standard.outlineOnly;
   if (!o || typeof o !== 'object' || Array.isArray(o)) return ['outlineOnly must be {contactCount, source, locator, drawingSearch}'];
@@ -205,30 +203,32 @@ function outlineOnlyIssues(standard, sources) {
     if (o.contactCount !== undefined) issues.push('a mount has no contacts; leave outlineOnly.contactCount out');
   } else {
     if (!Number.isInteger(o.contactCount) || o.contactCount < 1) issues.push('outlineOnly.contactCount must be the contact count a source gives');
-    if (!sources.includes(o.source) || !words(o.locator)) issues.push('outlineOnly.source must be a lib: source listed in sources, with the locator of the count');
+    if (!sources.includes(o.source) || !words(o.locator)) issues.push('outlineOnly.source must be a source listed in sources, with the locator of the count');
   }
   if (!Array.isArray(o.drawingSearch) || !o.drawingSearch.length) issues.push('outlineOnly.drawingSearch must record the search for a drawing: [{maker, partNumber, url or query, failed}]');
   else o.drawingSearch.forEach((a, i) => {
     if (!words(a?.maker) || !words(a?.failed) || (a.url === undefined && !words(a.query))) issues.push('outlineOnly.drawingSearch[' + i + '] needs maker, url or query, and failed');
   });
-  if (standard.pinout !== undefined) issues.push('an outline-only standard models no contacts, so it has no static pinout');
+  if (standard.pinout !== undefined) issues.push('an outline-only connector models no contacts, so it has no static pinout');
   return issues;
 }
 
-// Static standard.json rules. where = {id, version} from the directory.
-export function validateStandard(standard, where) {
+// Static standard.json rules. where = {id, version} from the directory. A library connector cites lib: sources only;
+// a job connector may also cite the job's own sources, jobSources (their IDs).
+export function validateStandard(standard, where, jobSources = null) {
   if (!standard || typeof standard !== 'object' || Array.isArray(standard)) return ['standard.json must be an object'];
   const issues = [], outline = isOutlineOnly(standard), mount = standard.matingRole === 'mount';
   if (standard.id !== where.id || standard.version !== where.version) issues.push('standard.json id and version must match its directory ' + where.id + '@' + where.version);
   for (const key of ['title', 'family']) if (!words(standard[key])) issues.push(key + ' is required');
   if (!roles.has(standard.matingRole) || standard.matingRole === 'unknown') issues.push('matingRole must be a known role other than unknown');
   if (!genders.has(standard.gender)) issues.push('gender must be one of ' + [...genders].join(', '));
-  else if (mount !== (standard.gender === 'unknown')) issues.push(mount ? 'a contactless mount has gender unknown' : 'a connector standard states its contact gender');
+  else if (mount !== (standard.gender === 'unknown')) issues.push(mount ? 'a contactless mount has gender unknown' : 'a connector states its contact gender');
   if (typeof standard.pinoutRequired !== 'boolean') issues.push('pinoutRequired must be true or false');
   if (standard.pinout !== undefined && (!Array.isArray(standard.pinout) || !standard.pinout.length || new Set(standard.pinout.map(p => p?.pos)).size !== standard.pinout.length || standard.pinout.some(p => !Number.isInteger(p?.pos) || p.pos < 1 || !words(p.function) || !PIN_DIRECTIONS.includes(p.direction)))) issues.push('pinout must list unique positions from 1, each with a function and a direction (' + PIN_DIRECTIONS.join(', ') + ')');
   if (standard.keying !== undefined && standard.keying !== null && !words(standard.keying)) issues.push('keying must be a name or null');
   const sources = Array.isArray(standard.sources) ? standard.sources : [];
-  if (!Array.isArray(standard.sources) || (!sources.length && !outline) || sources.some(s => typeof s !== 'string' || !s.startsWith('lib:')) || new Set(sources).size !== sources.length) issues.push('sources must list the lib: IDs the standard cites');
+  const citable = s => typeof s === 'string' && (s.startsWith('lib:') || (jobSources?.has(s) ?? false));
+  if (!Array.isArray(standard.sources) || (!sources.length && !outline) || !sources.every(citable) || new Set(sources).size !== sources.length) issues.push('sources must list the ' + (jobSources ? 'job source IDs and lib: IDs' : 'lib: IDs') + ' the connector cites');
   const dimensions = Object.entries(standard.dimensions ?? {});
   if (!dimensions.length && !outline) issues.push('dimensions must hold the sourced dimension table, {<name>: {valueMm, toleranceMm, source, locator}}');
   if (outline) issues.push(...outlineOnlyIssues(standard, sources));
@@ -256,18 +256,19 @@ export function frameQuaternion(axis) {
 
 // ---- Loading and the interface of one param combination ----
 
-export async function loadStandard(dir) {
-  const standard = await json(path.join(dir, STANDARD_LAYOUT.standard)).catch(e => Promise.reject(Error(STANDARD_LAYOUT.standard + ' of ' + dir + ' is missing or not JSON: ' + e.message)));
-  const coreBytes = await readFile(path.join(dir, STANDARD_LAYOUT.core)).catch(() => Promise.reject(Error(STANDARD_LAYOUT.core + ' of ' + dir + ' is missing')));
+export async function loadConnector(dir) {
+  const standard = await json(path.join(dir, CONNECTOR_LAYOUT.standard)).catch(e => Promise.reject(Error(CONNECTOR_LAYOUT.standard + ' of ' + dir + ' is missing or not JSON: ' + e.message)));
+  const coreBytes = await readFile(path.join(dir, CONNECTOR_LAYOUT.core)).catch(() => Promise.reject(Error(CONNECTOR_LAYOUT.core + ' of ' + dir + ' is missing')));
   const coreSource = coreBytes.toString('utf8'), coreSha256 = hash(coreBytes);
-  const forbidden = forbiddenImports(coreSource, STANDARD_LAYOUT.core);
+  const forbidden = forbiddenImports(coreSource, CONNECTOR_LAYOUT.core);
   if (forbidden.length) throw Error(forbidden.join('; '));
-  // The hash in the URL loads a changed core.mjs afresh; the resolve hook resolves '#shapes/...' from any library.
+  // The hash in the URL loads a changed core.mjs afresh; the resolve hook resolves '#shapes/...' from any folder.
   registerResolveHooks();
-  const core = await import(pathToFileURL(path.join(dir, STANDARD_LAYOUT.core)).href + '?sha256=' + coreSha256);
-  if (!isOutlineOnly(standard)) for (const name of ['contacts', 'matingFace', 'envelope']) if (typeof core[name] !== 'function') throw Error(STANDARD_LAYOUT.core + ' of ' + dir + ' must export contacts, matingFace and envelope, each a function of (dims, params)');
+  const core = await import(pathToFileURL(path.join(dir, CONNECTOR_LAYOUT.core)).href + '?sha256=' + coreSha256);
+  if (!isOutlineOnly(standard)) for (const name of ['contacts', 'matingFace', 'envelope']) if (typeof core[name] !== 'function') throw Error(CONNECTOR_LAYOUT.core + ' of ' + dir + ' must export contacts, matingFace and envelope, each a function of (dims, params)');
   const dims = Object.freeze(Object.fromEntries(Object.entries(standard.dimensions ?? {}).map(([name, d]) => [name, d?.valueMm])));
-  return {dir, standard, core, coreSource, dims, coreSha256, ref: standard.id + '@' + standard.version, toleranceMm: standard.toleranceMm ?? DEFAULT_TOLERANCE_MM};
+  const standardSha256 = hash(await readFile(path.join(dir, CONNECTOR_LAYOUT.standard)));
+  return {dir, standard, core, coreSource, dims, coreSha256, standardSha256, ref: standard.id + '@' + standard.version, toleranceMm: standard.toleranceMm ?? DEFAULT_TOLERANCE_MM};
 }
 
 const isBox = b => finite3(b?.min) && finite3(b?.max) && b.min.every((v, k) => v <= b.max[k]);
@@ -325,46 +326,10 @@ export function validateExpected(expected, label) {
   return issues;
 }
 
-// Landmarks: visibly asymmetric points {id, kind, localMm, view, toleranceMm}. An id is its kind, or kind:name; a
-// model draws a key, latch, wall or notch landmark as the node landmarkNode(id).
-export const LANDMARK_KINDS = ['missing_contact', 'contact', 'key', 'latch', 'polarizing_wall', 'notch'];
-export const LANDMARK_VIEWS = ['top', 'rear'];
-export const landmarkNode = id => id.replaceAll(':', '-');
-// Those landmarks() declares, plus a missing_contact landmark at every gap of a top-inserted standard's contacts.
-// toleranceMm defaults to half the contact pitch, or 1 mm.
-function standardLandmarks(expected, declared, axis) {
-  const segments = contactSegments(expected);
-  const halfPitch = list => {
-    const steps = list.flatMap(s => [s.colStepMm, s.rowStepMm]).map(step => Math.hypot(...step)).filter(v => v > 0);
-    return steps.length ? Math.min(...steps) / 2 : 1;
-  };
-  if (!Array.isArray(declared)) return {landmarks: [], issues: ['landmarks() must return an array']};
-  const issues = [], landmarks = [], ids = new Set();
-  declared.forEach((l, index) => {
-    const name = 'landmark ' + (typeof l?.id === 'string' ? l.id : index + 1), problems = [];
-    if (!LANDMARK_KINDS.includes(l?.kind)) problems.push(name + ' kind must be one of ' + LANDMARK_KINDS.join(', '));
-    else if (typeof l.id !== 'string' || !/^\S+$/.test(l.id) || !(l.id === l.kind || l.id.startsWith(l.kind + ':'))) problems.push(name + ' id must be ' + l.kind + ' or start with "' + l.kind + ':"');
-    if (!finite3(l?.localMm)) problems.push(name + ' localMm must be [x, y, z] in mm');
-    if (!LANDMARK_VIEWS.includes(l?.view)) problems.push(name + ' view must be ' + LANDMARK_VIEWS.join(' or '));
-    if (l?.toleranceMm !== undefined && !(l.toleranceMm > 0)) problems.push(name + ' toleranceMm must be positive');
-    if (!problems.length && ids.has(l.id)) problems.push(name + ' is declared twice');
-    issues.push(...problems);
-    if (problems.length) return;
-    ids.add(l.id);
-    landmarks.push({id: l.id, kind: l.kind, localMm: [...l.localMm], view: l.view, toleranceMm: l.toleranceMm ?? halfPitch(segments)});
-  });
-  if (expected.populated > 0 && axisIndex(axis) === 1) for (const position of expected.missing ?? []) {
-    const id = 'missing_contact:' + position, cell = contactCell(expected, position);
-    if (ids.has(id) || !cell) continue;
-    landmarks.push({id, kind: 'missing_contact', localMm: cell, view: 'top', toleranceMm: halfPitch([segments.find(s => position >= s.firstPosition && position < s.firstPosition + s.rows * s.cols)])});
-  }
-  return {landmarks, issues};
-}
-
-// The interface of one param combination, in the standard frame: expected (the contact layout with the envelope as
-// outlineMm), the mating face, the envelope and the landmarks, with every way the functions break their contract.
-// An outline-only standard lists no contacts and gives an envelope and a mating face only where core.mjs does.
-export function standardInterface(loaded, params) {
+// The interface of one param combination, in the connector frame: expected (the contact layout with the envelope as
+// outlineMm), the mating face and the envelope, with every way the functions break their contract. An outline-only
+// connector lists no contacts and gives an envelope and a mating face only where core.mjs does.
+export function connectorInterface(loaded, params) {
   const {standard, core, dims} = loaded, issues = [], axis = standard.insertionAxis, outline = isOutlineOnly(standard);
   const call = name => {
     if (typeof core[name] !== 'function') return null;
@@ -375,12 +340,12 @@ export function standardInterface(loaded, params) {
       return null;
     }
   };
-  if (outline) for (const name of ['contacts', 'buildCore']) if (typeof core[name] === 'function') issues.push('an outline-only standard models no contacts, so core.mjs exports no ' + name + '()');
-  const layout = outline ? null : call('contacts'), envelope = call('envelope'), matingFace = call('matingFace'), declared = call('landmarks') ?? [];
-  if (issues.length) return {issues, landmarks: {landmarks: [], issues}};
+  if (outline) for (const name of ['contacts', 'buildCore']) if (typeof core[name] === 'function') issues.push('an outline-only connector models no contacts, so core.mjs exports no ' + name + '()');
+  const layout = outline ? null : call('contacts'), envelope = call('envelope'), matingFace = call('matingFace');
+  if (issues.length) return {issues};
   if (envelope !== null || !outline) if (!isBox(envelope)) issues.push('envelope() must return {min: [x, y, z], max: [x, y, z]} with min <= max');
   if (!outline && (!layout || typeof layout !== 'object' || Array.isArray(layout))) issues.push('contacts() must return the contact layout');
-  if (issues.length) return {issues, landmarks: {landmarks: [], issues}};
+  if (issues.length) return {issues};
   const box = isBox(envelope) ? envelope : null;
   const expected = outline
     ? {outlineOnly: true, contactCount: standard.outlineOnly?.contactCount ?? 0, positions: [], populated: 0, rows: 0, cols: 0, missing: [], numbering: 'row_major', pitchMm: {row: 0, col: 0}, pin1Mm: null, outlineMm: box && {min: [...box.min], max: [...box.max]}}
@@ -394,63 +359,34 @@ export function standardInterface(loaded, params) {
   if (box) for (const p of expected.positions) if (finite3(p?.mm) && !inBox(p.mm, box)) issues.push('contact ' + p.position + ' lies outside the envelope');
   const mount = standard.matingRole === 'mount';
   if (!outline && mount && expected.populated !== 0) issues.push('a mount has no contacts');
-  if (!outline && !mount && !(expected.populated > 0)) issues.push('a connector standard models its contacts; contacts() lists none');
+  if (!outline && !mount && !(expected.populated > 0)) issues.push('a connector models its contacts; contacts() lists none');
   if (k >= 0 && box) {
     const {offset, distance} = originOffset(box, axis);
     if (distance > standard.toleranceMm) issues.push('the envelope is centred at [' + offset.map(mm).join(', ') + '] mm, ' + mm(distance) + ' mm off the frame origin; put the origin at the housing centre in the board plane, and at mid-height for a part inserted from the side');
   }
-  const landmarks = issues.length ? {landmarks: [], issues: []} : standardLandmarks(expected, declared, axis);
-  issues.push(...landmarks.issues);
-  for (const l of landmarks.landmarks) {
-    if (outline && (l.kind === 'contact' || l.kind === 'missing_contact')) issues.push('landmark ' + l.id + ' is a ' + l.kind + ', but an outline-only standard models no contacts');
-    if (box && !inBox(l.localMm, box)) issues.push('landmark ' + l.id + ' lies outside the envelope');
-  }
-  return {issues, expected, matingFace: issues.length ? null : matingFace, envelope: box, landmarks, ...(outline ? {outlineOnly: true} : {})};
+  return {issues, expected, matingFace: issues.length ? null : matingFace, envelope: box, ...(outline ? {outlineOnly: true} : {})};
 }
-
-// The keying a standard states for one interface, or null: a stated keying name or any landmark counts.
-export const interfaceKeyed = (standard, iface) => {
-  const keying = statedKeying(standard, iface.expected);
-  return (keying !== null && keying !== 'none') || iface.landmarks.landmarks.length > 0;
-};
 
 // ---- Conformance: a built model against the interface ----
 
-// The issues of a model read back from GLB (metres), against its interface within toleranceMm, in the standard
-// frame: contacts at the standard's positions; no contact on a missing contact; each key, latch, wall or notch node
-// centred on its landmark; the mating-face node spanning the face with its outer side in the face plane; every
-// vertex inside the envelope; the model centred on the frame origin. core: buildCore() alone, which draws contacts
-// only, so landmark nodes, the mating face and the origin are not asked of it. A default housing (block) is a model
-// with no mating-face node to ask for.
+// The issues of a model read back from GLB (metres), against its interface within toleranceMm, in the connector
+// frame: contacts at the connector's positions; the mating-face node spanning the face with its outer side in the
+// face plane; every vertex inside the envelope; the model centred on the frame origin. core: buildCore() alone, which
+// draws contacts only. block: a default housing, which has no mating-face node to ask for.
 export function conformanceIssues({geometry, iface, toleranceMm, axis, core = false, block = false}) {
   const issues = [], toMm = v => v.map(x => x * 1000);
   const centres = contactCentres(geometry).map(c => ({position: c.position, center: c.center && toMm(c.center)}));
   issues.push(...measureContactGrid({centres, expected: iface.expected, toleranceMm}).issues.map(i => 'contacts: ' + i));
   const boxOf = nodes => bounds(nodes.flatMap(n => geometry.vertices(n)).map(toMm));
-  for (const landmark of iface.landmarks.landmarks) {
-    const where = 'landmark ' + landmark.id + ': ';
-    if (landmark.kind === 'missing_contact') {
-      for (const c of centres) if (c.center && Math.hypot(...c.center.map((v, k) => v - landmark.localMm[k])) <= landmark.toleranceMm) issues.push(where + 'contact ' + c.position + ' sits where the standard leaves the position empty');
-      continue;
-    }
-    if (landmark.kind === 'contact') continue;
-    const node = geometry.byName.get(landmarkNode(landmark.id));
-    if (!node) {
-      if (!core) issues.push(where + 'the model has no node ' + landmarkNode(landmark.id) + '; draw the ' + landmark.kind.replace('_', ' ') + ' as ' + landmarkNode(landmark.id));
-      continue;
-    }
-    const box = boxOf(geometry.subtree(node)), off = box ? Math.hypot(...box.center.map((v, k) => v - landmark.localMm[k])) : Infinity;
-    if (off > landmark.toleranceMm) issues.push(where + 'node ' + landmarkNode(landmark.id) + ' is centred ' + (box ? mm(off) + ' mm' : 'nowhere') + ' from [' + landmark.localMm.map(mm).join(', ') + '] mm (tolerance ' + landmark.toleranceMm + ' mm)');
-  }
   const k = axisIndex(axis), face = iface.matingFace, faceNode = geometry.byName.get('mating-face');
   if (face && !faceNode && !core && !block) issues.push('mating face: the model has no node mating-face; draw the part whose outer side is the mating face as mating-face');
   if (face && faceNode) {
     const box = boxOf(geometry.subtree(faceNode));
     if (!box) issues.push('mating face: node mating-face has no vertices');
     else {
-      for (const j of [0, 1, 2].filter(j => j !== k)) if (Math.abs(box.min[j] - face.min[j]) > toleranceMm || Math.abs(box.max[j] - face.max[j]) > toleranceMm) issues.push('mating face: node mating-face spans ' + AXES[j] + ' ' + mm(box.min[j]) + '..' + mm(box.max[j]) + ' mm, the standard face ' + mm(face.min[j]) + '..' + mm(face.max[j]) + ' mm');
+      for (const j of [0, 1, 2].filter(j => j !== k)) if (Math.abs(box.min[j] - face.min[j]) > toleranceMm || Math.abs(box.max[j] - face.max[j]) > toleranceMm) issues.push('mating face: node mating-face spans ' + AXES[j] + ' ' + mm(box.min[j]) + '..' + mm(box.max[j]) + ' mm, the connector face ' + mm(face.min[j]) + '..' + mm(face.max[j]) + ' mm');
       const outer = axis[k] > 0 ? box.max[k] : box.min[k];
-      if (Math.abs(outer - face.min[k]) > toleranceMm) issues.push('mating face: the outer side of node mating-face lies at ' + AXES[k] + ' ' + mm(outer) + ' mm, the standard face at ' + mm(face.min[k]) + ' mm');
+      if (Math.abs(outer - face.min[k]) > toleranceMm) issues.push('mating face: the outer side of node mating-face lies at ' + AXES[k] + ' ' + mm(outer) + ' mm, the connector face at ' + mm(face.min[k]) + ' mm');
     }
   }
   const all = boxOf(geometry.nodes);
@@ -468,20 +404,21 @@ export function conformanceIssues({geometry, iface, toleranceMm, axis, core = fa
 // ---- The self-test ----
 
 // For every combination: the functions keep their contract and are pure, the static pinout covers the contacts,
-// buildCore() is pure and conforms, and housing() with buildCore() conforms as a whole model.
+// and buildCore() and housing() with buildCore() conform. check-library runs it on every library connector, and
+// library_promote on the connector it copies.
 export async function selfTest(loaded) {
-  const {standard, core} = loaded, issues = [], combos = [];
+  const {standard, core} = loaded, issues = [];
   let list;
   try {
     list = paramCombos(standard);
   } catch (e) {
-    return {status: 'fail', issues: [loaded.ref + ': ' + e.message], combos};
+    return {status: 'fail', issues: [loaded.ref + ': ' + e.message], combos: 0};
   }
   for (const params of list) {
-    const label = loaded.ref + ' ' + JSON.stringify(params) + ': ', iface = standardInterface(loaded, params);
+    const label = loaded.ref + ' ' + JSON.stringify(params) + ': ', iface = connectorInterface(loaded, params);
     issues.push(...iface.issues.map(i => label + i));
     if (iface.issues.length) continue;
-    if (canonicalJson(standardInterface(loaded, params)) !== canonicalJson(iface)) issues.push(label + 'the interface functions are not pure');
+    if (canonicalJson(connectorInterface(loaded, params)) !== canonicalJson(iface)) issues.push(label + 'the interface functions are not pure');
     if (standard.pinout && canonicalJson(standard.pinout.map(p => p.pos).sort((a, b) => a - b)) !== canonicalJson(iface.expected.positions.map(p => p.position).sort((a, b) => a - b))) issues.push(label + 'the static pinout must cover exactly the populated positions');
     for (const [name, build, rules] of [['buildCore', () => core.buildCore(loaded.dims, structuredClone(params)), {core: true}], ['housing', async () => groupOf('housing-and-core', [core.housing(loaded.dims, structuredClone(params)), ...(core.buildCore ? [core.buildCore(loaded.dims, structuredClone(params))] : [])]), {}]]) {
       if (typeof core[name] !== 'function') continue;
@@ -493,110 +430,99 @@ export async function selfTest(loaded) {
         issues.push(label + name + '() failed: ' + e.message);
       }
     }
-    combos.push({params, keying: statedKeying(standard, iface.expected), landmarks: iface.landmarks.landmarks.map(l => l.id)});
   }
-  return {status: issues.length ? 'fail' : 'pass', issues, combos};
+  return {status: issues.length ? 'fail' : 'pass', issues, combos: list.length};
 }
 
-// ---- Files, review and freeze ----
+// ---- Resolution: the job, then the library ----
 
-export async function listFiles(dir, prefix = '') {
-  const out = [];
-  for (const entry of (await readdir(path.join(dir, prefix), {withFileTypes: true})).sort((a, b) => a.name.localeCompare(b.name))) {
-    const relative = prefix ? prefix + '/' + entry.name : entry.name;
-    if (entry.isDirectory()) out.push(...await listFiles(dir, relative));
-    else out.push(relative);
+// The versions of a library connector id, as integers, ascending.
+export async function libraryVersions(libraryRoot, id) {
+  const names = await readdir(path.join(libraryPaths(libraryRoot).standards, id)).catch(() => []);
+  return names.filter(n => /^[1-9]\d*$/.test(n)).map(Number).sort((a, b) => a - b);
+}
+
+// A connector by reference as a job uses it: from the job's spec/connectors/ when the job has the id, else from the
+// library. An id in both places is an error. Returns the loaded connector with origin 'job' or 'library', its schema
+// issues, and files: each file's path (job- or library-relative) and sha256, for the report's library digest.
+export async function resolveConnector({libraryRoot}, ref, root, job) {
+  const {id, version} = parseRef(ref), library = libraryPaths(libraryRoot);
+  const inJob = root !== null && await exists(path.join(root, LAYOUT.connectors, id)), inLibrary = await exists(path.join(library.standards, id));
+  if (inJob && inLibrary) throw Error(id + ' is both a job connector (' + LAYOUT.connectors + '/' + id + ') and a library connector (library/standards/' + id + '); use the library\'s, or give the job\'s another id');
+  const relative = inJob ? jobConnectorDir(id, version) : 'standards/' + id + '/' + version, dir = inJob ? path.join(root, relative) : path.join(library.root, relative);
+  if (!await exists(path.join(dir, CONNECTOR_LAYOUT.standard))) throw Error('Unknown connector ' + ref + ': neither ' + LAYOUT.connectors + '/' + id + '/' + version + ' nor library/standards/' + id + '/' + version + ' has a standard.json');
+  const loaded = await loadConnector(dir);
+  const schemaIssues = [...validateStandard(loaded.standard, {id, version}, inJob ? new Set(job.sources.map(s => s.id)) : null), ...codeIssues(loaded.coreSource, {file: CONNECTOR_LAYOUT.core, table: 'standard.json dimensions'})];
+  const files = {[relative + '/' + CONNECTOR_LAYOUT.standard]: loaded.standardSha256, [relative + '/' + CONNECTOR_LAYOUT.core]: loaded.coreSha256};
+  return {...loaded, origin: inJob ? 'job' : 'library', schemaIssues, files};
+}
+
+// ---- library_promote ----
+
+const citedIds = standard => [...new Set([...(standard.sources ?? []), ...Object.values(standard.dimensions ?? {}).map(d => d?.source), standard.outlineOnly?.source].filter(words))];
+
+// The jobs under jobsRoot whose job models implement an older version of id, with whether each is done: its latest
+// review ships the model it was built from. [{job, uses, done}].
+export async function jobsUsing(jobsRoot, id, below) {
+  const found = [];
+  for (const kind of await readdir(jobsRoot).catch(() => [])) for (const slug of await readdir(path.join(jobsRoot, kind)).catch(() => [])) {
+    const root = path.join(jobsRoot, kind, slug), uses = new Set();
+    for (const name of await readdir(path.join(root, LAYOUT.components)).catch(() => [])) {
+      const ref = (await readJsonOr(path.join(root, componentFile(name, 'component')), {})).implements;
+      const match = typeof ref === 'string' && /^(.+)@(\d+)$/.exec(ref);
+      if (match && match[1] === id && Number(match[2]) < below) uses.add(ref);
+    }
+    if (!uses.size) continue;
+    const latest = (await readJsonOr(path.join(root, LAYOUT.review), {reviews: []})).reviews.at(-1);
+    found.push({job: path.relative(path.dirname(jobsRoot), root), uses: [...uses], done: latest?.verdict === 'ship'});
   }
-  return out;
-}
-export async function shapeHashes(dir) {
-  const out = {};
-  for (const file of (await listFiles(dir)).filter(f => f.endsWith('.mjs'))) out[file] = hash(await readFile(path.join(dir, file)));
-  return out;
-}
-// The hash of every file of a version but its renders, its review and its freeze record: what a verdict judged.
-export async function standardFiles(dir) {
-  const files = {};
-  for (const file of await listFiles(dir)) if (![STANDARD_LAYOUT.review, STANDARD_LAYOUT.freeze].includes(file) && !file.startsWith(STANDARD_LAYOUT.renders + '/') && !file.endsWith('.lock')) files[file] = hash(await readFile(path.join(dir, file)));
-  return {files, filesSha256: jsonDigest(files)};
-}
-export const readStandardReview = async dir => (await readJsonOr(path.join(dir, STANDARD_LAYOUT.review), {verdicts: []})).verdicts;
-// The standard's current verdict: the latest verdict on its current files, or null.
-export async function standardVerdict(dir) {
-  const {filesSha256} = await standardFiles(dir);
-  return (await readStandardReview(dir)).filter(v => v.filesSha256 === filesSha256).at(-1) ?? null;
+  return found;
 }
 
-const versionDir = (libraryRoot, ref) => {
-  const {id, version} = parseStandardRef(ref);
-  return libraryPaths(libraryRoot).standardDir(id, version);
-};
-
-// A standard by reference, as a job uses it: loaded, with its schema issues and whether it is frozen. frozen is
-// 'frozen' (intact), 'changed' (a file or a shapes/ module differs from freeze.json, which fails the job's
-// standards check) or 'unfrozen'.
-export async function resolveStandard({libraryRoot, shapesDir}, ref) {
-  const dir = versionDir(libraryRoot, ref);
-  if (!await exists(path.join(dir, STANDARD_LAYOUT.standard))) throw Error('Unknown standard ' + ref + '; it is not in library/standards/');
-  const loaded = await loadStandard(dir), {id, version} = parseStandardRef(ref);
-  const schemaIssues = [...validateStandard(loaded.standard, {id, version}), ...codeIssues(loaded.coreSource, {file: STANDARD_LAYOUT.core, table: 'standard.json dimensions'})];
-  const freeze = await readJsonOr(path.join(dir, STANDARD_LAYOUT.freeze), null);
-  let frozen = 'unfrozen';
-  const freezeIssues = [];
-  if (freeze) {
-    const {files} = await standardFiles(dir), shapes = await shapeHashes(shapesDir);
-    for (const file of new Set([...Object.keys(files), ...Object.keys(freeze.files ?? {})])) if (files[file] !== freeze.files?.[file]) freezeIssues.push(file + ' changed since standard_freeze');
-    for (const file of new Set([...Object.keys(shapes), ...Object.keys(freeze.shapes ?? {})])) if (shapes[file] !== freeze.shapes?.[file]) freezeIssues.push('shapes/' + file + ' changed since standard_freeze');
-    frozen = freezeIssues.length ? 'changed' : 'frozen';
-  }
-  return {...loaded, schemaIssues, frozen, freezeIssues};
-}
-
-// ---- Tools ----
-
-export const RENDER_MODES = ['mating_face', 'oblique', 'geometry_only'];
-export const RENDER_VIEWPORT = [256, 256];
-
-// standard_check: the schema, the literal lint, the self-test and, when they pass, renders of every combination
-// (buildCore's contacts or markers, the envelope, the mating face, the landmarks, and housing() when given) into
-// renders/combo-<n>-<mode>.png for the reviewer.
-export async function standardCheck({libraryRoot, shapesDir}, ref) {
-  const loaded = await resolveStandard({libraryRoot, shapesDir}, ref);
-  const test = loaded.schemaIssues.length ? {status: 'fail', issues: [], combos: []} : await selfTest(loaded);
-  const issues = [...loaded.schemaIssues, ...test.issues];
-  const sources = await librarySources(libraryRoot, [...new Set([...(loaded.standard.sources ?? []), ...Object.values(loaded.standard.dimensions ?? {}).map(d => d?.source)])].filter(words));
-  issues.push(...sources.issues);
-  if (!(await readFile(path.join(loaded.dir, STANDARD_LAYOUT.note), 'utf8').catch(() => '')).trim()) issues.push(STANDARD_LAYOUT.note + ' is missing: say what the standard is, where its numbers come from and how a job models its housing');
-  const renders = [];
-  if (!issues.length) {
-    await mkdir(path.join(loaded.dir, STANDARD_LAYOUT.renders), {recursive: true});
-    for (const [index, params] of paramCombos(loaded.standard).entries()) {
-      const iface = standardInterface(loaded, params), {core, dims} = loaded;
-      const parts = [...(core.housing ? [core.housing(dims, structuredClone(params))] : []), ...(core.buildCore ? [core.buildCore(dims, structuredClone(params))] : [])];
-      const geometry = readGeometry(await exportGlb(await figure({core: parts.length ? await groupOf('model', parts) : null, iface})));
-      const triangles = geometry.nodes.flatMap(n => geometry.triangles(n)).map(t => ({...t, vertices: t.vertices.map(v => v.map(x => x * 1000))}));
-      for (const view of interfaceViews({triangles, normal: loaded.standard.insertionAxis, viewport: RENDER_VIEWPORT})) {
-        const file = STANDARD_LAYOUT.renders + '/combo-' + index + '-' + view.mode + '.png';
-        await writeFile(path.join(loaded.dir, file), view.png);
-        renders.push(file);
-      }
+// library_promote {job, connector, as?}: copy a job connector into the library as a new id or a new version, run by
+// one agent between batches. It checks the connector (schema, lint, self-test), imports the job sources it cites into
+// library/sources through source_add (a source whose bytes the library already holds is cited as that entry) and
+// rewrites those citations to lib:. It refuses an id@version the library already has, and lists the done jobs that
+// use an older version of the id.
+export async function libraryPromote(roots, {job: jobDir, connector, as}) {
+  const root = path.resolve(jobDir), job = await readJob(root), from = parseRef(connector), to = parseRef(as ?? connector);
+  const dir = path.join(root, jobConnectorDir(from.id, from.version)), target = libraryPaths(roots.libraryRoot).standardDir(to.id, to.version);
+  if (!await exists(path.join(dir, CONNECTOR_LAYOUT.standard))) throw Error('The job has no connector ' + connector + ' in ' + LAYOUT.connectors + '/');
+  if (await exists(target)) throw Error(to.id + '@' + to.version + ' already exists in the library; promote as a new version or a new id');
+  const loaded = await loadConnector(dir);
+  const issues = [...validateStandard(loaded.standard, from, new Set(job.sources.map(s => s.id))), ...codeIssues(loaded.coreSource, {file: CONNECTOR_LAYOUT.core, table: 'standard.json dimensions'})];
+  if (!issues.length) issues.push(...(await selfTest(loaded)).issues);
+  if (issues.length) throw Error(connector + ' is not ready for the library: ' + issues.slice(0, 5).join('; '));
+  const slug = path.basename(root), index = await librarySourceEntries(roots.libraryRoot), citations = {}, imported = [];
+  for (const id of citedIds(loaded.standard).filter(s => !s.startsWith('lib:'))) {
+    const source = job.sources.find(s => s.id === id);
+    await sourceBytes(root, source);
+    const same = index.find(e => e.sha256 === source.sha256);
+    if (same) citations[id] = 'lib:' + same.id;
+    else {
+      const added = await sourceAdd({library: true, id: (slug + '-' + id).toLowerCase(), file: path.join(root, source.file), ...(source.url ? {url: source.url} : {}), kind: source.kind, license: source.license, title: source.title ?? job.part.manufacturer + ' ' + job.part.model + ', ' + id, locator: source.locator ?? 'the whole document', sha256: source.sha256}, roots);
+      citations[id] = added.source.id;
+      imported.push(added.source.id);
     }
   }
-  const verdict = await standardVerdict(loaded.dir);
-  return {standard: ref, passed: !issues.length, issues, combos: test.combos.length, outlineOnly: isOutlineOnly(loaded.standard), housing: typeof loaded.core.housing === 'function', renders, frozen: loaded.frozen, review: verdict ? verdict.verdict + ' by ' + verdict.by : 'none on the current files'};
-}
-
-// standard_freeze: once a reviewer passed the current files, pin them and the shapes/ modules in freeze.json. A job
-// using the standard then fails its standards check if any of them changes; a fix is a new version.
-export async function standardFreeze({libraryRoot, shapesDir}, ref) {
-  const loaded = await resolveStandard({libraryRoot, shapesDir}, ref);
-  if (loaded.frozen !== 'unfrozen') throw Error(ref + ' is already frozen' + (loaded.frozen === 'changed' ? ', and changed since: ' + loaded.freezeIssues.join('; ') + '; make a new version' : ''));
-  const check = await standardCheck({libraryRoot, shapesDir}, ref);
-  if (!check.passed) throw Error(ref + ' fails standard_check: ' + check.issues.slice(0, 5).join('; '));
-  const verdict = await standardVerdict(loaded.dir);
-  if (verdict?.verdict !== 'pass') throw Error(ref + ' needs a passing reviewer verdict on its current files (part_review target "standard ' + ref + '") before it is frozen');
-  const {files, filesSha256} = await standardFiles(loaded.dir);
-  const record = {standard: ref, filesSha256, files, shapes: await shapeHashes(shapesDir), review: {by: verdict.by, verdict: verdict.verdict}};
-  await save(path.join(loaded.dir, STANDARD_LAYOUT.freeze), record);
-  return {standard: ref, frozen: true, files: Object.keys(files), filesSha256};
+  const cite = s => citations[s] ?? s, standard = structuredClone(loaded.standard);
+  Object.assign(standard, {id: to.id, version: to.version, sources: [...new Set(standard.sources.map(cite))]});
+  for (const d of Object.values(standard.dimensions ?? {})) d.source = cite(d.source);
+  if (standard.outlineOnly?.source) standard.outlineOnly.source = cite(standard.outlineOnly.source);
+  await mkdir(target, {recursive: true});
+  try {
+    await save(path.join(target, CONNECTOR_LAYOUT.standard), standard);
+    await writeFile(path.join(target, CONNECTOR_LAYOUT.core), loaded.coreSource);
+    const check = validateStandard(standard, to);
+    if (check.length) throw Error(check.join('; '));
+  } catch (e) {
+    await rm(target, {recursive: true, force: true});
+    throw e;
+  }
+  const ref = to.id + '@' + to.version;
+  return {
+    connector: ref, from: connector, library: path.relative(roots.repoRoot, target), citations, imported,
+    doneJobsOnOlderVersions: (await jobsUsing(roots.jobsRoot, to.id, Number(to.version))).filter(j => j.done),
+    ...(to.id === from.id ? {next: path.relative(roots.repoRoot, root) + ' now has ' + to.id + ' in both places: its agent removes ' + LAYOUT.connectors + '/' + to.id + ' and implements ' + ref + ' from the library'} : {})
+  };
 }

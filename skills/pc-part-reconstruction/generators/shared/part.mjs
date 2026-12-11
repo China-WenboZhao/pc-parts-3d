@@ -187,16 +187,13 @@ export function validatePart(part, {kind, sources, components}) {
     ids.add(instance?.id);
     const resolved = components.get(variantKey(instance));
     if (!resolved) issues.push(where + ': job model ' + instance?.component + ' was not resolved');
-    // placement is optional until the instance is placed; part_build builds only placed instances. Its position
-    // evidence, when given, cites sources (a drawing, or a kind rule's standard); a placement mark needs no citation.
+    // placement is what part_build computes from the instance's at and rotationDeg; it builds only placed instances.
+    // Its position evidence cites the registered photo or the source the position comes from.
     const placement = instance?.placement;
     if (placement !== undefined && (!finite3(placement?.positionMm) || !Number.isFinite(placement?.rotationDeg) || !SIDES.includes(placement?.side))) issues.push(where + ': placement needs positionMm [x, y, z], rotationDeg and side top|bottom');
     if (instance?.evidence?.position?.sources !== undefined) evidence(instance.evidence.position, where + ' evidence.position');
     evidence(instance?.evidence?.identity, where + ' evidence.identity');
     if (typeof instance?.evidence?.identity?.locator !== 'string' || !instance.evidence.identity.locator.trim()) issues.push(where + ' evidence.identity.locator is required');
-    // hidden: what covers the part in every photo, such as its heatsink; the reviewer then looks for its housing on
-    // every photo, and only if every photo hides it is it placed from a lower-grade source, the layout drawing.
-    if (instance?.hidden !== undefined && (typeof instance.hidden !== 'string' || !instance.hidden.trim())) issues.push(where + ': hidden must say what covers the part in every photo');
     if (instance?.pinout !== undefined) {
       if (resolved && (!resolved.component.pinoutRequired || resolved.component.contacts?.pinout)) issues.push(where + ': a pinout override is only for pinoutRequired standards without a static pinout');
       const pins = Array.isArray(instance.pinout) ? instance.pinout : [];

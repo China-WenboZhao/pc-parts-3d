@@ -1,8 +1,8 @@
-// The default housing of a job model with no model.mjs. With the standard's housing(), the maker drawing's housing
-// in the job's housing colour; otherwise a block: the standard's envelope, or for an outline-only standard with no
+// The default housing of a job model with no model.mjs. With the connector's housing(), the maker drawing's housing
+// in the job's housing colour; otherwise a block: the connector's envelope, or for an outline-only connector with no
 // envelope the job's look dimensions width (x), depth (z) and height (along the insertion axis for a top-inserted
-// part), with a small block at each key, latch, wall or notch landmark. Either way the standard's buildCore()
-// contacts are added. part_build labels a housing() drawn, a block estimated.
+// part). Either way the connector's buildCore() contacts are added. part_build labels a housing() drawn, a block
+// estimated.
 import {box, mesh, group} from '#shapes/geometry.mjs';
 import {hexMaterial} from '#shapes/profile.mjs';
 
@@ -30,9 +30,5 @@ export function defaultHousing({core, dims, params, iface, look, colors, axis}) 
   const outline = iface.envelope ?? lookBox(look, axis);
   if (!outline) return null;
   const size = [0, 1, 2].map(k => outline.max[k] - outline.min[k]), centre = [0, 1, 2].map(k => (outline.min[k] + outline.max[k]) / 2);
-  const markers = iface.landmarks.landmarks.filter(l => l.kind !== 'contact' && l.kind !== 'missing_contact').map(l => {
-    const lo = l.localMm.map((v, k) => Math.max(outline.min[k], v - l.toleranceMm / 2)), hi = l.localMm.map((v, k) => Math.min(outline.max[k], v + l.toleranceMm / 2));
-    return mesh(l.id.replaceAll(':', '-'), box(hi.map((v, k) => Math.max(v - lo[k], 1e-3)), hi.map((v, k) => (v + lo[k]) / 2)), colour);
-  });
-  return {object3d: group('default-housing', [mesh('housing', box(size, centre), colour), ...markers, ...contacts]), kind: 'block'};
+  return {object3d: group('default-housing', [mesh('housing', box(size, centre), colour), ...contacts]), kind: 'block'};
 }
