@@ -1,0 +1,11 @@
+{
+  "verdicts": [
+    {
+      "by": "reviewer-std-1",
+      "verdict": "fail",
+      "notes": "Outline-only mount (no contact count is needed for a mount). It fails because the drawingSearch is not yet a reasonable attempt to find a drawing of a three-high 3.5 mm jack stack. None of the 4 entries tried a part of the right kind. Entry 1 is the single-jack Same Sky datasheet already in the library. Entry 2 is another single-jack Same Sky URL (SJ-3523-SMT) that returned 404. Entries 3 and 4 are web searches that returned no results (a DuckDuckGo bot page) or irrelevant ones (Bing, pages about the number 3). So no maker of stacked audio jacks and no stacked part number was tried, and no distributor or parametric search was made. Compare the fan header: this library already takes a generic candidate drawing (Molex 47053) when the installed part is unknown. Needed before outline-only is accepted: attempts at stacked three-port 3.5 mm jacks from makers that make them (for example Foxconn/Hon Hai, Lotes, Singatron, Kycon, CUI/Same Sky multi-jack parts), or a distributor parametric search, each recorded with its result. If one gives a drawing, take it as a candidate envelope like fan-header-4p. Renders: only the origin bars, consistent with no geometry.",
+      "filesSha256": "8a1796106b44b26c35ca7fe38aa3e343a20a43c0de50a86c14294b4458c065eb",
+      "job": "asus-b650e-max-gaming-wifi-w"
+    }
+  ]
+}

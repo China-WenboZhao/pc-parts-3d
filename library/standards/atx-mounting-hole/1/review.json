@@ -1,0 +1,11 @@
+{
+  "verdicts": [
+    {
+      "by": "reviewer-std-1",
+      "verdict": "pass",
+      "notes": "Checked against lib:atx-specification-2-2 p. 12, Figure 3 Sample ATX Layout Diagram (all dimensions in inches): callout '10X dia .156 MTG HOLES'; 0.156 in x 25.4 = 3.9624 mm = holeDiameter. The spec states no tolerance for it; the 0.0254 mm (0.001 in reading resolution) is disclosed in the locator. The A, C, F, G, H, J, K, L, M list cited in standard.md matches Table 2 on p. 9. Contactless mount: no contacts, pinout or keying, which is correct. Renders: oblique and mating_face show a flat square plate 3.96 mm on a side in the board plane, with the envelope coinciding; geometry_only shows a zero-height line. That matches the envelope and mating face in core.mjs; there are no contacts or landmarks to check.",
+      "filesSha256": "ae92d3fbefa62357c5a1fa4fdd87ce93b32babf8a0c1e74a15dc2be8a8fa1d4a",
+      "job": "asus-b650e-max-gaming-wifi-w"
+    }
+  ]
+}

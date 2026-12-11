@@ -1,0 +1,11 @@
+{
+  "verdicts": [
+    {
+      "by": "reviewer-std-3",
+      "verdict": "fail",
+      "notes": "The contact count is correctly sourced: lib:asus-manual-e25799 p. 20 item 8, U5G_C7 diagram, two columns of 10 (SBU2..VBUS and VBUS..CC2). The renders show only the origin bars, as expected for an outline-only standard. It fails on the drawing search. The search covered only specifications: two Intel internal-connector URLs that 404, and USB 3.2, USB 3.1 Legacy, USB 2.0 and Type-C R2.0 from USB-IF. The two web searches returned a bot challenge and an off-topic page, and were not retried. No maker of the board-side 20-position front-panel Type-C connector was searched, and it is sold under its trade name 'USB 3.1/3.2 Gen 2 Type-E' (Key-A) by makers such as Amphenol, Foxconn/Hon Hai, Lotes and JPC. That term appears in none of the searches. The connector is keyed and vertical, so a sourced key landmark is the only check of a 180° turn of U5G_C7. Also, matingRole receptacle / gender female_contact cite no source, while the wifi jack declines the same unsourced claim. Fix: search the makers under 'Type-E', record the outcomes, and model the interface if a drawing is found.",
+      "filesSha256": "cd8abeba20fda558be9ededec8f1c0286a8cb0a02f8c4e49158e559f60a79291",
+      "job": "asus-b650e-max-gaming-wifi-w"
+    }
+  ]
+}

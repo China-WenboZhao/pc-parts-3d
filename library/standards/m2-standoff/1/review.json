@@ -1,0 +1,11 @@
+{
+  "verdicts": [
+    {
+      "by": "reviewer-std-2",
+      "verdict": "pass",
+      "notes": "Outline only, a contactless mount (the module screw post), so no contact count is owed. Drawing search checked: manual E25799 marks the 2242/2260/2280/22110 positions on the p. 15 layout and only mentions screw packages (p. 8) and screw stands (p. 30), with no part or drawing; lib:te-2199230 is the socket alone (confirmed: sheets 1-2 socket, sheet 3 PCB layout, sheet 4 tape and reel, no standoff); the two web searches returned nothing usable. With no part identified, outline-only is a reasonable last resort. insertionAxis +y suits a screw from above. No envelope, face or landmark claimed; renders show only the origin bars.",
+      "filesSha256": "0a1e3281f78925d813cb0f5bb471d0e00a205e278bf072a87fd4148e6db06c6d",
+      "job": "asus-b650e-max-gaming-wifi-w"
+    }
+  ]
+}

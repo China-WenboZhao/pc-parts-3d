@@ -1,0 +1,11 @@
+{
+  "verdicts": [
+    {
+      "by": "reviewer-std-1",
+      "verdict": "pass",
+      "notes": "Outline-only. Contact count: lib:asus-manual-e25799 PDF p. 15, '1.2 Motherboard layout', each slot labelled 'DDR5 DIMM_A1/A2/B1/B2 (64bit, 288-pin module)'. That matches contactCount 288 and the locator (a socket has one contact per module pin). drawingSearch: 16 attempts with specific part numbers across Amphenol (five drawing URLs, 403), Molex (seven 205170/205177/205178/205821/208658/217175/105450 drawings, 404), TE (one DDR4 SODIMM drawing and two 500 errors) and a web search. That is a thorough, reasonable search. keying is null and there are no envelope or landmark claims; the renders show only the origin bars, as expected.",
+      "filesSha256": "538f614bdaff3e6db57b9698bf4402cf2528feae876d7f5829d9eb444c9ca7d4",
+      "job": "asus-b650e-max-gaming-wifi-w"
+    }
+  ]
+}

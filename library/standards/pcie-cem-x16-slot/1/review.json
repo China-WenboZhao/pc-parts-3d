@@ -1,0 +1,11 @@
+{
+  "verdicts": [
+    {
+      "by": "reviewer-std-2",
+      "verdict": "pass",
+      "notes": "Checked all 19 dimensions against lib:molex-sd-87715-901 (rev G, sheet 1; 2 places +/-0.25). Top view: 1.00 TYP, 10 SPACES AT 1.00 REF before the key, N SPACES AT 1.00 REF after it with N = 70 in the X16 table row (164 pos, DIM A 71.65, DIM B 89.00, DIM C 73.15), 14.50 REF from the PIN #A1 IDENTIFIER end to the key centreline, 1.50 REF key centreline to the next contact, slot 1.80 +0.15/-0.08, 7.50MAX width, DIM B +/-0.23. Front view: 11.25 MAX, key 1.73+/-0.08, 11.65 REF and DIM A from the key to the slot ends, 1.35REF and 1.65REF tails either side of PEG 1. Side view: 3.75MAX and 5.10+/-0.15 from the slot centreline, the 5.10 stepped tabs on the side away from the identifier (the blocks below the top view). Section A-A: 3.40+/-0.15 seating plane to slot bottom, 7.80 slot depth, 4.4+/-0.20 slot bottom to contact point, 0.90+/-0.20 between contact points. All match. The derived 3.00 spacing across the key (1.35 + 1.65) agrees with the top view and closes both table rows (3+10+3+6+3 = 25.00, 3+10+3+70+3 = 89.00). contacts(): 164 positions, A1 at x -41.5 (3.00 from the identifier end), A11 -31.5, A12 -28.5, A82 +41.5, B1-B82 on the tab side; key landmark at x -30.0, 14.5 from the end. Renders: two contact rows along the slot, slot-opening plate at y 11.2, red key near the -x end at the expected 14.5 mm. Note: slotWidth takes the larger side of +0.15/-0.08 as a symmetric tolerance.",
+      "filesSha256": "319d4b60261cbd0f61fb4f71a402b16745994179335841b3c0d66a3a384bb347",
+      "job": "asus-b650e-max-gaming-wifi-w"
+    }
+  ]
+}

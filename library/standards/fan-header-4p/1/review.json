@@ -1,0 +1,11 @@
+{
+  "verdicts": [
+    {
+      "by": "reviewer-std-1",
+      "verdict": "pass",
+      "notes": "Checked on lib:molex-sd-47053-001 rev C4 at 330 dpi; third angle, so the front view is seen from the open side with the wall behind. Bottom view: pitch 2.54+/-0.08, 7.62+/-0.13 over four, depth 5.84, posts 0.65+/-0.03. Front view: length 10.20, centred on the posts. Side view: 2.54 from the open-side face to the post centreline, 1.08 from the post's wall-side face to the ramp tip, 7.50 from the housing bottom to the wall top. Table row 47053-1000: A 3.50, B 13.50, C 7.50, so the housing is 2.50 high, which the side view confirms (scaled 2.49). All match standard.json. Front view: CIRCUIT 1 is the rightmost post, and the wall lines run only between circuits 3 and 1, so 'behind 1 to 3, centred on 2' is right; the polarizing peg is under circuit 3. Frame: pin 1 at -x is correct (seen from the open side, the viewer's right is -x). Renders: mating_face (image right is +x, image down is +z) shows 1 row of 4 posts at 2.53 mm spacing, pin 1 at the far left (-x), the row slightly toward the open side (z -0.38), and the red polarizing_wall landmark behind circuit 2 toward +z. geometry_only shows the posts from the housing top at 2.5 to the tips at 10.0 and the landmark at y 5.0. I also checked that the landmark (z 1.97) lies inside the drawn wall section at that height.",
+      "filesSha256": "8b9b0440459989e74e9f2aa33d4a466812031ea17805a0bce5c6f837a793137e",
+      "job": "asus-b650e-max-gaming-wifi-w"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "verdicts": [
+    {
+      "by": "reviewer-std-1",
+      "verdict": "pass",
+      "notes": "Checked on lib:te-1747981 sheet 6 (connector without flange type) at 400 dpi; general tolerances 0 to 4 places +/-0.2. Top view: 15 across the shell, 11.55+/-0.3 from the shell rear to the front with the 0.45 REF tails behind it, 0.5+/-0.1 TYP tail pitch. Side view: 6.08+/-0.3 from the seating plane to the shell top. Front view: 14 REF across the opening's upper edge, 4.55 REF opening centred on the dash-dot tongue centreline, 3.3+/-0.3 from that centreline to the seating plane, #1-#19 9 REF and #2-#18 8 REF, both centred. All match standard.json. Code check: #1 at +4.5, #19 at -4.5, #2 at +4.0, #18 at -4.0, matching the drawing (scaled 4.49 and -4.04). #1 is at the upper right seen from the front, and +x is the right of a viewer facing the opening, so that is correct. Count 19. The key at the middle of the narrow lower edge, y -2.02, matches the drawing (scaled 1.01 above the seating plane, about -2.03). Renders: mating_face shows the 19-contact row centred, the red key at bottom centre and the opening and envelope proportions right. As standard.md says, odd and even contacts sit on the upper and lower sides of the tongue (about 0.85 mm apart as drawn, not dimensioned) and are placed on the centreline; the trapezoid bevels are not dimensioned and the mating face is the bounding rectangle.",
+      "filesSha256": "da6243d9404e7b89ccd53b86c9508ea6bcd64b6b397937caf1937c745f9ab14e",
+      "job": "asus-b650e-max-gaming-wifi-w"
+    }
+  ]
+}

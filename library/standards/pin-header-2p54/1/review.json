@@ -1,0 +1,11 @@
+{
+  "verdicts": [
+    {
+      "by": "reviewer-std-2",
+      "verdict": "pass",
+      "notes": "Checked all 14 dimensions. lib:te-146256 rev J: 2.54 basic along the row and between rows, dia 0.38 true position at post tips (so +/-0.19); top view 4.88 [.192] (1.17+/-0.08 face to post, twice, plus 2.54); table C minus B = 2.13 (2 pos 2.13/-, 10 pos 12.29/10.16, 14 pos 17.37/15.24); side view 2.29+/-0.08 housing and 5.84 [.230] housing top to post tip; 0.62+/-0.03 post; 3-place inch tolerance +/-0.127. lib:te-146280 rev J: 2.34 [.092] width, C minus B = 2.13 (2 pos 4.67/2.54, 4 pos 9.75/7.62), same 2.29 and 5.84. lib:te-5103308 rev E2: C minus B = .400 [10.16] in every table row (10 pos .800/.400, 14 pos 1.000/.600), .360 [9.14] width with the rows .130 [3.30] from datum -Y- and .100 apart, .388 [9.85] from the standoff bottoms to the shroud top, .240 [6.10] cavity floor to post tip, .025+/-.001 [.64] post, CENTER POLARIZATION SLOT .165 [4.19] centred in the wall on the PIN 1 row side (note 2), 3 places +/-.005 [.13]. All match. Numbering: 5103308 top view draws PIN 1 top right and PIN 2 below it; the frame (odd row +z, pin 1 at -x, column by column) reproduces it. contacts() over the nine combos gives 2, 3, 3, 9, 9, 13, 13, 9, 9 posts, the empty position at its own cell (for example 2x5 missing 8 at x +2.54 in the even row, 2x7 missing 11 at x +5.08 in the odd row) and the shrouded key at [0, 9.85, +4.57]. Renders: posts on the 2.54 grid, red missing-contact markers at the empty cells, key marker on the pin 1 wall. Note: 5103308 draws the post tips slightly below the rim, undimensioned; the stated convention puts them at the rim.",
+      "filesSha256": "75719ce68a1d357789e5183d1ccd28d5c9d7a8890109941e74220fa630417d0a",
+      "job": "asus-b650e-max-gaming-wifi-w"
+    }
+  ]
+}

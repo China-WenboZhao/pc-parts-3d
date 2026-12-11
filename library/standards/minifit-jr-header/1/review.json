@@ -1,0 +1,11 @@
+{
+  "verdicts": [
+    {
+      "by": "reviewer-std-2",
+      "verdict": "pass",
+      "notes": "Checked all six dimensions against lib:molex-sda-44206-001 (rev C3, sheet 1 of 1; 2 places +/-0.13, 1 place +/-0.25): top view 4.20/.165 between adjacent circuits and between the rows (hole layout 4.20+/-.10 non-accumulative); circuit table B minus A = 5.4 in every row (8: 18.0-12.6, 10: 22.2-16.8, 12: 26.4-21.0, 24: 51.6-46.2); end view 9.6/.38 across the body with the latch ramp outside it, and 12.8/.50 from the mating face to the board-side face; top view 2.5/.10 from the latch-side face to the latch-side row and the 11.90/.469 latch centred on the length. All match. Keying read cavity by cavity from the top view: 1-12 S C C S S C C S S C C S, 13-24 C S S C C S S C C S S C, as stated; 8-circuit pattern not drawn, so unknown is right. Numbering: the rib marks circuit 1 at the bottom right with the latch at the top; the frame (row away from the latch at -z, pin 1 at -x, 13 beside 1) reproduces that, and manual E25799 p. 18 ATX_PWR and CPU_12V_1 agree (latch on the 13-24 and +12V column). contacts(): latch row 2.5 from its face, far row 2.9 from its face; 8 and 24 positions. Renders: two rows of 4 and of 12 at mid-height, latch marker centred at the top of the +z face, mating plate at 12.8. Minor, outside standard.json: the lib:molex-sda-44206-001 locator in library/sources/index.json says the table covers 6 to 24 circuits; it starts at 8.",
+      "filesSha256": "d0c69462e82e4351093498b5f4fe696760c27f9c8fb1159f1de6a03f2f9dd176",
+      "job": "asus-b650e-max-gaming-wifi-w"
+    }
+  ]
+}

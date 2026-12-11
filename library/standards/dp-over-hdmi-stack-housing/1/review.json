@@ -1,0 +1,11 @@
+{
+  "verdicts": [
+    {
+      "by": "reviewer-std-1",
+      "verdict": "fail",
+      "notes": "Outline-only mount with no contact count, which is correct for a mount. It fails because the drawingSearch is not yet a reasonable attempt to find a drawing of a DisplayPort-over-HDMI stacked receptacle. Entries 1 and 2 are the single Molex 47272 DP and TE 1747981 HDMI drawings already in the library; they are not searches for a stack. Entries 3 and 4 are web searches that returned a DuckDuckGo bot page and Bing pages about the word DisplayPort, so no search result was ever examined. No stacked DP/HDMI part number from any maker (TE, Molex, Amphenol, Foxconn, Lotes and others sell such stacked receptacles for motherboard rear I/O) and no distributor parametric search was tried. The author already uses TE's DDEController URL pattern successfully, so a TE stacked-part query was within reach. Compare fan-header-4p, which takes a generic candidate drawing when the installed part is unknown. Needed: recorded attempts at actual stacked DP-over-HDMI parts or catalogue pages, and a candidate envelope from one if found. Renders: only the origin bars, consistent with no geometry.",
+      "filesSha256": "1803a3299c38e452d9a9804bdbca194a28997357ddc9721e6fa81ec361f73f9b",
+      "job": "asus-b650e-max-gaming-wifi-w"
+    }
+  ]
+}

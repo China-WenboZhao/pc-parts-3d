@@ -1,0 +1,11 @@
+{
+  "verdicts": [
+    {
+      "by": "reviewer-std-1",
+      "verdict": "pass",
+      "notes": "Every dimension checked on lib:same-sky-sj-352x-smt p. 2 (rendered at 500 dpi): front view 6 wide, bore dia 3.60 (X.XX +/-0.20), collar dia 5.00, 2.5 from the housing top to the bore centre; side view 14.5 housing, 2.5+/-0.1 collar, 5 high above the seating plane, 2+/-0.2 rear stub and 0.8 pegs left out; bottom view 9+/-0.3 across the terminal tabs, 4.4+/-0.2 (terminal 3, left), 2.4+/-0.2 and 11.8+/-0.2 (terminals 1 and 2, right); PCB layout: 2.3 and 5.1 from the centreline to the inner and outer pad edges, and 2.4/11.8/4.4 from the housing front face. All values and tolerance classes match standard.json. Side check: the layout's top view has the front at the bottom, which puts +x on the drawing's right, so 1 sleeve and 2 tip at +3.7 and 3 ring at -3.7 are correct. Pin names 1 sleeve, 2 tip, 3 ring match the table, and there is no keying (round bore). Renders: geometry_only puts the three contacts on the seating plane at z = 3.6, 1.6 and -5.8 (measured 3.63, 1.62, -5.8); mating_face shows the 3.6 bore square centred in the 9 x 5 envelope (y = 0) and the contacts at the two lower corners; oblique shows two contacts on one side and one on the other.",
+      "filesSha256": "8f3a1c560618d9369bd78b1657fa8c97f7570c4303c408f3bc14e3206fdf6830",
+      "job": "asus-b650e-max-gaming-wifi-w"
+    }
+  ]
+}

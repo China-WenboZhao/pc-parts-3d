@@ -1,0 +1,11 @@
+{
+  "verdicts": [
+    {
+      "by": "reviewer-std-3",
+      "verdict": "pass",
+      "notes": "Checked every dimension against lib:intel-usb3-internal-connector-1-0. Figure 3-1 p. 17: 2.00 TYP both ways, 18.00, 22.65, 7.00 (PCB layout TOLERANCE ±0.05), 20.85, 5.40, 8.30Max and the 2.40 key slot. p. 18 Section D-D: 4.30 floor to mating face, 4.00 floor to pin tip, 0.40±0.05. All match. Numbering: Figure 2-1 (p. 8) and the Figure 3-1 plan view both put pin 1 at the upper left and pin 10 at the upper right on the row beside the keyed wall, pin 11 at the lower right, and PIN 20 REMOVED at the lower left, beside pin 1. The PCB layout has 19 holes with the lower-left one empty and pin 19 second from the left. The key gap is in the pin 1-10 wall in the plan view. contacts() gives a zigzag over 2x10, with pin 1 at [-9,6,-1], 10 at [9,6,-1], 11 at [9,6,1], 19 at [-7,6,1], and missing 20 at [-9,6,1]. y=6.00 is the middle of the exposed pin (8.30-4.30+2.00). The key is at [0,8.30,-3.10], half way through the -z wall. Renders: in the mating_face view (+x right, -z up) the red key sits at the top centre, as in the plan view. geometry_only shows the two pin rows, the key at the top on the -z side, and the missing_contact:20 marker on the +z row. Table 2-1 is transcribed correctly in standard.md. Note: untoleranced dimensions carry 0.01 'reading resolution' and 8.30 is a maximum, both disclosed.",
+      "filesSha256": "9d50a9c21f42180f53b231e034ab23c0043d33f125564edd0074dbca0ee14a3e",
+      "job": "asus-b650e-max-gaming-wifi-w"
+    }
+  ]
+}

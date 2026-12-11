@@ -1,0 +1,11 @@
+{
+  "verdicts": [
+    {
+      "by": "reviewer-std-3",
+      "verdict": "fail",
+      "notes": "The contact count is correctly sourced: lib:asus-manual-e25799 p. 20 item 7 lists 7 signals (GND, RSATA_TXP, RSATA_TXN, GND, RSATA_RXN, RSATA_RXP, GND). The renders show only the origin bars, as expected for an outline-only standard. It fails on the drawing search and on its keying claim. (1) The search is not a reasonable attempt. All 8 entries are guessed Molex salesdrawingpdf URLs, and one of them shows that a 404 at that URL pattern does not mean no drawing: 47080-7001 is listed as 404, yet SD-47080-001's own sheet 2 part table lists 47080-7001 (it was fetched as 470804001_sd.pdf). No other maker of vertical SATA host plugs (TE, Amphenol, Foxconn, Lotes, JAE) was tried, nor the SATA-IO specification. The two web searches returned a bot challenge and an off-topic results page, and were not retried. (2) standard.md says the tongue, the L key and the contacts are unknown and the key is not dimensioned, so keying is null. But the SATA host-plug mating interface is the same for both styles, since one cable receptacle mates both, and it is already dimensioned in lib:molex-sd-47080-001: tongue 10.41±0.08, L leg 1.15±0.05, tongue height 2.25±0.08, pitch 1.27, span 7.62, 3.23 from the L-leg-end contact to the tongue centre, 1.23 tongue top to contact surface. On a vertical plug the L-shaped opening is visible from above, so a top-view key landmark is possible, and it is the only check of a 180° turn of SATA6G_1/2 about the vertical axis. Fix: widen the search and/or model the mating interface (tongue, L key, contacts, keying) from the SD-47080-001 interface dimensions, and keep only the shroud outline as unknown.",
+      "filesSha256": "2c5d9f5430c5591cd6dd9d390f2074839f013e839d4a8a461ef1210b8fcd340b",
+      "job": "asus-b650e-max-gaming-wifi-w"
+    }
+  ]
+}

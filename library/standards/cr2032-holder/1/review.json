@@ -1,0 +1,11 @@
+{
+  "verdicts": [
+    {
+      "by": "reviewer-std-1",
+      "verdict": "pass",
+      "notes": "Outline-only, recorded as a contactless mount: no contactCount, and the schema refuses one for a mount. The holder mates only the coin cell, not a PC cable or card, so this is an acceptable documented degradation; any count would be unsourced because the part is unidentified. drawingSearch: 5 attempts naming three real coin-cell-holder makers and parts: the Keystone M65 p. 9 page (metal retainers, reasonably rejected because the board's holder is a black plastic ring with a side clip), MPD BU2032SM-HD-G (404) and Linx BAT-HLD-001 (redirected to an HTML page), plus two web searches. It is thin, but it targets the right part type, so it is a reasonable attempt. No envelope, mating face or landmark is claimed, and the renders show only the origin bars, as expected.",
+      "filesSha256": "0df9b8c88b01ed9152eb91a630250b34a073e802bedfb74b544d27ed4c1e50d1",
+      "job": "asus-b650e-max-gaming-wifi-w"
+    }
+  ]
+}

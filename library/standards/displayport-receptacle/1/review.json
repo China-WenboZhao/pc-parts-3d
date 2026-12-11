@@ -1,0 +1,11 @@
+{
+  "verdicts": [
+    {
+      "by": "reviewer-std-1",
+      "verdict": "pass",
+      "notes": "Checked on lib:molex-sd-47272-001 sheet 1, rendered at 400 to 900 dpi. Top view: 17.79 across the front flange ears and 14.39 from the rear edge to the front face, with the 0.50 REF tails behind left out; boxed 0.50 PITCH. Side view: 6.65 from the seating plane to the flange top, 2.10 pegs. Front view: 16.10 opening inside the 16.50 shell, 4.76 opening centred on the dash-dot tongue centreline, 3.40 REF from that centreline to the seating plane, chamfer 1.64 (+0/-0.10) on both legs at the lower left seen from the front, pin 1 to 19 and pin 2 to 20 each 9.00, and 0.50 from the shell centreline (8.25 REF) to pin 11 on the pin-1 side. General tolerance is 2 places +/-0.25. All match standard.json. Checked the code: pin 1 at x +5.5, pin 2 at +5.0, pin 19 at -3.5, pin 20 at -4.0, pin 11 at +0.5, all on the drawing (scaled 5.48, 5.0, -3.49, -3.97). Count 20, numbering alternating along one segment, pin 1 on the right (+x) seen from the front, key at the chamfer midpoint (-7.23, -1.49). Renders: mating_face shows the row offset toward +x, the key at the lower left and the opening and envelope proportions right. Note: the front view draws the odd pins about 0.6 mm above the centreline and the even pins about 0.6 mm below it (scaled; the offset is not dimensioned). The standard puts all 20 on the centreline, which is the honest choice without a dimension, but a job model should not read the odd/even height difference from this standard.",
+      "filesSha256": "e578efbdb9ce64ea90bbf34455fce9cc0f71245b664589afec20c0d8537bcb79",
+      "job": "asus-b650e-max-gaming-wifi-w"
+    }
+  ]
+}
