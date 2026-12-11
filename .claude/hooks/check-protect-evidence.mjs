@@ -48,9 +48,23 @@ test('Shell writes into protected folders are blocked', () => {
     'sed -i "" s/a/b/ library/sources/index.json', 'git rm jobs/a/b/resources/x.png', 'git checkout -- library/sources/a.pdf',
     'curl -o jobs/a/b/resources/x.pdf https://example.com/x.pdf', 'find jobs/a/b/resources -name "*.png" -delete',
     'node -e "require(\'fs\').writeFileSync(\'jobs/a/b/resources/x\', \'\')"', 'sudo touch library/sources/new.pdf',
-    'ls && rm jobs/a/b/resources/x.png'
+    'ls && rm jobs/a/b/resources/x.png', 'dd if=/tmp/x of=jobs/a/b/resources/x.pdf', 'find library/sources -name "*.tmp" -exec rm {} \\;',
+    'bash -c "rm jobs/a/b/resources/x.png"', 'python3 -c "open(\'library/sources/index.json\', \'w\').write(\'\')"',
+    'python3 -c "from pathlib import Path; Path(\'jobs/a/b/resources/x.png\').write_bytes(b\'\')"',
+    'node -e "const fs = require(\'fs\'); fs.copyFileSync(\'/tmp/x\', \'jobs/a/b/resources/x\')"', 'wget -O library/sources/x.pdf https://example.com/x.pdf',
+    'perl -pi -e s/a/b/ library/sources/index.json'
   ]) assert.equal(bash(command), true, command);
   assert.equal(bash('rm x.png', '/repo/jobs/a/b/resources'), true);
+});
+test('Read-only commands that name a protected file pass, even when they write elsewhere', () => {
+  for (const command of [
+    'dd if=jobs/a/b/resources/x.pdf of=/tmp/x.pdf bs=1k', 'find jobs/a/b/resources -name "*.pdf" -exec shasum -a 256 {} \\;',
+    'find library/sources -type f -exec cp {} /tmp/out/ \\;', 'bash -c "pdftoppm -png jobs/a/b/resources/manual.pdf /tmp/page"',
+    'python3 -c "import fitz; d = fitz.open(\'jobs/a/b/resources/manual.pdf\'); d[0].get_pixmap().save(\'/tmp/p.png\'); open(\'/tmp/t.txt\', \'w\').write(d[0].get_text())"',
+    'node -e "const fs = require(\'fs\'); fs.writeFileSync(\'/tmp/x.txt\', fs.readFileSync(\'jobs/a/b/resources/x.pdf\'))"',
+    'python3 -c "print(open(\'library/sources/index.json\').read())"', 'curl -o /tmp/x.pdf file:///repo/library/sources/x.pdf',
+    'perl -ne "print if /Pin/" jobs/a/b/resources/manual.txt'
+  ]) assert.equal(bash(command), false, command);
 });
 test('Shell reads, copies out and other writes pass', () => {
   for (const command of [
