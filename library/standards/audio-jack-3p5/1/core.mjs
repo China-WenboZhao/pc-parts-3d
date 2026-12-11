@@ -80,7 +80,7 @@ export function housing(d) {
   });
   return group('housing', [
     mesh('body', merge([prism(body, [], back, bottom), prism(body, [bore], bottom, face), prism(circle(0, y, d.collarDiameter / 2), [bore], face, tip)]), role('housing')),
-    mesh('mating-face', lining(bore, bottom, tip), role('housing')),
+    mesh('mating-face', lining(bore, bottom, tip), role('cavity')),
     mesh('legs', merge(legs), role('pin'))
   ]);
 }
