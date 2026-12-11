@@ -34,7 +34,7 @@
   ],
   "keying": null,
   "orientation": {"text": "reversible, with no key: A1-A12 run left to right on the +y face looking into the opening, B1-B12 right to left on the -y face"},
-  "sources": ["lib:usb-type-c-spec-r2-0"],
+  "sources": ["lib:usb-type-c-spec-r2-0", "lib:gct-usb4085"],
   "dimensions": {
     "shellWidth": {
       "valueMm": 8.34,
@@ -126,7 +126,15 @@
       "source": "lib:usb-type-c-spec-r2-0",
       "locator": "Figure 3-1, Section A-A, p. 42: 8X 0.50 ±0.20, how much further the 8 GND and VBUS contacts (A1, A4, A9, A12, B1, B4, B9, B12) reach towards the tip than the signal contacts",
       "tier": "T2"
-    }
+    },
+    "shellOuterWidth": {"valueMm": 8.94, "toleranceMm": 0.2, "source": "lib:gct-usb4085", "locator": "GCT USB4085 rev B, sheet 1, top view: 8.94 across the outside of the shell (the 8.34 opening plus the T=0.30 shell each side); the shell of this 16-contact part is the one the 24-contact interface uses", "tier": "T2"},
+    "shellOuterHeight": {"valueMm": 3.16, "toleranceMm": 0.2, "source": "lib:gct-usb4085", "locator": "GCT USB4085 rev B, sheet 1, side view: 3.16 over the outside of the shell (the 2.56 opening plus the T=0.30 shell above and below)", "tier": "T2"},
+    "bodyDepth": {"valueMm": 9.17, "toleranceMm": 0.3, "source": "lib:gct-usb4085", "locator": "GCT USB4085 rev B, sheet 1, top view: 9.17±0.30 from the front of the shell to its back (section A-A draws the shell over the same length)", "tier": "T2"},
+    "tongueThickness": {"valueMm": 0.6, "toleranceMm": 0.05, "source": "lib:usb-type-c-spec-r2-0", "locator": "Figure 3-1 (cont.), Detail D, p. 44: (0.60) reference, the plastic of the tongue's contact section, the contacts 0.05 proud of it each side", "tier": "T2"},
+    "contactProud": {"valueMm": 0.05, "toleranceMm": 0.03, "source": "lib:usb-type-c-spec-r2-0", "locator": "Figure 3-1 (cont.), Detail D, p. 44: 24X 0.05 ±0.03, CONTACTS TO BE PROUD OF PLASTIC", "tier": "T2"},
+    "tongueStepStart": {"valueMm": 1.37, "toleranceMm": 0.1, "source": "lib:usb-type-c-spec-r2-0", "locator": "Figure 3-1 (cont.), Section C-C, p. 44: 2X 1.37 +0.05/-0.10 from datum A to the start of the step from the tongue's thick root to its contact section; the larger side, 0.10, recorded", "tier": "T2"},
+    "tongueTipChamferWidth": {"valueMm": 0.3, "toleranceMm": 0.05, "source": "lib:usb-type-c-spec-r2-0", "locator": "Figure 3-1, Section A-A, p. 42: 2X C 0.30 ±0.05 X 0.75 ±0.05, the chamfers on the tongue tip's corners, 0.30 across the tongue", "tier": "T2"},
+    "tongueTipChamferLength": {"valueMm": 0.75, "toleranceMm": 0.05, "source": "lib:usb-type-c-spec-r2-0", "locator": "Figure 3-1, Section A-A, p. 42: 2X C 0.30 ±0.05 X 0.75 ±0.05, the chamfers on the tongue tip's corners, 0.75 along it", "tier": "T2"}
   },
   "insertionAxis": [0, 0, 1],
   "toleranceMm": 0.05
