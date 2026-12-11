@@ -1,0 +1,30 @@
+{
+  "id": "am3-cooler-retention-bracket",
+  "version": "1",
+  "title": "AMD AM2/AM3/AM3+ cooler retention bracket: one of the two brackets either side of the CPU socket, screwed down at two of the four heatsink holes 48 mm by 96 mm apart, with the lug the heatsink's clip hooks on; no drawing found, so its shape is estimated",
+  "family": "amd-cooler-retention",
+  "matingRole": "mount",
+  "gender": "unknown",
+  "pinoutRequired": false,
+  "keying": null,
+  "orientation": {"text": "the bracket runs along x between its two screws, 48 mm apart; the clip lug is on its -z face, away from the socket, and the other bracket stands 96 mm away across the socket (hole to hole)", "keySide": "-z"},
+  "sources": ["lib:asus-m5a97-wikipedia-socket-am3plus", "lib:asus-m5a97-asus-manual-e6441"],
+  "dimensions": {
+    "holeSpacing": {"valueMm": 48.0, "toleranceMm": 0.2, "source": "lib:asus-m5a97-wikipedia-socket-am3plus", "locator": "a secondary source: Wikipedia, Socket AM3+, Heatsink: 'The 4 holes for fastening the heatsink to the motherboard are placed in a rectangle with lateral lengths of 48 mm and 96 mm' for AM2, AM2+, AM3, AM3+, FM1, FM2, FM2+ and AM1; each bracket takes the two holes 48 apart"},
+    "bracketLength": {"valueMm": 62.0, "toleranceMm": 2.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the bracket along its screws, estimated (photos of the M5A97 measure each bracket about 62.6 long)", "locator": "manual E6441 pp. 2-23 to 2-25, heatsink installation figures; not dimensioned"},
+    "bracketDepth": {"valueMm": 14.0, "toleranceMm": 2.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the bracket's bar across, estimated (the M5A97 photos measure about 17.7 with the lug)", "locator": "manual E6441 pp. 2-23 to 2-25; not dimensioned"},
+    "barHeight": {"valueMm": 6.0, "toleranceMm": 2.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the bar from the board up, estimated", "locator": "manual E6441 pp. 2-23 to 2-25; not dimensioned"},
+    "towerWidth": {"valueMm": 20.0, "toleranceMm": 3.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the raised middle that carries the lug, along the bracket, estimated", "locator": "manual E6441 pp. 2-23 to 2-25, the clip hooked on the middle of each bracket; not dimensioned"},
+    "towerHeight": {"valueMm": 10.0, "toleranceMm": 2.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the raised middle from the board up, estimated", "locator": "manual E6441 pp. 2-23 to 2-25; not dimensioned"},
+    "lugWidth": {"valueMm": 8.0, "toleranceMm": 2.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the clip lug along the bracket, estimated", "locator": "manual E6441 pp. 2-23 to 2-25; not dimensioned"},
+    "lugHeight": {"valueMm": 3.0, "toleranceMm": 1.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the clip lug's height, its flat underside the clip hooks under and its top sloping back to the face, estimated", "locator": "not dimensioned"},
+    "lugProud": {"valueMm": 2.0, "toleranceMm": 1.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: how far the lug stands off the outer face, estimated", "locator": "not dimensioned"},
+    "lugBottom": {"valueMm": 4.0, "toleranceMm": 1.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the lug's flat underside above the board, estimated", "locator": "not dimensioned"},
+    "holeOffset": {"valueMm": 3.0, "toleranceMm": 2.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: how far the screws sit outward (-z) of the bar's centre line, estimated (the M5A97 photos put the two brackets' middles about 86 apart, inside the 96 between the holes)", "locator": "not dimensioned"},
+    "holeDiameter": {"valueMm": 4.0, "toleranceMm": 1.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the screw hole through the bar, estimated", "locator": "not dimensioned"},
+    "screwHeadDiameter": {"valueMm": 7.0, "toleranceMm": 1.5, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: each screw's head, estimated", "locator": "not dimensioned"},
+    "screwHeadHeight": {"valueMm": 2.0, "toleranceMm": 1.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: each screw's head above the bar, estimated", "locator": "not dimensioned"}
+  },
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 1
+}
