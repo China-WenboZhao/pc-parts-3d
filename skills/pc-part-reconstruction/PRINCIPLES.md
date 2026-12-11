@@ -6,3 +6,4 @@ Check every change to the workflow against these.
 3. **Source it or label it.** Every number has a source, or a label of estimated or unknown. Missing evidence never blocks, and after 3 review rounds the job ships with its known issues listed.
 4. **Fixed during a job.** The workflow changes only between jobs, based on findings from real runs.
 5. **Safe in parallel.** A job writes only its own folder. The shared library holds only real connector interfaces, is read-only during jobs, and changes in one step between batches.
+6. **Looks real.** Each part is modelled in detail and matched to this board's photos. The library gives a connector's interface and a detailed starting shape, with no colours or finishes. The job sets its size, shape, colour and finish from what the board's photos show.
