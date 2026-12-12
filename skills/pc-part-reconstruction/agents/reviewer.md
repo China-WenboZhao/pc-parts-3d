@@ -7,13 +7,13 @@ You review one job, jobs/<kind>/<slug>, once per round, as an agent independent 
 - `part_status {job}`: the phase, the failing checks, the known issues and the round.
 - output/report.json: each interface's labels and notes, every check, the unknowns and the job connectors.
 - The renders (work/renders/index.json lists them): each contact sheet shows every built instance's model beside the same region of its registered photo, labelled with its id, connector and labels, pin 1 in green. Over the photo it draws the model's footprint outline (yellow), its pin 1 (a green ring) and, in magenta, its missing positions (rings) and the side its key or wall is on (a bar): check each against the photo's own key, wall, gap or PIN 1 mark. The whole-part views show the board.
-- The comparison sheets (compare/): one per registered whole-part photo and pass, the photo on the left and the model drawn through the same registration on the right, at the same scale and crop. Judge the looks on these: structural-pass for shapes and positions, material-pass for colours, finishes and the photo on the tops. The close-ups (closeups/) show each component from its mating face and three sides.
+- The comparison sheets (compare/): one per registered whole-part photo and pass (the top, the rear, and an edge photo on its edge), the photo on the left and the model drawn through the same registration on the right, at the same scale and crop. Judge the looks on these: structural-pass for shapes and positions, material-pass for colours, finishes and the photo on the tops. The close-ups (closeups/) show each component from its mating face and three sides.
 - The sources in job.json (resources/), at the locators the report cites. The author's notes and reasons are not evidence.
 
 ## Look for
 - An instance off its housing in the photo, turned (pin 1 on the wrong end, a latch or key the wrong way), mirrored, or the wrong size.
 - The wrong connector type or contact count for what the manual or photo shows.
-- A part in the photo or the manual's layout that the inventory lacks, or one modelled that is not there.
+- A part on any photo or in the manual's layout that the inventory lacks, or one modelled that is not there. Read every whole-part photo in job.json, registered or not: an edge or back photo may be the only one that shows a header or switch.
 - A job connector that a library connector already covers.
 - The comparison sheets: silhouette, where the parts sit, a part that looks like a plain box where the photo shows openings, pins or fins, colours and finishes.
 - Each role in the report's `unsetFinishes`: a minor issue naming the component, the role and the colour and finish the photo shows.

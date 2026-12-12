@@ -10,7 +10,8 @@ import {toolDefinitions, executeBatch} from './agent-tools.mjs';
 import {LAYOUT, componentFile} from './paths.mjs';
 import {repoRoot} from './files.mjs';
 import {decodePng} from './photo.mjs';
-import {createLibrary, createJob, register, review, passes, builtJob, copyJob, call, tempRoot, saveJson, readJson, editJson, drawnPng, PHOTO, AUTHOR, REVIEWER, REGISTRATION_POINTS, REAR_POINTS} from './test-fixture.mjs';
+import {comparedOn} from './review.mjs';
+import {createLibrary, createJob, register, review, passes, builtJob, copyJob, call, tempRoot, saveJson, readJson, editJson, drawnPng, PHOTO, AUTHOR, REVIEWER, REGISTRATION_POINTS, REAR_POINTS, BOARD} from './test-fixture.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -287,6 +288,42 @@ await test('part_render writes the whole-part views, a comparison sheet per regi
   const one = await call(roots, 'part_render', {job, interfaces: ['TPM1']});
   assert.deepEqual([one.views, one.compare, one.closeups, one.sheets], [0, 0, 1, 1]);
   await assert.rejects(call(roots, 'part_render', {job, interfaces: ['M2_1']}), /has no built interface M2_1/);
+});
+
+await test('An edge photo registers on its edge plane and gets its comparison sheets, is never placed from, and compares the parts facing it; part_status notes a whole-part photo no plane registers', async () => {
+  const {job} = await builtJob(world, 'edge-board');
+  // The +z edge seen from outside: edge-plane (x, -y) mm at [20 + 2x, 60 + 2(-y)] px, the board's edge a strip.
+  const edgePx = ([x, ny]) => [20 + 2 * x, 60 + 2 * ny], scratch = await tempRoot();
+  await writeFile(path.join(scratch, 'edge.png'), drawnPng(528, 100, [{box: [...edgePx([0, 0]), ...edgePx([BOARD.width, 1.6])].map(Math.round), color: [20, 90, 50]}]));
+  await writeFile(path.join(scratch, 'angled.png'), drawnPng(64, 64));
+  await call(roots, 'source_add', {job, id: 'edge', file: path.join(scratch, 'edge.png'), kind: 'manufacturer_photo', license: 'redistributable', locator: 'SYNTHETIC gallery image 3', view: 'side'});
+  await call(roots, 'source_add', {job, id: 'angled', file: path.join(scratch, 'angled.png'), kind: 'manufacturer_photo', license: 'redistributable', locator: 'SYNTHETIC gallery image 4', view: 'angled'});
+  // A whole-part photo no plane registers is noted; an angled one is not.
+  const NOTE = 'edge (view side) is registered on no plane, so no sheet compares it: photo_register it with target top, rear, edge-z, edge+z or edge+x';
+  assert.ok((await call(roots, 'part_status', {job})).notes.includes(NOTE));
+  assert.ok(!(await call(roots, 'part_status', {job})).notes.some(n => n.startsWith('angled')));
+  const points = [[0, 0], [200, 0], [200, -20], [0, -20], [60, -15]].map((boardMm, i) => ({name: 'edge datum ' + (i + 1), imagePx: edgePx(boardMm), boardMm, sourceId: 'manual', locator: 'SYNTHETIC manual p.2, edge datum ' + (i + 1)}));
+  await assert.rejects(call(roots, 'photo_register', {job, sourceId: 'edge', target: 'edge', points}), /target must be top, rear, edge-z, edge\+z or edge\+x/);
+  const registered = await call(roots, 'photo_register', {job, sourceId: 'edge', target: 'edge+z', points});
+  assert.deepEqual([registered.target, registered.basis], ['edge+z', 'checked']);
+  assert.ok(!((await call(roots, 'part_status', {job})).notes ?? []).includes(NOTE));
+  // Its comparison sheets, drawn through the edge's registration; the model is not changed by it.
+  const before = (await readJson(path.join(job, LAYOUT.report))).modelSha256, built = await call(roots, 'part_build', {job});
+  assert.equal(built.modelSha256, before);
+  const rendered = await call(roots, 'part_render', {job});
+  assert.equal(rendered.compare, 6);
+  assert.deepEqual((await readJson(path.join(job, LAYOUT.renderIndex))).compare.filter(c => c.sourceId === 'edge').map(c => c.pass), ['structural-pass', 'material-pass']);
+  // An edge photo gives no position: at px on it is refused.
+  await editJson(path.join(job, LAYOUT.part), part => {
+    part.instances.find(i => i.id === 'JHDR1').at = {view: 'edge', px: edgePx([60, -2])};
+  });
+  const refused = await call(roots, 'part_build', {job});
+  assert.ok(refused.failing.some(f => /JHDR1.*at px is read on edge, an edge\+z photo, which is compared, never placed from/.test(f)), JSON.stringify(refused.failing));
+  // A part is compared on the photo of the side it faces, else the top; a rear-facing one only on a rear photo.
+  const regs = {front: {sourceId: 'front', target: 'top', basis: 'checked'}, side: {sourceId: 'side', target: 'edge+z', basis: 'unchecked'}, rear: {sourceId: 'rear', target: 'rear', basis: 'checked'}};
+  assert.deepEqual([[0, 0, 1], [0, 1, 0], [1, 0, 0], [-1, 0, 0]].map(n => comparedOn({}, n, regs)?.sourceId), ['side', 'front', 'front', 'rear']);
+  assert.equal(comparedOn({}, [-1, 0, 0], {front: regs.front}), null);
+  assert.equal(comparedOn({placedOn: 'front'}, [0, 0, 1], regs).sourceId, 'front');
 });
 
 await test('knowledge_query returns the source-backed facts that match; mating_assess compares two jobs\' interfaces', async () => {

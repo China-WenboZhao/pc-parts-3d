@@ -3,14 +3,28 @@
 // photo in pixels. The homography between them generalises e48523c scripts/register.py, whose photos were
 // registered by a scale and an offset. No three.js: this is plain arithmetic, so the same inputs give the same UVs.
 
-// The surfaces a view may project onto, each with its plane coordinates in millimetres:
+// The planes a photo registers on, each with its plane coordinates in millimetres, the direction a camera looks along
+// to see it (into the board) and the board direction that is up in its photo:
 // - 'top', the board top face, in board (x, z);
 // - 'rear', the outer face of body.rearShield, in board (z, -y). Seen from behind the board, z runs right and -y runs
 //   down, as in the photo. These are the local (x, z) of the e48523c rear I/O basis.
+// - the edges, each seen from outside: 'edge-z' (the z = 0 edge, a graphics card's top edge) in board (x, y),
+//   'edge+z' (the z = depth edge) in (x, -y) and 'edge+x' (the x = width edge) in (z, y). Each is unmirrored, so a
+//   photo of the edge registers turned any way. An edge photo is compared (its sheet, the contact sheet of each part
+//   facing it), never placed from.
+export const TARGETS = {
+  top: {plane: ([x, , z]) => [x, z], direction: [0, -1, 0], up: [0, 0, -1]},
+  rear: {plane: ([, y, z]) => [z, -y], direction: [1, 0, 0], up: [0, 1, 0]},
+  'edge-z': {plane: ([x, y]) => [x, y], direction: [0, 0, 1], up: [0, -1, 0]},
+  'edge+z': {plane: ([x, y]) => [x, -y], direction: [0, 0, -1], up: [0, 1, 0]},
+  'edge+x': {plane: ([, y, z]) => [z, y], direction: [-1, 0, 0], up: [0, -1, 0]}
+};
+export const REGISTRATION_TARGETS = Object.keys(TARGETS), EDGE_TARGETS = REGISTRATION_TARGETS.filter(t => t.startsWith('edge'));
+// The surfaces a view may project onto: the top and the rear.
 export const APPEARANCE_TARGETS = ['top', 'rear'];
 
-// A board point [x, y, z] on a target plane: (x, z) for the top, (z, -y) for the rear.
-export const onPlane = (target, [x, y, z]) => (target === 'rear' ? [z, -y] : [x, z]);
+// A board point [x, y, z] on a target plane: (x, z) for the top, (z, -y) for the rear, and so on (TARGETS).
+export const onPlane = (target, p) => TARGETS[target].plane(p);
 
 // Twice the signed area of triangle a, b, c.
 const area2 = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);

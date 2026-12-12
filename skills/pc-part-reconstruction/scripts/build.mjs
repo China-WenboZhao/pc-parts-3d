@@ -15,7 +15,7 @@ import {readGeometry, contactCentres, bounds, measureContactGrid, compareFrames,
 import {LAYOUT, BUILD_OUTPUTS, MODEL_LAYOUT, componentFile} from './paths.mjs';
 import {registerResolveHooks} from './resolve-hooks.mjs';
 import {variantKey} from '../generators/shared/variants.mjs';
-import {projectPoint, onPlane} from '../generators/shared/appearance.mjs';
+import {projectPoint, onPlane, EDGE_TARGETS} from '../generators/shared/appearance.mjs';
 import {lowestLabel, LABELS} from '../generators/shared/contract.mjs';
 import {citedSourceIds} from '../generators/shared/part.mjs';
 import {contactCell} from '../generators/shared/layout.mjs';
@@ -135,7 +135,7 @@ function modelSchemaIssues(model, job, presets) {
 function boardOutline(outline, {registrations, job}, where) {
   if (outline?.px !== undefined) {
     if (!words(outline.view) || !Array.isArray(outline.px) || outline.px.length < 3 || !outline.px.every(point2)) throw Error(where + ' {view, px: [[x, y], ...]} needs a registered photo and at least three points');
-    const r = registrationFor(outline.view, registrations, job), inverse = invertHomography(r.homography), label = r.basis === 'checked' ? 'measured' : 'estimated';
+    const r = placingOn(outline.view, registrations, job, where), inverse = invertHomography(r.homography), label = r.basis === 'checked' ? 'measured' : 'estimated';
     return {mm: outline.px.map(p => projectPoint(inverse, p)), label, on: r.sourceId, evidence: {sources: [r.sourceId], locator: where + ' traced on ' + r.sourceId + ', ' + registrationText(r)}, ...(label === 'estimated' ? {why: where + ' traced on ' + r.sourceId + ', ' + registrationText(r)} : {})};
   }
   if (outline?.mm !== undefined) {
@@ -263,6 +263,14 @@ function registrationFor(view, registrations, job) {
   return found[0];
 }
 
+// The registration a position or outline is read through. An edge photo is compared, never placed from: it gives
+// two of a part's coordinates and not how far in from the edge it sits.
+function placingOn(view, registrations, job, what) {
+  const r = registrationFor(view, registrations, job);
+  if (EDGE_TARGETS.includes(r.target)) throw Error(what + ' is read on ' + r.sourceId + ', an ' + r.target + ' photo, which is compared, never placed from: read it on a top or rear photo, or give it by mm');
+  return r;
+}
+
 const positionKinds = [...DRAWING_KINDS, 'manufacturer_manual'];
 // An instance's placement {positionMm, rotationDeg, side} from its at, with the position label and evidence. at is
 // {view, px: [x, y]} on a registered photo or layout drawing, or {mm: [x, z], source, locator}. The height and, for
@@ -290,7 +298,7 @@ function placeInstance(instance, resolved, box, {registrations, job, ruleIds, ot
   // the outline check compares its built footprint with the box (boxIssues).
   if (at?.box !== undefined) {
     if (!words(at.view) || !Array.isArray(at.box) || at.box.length !== 2 || !at.box.every(point2)) throw Error('at {view, box: [[x0, y0], [x1, y1]]} names a registered top photo and two opposite corners of the part on it');
-    const r = registrationFor(at.view, registrations, job);
+    const r = placingOn(at.view, registrations, job, 'at box');
     if (r.target !== 'top') throw Error('at box is read on a top photo; ' + r.sourceId + ' is a ' + r.target + ' photo, so give at px');
     const [[x0, y0], [x1, y1]] = at.box, corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(p => projectPoint(invertHomography(r.homography), p));
     const boxMm = {min: [0, 1].map(k => Math.min(...corners.map(c => c[k]))), max: [0, 1].map(k => Math.max(...corners.map(c => c[k])))};
@@ -300,7 +308,7 @@ function placeInstance(instance, resolved, box, {registrations, job, ruleIds, ot
   }
   if (at?.px !== undefined) {
     if (!words(at.view) || !point2(at.px)) throw Error('at {view, px: [x, y]} names a registered photo and a point on it');
-    const r = registrationFor(at.view, registrations, job), [u, v] = projectPoint(invertHomography(r.homography), at.px);
+    const r = placingOn(at.view, registrations, job, 'at px'), [u, v] = projectPoint(invertHomography(r.homography), at.px);
     const basis = r.basis, label = basis === 'checked' ? 'measured' : 'estimated';
     const evidence = {sources: [r.sourceId], locator: 'at px [' + at.px.join(', ') + '] on ' + r.sourceId + ', ' + registrationText(r)};
     const result = {label, rear: r.target === 'rear', on: r.sourceId, evidence, ...(label === 'estimated' ? {why: 'placed on ' + r.sourceId + ', ' + registrationText(r)} : {})};
@@ -700,7 +708,7 @@ export async function partBuild(root, roots) {
   }
   const registration = [], registrationNa = [];
   for (const r of Object.values(registrations)) {
-    if (r.check?.status === 'fail') registration.push(r.sourceId + ': held-out residual ' + r.check.maxPx + ' px at ' + r.check.maxAt + ' exceeds ' + r.check.limitPx + ' px (' + r.check.method + '); positions read through it are estimated');
+    if (r.check?.status === 'fail') registration.push(r.sourceId + ': held-out residual ' + r.check.maxPx + ' px at ' + r.check.maxAt + ' exceeds ' + r.check.limitPx + ' px (' + r.check.method + '); ' + (EDGE_TARGETS.includes(r.target) ? 'its sheets are drawn through it' : 'positions read through it are estimated'));
     else if (r.check?.status !== 'pass') registrationNa.push(r.sourceId + ': ' + (r.check?.reason ?? 'no check'));
   }
   const connectorIssues = [...modelIssues.map(m => m.issue)];

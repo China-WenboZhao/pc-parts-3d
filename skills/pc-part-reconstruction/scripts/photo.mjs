@@ -8,7 +8,7 @@ import {confined, hash, imageInfo, readJsonOr, save, saveBytes, withFileLock, wo
 import {encodePng} from './render.mjs';
 import {readJob, sourceBytes} from './sources.mjs';
 import {LAYOUT, cropFile} from './paths.mjs';
-import {APPEARANCE_TARGETS, checkPointOrientation, homography, interpolationError, projectPoint, solve8} from '../generators/shared/appearance.mjs';
+import {REGISTRATION_TARGETS, checkPointOrientation, homography, interpolationError, projectPoint, solve8} from '../generators/shared/appearance.mjs';
 
 // ---- PNG decoding ----
 
@@ -319,7 +319,7 @@ function pointIssues(list, label, job) {
   return issues;
 }
 
-// photo_register: fit the homography of one photo (or layout drawing) onto the top or rear plane from at least four
+// photo_register: fit the homography of one photo (or layout drawing) onto the top, rear or an edge plane from at least four
 // points, each with the board position a cited source gives, and save it in evidence/registrations.json under the
 // photo's ID, replacing an earlier one. It never refuses a fit for its quality: perspective is part of the
 // homography, and the error of drawing the photo by linear interpolation across the points is reported, not a limit.
@@ -328,7 +328,7 @@ function pointIssues(list, label, job) {
 // unchecked, with its residual, and they are estimated. A layout drawing is never to scale: layout_drawing. Only
 // malformed points are refused: fewer than four, uncited, crossed or mirrored, or folding the board.
 export async function photoRegister(root, {sourceId, target, points, checkPoints = []}) {
-  if (!APPEARANCE_TARGETS.includes(target)) throw Error('target must be ' + APPEARANCE_TARGETS.join(' or '));
+  if (!REGISTRATION_TARGETS.includes(target)) throw Error('target must be ' + REGISTRATION_TARGETS.slice(0, -1).join(', ') + ' or ' + REGISTRATION_TARGETS.at(-1));
   const {job, source, bytes, drawing} = await photoSource(root, sourceId);
   if (drawing && target !== 'top') throw Error(sourceId + ' is a layout drawing, a top view; register it with target top');
   if (points.length < 4) throw Error('A registration needs at least four points');
