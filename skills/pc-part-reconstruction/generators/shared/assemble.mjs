@@ -34,13 +34,14 @@ function tagInstance(object, id, gender) {
 // direction): the top photo on its upward faces, an edge photo on the faces toward that edge. Its UVs are the photo's
 // registration at each vertex's plane coordinates, after img2threejs bake_projected_texture.py (front projection; what
 // no photo sees keeps its finish, with the first photo's UVs). Pins and contacts keep their metal. photos:
-// [{material, uv, outward: [x, y, z], plane: point -> [a, b]}], the top first. Returns the indices of the photos used.
+// [{material, uv, outward: [x, y, z], plane: point -> [a, b]}], the top first. A mesh keepFinish(mesh) names keeps its
+// finish too (a look fan's blades). Returns the indices of the photos used.
 const KEEP_METAL = new Set(['pin', 'contact']);
 const worldCorners = node => {
   const position = (node.geometry.index ? node.geometry.toNonIndexed() : node.geometry).attributes.position;
   return Array.from({length: position.count}, (_, i) => new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(node.matrixWorld));
 };
-function projectPhotos(object, photos) {
+export function projectPhotos(object, photos, keepFinish = () => false) {
   const used = new Set();
   const meshes = [];
   object.traverse(node => node.isMesh && meshes.push(node));
@@ -54,7 +55,7 @@ function projectPhotos(object, photos) {
     return occluders.some(([a, b, c]) => ray.intersectTriangle(a, b, c, false, hit) && hit.clone().sub(centre).dot(outward) > 1e-3);
   };
   for (const node of meshes) {
-    if (node.userData?.featureType === 'contact' || Array.isArray(node.material) || KEEP_METAL.has(roleOf(node.material))) continue;
+    if (node.userData?.featureType === 'contact' || Array.isArray(node.material) || KEEP_METAL.has(roleOf(node.material)) || keepFinish(node)) continue;
     const geometry = node.geometry.index ? node.geometry.toNonIndexed() : node.geometry.clone(), corners = worldCorners(node), count = corners.length / 3;
     // Each face's photo: its index in photos, or photos.length where none sees it.
     const seen = [];

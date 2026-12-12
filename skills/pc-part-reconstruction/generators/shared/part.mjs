@@ -8,6 +8,9 @@ export const SIDES = ['top', 'bottom'];
 // The side materials a body feature may name; the generator maps each to its e48523c build.js colour.
 export const FEATURE_MATERIALS = ['aluminum', 'can', 'epoxy', 'nickel'];
 const INSTANCE_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+// Look parts (generators/shared/looks.mjs): the generic solids a box on the top photo may be drawn as, a cylinder's
+// axes and a fan's frames.
+export const LOOK_SHAPES = ['block', 'choke', 'cylinder', 'heatsink', 'fan'], LOOK_AXES = ['x', 'y', 'z'], FAN_FRAMES = ['ring', 'square', 'none'];
 
 const finite3 = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 const positive = v => Number.isFinite(v) && v > 0;
@@ -232,6 +235,26 @@ export function validatePart(part, {kind, sources, components}) {
     for (const key of ['placement', 'params', 'pinout']) if (entry?.[key] !== undefined) issues.push(where + ': an unplaced instance is not modelled, so it has no ' + key);
     evidence(entry?.evidence?.identity, where + ' evidence.identity');
     if (typeof entry?.evidence?.identity?.locator !== 'string' || !entry.evidence.identity.locator.trim()) issues.push(where + ' evidence.identity.locator is required');
+  }
+  // looks: the look parts part_build resolved, {id, shape, boxMm: {min: [x, z], max: [x, z]}, baseMm, heightMm,
+  // finish: {hex, finish, sampled?}, photoTop, axis? (a cylinder), fins? {count, along?} (a heatsink), blades and
+  // frame? (a fan)}, in the board frame.
+  if (part.looks !== undefined && !Array.isArray(part.looks)) issues.push('looks must be a list');
+  for (const [index, look] of (Array.isArray(part.looks) ? part.looks : []).entries()) {
+    const where = 'looks[' + index + ']' + (look?.id ? ' ' + look.id : '');
+    if (typeof look?.id !== 'string' || !INSTANCE_ID.test(look.id)) issues.push(where + ': id must match ' + INSTANCE_ID);
+    else if (ids.has(look.id)) issues.push(where + ': duplicate id');
+    ids.add(look?.id);
+    if (!LOOK_SHAPES.includes(look?.shape)) issues.push(where + ': shape must be one of ' + LOOK_SHAPES.join(', '));
+    const {min, max} = look?.boxMm ?? {};
+    if (!point2(min) || !point2(max) || min.some((v, k) => !(v < max[k]))) issues.push(where + ': boxMm needs min and max [x, z], min below max');
+    if (!Number.isFinite(look?.baseMm) || !positive(look?.heightMm)) issues.push(where + ': baseMm must be a number and heightMm positive');
+    if (!/^#[0-9a-fA-F]{6}$/.test(look?.finish?.hex ?? '') || !described(look?.finish?.finish)) issues.push(where + ': finish needs hex #rrggbb and a finish');
+    if (typeof look?.photoTop !== 'boolean') issues.push(where + ': photoTop must be true or false');
+    if (look?.axis !== undefined && (look.shape !== 'cylinder' || !LOOK_AXES.includes(look.axis))) issues.push(where + ': axis is a cylinder\'s, one of ' + LOOK_AXES.join(', '));
+    if (look?.shape === 'heatsink' ? !(Number.isInteger(look.fins?.count) && look.fins.count >= 1 && [undefined, 'x', 'z'].includes(look.fins.along)) : look?.fins !== undefined) issues.push(where + ': fins {count, along? x|z} are a heatsink\'s, at least one');
+    if (look?.shape === 'fan' ? !(Number.isInteger(look.blades) && look.blades >= 2) : look?.blades !== undefined) issues.push(where + ': blades are a fan\'s, at least two');
+    if (look?.frame !== undefined && (look.shape !== 'fan' || !FAN_FRAMES.includes(look.frame))) issues.push(where + ': frame is a fan\'s, one of ' + FAN_FRAMES.join(', '));
   }
   return issues;
 }

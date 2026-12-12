@@ -17,7 +17,7 @@ import {registerResolveHooks} from './resolve-hooks.mjs';
 import {variantKey} from '../generators/shared/variants.mjs';
 import {projectPoint, onPlane, SIDE_TARGETS, TARGETS} from '../generators/shared/appearance.mjs';
 import {lowestLabel, LABELS} from '../generators/shared/contract.mjs';
-import {citedSourceIds} from '../generators/shared/part.mjs';
+import {citedSourceIds, LOOK_SHAPES} from '../generators/shared/part.mjs';
 import {contactCell} from '../generators/shared/layout.mjs';
 
 export const MODEL_NAME = /^[a-z0-9][a-z0-9-]*$/;
@@ -37,6 +37,8 @@ export const PIN1_CUE = {test: text => CUE_WORDS.test(text) || /\bPIN ?1\b/.test
 // so a side read from it repeats the misreading. Across two rows, or along the row, it names pin 1's row or end.
 // BOX_TOLERANCE_MM: how far a built footprint's edge may lie from the box read on the photo. It allows for the
 // registration's own limit and a tall part's parallax: a 10 mm high top 150 mm off a 1 m camera's axis reads 1.5 mm out.
+// A look part's grey when its box has no photo colour, as an unset role's.
+const NEUTRAL_LOOK_HEX = '#808080';
 const PIN1_MIN_MM = 0.01, PIN1_LINE_MM = 0.1, OVERLAP_TOLERANCE_MM = 0.05, OUTLINE_TOLERANCE_MM = 0.05, BOX_TOLERANCE_MM = 1.5;
 const entries = value => (value && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value) : []);
 const round = (v, places = 4) => Math.round(v * 10 ** places) / 10 ** places;
@@ -496,6 +498,83 @@ function envelopeIssues({instances, geometry, envelope}) {
   return issues;
 }
 
+// ---- Look parts ----
+
+// part.json looks: [{id, shape (block|choke|cylinder|heatsink|fan), at: {view, box: [[x0, y0], [x1, y1]]} or {view,
+// boxes: [box, ...]} on a registered top photo, height and base? (each {valueMm, sourceId, locator} or {valueMm,
+// unknown}), locator (what the boxes are), axis? (a cylinder's), fins? {count, along?} (a heatsink's), blades and
+// frame? (a fan's), finish? {hex?, finish?, sourceId, locator}, photoTop? (default true), overlaps?}]. Each box is
+// one part, '<id>.<n>' when there are several, drawn as a generic solid (generators/shared/looks.mjs) from the base
+// (the board top by default) to the base plus the height. Its position is measured or estimated by its registration,
+// its size and shape are estimated, and its colour is the photo's inside the box unless finish gives a hex. A look
+// that is wrong is listed and left out, never blocking. {looks (the generator's), rows (report.json), issues, unknowns}.
+async function resolveLooks(specs, {registrations, job, presets, taken, samplePhoto}) {
+  const looks = [], rows = [], issues = [], unknowns = [], used = new Set(taken);
+  if (specs !== undefined && !Array.isArray(specs)) return {looks, rows, issues: ['looks must be a list'], unknowns};
+  for (const [index, spec] of (specs ?? []).entries()) {
+    const name = 'look ' + (words(spec?.id) ? spec.id : '#' + index);
+    try {
+      if (!words(spec?.id) || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(spec.id)) throw Error('id must be letters, digits, _ or -');
+      if (!LOOK_SHAPES.includes(spec.shape)) throw Error('shape must be one of ' + LOOK_SHAPES.join(', '));
+      if (!words(spec.locator)) throw Error('locator must say what the boxes are on the photo');
+      const boxes = spec.at?.boxes ?? (spec.at?.box !== undefined ? [spec.at.box] : null);
+      if (!words(spec.at?.view) || !Array.isArray(boxes) || !boxes.length || !boxes.every(b => Array.isArray(b) && b.length === 2 && b.every(point2))) throw Error('at {view, box: [[x0, y0], [x1, y1]]} or {view, boxes: [box, ...]} names a registered top photo and two opposite corners of each part on it');
+      const r = placingOn(spec.at.view, registrations, job, 'at');
+      if (r.target !== 'top') throw Error('at is read on a top photo; ' + r.sourceId + ' is a ' + r.target + ' photo');
+      const look = lookEvidence({height: spec.height, ...(spec.base !== undefined ? {base: spec.base} : {})}, job), f = spec.finish;
+      if (f !== undefined && ((f.hex !== undefined && !HEX.test(f.hex)) || (f.finish !== undefined && !presets[f.finish]) || (f.hex === undefined && f.finish === undefined) || !job.sources.some(s => s.id === f.sourceId) || !words(f.locator))) look.issues.push('finish {hex?, finish?, sourceId, locator} gives a hex #rrggbb or a finish (' + Object.keys(presets).join(', ') + ') and cites the photo it was read from');
+      if (spec.photoTop !== undefined && typeof spec.photoTop !== 'boolean') look.issues.push('photoTop must be true or false');
+      if (spec.overlaps !== undefined && !(Array.isArray(spec.overlaps) && spec.overlaps.every(words))) look.issues.push('overlaps must list the ids of the parts it sits over or under');
+      if (look.issues.length) throw Error(look.issues.join('; '));
+      const ids = boxes.map((_, n) => (boxes.length > 1 ? spec.id + '.' + (n + 1) : spec.id)), clash = ids.find(id => used.has(id));
+      if (clash) throw Error('id ' + clash + ' is already an instance or a look');
+      ids.forEach(id => used.add(id));
+      unknowns.push(...look.unknowns.map(u => spec.id + ' ' + u));
+      const inverse = invertHomography(r.homography), label = r.basis === 'checked' ? 'measured' : 'estimated', baseMm = spec.base?.valueMm ?? 0;
+      for (const [n, [[x0, y0], [x1, y1]]] of boxes.entries()) {
+        const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(p => projectPoint(inverse, p));
+        const boxMm = {min: [0, 1].map(k => round(Math.min(...corners.map(c => c[k])))), max: [0, 1].map(k => round(Math.max(...corners.map(c => c[k]))))};
+        // Its colour: the central 70% of its box on the photo, unless finish gives a hex.
+        const [px0, px1, py0, py1] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)];
+        const found = f?.hex ? null : await samplePhoto(r.sourceId, [px0 + 0.15 * (px1 - px0), py0 + 0.15 * (py1 - py0), px1 - 0.15 * (px1 - px0), py1 - 0.15 * (py1 - py0)]);
+        const finish = f?.hex ? {hex: f.hex.toLowerCase(), finish: f.finish ?? 'matte-plastic'} : found ? {hex: found.albedo, finish: f?.finish ?? found.finishHint, sampled: true} : {hex: NEUTRAL_LOOK_HEX, finish: f?.finish ?? 'matte-plastic'};
+        if (!f?.hex && !found) unknowns.push(ids[n] + ': no photo colour inside its box, so it is grey');
+        looks.push({id: ids[n], shape: spec.shape, boxMm, baseMm, heightMm: spec.height.valueMm, finish, photoTop: spec.photoTop ?? true, ...(spec.axis !== undefined ? {axis: spec.axis} : {}), ...(spec.fins !== undefined ? {fins: spec.fins} : {}), ...(spec.blades !== undefined ? {blades: spec.blades} : {}), ...(spec.frame !== undefined ? {frame: spec.frame} : {}), ...(spec.overlaps ? {overlaps: spec.overlaps} : {})});
+        rows.push({id: ids[n], shape: spec.shape, position: label, size: 'estimated', lookOnly: true, on: r.sourceId, boxMm, baseMm, heightMm: spec.height.valueMm, colour: f?.hex ? 'given' : found ? 'photo-sampled' : 'neutral', locator: spec.locator});
+      }
+    } catch (e) {
+      issues.push(name + ': ' + e.message);
+    }
+  }
+  return {looks, rows, issues, unknowns};
+}
+
+// Each look part on the board when it rests on it (base 0), inside body.envelopeMm when one is given, and over no
+// instance or other look unless one declares the other in overlaps, as instances are checked.
+function lookIssues({looks, instances, prints, body}) {
+  const issues = [], {width, depth, points} = body.outlineMm, envelope = body.envelopeMm;
+  const corners = ({min, max}) => [[min[0], min[1]], [max[0], min[1]], [max[0], max[1]], [min[0], max[1]]];
+  const outside = ([x, z]) => (points ? !insidePolygon([x, z], points, OUTLINE_TOLERANCE_MM) : x < -OUTLINE_TOLERANCE_MM || x > width + OUTLINE_TOLERANCE_MM || z < -OUTLINE_TOLERANCE_MM || z > depth + OUTLINE_TOLERANCE_MM);
+  for (const look of looks) {
+    if (look.baseMm === 0 && corners(look.boxMm).some(outside)) issues.push('look ' + look.id + ' reaches outside the board outline ' + (points ? '(body.outlineMm.points)' : width + ' x ' + depth + ' mm'));
+    if (envelope) {
+      const lo = [look.boxMm.min[0], look.baseMm, look.boxMm.min[1]], hi = [look.boxMm.max[0], look.baseMm + look.heightMm, look.boxMm.max[1]];
+      if ([0, 1, 2].some(k => envelope.min[k] - lo[k] > BOX_TOLERANCE_MM || hi[k] - envelope.max[k] > BOX_TOLERANCE_MM)) issues.push('look ' + look.id + ' reaches outside body.envelopeMm by more than ' + BOX_TOLERANCE_MM + ' mm');
+    }
+  }
+  const declared = (a, b) => (a.overlaps ?? []).includes(b.id) || (b.overlaps ?? []).includes(a.id);
+  const message = (a, b, d) => a + ' and ' + b + ' overlap by ' + round(d, 2) + ' mm; move one, or declare overlaps if one sits over the other (a capacitor under a heatsink\'s overhang)';
+  for (const look of looks) for (const i of instances) {
+    const f = prints.get(i.id), d = f && !declared(look, i) ? overlapDepth(f, corners(look.boxMm)) : 0;
+    if (d > OVERLAP_TOLERANCE_MM) issues.push(message(i.id, 'look ' + look.id, d));
+  }
+  for (let p = 0; p < looks.length; p++) for (let q = p + 1; q < looks.length; q++) {
+    const d = declared(looks[p], looks[q]) ? 0 : overlapDepth(corners(looks[p].boxMm), corners(looks[q].boxMm));
+    if (d > OVERLAP_TOLERANCE_MM) issues.push(message('look ' + looks[p].id, 'look ' + looks[q].id, d));
+  }
+  return issues;
+}
+
 // Each instance placed by its box: the built footprint's edges against the box's, in the board frame, each within
 // BOX_TOLERANCE_MM. This is what catches a size no drawing gives (a socket frame estimated short), a part turned a
 // quarter turn, or a wrong size override.
@@ -700,7 +779,16 @@ export async function partBuild(root, roots) {
     instance.sampled = {hex: found.albedo, finish: found.finishHint};
   }
   if (built.some(i => i.photoTop) && !views.some(v => v.target === 'top')) unknowns.push('photoTop: no registered top photo, so the parts that take it keep their finishes on top');
-  const buildPart = {...part, body, instances: built, ...(part.appearance || views.length ? {appearance: {...part.appearance, views}} : {})};
+  const {FINISHES} = await import('../generators/shared/finishes.mjs');
+  const taken = [...(part.instances ?? []), ...(part.unplaced ?? [])].map(i => i?.id);
+  const looked = await resolveLooks(part.looks, {registrations, job, presets: FINISHES, taken, samplePhoto: async (id, box) => {
+    const photo = await decodedPhoto(id);
+    return photo && regionEvidence(photo, box);
+  }});
+  placeIssues.push(...looked.issues);
+  unknowns.push(...looked.unknowns);
+  const {looks: _looks, ...spec} = part;
+  const buildPart = {...spec, body, instances: built, ...(looked.looks.length ? {looks: looked.looks} : {}), ...(part.appearance || views.length ? {appearance: {...part.appearance, views}} : {})};
   // The library sources part.json cites (a form factor's holes, a rear shield), for asset.json and the library digest.
   const {entries: cited} = await librarySources(roots.libraryRoot, [...citedSourceIds(buildPart)].filter(id => id?.startsWith('lib:')));
   const files = await generator.generate({part: buildPart, partSha256: hash(await readFile(path.join(root, LAYOUT.part))), sources: job.sources, components: models, images, libraries: [...cited.values()], layout: LAYOUT});
@@ -743,7 +831,7 @@ export async function partBuild(root, roots) {
   const reliefs = new Set(built.filter(i => models.get(variantKey(i))?.relief).map(i => i.id));
   const checks = [
     check('sources', sourceIssues), check('connectors', connectorIssues), check('conformance', conform), check('contacts', measured.contacts), check('frames', measured.frames),
-    check('manual', [...manualSchema, ...manual.issues], manual.reasons), check('mating', mating), check('outline', [...placeIssues, ...outlineIssues({instances: built, geometry, body, placedRear, prints, reliefs}), ...envelopeIssues({instances: built, geometry, envelope: body.envelopeMm}), ...boxIssues({instances: built, prints, boxed})]),
+    check('manual', [...manualSchema, ...manual.issues], manual.reasons), check('mating', mating), check('outline', [...placeIssues, ...outlineIssues({instances: built, geometry, body, placedRear, prints, reliefs}), ...envelopeIssues({instances: built, geometry, envelope: body.envelopeMm}), ...boxIssues({instances: built, prints, boxed}), ...lookIssues({looks: looked.looks, instances: built, prints, body})]),
     check('registration', registration, registrationNa), check('kind-rules', await kindRuleIssues({generator, part: buildPart, instances: built, models, geometry, job, roots, prints})), format
   ];
   const count = (key, label) => interfaces.filter(i => i[key] === label).length;
@@ -764,7 +852,7 @@ export async function partBuild(root, roots) {
   const modelSha256 = hash(glb), reviews = (await readJsonOr(path.join(root, LAYOUT.review), {reviews: []})).reviews;
   const report = {
     job: path.basename(root), modelSha256, inputs: await buildInputs(root), library: {digest: jsonDigest(libraryFiles), files: Object.fromEntries(Object.entries(libraryFiles).sort())},
-    confidence, checks, interfaces, jobConnectors, ...(overrides.length ? {overrides} : {}), ...(appearance.length ? {appearance} : {}), unsetFinishes, photoEvidence, unknowns, knownIssues: knownIssues(checks, reviews, modelSha256)
+    confidence, checks, interfaces, jobConnectors, ...(overrides.length ? {overrides} : {}), ...(appearance.length ? {appearance} : {}), ...(looked.rows.length ? {looks: looked.rows} : {}), unsetFinishes, photoEvidence, unknowns, knownIssues: knownIssues(checks, reviews, modelSha256)
   };
   for (const name of BUILD_OUTPUTS) await saveBytes(await confined(root, name, false), files[name]);
   await save(await confined(root, LAYOUT.report, false), report);

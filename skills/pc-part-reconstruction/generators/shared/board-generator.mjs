@@ -1,6 +1,6 @@
 // The generator for a part built on a printed circuit board: a motherboard, a graphics card. It draws the PCB body
 // (outline, corners and drilled holes), raised board features, the rear plate (a motherboard's I/O shield, a card's
-// bracket) and the placed instances of the job models. A registered 'top' photo textures the board top, the feature
+// bracket), the placed instances of the job models and the look parts. A registered 'top' photo textures the board top, the feature
 // tops and the tops of photoTop instances, a registered 'rear' photo textures the plate's outer face, a bottom or edge
 // photo the faces of photoTop instances toward it, and the photo bytes are embedded in the GLB unchanged. Pure: same inputs give the same bytes. part_build resolves the job models,
 // the sources and the image bytes beforehand.
@@ -12,6 +12,7 @@ import {viewUv, onPlane, TARGETS, SIDE_TARGETS} from './appearance.mjs';
 import {boardBody, featureGroup, rearShield} from './body.mjs';
 import {validatePart, FEATURE_MATERIALS} from './part.mjs';
 import {assembleInstances, buildManifest, jsonBytes} from './assemble.mjs';
+import {assembleLooks} from './looks.mjs';
 import {assetId, assetJson, inventoryJson, modelJson} from './contract.mjs';
 
 const solderMask = material('pcb-solder-mask', [0.05, 0.22, 0.12], 0, 0.6);
@@ -69,7 +70,10 @@ export const boardGenerator = ({kind, generator}) => async function generate({pa
     return view && {...view, target: t};
   })].filter(Boolean).map(p => ({...p, outward: outward(p.target), plane: point => onPlane(p.target, point)}));
   const {layer, instances, photosUsed} = assembleInstances({part, components, photos: partPhotos});
-  const glb = await exportGlb(group(assetId(part), [...nodes, layer]));
+  // The look parts, after the instances, with the same photos: a part without looks has no 'looks' layer.
+  const looks = part.looks?.length ? assembleLooks(part.looks, partPhotos) : null;
+  for (const k of looks?.photosUsed ?? []) photosUsed.add(k);
+  const glb = await exportGlb(group(assetId(part), [...nodes, layer, ...(looks ? [looks.layer] : [])]));
   const textures = [];
   const texture = (photoMaterial, image) => textures.push({material: photoMaterial.name, mimeType: image.mimeType, bytes: image.bytes});
   if (top) texture(topPhoto, top.image);

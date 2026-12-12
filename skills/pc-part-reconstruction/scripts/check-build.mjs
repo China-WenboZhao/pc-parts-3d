@@ -178,6 +178,48 @@ await test('photoTop: a registered edge photo textures the faces toward its edge
   assert.ok(onEdge.every(t => t.material.image !== null), 'the edge photo is embedded');
 });
 
+await test('Look parts: boxes read on the top photo become 3D capacitors, a heatsink and a fan, in the photo colour with the photo on top, look-only and estimated; one off the board or over a part fails the outline check', async () => {
+  const unknown = what => ({valueMm: what === 'cap' ? 10 : what === 'fins' ? 8 : 6, unknown: 'SYNTHETIC: no source gives the ' + what + ' height'});
+  const LOOKS = [
+    {id: 'CAP', shape: 'cylinder', at: {view: 'front', boxes: [[px([140, 200]), px([148, 208])], [px([150, 200]), px([158, 208])]]}, height: unknown('cap'), locator: 'SYNTHETIC front photo, two capacitors'},
+    {id: 'HS', shape: 'heatsink', fins: {count: 5}, at: {view: 'front', box: [px([140, 240]), px([170, 250])]}, height: unknown('fins'), locator: 'SYNTHETIC front photo, a finned heatsink'},
+    {id: 'FAN', shape: 'fan', blades: 7, at: {view: 'front', box: [px([180, 200]), px([220, 240])]}, height: unknown('fan'), locator: 'SYNTHETIC front photo, a fan'}
+  ];
+  const withLooks = (looks, change = () => {}) => job => editJson(path.join(job, LAYOUT.part), part => {
+    part.looks = structuredClone(looks);
+    change(part);
+  });
+  const {job, build: b, report: r} = await rebuilt('looks-board', withLooks(LOOKS));
+  assert.equal(b.checks.outline, 'pass', b.failing.join('; '));
+  assert.deepEqual(r.looks.map(l => [l.id, l.shape, l.position, l.size]), [['CAP.1', 'cylinder', 'measured', 'estimated'], ['CAP.2', 'cylinder', 'measured', 'estimated'], ['HS', 'heatsink', 'measured', 'estimated'], ['FAN', 'fan', 'measured', 'estimated']]);
+  assert.ok(r.unknowns.includes('CAP look height: SYNTHETIC: no source gives the cap height'), r.unknowns.join('; '));
+  const geometry = readGeometry(await readFile(path.join(job, LAYOUT.glb))), box = name => bounds(geometry.subtree(geometry.byName.get(name)).flatMap(n => geometry.vertices(n)).map(v => v.map(x => x * 1000)));
+  near([...box('look:CAP.1').min, ...box('look:CAP.1').max], [140, 0, 200, 148, 10, 208], 1e-3);
+  near([...box('look:CAP.2').min, ...box('look:CAP.2').max], [150, 0, 200, 158, 10, 208], 1e-3);
+  near([...box('look:HS').min, ...box('look:HS').max], [140, 0, 240, 170, 8, 250], 1e-3);
+  near([...box('look:FAN').min, ...box('look:FAN').max], [180, 0, 200, 220, 6, 240], 1e-3);
+  // Five fins across the heatsink's short side, seven blades round the hub inside a ring.
+  assert.deepEqual(['HS/fin4', 'HS/fin5', 'FAN/blade6', 'FAN/blade7', 'FAN/hub', 'FAN/frame'].map(n => geometry.byName.has(n)), [true, false, true, false, true, true]);
+  // The photo on the tops; the sides in the colour sampled from the photo; a fan's blades never take the photo.
+  const materials = name => new Set(geometry.triangles(geometry.byName.get(name)).map(t => t.material.name));
+  assert.ok(materials('CAP.1/body').has('part-top-photo'));
+  assert.ok([...materials('CAP.1/body')].some(m => /^role:body matte-plastic #[0-9a-f]{6} \(photo-sampled\)$/.test(m)), [...materials('CAP.1/body')].join(', '));
+  assert.ok(materials('FAN/hub').has('part-top-photo'));
+  assert.equal(materials('FAN/blade0').has('part-top-photo'), false);
+  // Off the board, over a part, or with a shape that is not one: each is listed, and the rest still builds.
+  const {build: off, report: o} = await rebuilt('looks-off-board', withLooks([{...LOOKS[0], at: {view: 'front', box: [px([238, 296]), px([250, 304])]}}]));
+  assert.ok(checkOf(o, 'outline').issues.includes('look CAP reaches outside the board outline 243.84 x 304.8 mm'), checkOf(o, 'outline').issues.join('; '));
+  assert.equal(off.checks.outline, 'fail');
+  const onHeader = [px([PLACED.JHDR1.at[0] - 2, PLACED.JHDR1.at[1] - 2]), px([PLACED.JHDR1.at[0] + 2, PLACED.JHDR1.at[1] + 2])];
+  const {report: over} = await rebuilt('looks-over', withLooks([{...LOOKS[0], at: {view: 'front', box: onHeader}}]));
+  assert.ok(checkOf(over, 'outline').issues.some(i => /^JHDR1 and look CAP overlap by 4 mm/.test(i)), checkOf(over, 'outline').issues.join('; '));
+  const {build: declared} = await rebuilt('looks-declared', withLooks([{...LOOKS[0], at: {view: 'front', box: onHeader}, overlaps: ['JHDR1']}]));
+  assert.equal(declared.checks.outline, 'pass', declared.failing.join('; '));
+  const {build: bad, report: w} = await rebuilt('looks-bad', withLooks([{...LOOKS[0], shape: 'sphere'}, LOOKS[2]]));
+  assert.ok(checkOf(w, 'outline').issues.some(i => /^look CAP: shape must be one of block, choke, cylinder, heatsink, fan/.test(i)), checkOf(w, 'outline').issues.join('; '));
+  assert.deepEqual([bad.built, w.looks.map(l => l.id)], [7, ['FAN']]);
+});
+
 await test('A sculpted relief: its model.mjs draws the body inside its traced outline\'s prism, linted as any model.mjs; one reaching outside fails conformance', async () => {
   // SYNTHETIC sculpted relief: a frame block over the outline and a hub look.hubHeight high on half of it.
   const sculpt = scale => `import {box, mesh, group, role} from '#shapes/geometry.mjs';
