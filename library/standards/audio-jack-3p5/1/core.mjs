@@ -6,19 +6,22 @@
 // left. They follow no grid, so each is its own one-cell segment. The port lifted each from the seating plane to the
 // middle of its tab's thickness (its terminal's t from the material table, 0.2 or 0.3), where the drawn tab's centre
 // is; x, z, the count and the numbering are unchanged.
-// Surface roles: housing (the body, its collar and the lining of the bore), pin (each terminal's leg up the side of
-// the body), contact (the three solder tabs).
+// Surface roles: housing (the outside of the body and its collar), cavity (the bore: its lining and its bottom, so
+// seen straight on the bore reads as a dark hole), pin (each terminal's leg up the side of the body), contact (the
+// three solder tabs). Until the fix in place, the bottom of the bore took the housing role and the body's own bore
+// walls lay on the lining, so the bore read in the housing colour; the bore is now drawn by the cavity alone. The fix
+// is look-only, and a cavity needs no finish from the job.
 // The detailed shape, after the earlier hand-built model's rearPort() (c1afc65 build.js), every number from
 // standard.json:
-// - the body: housingWidth across, bodyHeight tall and bodyDepth deep, behind the collar;
+// - the body: housingWidth across, bodyHeight tall and bodyDepth deep, behind the collar, drawn as its outer faces;
 // - the collar: a round boss collarDiameter across, collarLength long in front of the body, round the bore;
 // - the bore: boreDiameter across, boreFromTop below the top, boreDepth deep from the front of the collar (the mating
-//   plug's length), lined (node mating-face) to its round bottom;
+//   plug's length), lined (node mating-face) to its round bottom, which closes it;
 // - each terminal: a solder tab on the board, out from the side of the body to the terminalSpan, tabWidth (the tip's
 //   tipTabWidth) along the body and its terminal's thickness thick, and a leg of the same width up the side of the body
 //   to legHeight.
 import {THREE, box, merge, mesh, group, role} from '#shapes/geometry.mjs';
-import {circle, extrude} from '#shapes/profile.mjs';
+import {circle} from '#shapes/profile.mjs';
 
 const XYZ = 1 + 2;
 const front = d => (d.bodyDepth - d.collarLength) / 2;
@@ -47,12 +50,12 @@ export const matingFace = d => {
 // ---- Geometry helpers: front-view outlines are [x, y] point lists ----
 const area = o => o.reduce((sum, [x, y], i) => sum + x * o[(i + 1) % o.length][1] - o[(i + 1) % o.length][0] * y, 0);
 const ccw = o => (area(o) > 0 ? o : [...o].reverse());
-// The side walls of an outline from z0 to z1, facing into it.
-function lining(outline, z0, z1) {
+// The side walls of an outline from z0 to z1, facing into it, or out of it (out true).
+function walls(outline, z0, z1, out) {
   const o = ccw(outline), points = [];
   o.forEach(([x, y], i) => {
-    const [u, v] = o[(i + 1) % o.length];
-    points.push(x, y, z0, u, v, z1, u, v, z0, x, y, z0, x, y, z1, u, v, z1);
+    const [u, v] = o[(i + 1) % o.length], a = [x, y, z0], b = [u, v, z0], c = [u, v, z1], e = [x, y, z1];
+    points.push(...(out ? [...a, ...b, ...c, ...a, ...c, ...e] : [...a, ...c, ...b, ...a, ...e, ...c]));
   });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, XYZ));
@@ -60,27 +63,32 @@ function lining(outline, z0, z1) {
   geometry.computeVertexNormals();
   return geometry;
 }
-// A solid of an outline with holes from z0 to z1: extrude() rises along +y, so the outline is laid out as [x, -y]
-// and turned a quarter about x, which takes the extrusion onto +z.
-function prism(outline, holes, z0, z1) {
-  const flip = o => o.map(([x, y]) => [x, -y]), geometry = extrude(flip(outline), holes.map(flip), z0, z1 - z0);
-  geometry.rotateX(Math.PI / 2);
+// A flat face at z of an outline with holes, facing +z (front true) or -z.
+function plate(outline, holes, z, front) {
+  const vector = ([x, y]) => new THREE.Vector2(front ? x : -x, y);
+  const shape = new THREE.Shape(outline.map(vector));
+  shape.holes = holes.map(hole => new THREE.Path(hole.map(vector)));
+  const geometry = new THREE.ShapeGeometry(shape).toNonIndexed();
+  if (!front) geometry.rotateY(Math.PI);
+  geometry.translate(0, 0, z);
   return geometry;
 }
 const corners = (min, max) => box([0, 1, 2].map(k => max[k] - min[k]), [0, 1, 2].map(k => (min[k] + max[k]) / 2)).toNonIndexed();
 
-// The body with its collar, the bore's lining (node mating-face) and the terminals' legs.
+// The body with its collar, drawn as their outer faces, the bore (node mating-face: its lining and its bottom) and
+// the terminals' legs. Only the cavity draws the bore, so no housing face lies on its lining or its bottom.
 export function housing(d) {
   const face = front(d), tip = face + d.collarLength, back = -tip, w = d.housingWidth / 2, h = d.bodyHeight / 2;
-  const y = h - d.boreFromTop, bore = circle(0, y, d.boreDiameter / 2), bottom = tip - d.boreDepth;
+  const y = h - d.boreFromTop, bore = circle(0, y, d.boreDiameter / 2), collar = circle(0, y, d.collarDiameter / 2), bottom = tip - d.boreDepth;
   const body = [[w, h], [-w, h], [-w, -h], [w, -h]];
   const legs = terminals(d).map(([side, from, t, width]) => {
     const z = face - from, x0 = side > 0 ? w : -w - t;
     return corners([x0, t - h, z - width / 2], [x0 + t, d.legHeight - h, z + width / 2]);
   });
+  const outside = [walls(body, back, face, true), plate(body, [], back, false), plate(body, [collar], face, true), walls(collar, face, tip, true), plate(collar, [bore], tip, true)];
   return group('housing', [
-    mesh('body', merge([prism(body, [], back, bottom), prism(body, [bore], bottom, face), prism(circle(0, y, d.collarDiameter / 2), [bore], face, tip)]), role('housing')),
-    mesh('mating-face', lining(bore, bottom, tip), role('cavity')),
+    mesh('body', merge(outside), role('housing')),
+    mesh('mating-face', merge([walls(bore, bottom, tip, false), plate(bore, [], bottom, true)]), role('cavity')),
     mesh('legs', merge(legs), role('pin'))
   ]);
 }
