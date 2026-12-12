@@ -107,6 +107,10 @@ function bodyIssues(body, instances, cited, evidence) {
     if (!described(envelope?.locator)) issues.push('body.envelopeMm.locator must say where the size comes from');
     evidence(envelope, 'body.envelopeMm');
   }
+  // pcb: false for a part with no printed circuit board (a fan, a battery): nothing is drawn for the board, and the
+  // outline is the part's footprint. It has no holes to drill.
+  if (body?.pcb !== undefined && typeof body.pcb !== 'boolean') issues.push('body.pcb must be true or false');
+  if (body?.pcb === false && body?.holes !== undefined) issues.push('body.holes needs a PCB; body.pcb is false');
   // holes: drilled at the (x, z) of named instances, inside the outline.
   const holes = body?.holes;
   if (holes !== undefined) {

@@ -456,7 +456,8 @@ function insidePolygon([x, z], polygon, tolerance) {
 // Each footprint inside the board outline (its polygon when outlineMm.points gives one; a rear I/O part may reach
 // past the rear edge), and no two overlapping unless they share a stack id (ports stacked in one housing) or one
 // declares the other in overlaps. With body.envelopeMm a relief is tested against the envelope instead
-// (envelopeIssues): a card's cooler is longer than its PCB. Every issue is reported in one build.
+// (envelopeIssues): a card's cooler is longer than its PCB. A plug on a cable (instance cable: a fan's lead) is laid
+// where the author puts it, inside neither. Every issue is reported in one build.
 function outlineIssues({instances, geometry, body, placedRear, prints, reliefs}) {
   const issues = [], {width, depth, points} = body.outlineMm;
   const outside = ([x, z], rear) => {
@@ -466,7 +467,7 @@ function outlineIssues({instances, geometry, body, placedRear, prints, reliefs})
   };
   for (const i of instances) {
     const f = prints.get(i.id);
-    if (!f || (body.envelopeMm && reliefs.has(i.id))) continue;
+    if (!f || (body.envelopeMm && reliefs.has(i.id)) || words(i.cable)) continue;
     if (f.some(p => outside(p, placedRear.has(i.id)))) issues.push(i.id + ' reaches outside the board outline ' + (points ? '(body.outlineMm.points)' : width + ' x ' + depth + ' mm'));
   }
   const declared = (a, b) => (words(a.stack) && a.stack === b.stack) || (a.overlaps ?? []).includes(b.id) || (b.overlaps ?? []).includes(a.id);
@@ -485,7 +486,7 @@ function envelopeIssues({instances, geometry, envelope}) {
   if (!envelope) return [];
   const issues = [];
   for (const i of instances) {
-    const node = geometry.byName.get('instance:' + i.id), box = node && bounds(geometry.subtree(node).flatMap(n => geometry.vertices(n)));
+    const node = geometry.byName.get('instance:' + i.id), box = node && !words(i.cable) && bounds(geometry.subtree(node).flatMap(n => geometry.vertices(n)));
     if (!box) continue;
     const past = [];
     for (const [k, axis] of [[0, 'x'], [1, 'y'], [2, 'z']]) {
@@ -728,7 +729,8 @@ export async function partBuild(root, roots) {
   if (body.envelopeMm) body.envelopeMm.label = body.envelopeMm.sources?.length ? 'drawn' : 'estimated';
   if (!(body.thicknessMm?.value > 0)) {
     body.thicknessMm = {value: DEFAULT_THICKNESS_MM, label: 'estimated'};
-    unknowns.push('body thickness: none given, ' + DEFAULT_THICKNESS_MM + ' mm assumed');
+    // A part with no PCB (body.pcb false: a fan, a battery) draws no board, so its thickness only sets the plane.
+    if (body.pcb !== false) unknowns.push('body thickness: none given, ' + DEFAULT_THICKNESS_MM + ' mm assumed');
   } else body.thicknessMm.label = body.thicknessMm.sources?.length ? 'drawn' : 'estimated';
   // Placements and labels: an instance is built when its model resolves, has a housing to draw and at places it.
   // A position citing a placing rule's standard is drawn when the rule applies to the part and uses that standard
@@ -753,6 +755,7 @@ export async function partBuild(root, roots) {
         if (placed.rear) placedRear.add(instance.id);
         if (placed.boxMm) boxed.set(instance.id, {mm: placed.boxMm, on: placed.on});
         if (instance.photoTop !== undefined && typeof instance.photoTop !== 'boolean') throw Error('photoTop must be true or false');
+        if (instance.cable !== undefined && !words(instance.cable)) throw Error('cable must say what the plug hangs on (its lead and length) and where it is laid');
         if (instance.removable !== undefined && !words(instance.removable)) throw Error('removable must say what the part is and when it comes off (a pick-and-place cap, removed before the CPU goes in)');
         const notes = [placed.why, resolved.overrides.length ? 'job dimensions ' + resolved.overrides.map(o => o.dimension + ' ' + o.valueMm + ' mm (library ' + o.libraryMm + ' mm)').join(', ') : null].filter(Boolean);
         Object.assign(row, {position: placed.label, shape: resolved.shapeLabel, housing: resolved.housing, ...(placed.on ? {placedOn: placed.on} : {}), ...(notes.length ? {note: notes.join('; ')} : {}), ...overlayMarks(resolved)});

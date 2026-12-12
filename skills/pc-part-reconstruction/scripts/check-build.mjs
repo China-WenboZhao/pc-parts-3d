@@ -220,6 +220,36 @@ await test('Look parts: boxes read on the top photo become 3D capacitors, a heat
   assert.deepEqual([bad.built, w.looks.map(l => l.id)], [7, ['FAN']]);
 });
 
+await test('A part with no PCB (a fan, a battery): body.pcb false draws no board, the outline is its footprint, and a plug on a cable may lie outside it', async () => {
+  const fan = cable => job => editJson(path.join(job, LAYOUT.part), part => {
+    part.body.pcb = false;
+    part.looks = [{id: 'ROTOR', shape: 'fan', blades: 9, frame: 'square', at: {view: 'front', box: [px([140, 170]), px([220, 250])]}, height: {valueMm: 25, unknown: 'SYNTHETIC: no source gives the frame depth'}, locator: 'SYNTHETIC front photo, the fan'}];
+    const plug = part.instances.find(i => i.id === 'FAN1');
+    plug.at.mm = [260, 100];
+    if (cable) plug.cable = 'SYNTHETIC: the plug on its 300 mm lead, laid beside the frame';
+  });
+  const {job, build: b, report: r} = await rebuilt('no-pcb', fan(true));
+  assert.equal(b.checks.outline, 'pass', b.failing.join('; '));
+  assert.equal(r.unknowns.some(u => u.startsWith('body thickness')), false, r.unknowns.join('; '));
+  const geometry = readGeometry(await readFile(path.join(job, LAYOUT.glb)));
+  assert.deepEqual([geometry.byName.has('body'), geometry.byName.has('ROTOR/blade8'), geometry.byName.has('ROTOR/frame')], [false, true, true]);
+  const {build: loose} = await rebuilt('no-pcb-loose', fan(false));
+  assert.match(loose.failing.join('\n'), /outline: FAN1 reaches outside the board outline/);
+  // The thin fan, battery and CPU generators are the shared one for their kind.
+  for (const kind of ['fan', 'battery', 'cpu']) {
+    const {build: own, report: k} = await rebuilt('kind-' + kind, job => fan(true)(job).then(async () => {
+      await editJson(path.join(job, LAYOUT.job), j => {
+        Object.assign(j, {generator: kind, part: {...j.part, kind}});
+      });
+      await editJson(path.join(job, LAYOUT.part), part => {
+        part.identity.kind = kind;
+      });
+    }));
+    assert.deepEqual([kind, own.checks.outline, own.checks['kind-rules']], [kind, 'pass', 'pass'], own.failing.join('; '));
+    assert.equal(k.modelSha256.length, 64);
+  }
+});
+
 await test('Plug clearance: a part within 10 mm of a connector\'s mating face along its insertion axis blocks its mate, declared overlap or not; one higher up or removable leaves room', async () => {
   const cover = baseMm => job => editJson(path.join(job, LAYOUT.part), part => {
     part.looks = [{id: 'COVER', shape: 'block', at: {view: 'front', box: [px([PLACED.JHDR1.at[0] - 8, PLACED.JHDR1.at[1] - 4]), px([PLACED.JHDR1.at[0] + 8, PLACED.JHDR1.at[1] + 4])]}, base: {valueMm: baseMm, unknown: 'SYNTHETIC: a cover on standoffs'}, height: {valueMm: 2, unknown: 'SYNTHETIC: no source gives the cover'}, overlaps: ['JHDR1'], locator: 'SYNTHETIC front photo, a cover over the header'}];

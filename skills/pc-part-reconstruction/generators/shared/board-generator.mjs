@@ -1,9 +1,10 @@
-// The generator for a part built on a printed circuit board: a motherboard, a graphics card. It draws the PCB body
-// (outline, corners and drilled holes), raised board features, the rear plate (a motherboard's I/O shield, a card's
-// bracket), the placed instances of the job models and the look parts. A registered 'top' photo textures the board top, the feature
-// tops and the tops of photoTop instances, a registered 'rear' photo textures the plate's outer face, a bottom or edge
-// photo the faces of photoTop instances toward it, and the photo bytes are embedded in the GLB unchanged. Pure: same inputs give the same bytes. part_build resolves the job models,
-// the sources and the image bytes beforehand.
+// The shared part generator: a part built on a printed circuit board (a motherboard, a graphics card) or, with
+// body.pcb false, one with none (a fan, a battery, a CPU's package on its own outline). It draws the PCB body (outline,
+// corners and drilled holes), raised board features, the rear plate (a motherboard's I/O shield, a card's bracket),
+// the placed instances of the job models and the look parts. A registered 'top' photo textures the board top, the
+// feature tops and the tops of photoTop instances and looks, a registered 'rear' photo the plate's outer face, a bottom
+// or edge photo the faces of photoTop parts toward it, and the photo bytes are embedded in the GLB unchanged. Pure:
+// same inputs give the same bytes. part_build resolves the job models, the sources and the image bytes beforehand.
 import {material, group} from '#shapes/geometry.mjs';
 import {hexMaterial} from '#shapes/profile.mjs';
 import {exportGlb} from './glb-export.mjs';
@@ -59,7 +60,9 @@ export const boardGenerator = ({kind, generator}) => async function generate({pa
   const holes = (part.body.holes?.instances ?? []).map(id => ({centerMm: [placed.get(id)[0], placed.get(id)[2]], diameterMm: part.body.holes.diameterMm}));
   // body.color, read from a photo, replaces the default green solder mask (a white, black or brown board).
   const board = part.body.color ? hexMaterial('pcb-solder-mask', part.body.color.hex, 0, 0.6) : solderMask;
-  const nodes = [boardBody({width, depth, thickness: part.body.thicknessMm.value, cornerRadius: cornerRadiusMm, points, holes, sideMaterial: board, top})];
+  // body.pcb false (a fan, a battery): no board is drawn; the outline is the part's footprint.
+  const pcb = part.body.pcb !== false;
+  const nodes = pcb ? [boardBody({width, depth, thickness: part.body.thicknessMm.value, cornerRadius: cornerRadiusMm, points, holes, sideMaterial: board, top})] : [];
   const features = part.body.features ?? [];
   if (features.length) nodes.push(featureGroup(features, SIDE_MATERIALS, top && {...top, material: featurePhoto}));
   if (part.body.rearShield) nodes.push(rearShield(part.body.rearShield, SIDE_MATERIALS.nickel, rear));
@@ -76,7 +79,7 @@ export const boardGenerator = ({kind, generator}) => async function generate({pa
   const glb = await exportGlb(group(assetId(part), [...nodes, layer, ...(looks ? [looks.layer] : [])]));
   const textures = [];
   const texture = (photoMaterial, image) => textures.push({material: photoMaterial.name, mimeType: image.mimeType, bytes: image.bytes});
-  if (top) texture(topPhoto, top.image);
+  if (top && pcb) texture(topPhoto, top.image);
   if (top && features.length) texture(featurePhoto, top.image);
   for (const k of [...photosUsed].sort((a, b) => a - b)) texture(partPhotos[k].material, partPhotos[k].image);
   if (rear) texture(rearPhoto, rear.image);
