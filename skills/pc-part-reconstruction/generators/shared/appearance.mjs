@@ -8,20 +8,25 @@
 // - 'top', the board top face, in board (x, z);
 // - 'rear', the outer face of body.rearShield, in board (z, -y). Seen from behind the board, z runs right and -y runs
 //   down, as in the photo. These are the local (x, z) of the e48523c rear I/O basis.
+// - 'bottom', the board's bottom face seen from below, in board (x, -z): a graphics card's backplate side.
 // - the edges, each seen from outside: 'edge-z' (the z = 0 edge, a graphics card's top edge) in board (x, y),
 //   'edge+z' (the z = depth edge) in (x, -y) and 'edge+x' (the x = width edge) in (z, y). Each is unmirrored, so a
-//   photo of the edge registers turned any way. An edge photo is compared (its sheet, the contact sheet of each part
-//   facing it), never placed from.
+//   photo of the edge registers turned any way.
+// A bottom or edge photo (SIDE_TARGETS) is compared (its sheet, the contact sheet of each part facing it) and projected
+// (onto the faces of photoTop parts toward it), never placed from: it does not give how far a part sits from its plane.
+// slug names a target in ids and material names, which take no '+'.
 export const TARGETS = {
   top: {plane: ([x, , z]) => [x, z], direction: [0, -1, 0], up: [0, 0, -1]},
   rear: {plane: ([, y, z]) => [z, -y], direction: [1, 0, 0], up: [0, 1, 0]},
-  'edge-z': {plane: ([x, y]) => [x, y], direction: [0, 0, 1], up: [0, -1, 0]},
-  'edge+z': {plane: ([x, y]) => [x, -y], direction: [0, 0, -1], up: [0, 1, 0]},
-  'edge+x': {plane: ([, y, z]) => [z, y], direction: [-1, 0, 0], up: [0, -1, 0]}
+  bottom: {plane: ([x, , z]) => [x, -z], direction: [0, 1, 0], up: [0, 0, 1], slug: 'bottom'},
+  'edge-z': {plane: ([x, y]) => [x, y], direction: [0, 0, 1], up: [0, -1, 0], slug: 'edge-minus-z'},
+  'edge+z': {plane: ([x, y]) => [x, -y], direction: [0, 0, -1], up: [0, 1, 0], slug: 'edge-plus-z'},
+  'edge+x': {plane: ([, y, z]) => [z, y], direction: [-1, 0, 0], up: [0, -1, 0], slug: 'edge-plus-x'}
 };
-export const REGISTRATION_TARGETS = Object.keys(TARGETS), EDGE_TARGETS = REGISTRATION_TARGETS.filter(t => t.startsWith('edge'));
-// The surfaces a view may project onto: the top and the rear.
-export const APPEARANCE_TARGETS = ['top', 'rear'];
+export const REGISTRATION_TARGETS = Object.keys(TARGETS), SIDE_TARGETS = REGISTRATION_TARGETS.filter(t => t !== 'top' && t !== 'rear');
+// The surfaces a view may project onto: the board top and the tops of photoTop parts, the rear plate's outer face, and
+// for the bottom or an edge the faces of photoTop parts toward it.
+export const APPEARANCE_TARGETS = REGISTRATION_TARGETS;
 
 // A board point [x, y, z] on a target plane: (x, z) for the top, (z, -y) for the rear, and so on (TARGETS).
 export const onPlane = (target, p) => TARGETS[target].plane(p);

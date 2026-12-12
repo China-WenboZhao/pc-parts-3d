@@ -15,7 +15,7 @@ import {readGeometry, contactCentres, bounds, measureContactGrid, compareFrames,
 import {LAYOUT, BUILD_OUTPUTS, MODEL_LAYOUT, componentFile} from './paths.mjs';
 import {registerResolveHooks} from './resolve-hooks.mjs';
 import {variantKey} from '../generators/shared/variants.mjs';
-import {projectPoint, onPlane, EDGE_TARGETS} from '../generators/shared/appearance.mjs';
+import {projectPoint, onPlane, SIDE_TARGETS, TARGETS} from '../generators/shared/appearance.mjs';
 import {lowestLabel, LABELS} from '../generators/shared/contract.mjs';
 import {citedSourceIds} from '../generators/shared/part.mjs';
 import {contactCell} from '../generators/shared/layout.mjs';
@@ -263,11 +263,11 @@ function registrationFor(view, registrations, job) {
   return found[0];
 }
 
-// The registration a position or outline is read through. An edge photo is compared, never placed from: it gives
-// two of a part's coordinates and not how far in from the edge it sits.
+// The registration a position or outline is read through. A bottom or edge photo is compared, never placed from: it
+// gives two of a part's coordinates and not how far it sits from the plane.
 function placingOn(view, registrations, job, what) {
   const r = registrationFor(view, registrations, job);
-  if (EDGE_TARGETS.includes(r.target)) throw Error(what + ' is read on ' + r.sourceId + ', an ' + r.target + ' photo, which is compared, never placed from: read it on a top or rear photo, or give it by mm');
+  if (SIDE_TARGETS.includes(r.target)) throw Error(what + ' is read on ' + r.sourceId + ' (target ' + r.target + '), which is compared, never placed from: read it on a top or rear photo, or give it by mm');
   return r;
 }
 
@@ -651,6 +651,13 @@ export async function partBuild(root, roots) {
     views.push({id: 'top-photo', source: r.sourceId, target: 'top', method: 'by default, the registered top photo projected onto the board top', registration: {boardMm, imagePx: boardMm.map(p => projectPoint(r.homography, p))}});
     appearance.push({id: 'top-photo', source: r.sourceId, target: 'top', default: true, registration: registrationText(r), ...(r.check?.maxPx != null ? {residualPx: r.check.maxPx} : {}), ...(r.interpolationErrorPx != null ? {interpolationErrorPx: r.interpolationErrorPx} : {})});
   }
+  // Each registered bottom or edge photo, by default, onto the faces of the photoTop parts toward it.
+  for (const target of SIDE_TARGETS) {
+    if (views.some(v => v.target === target) || !photoRegistrations(target).length) continue;
+    const r = photoRegistrations(target)[0], boardMm = r.points.slice(0, 4).map(p => p.boardMm), id = TARGETS[target].slug + '-photo';
+    views.push({id, source: r.sourceId, target, method: 'by default, the registered ' + target + ' photo projected onto the faces of the photoTop parts toward it', registration: {boardMm, imagePx: boardMm.map(p => projectPoint(r.homography, p))}});
+    appearance.push({id, source: r.sourceId, target, default: true, registration: registrationText(r), ...(r.check?.maxPx != null ? {residualPx: r.check.maxPx} : {}), ...(r.interpolationErrorPx != null ? {interpolationErrorPx: r.interpolationErrorPx} : {})});
+  }
   // How each view is projected, after img2threejs bake_projected_texture.py: a registered photo onto the board's
   // surfaces through UVs (the homography), and what it cannot see left to the roles' finishes.
   for (const a of appearance) Object.assign(a, {projectionMode: 'registered-photo homography to UVs', unseenRegionStrategy: 'leave-unprojected: sides keep their finishes', limitations: 'the photo\'s lighting, shadows and the parallax of tall parts are baked in'});
@@ -708,7 +715,7 @@ export async function partBuild(root, roots) {
   }
   const registration = [], registrationNa = [];
   for (const r of Object.values(registrations)) {
-    if (r.check?.status === 'fail') registration.push(r.sourceId + ': held-out residual ' + r.check.maxPx + ' px at ' + r.check.maxAt + ' exceeds ' + r.check.limitPx + ' px (' + r.check.method + '); ' + (EDGE_TARGETS.includes(r.target) ? 'its sheets are drawn through it' : 'positions read through it are estimated'));
+    if (r.check?.status === 'fail') registration.push(r.sourceId + ': held-out residual ' + r.check.maxPx + ' px at ' + r.check.maxAt + ' exceeds ' + r.check.limitPx + ' px (' + r.check.method + '); ' + (SIDE_TARGETS.includes(r.target) ? 'its sheets are drawn through it' : 'positions read through it are estimated'));
     else if (r.check?.status !== 'pass') registrationNa.push(r.sourceId + ': ' + (r.check?.reason ?? 'no check'));
   }
   const connectorIssues = [...modelIssues.map(m => m.issue)];

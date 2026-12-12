@@ -299,11 +299,11 @@ await test('An edge photo registers on its edge plane and gets its comparison sh
   await call(roots, 'source_add', {job, id: 'edge', file: path.join(scratch, 'edge.png'), kind: 'manufacturer_photo', license: 'redistributable', locator: 'SYNTHETIC gallery image 3', view: 'side'});
   await call(roots, 'source_add', {job, id: 'angled', file: path.join(scratch, 'angled.png'), kind: 'manufacturer_photo', license: 'redistributable', locator: 'SYNTHETIC gallery image 4', view: 'angled'});
   // A whole-part photo no plane registers is noted; an angled one is not.
-  const NOTE = 'edge (view side) is registered on no plane, so no sheet compares it: photo_register it with target top, rear, edge-z, edge+z or edge+x';
+  const NOTE = 'edge (view side) is registered on no plane, so no sheet compares it: photo_register it with target top, rear, bottom, edge-z, edge+z or edge+x';
   assert.ok((await call(roots, 'part_status', {job})).notes.includes(NOTE));
   assert.ok(!(await call(roots, 'part_status', {job})).notes.some(n => n.startsWith('angled')));
   const points = [[0, 0], [200, 0], [200, -20], [0, -20], [60, -15]].map((boardMm, i) => ({name: 'edge datum ' + (i + 1), imagePx: edgePx(boardMm), boardMm, sourceId: 'manual', locator: 'SYNTHETIC manual p.2, edge datum ' + (i + 1)}));
-  await assert.rejects(call(roots, 'photo_register', {job, sourceId: 'edge', target: 'edge', points}), /target must be top, rear, edge-z, edge\+z or edge\+x/);
+  await assert.rejects(call(roots, 'photo_register', {job, sourceId: 'edge', target: 'edge', points}), /target must be top, rear, bottom, edge-z, edge\+z or edge\+x/);
   const registered = await call(roots, 'photo_register', {job, sourceId: 'edge', target: 'edge+z', points});
   assert.deepEqual([registered.target, registered.basis], ['edge+z', 'checked']);
   assert.ok(!((await call(roots, 'part_status', {job})).notes ?? []).includes(NOTE));
@@ -318,10 +318,10 @@ await test('An edge photo registers on its edge plane and gets its comparison sh
     part.instances.find(i => i.id === 'JHDR1').at = {view: 'edge', px: edgePx([60, -2])};
   });
   const refused = await call(roots, 'part_build', {job});
-  assert.ok(refused.failing.some(f => /JHDR1.*at px is read on edge, an edge\+z photo, which is compared, never placed from/.test(f)), JSON.stringify(refused.failing));
+  assert.ok(refused.failing.some(f => /JHDR1.*at px is read on edge \(target edge\+z\), which is compared, never placed from/.test(f)), JSON.stringify(refused.failing));
   // A part is compared on the photo of the side it faces, else the top; a rear-facing one only on a rear photo.
-  const regs = {front: {sourceId: 'front', target: 'top', basis: 'checked'}, side: {sourceId: 'side', target: 'edge+z', basis: 'unchecked'}, rear: {sourceId: 'rear', target: 'rear', basis: 'checked'}};
-  assert.deepEqual([[0, 0, 1], [0, 1, 0], [1, 0, 0], [-1, 0, 0]].map(n => comparedOn({}, n, regs)?.sourceId), ['side', 'front', 'front', 'rear']);
+  const regs = {front: {sourceId: 'front', target: 'top', basis: 'checked'}, side: {sourceId: 'side', target: 'edge+z', basis: 'unchecked'}, rear: {sourceId: 'rear', target: 'rear', basis: 'checked'}, under: {sourceId: 'under', target: 'bottom', basis: 'unchecked'}};
+  assert.deepEqual([[0, 0, 1], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, -1, 0]].map(n => comparedOn({}, n, regs)?.sourceId), ['side', 'front', 'front', 'rear', 'under']);
   assert.equal(comparedOn({}, [-1, 0, 0], {front: regs.front}), null);
   assert.equal(comparedOn({placedOn: 'front'}, [0, 0, 1], regs).sourceId, 'front');
 });

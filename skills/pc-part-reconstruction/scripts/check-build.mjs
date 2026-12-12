@@ -8,7 +8,7 @@ import {readGeometry, bounds} from './glb.mjs';
 import {LAYOUT, componentFile, jobConnectorDir} from './paths.mjs';
 import {hash} from './files.mjs';
 import {hexMaterial} from '#shapes/profile.mjs';
-import {createLibrary, createJob, register, builtJob, copyJob, call, readJson, editJson, review, writeStandard, writeConnector, writeJobModel, addJobConnector, px, rearPx, syntheticPart, HOLES, PLACED, STANDARDS, REGISTRATION_POINTS, JOB_CONNECTOR, PHOTO, ATX_SOURCE} from './test-fixture.mjs';
+import {createLibrary, createJob, register, builtJob, copyJob, call, readJson, editJson, review, writeStandard, writeConnector, writeJobModel, addJobConnector, px, rearPx, syntheticPart, HOLES, PLACED, STANDARDS, REGISTRATION_POINTS, JOB_CONNECTOR, PHOTO, ATX_SOURCE, drawnPng, tempRoot} from './test-fixture.mjs';
 import {validatePart} from '../generators/shared/part.mjs';
 import {validateAsset} from './asset-contract.mjs';
 import {FINISHES, NEUTRAL_HEX, CAVITY, resolveFinish} from '../generators/shared/finishes.mjs';
@@ -151,6 +151,31 @@ await test('photoTop: the faces the top photo sees take it through the board reg
     i.photoTop = 'yes';
   }));
   assert.match(row(bad, 'JHDR1').notBuilt, /photoTop must be true or false/);
+});
+
+await test('photoTop: a registered edge photo textures the faces toward its edge, through the edge registration; the top photo keeps the tops', async () => {
+  // SYNTHETIC: the +z edge seen from outside, edge-plane (x, -y) mm at [20 + 2x, 60 + 2(-y)] px.
+  const edgePx = ([x, ny]) => [20 + 2 * x, 60 + 2 * ny];
+  const {job, report: r} = await rebuilt('edge-photo-board', async job => {
+    await editInstance('JHDR1', i => {
+      i.photoTop = true;
+    })(job);
+    const scratch = await tempRoot();
+    await writeFile(path.join(scratch, 'edge.png'), drawnPng(528, 100));
+    await call(roots, 'source_add', {job, id: 'edge', file: path.join(scratch, 'edge.png'), kind: 'manufacturer_photo', license: 'redistributable', locator: 'SYNTHETIC gallery image 3', view: 'side'});
+    const points = [[0, 0], [200, 0], [200, -20], [0, -20], [60, -15]].map((boardMm, i) => ({name: 'edge datum ' + (i + 1), imagePx: edgePx(boardMm), boardMm, sourceId: 'manual', locator: 'SYNTHETIC manual p.2, edge datum ' + (i + 1)}));
+    await call(roots, 'photo_register', {job, sourceId: 'edge', target: 'edge+z', points});
+  });
+  assert.equal(checkOf(r, 'format').status, 'pass');
+  assert.deepEqual(r.appearance.filter(a => a.target === 'edge+z').map(a => [a.id, a.source, a.default]), [['edge-plus-z-photo', 'edge', true]]);
+  const geometry = readGeometry(await readFile(path.join(job, LAYOUT.glb))), triangles = geometry.subtree(geometry.byName.get('instance:JHDR1')).flatMap(n => geometry.triangles(n));
+  const onEdge = triangles.filter(t => t.material.name === 'part-edge-plus-z-photo'), onTop = triangles.filter(t => t.material.name === 'part-top-photo');
+  assert.ok(onEdge.length >= 2 && onTop.length >= 2, onEdge.length + ' edge faces, ' + onTop.length + ' top faces');
+  // The edge faces are the housing's +z face, its UVs the edge registration at each vertex's (x, -y).
+  const zs = onEdge.flatMap(t => t.vertices.map(v => v[2]));
+  assert.ok(Math.max(...zs) - Math.min(...zs) < 1e-6, 'one face at one z');
+  for (const t of onEdge) t.vertices.forEach(([x, y], k) => near(t.uvs[k], [(20 + 2000 * x) / 528, (60 - 2000 * y) / 100], 1e-5));
+  assert.ok(onEdge.every(t => t.material.image !== null), 'the edge photo is embedded');
 });
 
 await test('A relief: an outline traced on the registered photo, a height and fins as stacked slabs, placed by its outline with the photo on top', async () => {

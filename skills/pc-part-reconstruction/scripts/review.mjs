@@ -11,7 +11,7 @@ import {partViews, wholePartViews, renderTriangles, encodePng, framing, GEOMETRY
 import {resolveConnector, connectorInterface, libraryVersions, parseRef} from './connectors.mjs';
 import {effectiveParams, buildInputs, loadGenerator, knownIssues, MODEL_NAME} from './build.mjs';
 import {LAYOUT, componentFile, sheetFile, viewFile, compareFile, closeupFile} from './paths.mjs';
-import {onPlane, projectPoint, TARGETS, EDGE_TARGETS} from '../generators/shared/appearance.mjs';
+import {onPlane, projectPoint, TARGETS, SIDE_TARGETS, REGISTRATION_TARGETS} from '../generators/shared/appearance.mjs';
 import {variantKey} from '../generators/shared/variants.mjs';
 
 export const ROUNDS = 3, SEVERITIES = ['major', 'minor'];
@@ -25,12 +25,12 @@ const CELL = 200, PAIRS = 3, ROWS = 4, PAD = 8, LABEL = GLYPH_HEIGHT + 6, MARGIN
 const PAIR_W = 2 * CELL + 4, SHEET_W = PAD + PAIRS * (PAIR_W + PAD), ROW_H = LABEL + CELL + PAD;
 
 // The registration an instance is compared on: the one it was placed on, else the photo of the side it faces (the
-// rear photo for a rear-facing part, an edge photo for a part facing that edge), else a top photo, else a layout
+// rear photo for a rear-facing part, the bottom or an edge photo for a part facing it), else a top photo, else a layout
 // drawing. A rear-facing part with no rear photo has none.
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export function comparedOn(row, normal, registrations) {
   if (row.placedOn && registrations[row.placedOn]) return registrations[row.placedOn];
-  const all = Object.values(registrations), faces = ['rear', ...EDGE_TARGETS].find(t => dot(normal, TARGETS[t].direction) < -0.5);
+  const all = Object.values(registrations), faces = ['rear', ...SIDE_TARGETS].find(t => dot(normal, TARGETS[t].direction) < -0.5);
   const facing = faces && all.find(r => r.target === faces && r.basis !== 'layout_drawing');
   if (facing || faces === 'rear') return facing ?? null;
   return all.find(r => r.target === 'top' && r.basis !== 'layout_drawing') ?? all.find(r => r.basis === 'layout_drawing') ?? null;
@@ -378,7 +378,7 @@ export async function partStatus(root, roots) {
   missing.push(...spec.issues);
   // A whole-part photo no plane registers is compared on no sheet, so what only it shows (a graphics card's top edge)
   // is checked by nobody: say so. An angled photo registers on no plane.
-  const notes = photos.filter(s => s.view && s.view !== 'angled' && !registrations[s.id]).map(s => s.id + ' (view ' + s.view + ') is registered on no plane, so no sheet compares it: photo_register it with target top, rear, ' + EDGE_TARGETS.join(', ').replace(/, (?=[^,]*$)/, ' or '));
+  const notes = photos.filter(s => s.view && s.view !== 'angled' && !registrations[s.id]).map(s => s.id + ' (view ' + s.view + ') is registered on no plane, so no sheet compares it: photo_register it with target ' + REGISTRATION_TARGETS.join(', ').replace(/, (?=[^,]*$)/, ' or '));
   for (const c of spec.connectors) {
     // A relief is board-specific and never promoted, so it gets no promote note.
     if (c.origin === 'job' && c.standard?.kind === 'relief') continue;

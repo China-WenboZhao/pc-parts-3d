@@ -1,14 +1,14 @@
 // The generator for a part built on a printed circuit board: a motherboard, a graphics card. It draws the PCB body
 // (outline, corners and drilled holes), raised board features, the rear plate (a motherboard's I/O shield, a card's
 // bracket) and the placed instances of the job models. A registered 'top' photo textures the board top, the feature
-// tops and the tops of photoTop instances, a registered 'rear' photo textures the plate's outer face, and the photo
-// bytes are embedded in the GLB unchanged. Pure: same inputs give the same bytes. part_build resolves the job models,
+// tops and the tops of photoTop instances, a registered 'rear' photo textures the plate's outer face, a bottom or edge
+// photo the faces of photoTop instances toward it, and the photo bytes are embedded in the GLB unchanged. Pure: same inputs give the same bytes. part_build resolves the job models,
 // the sources and the image bytes beforehand.
 import {material, group} from '#shapes/geometry.mjs';
 import {hexMaterial} from '#shapes/profile.mjs';
 import {exportGlb} from './glb-export.mjs';
 import {embedImages} from './glb-images.mjs';
-import {viewUv} from './appearance.mjs';
+import {viewUv, onPlane, TARGETS, SIDE_TARGETS} from './appearance.mjs';
 import {boardBody, featureGroup, rearShield} from './body.mjs';
 import {validatePart, FEATURE_MATERIALS} from './part.mjs';
 import {assembleInstances, buildManifest, jsonBytes} from './assemble.mjs';
@@ -22,6 +22,8 @@ const featurePhoto = material('feature-top-photo', [1, 1, 1], 0.09, 0.69);
 const rearPhoto = material('rear-shield-photo', [1, 1, 1], 0.12, 0.69);
 // The tops of photoTop instances: the img2threejs plastic.matte prior (generators/shared/finishes.mjs).
 const partTopPhoto = material('part-top-photo', [1, 1, 1], 0, 0.68);
+// The faces of photoTop instances toward the bottom or an edge, one material per photo, with the same prior.
+const sidePhotos = Object.fromEntries(SIDE_TARGETS.map(t => [t, material('part-' + TARGETS[t].slug + '-photo', [1, 1, 1], 0, 0.68)]));
 // Feature side materials by part.json name, in the e48523c build.js colours. The plate sides are nickel.
 export const SIDE_MATERIALS = {
   aluminum: hexMaterial('machined-aluminum', '#c7c8ca', 0.43, 0.39),
@@ -60,13 +62,19 @@ export const boardGenerator = ({kind, generator}) => async function generate({pa
   const features = part.body.features ?? [];
   if (features.length) nodes.push(featureGroup(features, SIDE_MATERIALS, top && {...top, material: featurePhoto}));
   if (part.body.rearShield) nodes.push(rearShield(part.body.rearShield, SIDE_MATERIALS.nickel, rear));
-  const {layer, instances, photoTopUsed} = assembleInstances({part, components, top: top && {...top, material: partTopPhoto}});
+  // The photos on the instances: the top first, then the bottom and the edges, each seen from outside along its target.
+  const outward = target => TARGETS[target].direction.map(v => -v);
+  const partPhotos = [top && {...top, material: partTopPhoto, target: 'top'}, ...SIDE_TARGETS.map(t => {
+    const view = photo(t, sidePhotos[t]);
+    return view && {...view, target: t};
+  })].filter(Boolean).map(p => ({...p, outward: outward(p.target), plane: point => onPlane(p.target, point)}));
+  const {layer, instances, photosUsed} = assembleInstances({part, components, photos: partPhotos});
   const glb = await exportGlb(group(assetId(part), [...nodes, layer]));
   const textures = [];
   const texture = (photoMaterial, image) => textures.push({material: photoMaterial.name, mimeType: image.mimeType, bytes: image.bytes});
   if (top) texture(topPhoto, top.image);
   if (top && features.length) texture(featurePhoto, top.image);
-  if (photoTopUsed) texture(partTopPhoto, top.image);
+  for (const k of [...photosUsed].sort((a, b) => a - b)) texture(partPhotos[k].material, partPhotos[k].image);
   if (rear) texture(rearPhoto, rear.image);
   const files = {
     [layout.glb]: textures.length ? embedImages(glb, textures) : glb,
