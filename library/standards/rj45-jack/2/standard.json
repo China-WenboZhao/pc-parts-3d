@@ -1,13 +1,13 @@
 {
   "id": "rj45-jack",
   "version": "2",
-  "title": "RJ45 modular jack, single port, 8 positions, shielded, right angle, tab up, with EMI panel fingers and optional LEDs (Wurth WR-MJ 615008137421)",
+  "title": "RJ45 modular jack, single port, 8 positions, shielded, right angle, tab up, with EMI panel fingers and optional LEDs, their lenses in one colour or two (Wurth WR-MJ 615008137421)",
   "family": "rj45-jack",
   "matingRole": "receptacle",
   "gender": "female_contact",
   "pinoutRequired": false,
   "keying": "latch-slot",
-  "orientation": {"text": "tab up: the latch slot is above the cavity, away from the board, and the 8 springs run along the bottom of the cavity, position 1 on the right looking into it (Wurth front view: 8 left, 1 right); with leds two the LED windows sit either side of the latch slot"},
+  "orientation": {"text": "tab up: the latch slot is above the cavity, away from the board, and the 8 springs run along the bottom of the cavity, position 1 on the right looking into it (Wurth front view: 8 left, 1 right); with leds two the LED windows sit either side of the latch slot; params.lensColours one (the default) gives both lenses the role ledLens, two gives the right lens, on the position 1 side, the role ledLensRight"},
   "sources": ["lib:we-615008137421", "lib:cfr-47-68-500-2000", "lib:te-5406298"],
   "dimensions": {
     "bodyWidth": {"valueMm": 16.4, "toleranceMm": 0.2, "source": "lib:we-615008137421", "locator": "Datasheet 615008137421 page 1, top view: 16.4 +/-0.20 across the shield", "tier": "T2"},
@@ -52,7 +52,7 @@
     "sideFingerSetback": {"valueMm": 0.9, "toleranceMm": 0.3, "source": "lib:we-615008137421", "locator": "Datasheet 615008137421 page 1, side view (scaled at the 15.7): the side fingers' free ends about 0.9 behind the front", "tier": "T4", "unknown": "not dimensioned"},
     "sideFingerLength": {"valueMm": 8.6, "toleranceMm": 0.5, "source": "lib:we-615008137421", "locator": "Datasheet 615008137421 page 1, side view (scaled at the 15.7): the side fingers' roots about 8.6 behind the front", "tier": "T4", "unknown": "not dimensioned"}
   },
-  "params": {"contacts": {"enum": [8]}, "leds": {"enum": ["none", "two"], "default": "none"}},
+  "params": {"contacts": {"enum": [8]}, "leds": {"enum": ["none", "two"], "default": "none"}, "lensColours": {"enum": ["one", "two"], "default": "one"}},
   "insertionAxis": [0, 0, 1],
   "toleranceMm": 0.1
 }
