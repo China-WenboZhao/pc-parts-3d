@@ -54,3 +54,27 @@ The review loop (change 1) stays as it is for now.
    - dark metals that glint bright;
    - saturated photo colours that the renderer washes out;
    - `lib:` sources refused in rearShield.sources.
+
+## Fixes made after the run (2026-12-11)
+The user approved changes 5 and 6, without the plug-clearance check (3) or the SATA width. The six checks pass on c90a467.
+- **Tools (7000257):**
+  - part_render no longer overflows the stack on AM5: review.mjs reduces over the vertices instead of spreading them.
+  - rearShield.sources accepts `lib:` IDs.
+  - SKILL.md: set look params (shroud, latch, fixed end, LEDs) as the photo shows them.
+- **Library, in place** (look params with defaults; the finished boards rebuild unchanged until a job sets them):
+  - audio-jack-3p5@1: the bore is drawn only by the cavity (b9fb338).
+  - usb-a-receptacle@1: the cavity walls take `cavity` and the tongue keeps `insert` (23b42eb).
+  - rj45-jack@2: `ledLensRight`, with `lensColours` one (the default) or two (23724bd, 8ef98b1).
+  - ddr5-dimm-socket@2: `fixedTower` full or short (337641f).
+  - pcie-cem-x16-slot@1: `latch` none or lever (88322c5).
+  - pin-header-2p54@1: the shroud guidance and `pin2Wall` (5d1ace6).
+- **Library, new version (1eca862): am5-lga1718-socket@3.**
+  - The pin map is unmirrored. A1 is at (-x, -z), under the load plate's triangle, with the lever at +x.
+  - It adds the Torx frame screws, the window notches, and the lever outside the frame.
+  - Its origin is the footprint centre, so a job moving to @3 must move `at` and drop leverSide.
+  - Every size except the package size is unknown: no AMD drawing was found.
+- **Renderer (c90a467):**
+  - The studio is lit from the camera, with Khronos PBR Neutral tone mapping, and metal edge reflection is limited by the base colour.
+  - Results: the HS_VRM blue goes from #69b9d1 to #45afdd (the photo is #4ab2dd); the nickel audio shell from #4d413c to #84756f; the B650E gold slot's brightest 1 % from #dadada to #1f1f22.
+  - Dark housings shade slightly flatter than before.
+- The committed boards still cite their old library versions. A rebuild picks up the in-place changes, which alters its GLB and needs a re-review.
