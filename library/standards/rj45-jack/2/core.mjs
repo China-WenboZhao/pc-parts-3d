@@ -9,8 +9,10 @@
 // pegToRearRow and rowSpacing from the pegs, terminalStagger apart) and the LED pins (ledPinFromPeg behind the pegs)
 // are under the body and not drawn; their footprint dimensions are kept for the board.
 // Surface roles: shell (the front shield with its openings, the shield round the body, the top and side panel
-// fingers), housing (the plastic body with the cavity and its rear contact comb), ledLens (the two LED lenses, with
-// leds: 'two'), contact (the 8 springs).
+// fingers), housing (the plastic body with the cavity and its rear contact comb), ledLens and ledLensRight (with
+// leds: 'two', the left and the right LED lens looking into the cavity, so a jack with a green and an amber LED can
+// be drawn), contact (the 8 springs). Both lenses took ledLens until ledLensRight was added, in place: the left lens
+// keeps ledLens and its finish.
 // The detailed shape, after the earlier hand-built model's rearPort() and faceShape('rj45') (c1afc65 build.js), every
 // number from standard.json:
 // - the jack opening (Figure 68.500(d)(2)(i), turned tab up): the cavity cavityWidth x cavityHeight with the springs
@@ -30,7 +32,8 @@
 // - each spring a strip springWidth wide and terminalThickness thick, from springFront behind the front on the
 //   contact side, sloping back springRun and up springRise into the comb;
 // - leds 'two': two windows in the front shield, ledWidth x ledHeight, their centres ledSpacing apart and ledCentre
-//   above the board, each holding a lens flush with the front.
+//   above the board, each holding a lens flush with the front: led1 on the left (ledLens), led2 on the right
+//   (ledLensRight).
 import {box, merge, mesh, group, role} from '#shapes/geometry.mjs';
 import {extrude} from '#shapes/profile.mjs';
 
@@ -84,7 +87,8 @@ function opening(d) {
   const slot = b + d.latchSlotReach, notch = b + d.latchNotchReach;
   return [[w, b], [w, top], [a, top], [a, slot], [n, slot], [n, notch], [-n, notch], [-n, slot], [-a, slot], [-a, top], [-w, top], [-w, b]];
 }
-// The LED windows, left and right, either side of the latch slot.
+// The LED windows, left and right, either side of the latch slot, and their lenses' roles.
+const LENS_ROLES = ['ledLens', 'ledLensRight'];
 function windows(d) {
   const y = board(d) + d.ledCentre;
   return [-1, 1].map(s => rect(s * d.ledSpacing / 2 - d.ledWidth / 2, y - d.ledHeight / 2, s * d.ledSpacing / 2 + d.ledWidth / 2, y + d.ledHeight / 2));
@@ -125,7 +129,7 @@ export function housing(d, {contacts: count, leds}) {
     mesh('shield', shield, role('shell')),
     mesh('panel-fingers', fingers, role('shell')),
     mesh('body', plastic, role('housing')),
-    ...lenses.map((w, i) => mesh('led' + (i + 1), corners([w[1][0], w[2][1], face - d.cavityDepth], [w[0][0], w[0][1], face]), role('ledLens')))
+    ...lenses.map((w, i) => mesh('led' + (i + 1), corners([w[1][0], w[2][1], face - d.cavityDepth], [w[0][0], w[0][1], face]), role(LENS_ROLES[i])))
   ]);
 }
 
