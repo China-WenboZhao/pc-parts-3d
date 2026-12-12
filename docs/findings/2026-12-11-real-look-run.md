@@ -30,6 +30,12 @@ The three boards from the morning run were deleted, then regenerated from their 
   - **The review loop is now the bottleneck.**
 
 ## Changes proposed (to check against PRINCIPLES.md before making them)
+Changes 2 and 4 were made in afe9a91, in a smaller form:
+- **The pin-1 rule:** a side across a single row is not compared. There is no 1 mm threshold, because two-row 2.00 mm headers sit exactly 1 mm off and their rows can be told apart under parallax. The fan headers' orientation text names the wall-strip cue.
+- **The overhang:** the outline and overlap checks test a relief's body only.
+- **The shield openings:** tracing one aperture per port is a docs rule, because the apertures are traced from the photo.
+
+The review loop (change 1) stays as it is for now.
 1. **The same reviewer for all rounds.** Rounds 2 and 3 check the earlier issues, plus any new interface error. This removes re-audit variance and should halve review time, and it fits principle 2's "one reviewer".
 2. **pin1Side compared only along an axis where the built pin 1 is at least 1 mm from the housing centre.** Otherwise the check reports "not compared". Each keyed library standard also names its reliable orientation cue, and part_status shows it.
 3. **A plug-clearance check:** each port's mating axis must be free of other parts for its plug depth.
