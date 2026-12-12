@@ -78,3 +78,24 @@ The user approved changes 5 and 6, without the plug-clearance check (3) or the S
   - Results: the HS_VRM blue goes from #69b9d1 to #45afdd (the photo is #4ab2dd); the nickel audio shell from #4d413c to #84756f; the B650E gold slot's brightest 1 % from #dadada to #1f1f22.
   - Dark housings shade slightly flatter than before.
 - The committed boards still cite their old library versions. A rebuild picks up the in-place changes, which alters its GLB and needs a re-review.
+
+## The connector review of those fixes, and what followed
+An independent review (.superpowers/fast/connector-review-2.md) rated the audio, USB-A, RJ45, DDR5, pin-header and fan-header changes ok.
+- **AM5 @3:** the orientation is right. The photos, the ASUS manual and the pin map's own land functions agree, and the SVG's "Bottom View" label is wrong. But the frame was about 7 mm short at the hinge end.
+- **PCIe latch:** fixed at the M5A97 size.
+- **Renderer:** dark housings shade flatter in the close-ups.
+
+The user set the priority: pins, counts and sockets first, then positions and sizes (correct, though not strictly), then colours (close is enough). So:
+- **Dropped:** the renderer follow-up and the PCIe latch variant. The latch is look-only, and the B850 draws no latch.
+- **Tools (7389502):**
+  - A size override is refused only when it moves a contact by 1 µm or more, so float noise no longer refuses it.
+  - The contact sheet rings pin 1 in green when it is a site with no land (AM5 A1).
+- **Workflow (0ff1b03):** `at` may be the part's box on a top photo, two opposite corners at board level. This is the same reading as the centre, so it adds no step.
+  - The part sits at the box's centre, and the outline check compares the built footprint with the box, each edge within 1.5 mm.
+  - On a B650E copy it reported the old AM5 @3 frame as 5.6 mm short in z: the size gap a gate could not see before.
+- **Library (b02d4cb):** AM5 @3's frame is now 55.5 x 74 mm, with the axle on the frame and a longer handle.
+  - New overridable markInset and markGap place the triangle, because the boards differ.
+  - The frame-setting sizes are marked not overridable.
+  - Both board copies pass the box check: within 0.6 and 0.75 mm on library sizes, and 0.35 and 0.65 mm with their photo overrides.
+
+The six checks pass on b02d4cb.
