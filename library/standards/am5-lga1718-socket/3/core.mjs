@@ -16,8 +16,9 @@
 // Frame: origin at the centre of the socket's footprint (the load frame with the lever outside it) on the board's
 // top surface; +y up out of the board, the way the package goes in (the insertion axis). Seen from above, as in a
 // board's top photo:
-// - the lever runs along the +x side, outside the load frame; its axle, with the cam over the load plate's tongue,
-//   runs along the +z end, and its handle, hooked out and up, is at the -z end, where the load plate hinges;
+// - the lever's arm runs along the +x side, outside the load frame; its axle, with the cam over the load plate's
+//   tongue, runs along the +z end, on the frame inside its edge, and its handle, hooked out and up, is at the -z end,
+//   where the load plate hinges;
 // - the pin map's rows run across the lever, along x: row A at the hinge end (-z), row BD at the cam end (+z), the
 //   rib between AB and AC across the field and the load plate window's two notches at the rib's ends;
 // - column 1 is on the side away from the lever (-x), column 41 on the lever side (+x);
@@ -27,8 +28,13 @@
 // it for the bottom view and mirrored it. The pin map itself agrees: the memory channel lands (columns 23 to 40)
 // face the lever side, where boards put the DIMM slots, and the DisplayPort and USB lands lie by row A. The top
 // photos of two AM5 boards (their jobs' evidence) show the same: the triangle, the key tabs, the notches and the rib,
-// and a staggered contact pattern whose rows run across the lever.
-// The contact field is centred on the load frame, so it sits off the origin towards -x and -z (fieldCentre()).
+// and a staggered contact pattern whose rows run across the lever. So does the ASUS ROG STRIX B850-A manual (E27312
+// p.38, step 3). Do not re-mirror it from the SVG's "Bottom View" label.
+// The contact field is centred on the load frame. The lever's arm and handle stand out past the frame's +x edge, so
+// the field sits off the origin towards -x (fieldCentre()); in z the frame's two ends bound the footprint, the axle
+// and the handle inside them, so the field is on the origin's z. Hence the sizes that set how far the lever stands
+// out (leverGap, leverRadius, hookOut, hookRun, hookRise) set the frame and move the contacts: a job may not
+// override them. The frame's own sizes leave the field centred and may be overridden.
 // Positions: the sites numbered in reading order, row A first (rows A to BD; I, O, Q, S, X, Z not used), each row
 // from its lowest column: 40 sites in the offset rows (A, C ... AA, AD ... BD), 39 in the others (B, D ... AB, AC ...
 // BC), 1738 in all. A1 is position 1 and BD41 position 1738; 1718 hold a land and 20 are missing. contacts() gives a
@@ -48,17 +54,20 @@
 //   is the tagged contact and shows through the load plate's window;
 // - the load frame round the body, frameWidth x frameDepth with rounded corners, frameThickness on the board, its
 //   two side rails (railWidth) up to the load plate, its hinge seat under the plate's hinge end, its two axle clips
-//   (clipX either side of the cam) and the retention tab over the lever arm (retentionInset from the -z end);
+//   (clipX either side of the cam, clipWidth across and in from the +z edge, round the axle) and the retention tab
+//   over the lever arm (retentionInset from the -z end);
 // - four Torx frame screws on the frame (screwSpanX x screwSpanZ apart), each head with its hexalobular recess
 //   (torxLobes lobes across torxOuter and torxInner, torxDepth deep);
 // - the closed load plate on the rails (plateBottom, plateThickness): its middle part plateWidth x plateDepth with
 //   the window (openingWidth x openingDepth) and the window's two notches (notchLength, notchDepth) at the rib's
 //   ends; its two ends (endWidth wide, endLength long) between the screws, which leaves a cut-out round each screw;
 //   the hinge end's two slots (hingeSlotX either side, over the hinge pockets) and, at the cam end, the tongue under
-//   the cam; the pin-1 triangle (markSize, markHeight) beside the window's A1 corner;
-// - the lever: the axle leverGap outside the frame's +z edge at leverHeight, from the -x side to the +x corner, with
-//   the cam (camWidth, camRamp, camDepth) cranked in over the tongue; the arm leverGap outside the frame's +x edge
-//   to hookStart from the -z end, and the handle hooked out (hookOut), up (hookRise) and on (hookRun).
+//   the cam; the pin-1 triangle (markSize, markHeight) beside the window's A1 corner, its right-angle corner markInset
+//   in from the window's -x edge and its lower point markGap past the window's -z edge;
+// - the lever: the axle axleInset inside the frame's +z edge at leverHeight, on the frame and through its clips, from
+//   the -x side to the +x corner, with the cam (camWidth, camRamp, camDepth) cranked in over the tongue; the arm
+//   leverGap outside the frame's +x edge to hookStart from the -z end, and the handle hooked out (hookOut), up
+//   (hookRise) and on (hookRun).
 // The socket's solder balls, the backplate and the cooler's retention brackets are not part of this standard.
 import {THREE, box, mesh, group, role, merge} from '#shapes/geometry.mjs';
 import {extrude, rectangle, roundedRect, circle, rod} from '#shapes/profile.mjs';
@@ -136,17 +145,19 @@ function assembly(d, p) {
   body.push(span([-cavity / 2, d.floorHeight, -d.ribWidth / 2], [cavity / 2, tipHeight(d), d.ribWidth / 2]));
   body.push(span([keyX[0], d.floorHeight, -cavity / 2], [keyX[1], d.housingHeight, rowZ(d, g, 0)]));
   body.push(span([keyX[0], d.floorHeight, rowZ(d, g, g.rows - 1)], [keyX[1], d.housingHeight, cavity / 2]));
-  // The lever's path: the axle outside the +z edge with the cam over the tongue, the arm outside the +x edge, the handle.
-  const yl = d.leverHeight, xa = d.frameWidth / 2 + d.leverGap + d.leverRadius, za = d.frameDepth / 2 + d.leverGap + d.leverRadius;
+  // The lever's path: the axle on the frame inside its +z edge with the cam over the tongue, the arm outside the +x
+  // edge, the handle.
+  const yl = d.leverHeight, xa = d.frameWidth / 2 + d.leverGap + d.leverRadius, za = d.frameDepth / 2 - d.axleInset;
   const yc = plateTop + d.leverRadius, zc = za - d.camDepth, cw = d.camWidth / 2, zh = -d.frameDepth / 2 + d.hookStart;
   const lever = rod([[-d.frameWidth / 2 + d.leverRadius, yl, za], [-cw - d.camRamp, yl, za], [-cw, yc, zc], [cw, yc, zc], [cw + d.camRamp, yl, za], [xa, yl, za], [xa, yl, zh], [xa + d.hookOut, yl + d.hookRise, zh - d.hookRun]], d.leverRadius);
-  // The load frame: base, side rails, the axle clips and the retention tab over the arm.
+  // The load frame: base, side rails, the axle clips (in from the +z edge, round the axle) and the retention tab over
+  // the arm.
   const railX = d.frameWidth / 2 - d.railWidth, clipTop = yl + d.leverRadius + d.frameThickness, zr = -d.frameDepth / 2 + d.retentionInset;
   const frame = [bevelled(roundedRect(0, 0, d.frameWidth, d.frameDepth, d.plateCorner), [rectangle(0, 0, frameHole, frameHole)], 0, d.frameThickness, d.edgeBevel, d.edgeBevel)];
   for (const k of [-1, 1]) {
     const [a, b] = k > 0 ? [railX, d.frameWidth / 2] : [-d.frameWidth / 2, -railX];
     frame.push(span([a, d.frameThickness, -plateZ], [b, d.plateBottom, plateZ]));
-    frame.push(span([k * d.clipX - d.clipWidth / 2, 0, d.frameDepth / 2 - d.clipWidth / 2], [k * d.clipX + d.clipWidth / 2, clipTop, za + d.leverRadius + d.frameThickness]));
+    frame.push(span([k * d.clipX - d.clipWidth / 2, 0, d.frameDepth / 2 - d.clipWidth], [k * d.clipX + d.clipWidth / 2, clipTop, d.frameDepth / 2]));
   }
   frame.push(span([d.frameWidth / 2 - d.railWidth / 2, yl + d.leverRadius, zr - d.clipWidth / 2], [xa + d.leverRadius + d.frameThickness, clipTop, zr + d.clipWidth / 2]));
   // The four frame screws, each head chamfered round its top and round its Torx recess, the recess floor torxDepth down.
@@ -160,7 +171,7 @@ function assembly(d, p) {
   // end's two slots, and the embossed pin-1 triangle by the window's A1 corner.
   const slot = k => rectangle(k * d.hingeSlotX, -endZ, d.hingeSlotWidth, d.hingeSlotLength);
   const plate = [bevelled(plateOutline(d), [windowOutline(d), slot(-1), slot(1)], d.plateBottom, d.plateThickness, d.edgeBevel, d.edgeBevel)];
-  const x0 = -d.openingWidth / 2 + d.openingCorner, z1 = -d.openingDepth / 2 - d.openingCorner, z0 = z1 - d.markSize;
+  const x0 = -d.openingWidth / 2 + d.markInset, z1 = -d.openingDepth / 2 - d.markGap, z0 = z1 - d.markSize;
   plate.push(bevelled([[x0, z0], [x0 + d.markSize, z0], [x0, z1]], [], plateTop, d.markHeight, d.edgeBevel, d.markHeight / 2 / 2));
   // The frame's hinge seat under the plate's hinge end, and in it the two dark pockets below the hinge slots.
   frame.push(extrude(rectangle(0, -endZ, d.endWidth, d.endLength), [slot(-1), slot(1)], d.frameThickness, d.plateBottom - d.frameThickness));
