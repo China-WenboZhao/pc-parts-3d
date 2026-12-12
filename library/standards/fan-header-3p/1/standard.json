@@ -12,7 +12,7 @@
     {"pos": 3, "function": "Rotation (tachometer)", "direction": "input"}
   ],
   "keying": "friction-lock wall with a ramp on one long side, behind all three posts (one ramp on a 2 to 6 circuit wafer)",
-  "orientation": {"text": "the friction-lock wall is on the +z side, behind the three posts; pin 1 is the -x end, on the right seen from the open side with the wall behind the posts, as on fan-header-4p@1, so a 3-pin plug's ramp fits either", "keySide": "+z"},
+  "orientation": {"text": "the friction-lock wall is on the +z side, behind the three posts; pin 1 is the -x end, on the right seen from the open side with the wall behind the posts, as on fan-header-4p@1, so a 3-pin plug's ramp fits either. On a photo read which side the wall's top strip is on; seen from above with the wall at the top, pin 1 is on the right. Not the post row's offset in the housing, which a tall post's parallax flips", "keySide": "+z"},
   "sources": ["lib:molex-sdae-6410-n", "lib:asus-m5a97-asus-manual-e6441"],
   "dimensions": {
     "pitch": {

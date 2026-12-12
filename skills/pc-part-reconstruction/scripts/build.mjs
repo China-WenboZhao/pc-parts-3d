@@ -31,7 +31,10 @@ export const PIN1_SIDES = ['+x', '-x', '+z', '-z'];
 // the pin1Side is not compared: it may echo the chosen rotation.
 const CUE_WORDS = /\b(wall|key|keyed|keying|notch|latch|missing|empty|absent|removed|blank|gap|triangle|arrow|silkscreen\w*|label\w*|marked|marking)\b/i;
 export const PIN1_CUE = {test: text => CUE_WORDS.test(text) || /\bPIN ?1\b/.test(text)};
-const PIN1_MIN_MM = 0.01, OVERLAP_TOLERANCE_MM = 0.05, OUTLINE_TOLERANCE_MM = 0.05;
+// A pin1Side across a single row (every contact within PIN1_LINE_MM of one line along that axis) is not compared: it
+// says only where the row sits in its housing, a sub-millimetre offset that a tall post's parallax on a photo flips,
+// so a side read from it repeats the misreading. Across two rows, or along the row, it names pin 1's row or end.
+const PIN1_MIN_MM = 0.01, PIN1_LINE_MM = 0.1, OVERLAP_TOLERANCE_MM = 0.05, OUTLINE_TOLERANCE_MM = 0.05;
 const entries = value => (value && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value) : []);
 const round = (v, places = 4) => Math.round(v * 10 ** places) / 10 ** places;
 const point2 = v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
@@ -354,15 +357,23 @@ function manualIssues({instances, models, geometry}) {
       continue;
     }
     const k = pin1Side[1] === 'x' ? 0 : 2, offset = (pin1.center[k] - centre.world[12 + k]) * 1000, sign = pin1Side[0] === '+' ? 1 : -1;
+    const along = contactCentres(geometry, instance.id).filter(c => c.center).map(c => c.center[k] * 1000);
+    if (Math.max(...along) - Math.min(...along) < PIN1_LINE_MM) {
+      const cue = resolved.connector.standard.orientation?.text;
+      reasons.push(instance.id + ': pin1Side ' + pin1Side + ' is not compared: every contact lies on one line across ' + pin1Side[1] + ', so the side only says where the row sits in its housing (' + round(Math.abs(offset), 2) + ' mm off the centre), which a tall post\'s parallax on a photo flips; give the end of the row pin 1 is at' + (cue ? ' (' + resolved.connector.ref + ': ' + cue + ')' : ''));
+      continue;
+    }
     if (sign * offset <= PIN1_MIN_MM) issues.push(instance.id + ': the manual puts pin 1 on the ' + pin1Side + ' side (' + instance.manual.locator + '), but the built pin 1 lies ' + round(offset, 2) + ' mm along ' + pin1Side[1] + ' from the housing centre; turn it by 180° or 90°, or fix the connector\'s numbering');
   }
   return {issues, reasons};
 }
 
-// The footprint of a built instance on the board plane: the corners [x, z] of its own bounding box, in mm.
+// The footprint of a built instance on the board plane: the corners [x, z] of its own bounding box, in mm. A relief's
+// overhang is left out: it is a top plate over other parts (an I/O cover over the rear ports, past the board edge).
 function footprint(geometry, id) {
   const node = geometry.byName.get('instance:' + id), toLocal = invertRigid(node.world);
-  const box = bounds(geometry.subtree(node).flatMap(n => geometry.vertices(n)).map(p => transformPoint(toLocal, p)));
+  const parts = geometry.subtree(node).filter(n => n.name !== id + '/relief-overhang');
+  const box = bounds(parts.flatMap(n => geometry.vertices(n)).map(p => transformPoint(toLocal, p)));
   if (!box) return null;
   return [[box.min[0], box.min[2]], [box.max[0], box.min[2]], [box.max[0], box.max[2]], [box.min[0], box.max[2]]].map(([x, z]) => {
     const p = transformPoint(node.world, [x, 0, z]);

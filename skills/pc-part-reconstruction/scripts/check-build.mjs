@@ -183,6 +183,22 @@ await test('A relief: an outline traced on the registered photo, a height and fi
   })(placedAt);
   await call(roots, 'part_build', {job: placedAt});
   assert.match(row(await report(placedAt), 'HS1').notBuilt, /a relief is placed by its outline; leave at and rotationDeg out/);
+  // An overhang is a top plate over other parts (an I/O cover over the rear ports): it may reach past the board
+  // outline and over other parts' footprints, while the relief's own outline may not.
+  const reliefWith = (outline, overhang) => async job => {
+    await writeJobModel(job, 'vrm-heatsink', {component: {implements: 'board-heatsink@1', title: 'SYNTHETIC VRM heatsink', relief: {
+      outline: {view: 'front', px: outline.map(px)},
+      height: {valueMm: 12, unknown: 'SYNTHETIC: no source gives the height'},
+      ...(overhang ? {overhang: {outline: {view: 'front', px: overhang.map(px)}, thickness: {valueMm: 2, unknown: 'SYNTHETIC: no source gives the plate'}}} : {})
+    }}});
+    await call(roots, 'part_build', {job});
+  };
+  const overhung = await copyJob(job, 'relief-overhang');
+  await reliefWith([[30, 95], [40, 95], [40, 105], [30, 105]], [[-3, 95], [68, 95], [68, 105], [-3, 105]])(overhung);
+  assert.equal(checkOf(await report(overhung), 'outline').status, 'pass');
+  const offEdge = await copyJob(job, 'relief-off-edge');
+  await reliefWith([[-3, 170], [10, 170], [10, 190], [-3, 190]])(offEdge);
+  assert.deepEqual(checkOf(await report(offEdge), 'outline').issues, ['HS1 reaches outside the board outline 243.84 x 304.8 mm']);
 });
 
 await test('A default housing builds a pin at each contacts() position, tagged with its position, so a connector without buildCore() passes the contacts check', async () => {
@@ -241,10 +257,21 @@ await test('The manual cross-check fails a pin count that is not the connector\'
   assert.deepEqual(checkOf(e, 'manual').reasons, ['JHDR1: pin1Side is not compared: its locator names no visual cue it was read from (a wall, key, missing pin, silkscreen triangle or pin label)']);
   // A PIN 1 printed in capitals, as the manual prints it, is a pin label; "pin 1 at the left" in prose is not.
   assert.deepEqual([PIN1_CUE.test('p. 2-19 figure: PIN 1 (+3 Volts) at the bottom'), PIN1_CUE.test('pin 1 at the left'), PIN1_CUE.test('the ramp wall')], [true, false, true]);
-  const {build: side} = await rebuilt('pin1-z-board', editInstance('FAN1', i => {
+  // A pin1Side across FAN1's single row is not compared: it only says where the row sits in the housing (0.64 mm off
+  // the centre along z), which a tall post's parallax on a photo flips, so either side would pass or fail on a
+  // misreading. The reason quotes the connector's orientation text, the cue to read instead.
+  for (const pin1Side of ['+z', '-z']) {
+    const {build: side, report: s} = await rebuilt('pin1-z-board' + pin1Side[0], editInstance('FAN1', i => {
+      i.manual.pin1Side = pin1Side;
+    }));
+    assert.equal(side.checks.manual, 'not_assessable');
+    assert.deepEqual(checkOf(s, 'manual').reasons, ['FAN1: pin1Side ' + pin1Side + ' is not compared: every contact lies on one line across z, so the side only says where the row sits in its housing (0.64 mm off the centre), which a tall post\'s parallax on a photo flips; give the end of the row pin 1 is at (fan-4pin@1: SYNTHETIC: the ramp wall runs along the +z side, behind pins 1 to 4; pin 1 is the -x end)']);
+  }
+  // Across JHDR1's two rows the side names pin 1's row, and is compared.
+  const {build: rowSide} = await rebuilt('pin1-row-board', editInstance('JHDR1', i => {
     i.manual.pin1Side = '+z';
   }));
-  assert.match(side.failing.join('\n'), /manual: FAN1: the manual puts pin 1 on the \+z side/);
+  assert.match(rowSide.failing.join('\n'), /manual: JHDR1: the manual puts pin 1 on the \+z side .* but the built pin 1 lies -1\.27 mm along z/);
   const {build: bad} = await rebuilt('pin1-y-board', editInstance('FAN1', i => {
     i.manual.pin1Side = '+y';
   }));
