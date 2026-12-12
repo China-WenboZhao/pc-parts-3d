@@ -7,7 +7,7 @@
   "gender": "male_pin",
   "pinoutRequired": true,
   "keying": null,
-  "orientation": {"text": "pin 1 is the -x end of the +z row (odd positions); a shrouded header's polarization slot is in the long wall on the pin-1 row side, +z; an open header's only key is an empty position, given by missing (TE C-5103308 note 2; C-146256 and C-146280 position tables: 2 to 80 and 2 to 40 positions, note 1 'ASSEMBLY MAY BE BROKEN TO THE DESIRED NUMBER OF POSITIONS')", "keySide": "+z"},
+  "orientation": {"text": "pin 1 is the -x end of the +z row (odd positions); a shrouded header's polarization slot is in the long wall on the pin-1 row side, +z; an open header's only key is an empty position, given by missing (TE C-5103308 note 2; C-146256 and C-146280 position tables: 2 to 80 and 2 to 40 positions, note 1 'ASSEMBLY MAY BE BROKEN TO THE DESIRED NUMBER OF POSITIONS'). The default housing is open, bare posts on a strip, but a motherboard's USB 2.0 header (2 x 5, one position empty) or COM header is usually a box header: read the photo for walls round the posts, and where it shows them set housing \"shrouded\", give the shroud's length and depth from the photo as dimensions overrides of shroudLengthOverSpan and shroudDepth (a board's box header is often shorter and shallower than TE's; the overrides leave the contacts in place), and set pin2Wall \"plain\" where the wall opposite the key slot has no slot", "keySide": "+z"},
   "sources": ["lib:te-146256", "lib:te-146280", "lib:te-5103308"],
   "dimensions": {
     "pitch": {
@@ -176,7 +176,8 @@
     "rows": {"enum": [1, 2]},
     "cols": {"type": "integer", "min": 2, "max": 40},
     "missing": {"type": "integer", "min": 0, "max": 80, "list": true, "default": 0},
-    "housing": {"enum": ["open", "shrouded"], "default": "open"}
+    "housing": {"enum": ["open", "shrouded"], "default": "open"},
+    "pin2Wall": {"enum": ["double-bar-slots", "plain"], "default": "double-bar-slots"}
   },
   "combos": [
     {"rows": 2, "cols": 10, "missing": [11, 13, 15, 17, 12, 14, 16, 18], "housing": "open"},
@@ -191,7 +192,9 @@
     {"rows": 2, "cols": 7, "missing": 11, "housing": "open"},
     {"rows": 2, "cols": 7, "missing": 14, "housing": "open"},
     {"rows": 2, "cols": 5, "missing": 9, "housing": "shrouded"},
-    {"rows": 2, "cols": 5, "missing": 10, "housing": "shrouded"}
+    {"rows": 2, "cols": 5, "missing": 10, "housing": "shrouded"},
+    {"rows": 2, "cols": 5, "missing": 9, "housing": "shrouded", "pin2Wall": "plain"},
+    {"rows": 2, "cols": 8, "missing": 0, "housing": "shrouded", "pin2Wall": "plain"}
   ],
   "insertionAxis": [0, 1, 0],
   "toleranceMm": 0.13

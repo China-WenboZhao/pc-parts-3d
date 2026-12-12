@@ -19,8 +19,11 @@
 //   long walls shroudSideWall thick (estimated) up to the rim. The +z wall has the centre polarization slot,
 //   keySlotWidth wide; the -z wall has the double bar polarization slots, doubleBarSlotWidth wide and
 //   doubleBarSlotInset from each end wall's inner face, the +x one omitted where the two would overlap (note 3: the
-//   10-position assembly). Both kinds of slot are cut from the rim down to the cavity floor (the front view draws the
-//   double bar slots so; no view gives the centre slot's depth). The walls are the node mating-face.
+//   10-position assembly), or, with pin2Wall "plain", no slot (the plain far wall of a motherboard's short USB 2.0 or
+//   COM box header, where TE's slot layout no longer fits). Both kinds of slot are cut from the rim down to the cavity
+//   floor (the front view draws the double bar slots so; no view gives the centre slot's depth). The walls are the
+//   node mating-face. A job gives a board's shorter or shallower shroud as dimensions overrides of
+//   shroudLengthOverSpan and shroudDepth: the end walls and slots follow, and the contacts stay where they are.
 // - each post a square shaft with the swaged tip of profile.mjs squarePost(), from the strip top (open) or the
 //   cavity floor (shrouded) to the tip, tagged as its contact. The tails below the housing are not drawn.
 import {box, role, mesh, group, merge} from '#shapes/geometry.mjs';
@@ -122,7 +125,7 @@ function shroudedHousing(d, params) {
   const key = [[-d.keySlotWidth / 2, d.keySlotWidth / 2]];
   const minusEnd = [d.doubleBarSlotInset - inner, d.doubleBarSlotInset + d.doubleBarSlotWidth - inner];
   const plusEnd = [inner - d.doubleBarSlotInset - d.doubleBarSlotWidth, inner - d.doubleBarSlotInset];
-  const bars = plusEnd[0] > minusEnd[1] ? [minusEnd, plusEnd] : [minusEnd];
+  const bars = params.pin2Wall === 'plain' ? [] : plusEnd[0] > minusEnd[1] ? [minusEnd, plusEnd] : [minusEnd];
   const wall = (z, gaps) => segments(-inner, inner, gaps).map(([a, b]) => box([b - a, rim - floor, d.shroudSideWall], [(a + b) / 2, (rim + floor) / 2, z]));
   const ends = [-1, 1].map(s => box([d.shroudEndWall, rim, depth], [s * (length / 2 - d.shroudEndWall / 2), rim / 2, 0]));
   const walls = merge([...ends, ...wall(wallZ, key), ...wall(-wallZ, bars)]);
