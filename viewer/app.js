@@ -3,38 +3,44 @@
 // interface's contacts. The job layout comes from paths.mjs. Uses three.js 0.180.0 from node_modules/three (npm ci).
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from './model-index.js';
 import {LAYOUT} from '../skills/pc-part-reconstruction/scripts/paths.mjs';
+import {studioEquirect} from '../skills/pc-part-reconstruction/scripts/render.mjs';
 
 const $ = selector => document.querySelector(selector);
 const stage = $('#stage'), canvas = $('canvas'), status = $('#status');
 
 const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: true});
-// The img2threejs material-view setup, as part_render's studio: a PMREM-filtered neutral room, ACES filmic tone
-// mapping at exposure 1, sRGB output.
+// part_render's studio (render.mjs STUDIO): an environment lit from the camera, which turns with it (draw), Khronos PBR
+// Neutral tone mapping and sRGB output; a metal's edge reflection rises to its brightest base-colour channel, not to
+// white, so a dark metal stays dark.
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1;
+renderer.toneMapping = THREE.NeutralToneMapping;
+THREE.ShaderChunk.lights_physical_fragment = THREE.ShaderChunk.lights_physical_fragment.replaceAll('material.specularF90 = 1.0;', 'material.specularF90 = mix( 1.0, max( max( diffuseColor.r, diffuseColor.g ), diffuseColor.b ), metalnessFactor );');
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(35, 1, 0.0005, 20);
 const controls = new OrbitControls(camera, canvas);
-const environment = new RoomEnvironment(), pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(environment, 0.04).texture;
+const studio = studioEquirect(), map = new THREE.DataTexture(studio.data, studio.width, studio.height, THREE.RGBAFormat, THREE.FloatType), pmrem = new THREE.PMREMGenerator(renderer);
+map.mapping = THREE.EquirectangularReflectionMapping;
+map.needsUpdate = true;
+scene.environment = pmrem.fromEquirectangular(map).texture;
 pmrem.dispose();
-environment.dispose();
-scene.add(new THREE.HemisphereLight(0xffffff, 0xb6c1c9, 0.9));
-const key = new THREE.DirectionalLight(0xfffaf0, 1.1);
-key.position.set(-0.3, 0.8, -0.25);
-scene.add(key);
+map.dispose();
 
 let model = null, interfaces = new Map(), selected = '', isolated = false, geometryOnly = false;
 const originals = new Map();
 const clay = new THREE.MeshStandardMaterial({color: 0xa8a9ac, roughness: 0.8, metalness: 0});
 
-const draw = () => renderer.render(scene, camera);
+// The environment is looked up in camera space: three.js turns the lookup by environmentRotation with its angles
+// negated, so the camera's XYZ angles in ZYX order undo the camera's rotation.
+const turn = new THREE.Euler();
+const draw = () => {
+  turn.setFromQuaternion(camera.quaternion, 'XYZ');
+  scene.environmentRotation.set(turn.x, turn.y, turn.z, 'ZYX');
+  renderer.render(scene, camera);
+};
 controls.addEventListener('change', draw);
 function resize() {
   renderer.setSize(stage.clientWidth, stage.clientHeight, false);

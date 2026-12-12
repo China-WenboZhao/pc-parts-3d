@@ -8,7 +8,8 @@ import {THREE, material, box, cylinder, merge, mesh, group} from '#shapes/geomet
 import {rectangle, circle, roundedRect, extrude, roundedRing, block, squarePost, rod, hexMaterial, bake} from '#shapes/profile.mjs';
 import {exportGlb} from '../generators/shared/glb-export.mjs';
 import {IDENTITY, quatFromAxisAngle, quatMultiply, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance, readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb.mjs';
-import {encodePng, renderTriangles, partViews, zlibDeflate, acesFilmic} from './render.mjs';
+import {encodePng, renderTriangles, partViews, zlibDeflate, neutralToneMap} from './render.mjs';
+import {FINISHES} from '../generators/shared/finishes.mjs';
 import {deflateSync} from 'node:zlib';
 import {decodePng as decodePhoto, gridStep, gridLines, griddedCrop, LABEL_MARGIN, fitHomography, mmPerPx, quadInterpolationError, heldOutResiduals} from './photo.mjs';
 import {homography, projectPoint} from '../generators/shared/appearance.mjs';
@@ -271,15 +272,81 @@ await test('Renders are deterministic, sized to the viewport, and perspective sh
   // A material colour is linear: a photo grey #808080 (linear 0.2159) drawn unlit renders back as #808080, not darker.
   const grey = hexMaterial('grey', '#808080').color.toArray(), centre = image => [...image.rgb.subarray((4 * 8 + 4) * 3, (4 * 8 + 4) * 3 + 3)];
   assert.deepEqual(centre(renderTriangles({triangles: square(0, 1, grey), camera: front, viewport: [8, 8], shading: 'unlit'})), [128, 128, 128]);
-  // Lit in the studio and ACES tone-mapped, a face toward the camera keeps a mid grey mid, and metal reflects the
-  // environment: a gold face is brighter and warmer than the same colour in matte plastic.
-  const studio = material => centre(renderTriangles({triangles: square(0, 1, grey).map(t => ({...t, color: material.color ?? grey, material})), camera: front, viewport: [8, 8]}));
-  const [r] = studio({metalness: 0, roughness: 0.68});
-  assert.ok(r > 100 && r < 170, 'studio grey ' + r);
-  const gold = studio({color: [1, 0.766, 0.336], metalness: 1, roughness: 0.22});
+});
+
+// SYNTHETIC squares of half-size 1 through the origin facing normal, and cameras on them: from above as the front view,
+// from behind the rear edge as rear_io, in perspective, and at the close-ups' grazing angle (elevation 8 degrees). The
+// perspective camera sees each triangle a few degrees off its normal, so a glossy face there may differ by a few levels.
+const facing = (normal, color, material, uvs = false) => {
+  const unit = v => v.map(x => x / Math.hypot(...v)), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const n = unit(normal), e1 = unit(cross(n, Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), e2 = cross(n, e1), at = ([s, t]) => [0, 1, 2].map(k => s * e1[k] + t * e2[k]);
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  return [[0, 1, 2], [0, 2, 3]].map(index => ({vertices: index.map(i => at(corners[i])), color, material, ...(uvs ? {uvs: index.map(i => [(corners[i][0] + 1) / 2, (1 - corners[i][1]) / 2])} : {})}));
+};
+const grazingDirection = [Math.sin(Math.PI / 4) * Math.cos(Math.PI / 22.5), Math.sin(Math.PI / 22.5), Math.cos(Math.PI / 4) * Math.cos(Math.PI / 22.5)];
+const studioCameras = {
+  top: {camera: {projection: 'orthographic', position: [0, 10, 0], target: [0, 0, 0], up: [0, 0, -1], orthographicScale: 2}, normal: [0, 1, 0]},
+  rear: {camera: {projection: 'orthographic', position: [-10, 0, 0], target: [0, 0, 0], up: [0, 1, 0], orthographicScale: 2}, normal: [-1, 0, 0]},
+  perspective: {camera: {projection: 'perspective', position: [3, 4, 6], target: [0, 0, 0], up: [0, 1, 0], fov: 30}, normal: [3, 4, 6]},
+  grazing: {camera: {projection: 'orthographic', position: grazingDirection.map(v => v * 10), target: [0, 0, 0], up: [0, 1, 0], orthographicScale: 2}, normal: grazingDirection}
+};
+const bytesOf = hex => [1, 3, 5].map(k => parseInt(hex.slice(k, k + 2), 16));
+const centrePixel = (triangles, camera, images) => [...renderTriangles({triangles, camera, viewport: [8, 8], images}).rgb.subarray((4 * 8 + 4) * 3, (4 * 8 + 4) * 3 + 3)];
+const within = (actual, expected, camera, label) => {
+  const tolerance = camera === 'perspective' ? 4 : 2;
+  assert.ok(actual.every((v, k) => Math.abs(v - expected[k]) <= tolerance), label + ' ' + camera + ': expected ' + expected + ', got ' + actual);
+};
+
+await test('A face toward the camera renders its photo texture: the photo colour, not a washed-out one, in every view', async () => {
+  // The M5A97's HS_VRM and HS_SB blues, which rendered #68b8d1 and #53b1cf under the old studio, on the photo
+  // materials' finishes (generate.mjs: topPhoto, featurePhoto, rearPhoto).
+  for (const hex of ['#41abd9', '#28a6d9']) {
+    const images = new Map([[0, {width: 1, height: 1, rgb: Buffer.from(bytesOf(hex))}]]);
+    for (const [metalness, roughness] of [[0, 0.69], [0.09, 0.69], [0.12, 0.69]]) {
+      for (const [name, {camera, normal}] of Object.entries(studioCameras)) {
+        within(centrePixel(facing(normal, [1, 1, 1], {metalness, roughness, image: 0}, true), camera, images), bytesOf(hex), name, hex + ' metalness ' + metalness);
+      }
+    }
+  }
+});
+
+await test('A face toward the camera renders its sampled hex in every finish; faces that turn away shade by it', async () => {
+  // The M5A97's audio shell #84756f rendered #58514d in nickel and #4e413c in tin under the old studio.
+  for (const hex of ['#84756f', '#47484c', '#c8c9cc', '#111215']) {
+    const color = hexMaterial('sampled', hex).color.toArray();
+    for (const [finish, values] of Object.entries(FINISHES)) {
+      for (const [name, {camera, normal}] of Object.entries(studioCameras)) within(centrePixel(facing(normal, color, values), camera), bytesOf(hex), name, hex + ' ' + finish);
+    }
+  }
+  // Turned 60 degrees from the view, no face renders brighter than head-on, and one turned down, away from the studio's
+  // upper-left gradient, shades darker in matte plastic and in tin, so shape still reads.
+  const top = studioCameras.top.camera, shell = hexMaterial('sampled', '#84756f').color.toArray();
+  for (const finish of ['matte-plastic', 'tin']) {
+    const [up, down] = [[0, 0.5, -0.866], [0, 0.5, 0.866]].map(normal => centrePixel(facing(normal, shell, FINISHES[finish]), top)[0]);
+    assert.ok(up <= 0x84 + 2 && down < 0x84 - 10, finish + ' turned up ' + up + ', down ' + down);
+  }
+  // A preset's own base colour still reads: gold head-on is bright and warm.
+  const gold = centrePixel(facing([0, 1, 0], FINISHES.gold.f0, FINISHES.gold), top);
   assert.ok(gold[0] > gold[2] + 40 && gold[0] > 150, 'gold ' + gold);
-  assert.deepEqual(acesFilmic([0, 0, 0]), [0, 0, 0]);
-  assert.ok(acesFilmic([100, 100, 100]).every(v => v > 0.99 && v <= 1));
+  // Khronos PBR Neutral: colours below its start pass unchanged, highlights compress to at most 1.
+  assert.deepEqual(neutralToneMap([0, 0.2, 0.7]), [0, 0.2, 0.7]);
+  assert.ok(neutralToneMap([100, 100, 100]).every(v => v > 0.99 && v <= 1));
+});
+
+await test('A dark metal stays dark at every angle: its edge reflection rises to its base colour, not to white', async () => {
+  // The B650E's black x16 slot contacts in gold (#111215) showed a #dadada line on their spring arms, the faces
+  // tilted toward the top view's up ([0, 0.36, -0.93]), under the old studio's rim light.
+  const dark = hexMaterial('dark', '#111215').color.toArray(), metals = Object.entries(FINISHES).filter(([, values]) => values.metalness > 0);
+  const brightest = (triangles, camera) => Math.max(...renderTriangles({triangles, camera, viewport: [32, 32], background: [0, 0, 0]}).rgb);
+  const normals = [[0, 0.36, -0.93], [0, 0.22, -0.98], [0, 0.1, -0.995]];
+  for (let elevation = -75; elevation <= 90; elevation += 15) for (let azimuth = 0; azimuth < 360; azimuth += 30) {
+    const e = (elevation * Math.PI) / 180, a = (azimuth * Math.PI) / 180;
+    normals.push([Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)]);
+  }
+  for (const [finish, values] of metals) for (const name of ['top', 'perspective', 'grazing']) for (const normal of normals) {
+    const value = brightest(facing(normal, dark, values), studioCameras[name].camera);
+    assert.ok(value < 32, finish + ' #111215 facing ' + normal.map(v => v.toFixed(2)) + ' from ' + name + ': brightest channel ' + value);
+  }
 });
 
 await test('A textured face samples its image through its UVs; a photo-mapped camera draws through a registration', async () => {

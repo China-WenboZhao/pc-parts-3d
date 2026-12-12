@@ -9,10 +9,12 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {HOST, DEFAULT_PORT, startViewer} from '../../../viewer/serve.mjs';
 import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from '../../../viewer/model-index.js';
+import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createLibrary, createJob, register, call} from './test-fixture.mjs';
 import {readGeometry, contactCentres} from './glb.mjs';
 import {LAYOUT} from './paths.mjs';
+import {STUDIO, studioEquirect, studioRadiance} from './render.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -140,7 +142,7 @@ await test('The page, its scripts and three.js from node_modules/three are serve
       assert.equal(page.headers['content-type'], 'text/html; charset=utf-8');
       assert.match(page.body.toString('utf8'), /<script type="importmap">/);
     }
-    for (const target of ['/viewer/app.js', '/viewer/model-index.js', '/skills/pc-part-reconstruction/scripts/paths.mjs', '/node_modules/three/build/three.module.js', '/node_modules/three/build/three.core.js', '/node_modules/three/examples/jsm/loaders/GLTFLoader.js']) {
+    for (const target of ['/viewer/app.js', '/viewer/model-index.js', '/skills/pc-part-reconstruction/scripts/paths.mjs', '/skills/pc-part-reconstruction/scripts/render.mjs', '/node_modules/three/build/three.module.js', '/node_modules/three/build/three.core.js', '/node_modules/three/examples/jsm/loaders/GLTFLoader.js']) {
       const script = await request(port, target);
       assert.equal(script.status, 200, target);
       assert.equal(script.headers['content-type'], 'text/javascript; charset=utf-8');
@@ -249,10 +251,33 @@ await test('The import map resolves every module the page loads to a file under 
     for (const [, specifier] of (await readFile(file, 'utf8')).matchAll(/^\s*(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]/gm)) await visit(resolve(specifier, url));
   };
   await visit('/viewer/app.js');
-  assert.ok(['/viewer/model-index.js', '/skills/pc-part-reconstruction/scripts/paths.mjs', '/node_modules/three/examples/jsm/controls/OrbitControls.js', '/node_modules/three/examples/jsm/environments/RoomEnvironment.js', '/node_modules/three/examples/jsm/loaders/GLTFLoader.js', '/node_modules/three/examples/jsm/utils/BufferGeometryUtils.js'].every(url => seen.has(url)));
+  assert.ok(['/viewer/model-index.js', '/skills/pc-part-reconstruction/scripts/paths.mjs', '/skills/pc-part-reconstruction/scripts/render.mjs', '/node_modules/three/examples/jsm/controls/OrbitControls.js', '/node_modules/three/examples/jsm/loaders/GLTFLoader.js', '/node_modules/three/examples/jsm/utils/BufferGeometryUtils.js'].every(url => seen.has(url)));
   // Every module the page loads is one the server serves: under node_modules/ only three/.
   assert.deepEqual([...seen].filter(url => url.startsWith('/node_modules/') && !url.startsWith('/node_modules/three/')), []);
   assert.deepEqual([...seen].filter(url => url.endsWith('three.module.js')), [imports.three]);
+});
+
+await test("The page lights its scene with part_render's studio: the environment from the camera, Neutral tone mapping, metal edges in the base colour", async () => {
+  const source = await readFile(viewerFile('app.js'), 'utf8'), patched = 'material.specularF90 = 1.0;';
+  for (const needle of ['THREE.NeutralToneMapping', 'studioEquirect()', 'scene.environmentRotation.set(', "replaceAll('" + patched + "'"]) assert.ok(source.includes(needle), needle);
+  assert.doesNotMatch(source, /Light\(|RoomEnvironment|ACESFilmic/);
+  // The installed three.js still has the line the page replaces.
+  assert.ok(THREE.ShaderChunk.lights_physical_fragment.includes(patched));
+  // The map, in three.js's equirectangular layout, is the studio in camera space: 1 toward the camera, back behind it;
+  // a diffuse face's cosine-weighted irradiance from it is the studioRadiance part_render shades with.
+  const {width, height, data} = studioEquirect(), view = [0, 0, 1];
+  const texel = d => data[(Math.floor((Math.asin(d[1]) / Math.PI + 0.5) * height) * width + Math.floor((Math.atan2(d[2], d[0]) / (2 * Math.PI) + 0.5) * width)) * 4];
+  assert.ok(Math.abs(texel([0, 0, 1]) - 1) < 0.02 && Math.abs(texel([0, 0, -1]) - STUDIO.back) < 0.02, 'front ' + texel([0, 0, 1]) + ', back ' + texel([0, 0, -1]));
+  for (const normal of [[0, 0, 1], [0, 1, 0], [1, 0, 0], [-0.6, 0.48, 0.64], [0, -0.6, 0.8]]) {
+    let sum = 0, weight = 0;
+    for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
+      const lat = ((j + 0.5) / height - 0.5) * Math.PI, lon = ((i + 0.5) / width - 0.5) * 2 * Math.PI;
+      const d = [Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)], c = Math.max(0, d[0] * normal[0] + d[1] * normal[1] + d[2] * normal[2]) * Math.cos(lat);
+      sum += data[(j * width + i) * 4] * c;
+      weight += c;
+    }
+    assert.ok(Math.abs(sum / weight - studioRadiance(normal, view, STUDIO.toward, 1)) < 0.01, 'irradiance at ' + normal);
+  }
 });
 
 await test('The interface panel lists each interface with its contacts, matching the GLB the gates measure', async () => {

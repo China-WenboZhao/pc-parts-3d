@@ -137,55 +137,62 @@ const normalize = v => {
 
 const SRGB_TO_LINEAR = Float64Array.from({length: 256}, (_, i) => (i / 255 <= 0.04045 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4));
 
-// The look of a beauty render, after img2threejs forge/stage4_review/material_views.py: a neutral studio environment,
-// a linear working space, ACES filmic tone mapping at exposure 1 and sRGB output. The studio is a bright ceiling over a
-// dark floor, which every surface reflects; three lights in camera space give the shape. Surfaces shade as three.js's
-// MeshStandardMaterial does: Lambert diffuse, a GGX highlight per light and the environment reflection weighted by
-// Karis's analytic environment BRDF. A 'geometry_only' pass keeps a flat Lambert in one colour; 'unlit' draws the
-// albedo as it is (img2threejs's albedo-unlit view).
-export const STUDIO = Object.freeze({
-  toneMapping: 'ACESFilmic', exposure: 1, environment: 'neutral studio: radiance 0.2 at the floor to 1.0 at the ceiling',
-  // Each light: [right, up, toward the camera] in camera space, and its intensity.
-  lights: [{name: 'key', direction: [-0.5, 0.6, 1], intensity: 0.55}, {name: 'fill', direction: [0.8, 0.2, 1], intensity: 0.2}, {name: 'rim', direction: [0, 0.7, -0.7], intensity: 0.15}],
-  ambient: {floor: 0.1, ceiling: 0.3}
-});
-const ACES_IN = [[0.59719, 0.35458, 0.04823], [0.076, 0.90834, 0.01566], [0.0284, 0.13383, 0.83777]];
-const ACES_OUT = [[1.60475, -0.53108, -0.07367], [-0.10208, 1.10813, -0.00605], [-0.00327, -0.07276, 1.07602]];
-const rrtOdt = v => (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.432951) + 0.238081);
-// three.js ACESFilmicToneMapping (r180): linear colour in, display-linear colour in 0..1 out.
-export function acesFilmic(rgb, exposure = STUDIO.exposure) {
-  const c = rgb.map(v => (v * exposure) / 0.6), a = ACES_IN.map(row => rrtOdt(row[0] * c[0] + row[1] * c[1] + row[2] * c[2]));
-  return ACES_OUT.map(row => Math.min(1, Math.max(0, row[0] * a[0] + row[1] * a[1] + row[2] * a[2])));
-}
+// The look of a beauty render: a studio lit from the camera, as the product photos it is compared with are. STUDIO is
+// an environment in camera space: radiance 1 on the camera's side, rising toward the upper left (toward, as [right, up,
+// toward the camera]) by gradient, and back behind the part. Surfaces take their light and reflections from it as
+// three.js's MeshStandardMaterial does: Lambert diffuse and the reflection weighted by Karis's environment BRDF. Each
+// face is shaded relative to a face of its material toward the camera, so that face renders its albedo (the photo
+// texture or the photo-sampled hex) in any finish, and faces that turn away shade by their finish. Highlights are
+// compressed as Khronos PBR Neutral does, and the output is sRGB. A 'geometry_only' pass keeps a flat Lambert in one
+// colour; 'unlit' draws the albedo as it is (img2threejs's albedo-unlit view). viewer/app.js lights its scene with the
+// same studio.
+export const STUDIO = Object.freeze({back: 0.3, gradient: 0.3, toward: normalize([-0.5, 0.6, 0])});
 const clamp01 = v => Math.min(1, Math.max(0, v));
-const studioRadiance = (d, roughness) => {
-  const sharp = 0.2 + 0.8 * clamp01(0.5 + 0.7 * d[1]) ** 2, soft = 0.2 + 0.4 * (0.5 + 0.5 * d[1]);
-  return sharp + (soft - sharp) * roughness;
-};
+// The studio's radiance in direction d, for a camera looking back along view and the gradient along toward (unit
+// vectors in one space): the sharp reflection at roughness 0, the irradiance a diffuse face takes at roughness 1
+// (within 0.002 of the environment's).
+export function studioRadiance(d, view, toward, roughness) {
+  const {back, gradient} = STUDIO, front = dot(d, view), across = dot(d, toward);
+  const sharp = back + (1 - back) * clamp01(0.5 + 4 * front) + gradient * across, diffuse = back + ((1 - back) * (1 + front)) / 2 + (2 / 3) * gradient * across;
+  return sharp + (diffuse - sharp) * roughness;
+}
+// The studio as an equirectangular radiance map in camera space (+z toward the camera, +y up), in three.js's layout
+// (u = atan2(z, x) / 2pi + 1/2, v = asin(y) / pi + 1/2, row 0 at v = 0), RGBA floats: viewer/app.js's environment.
+export function studioEquirect(width = 128, height = 64) {
+  const data = new Float32Array(width * height * 4);
+  for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
+    const lat = ((j + 0.5) / height - 0.5) * Math.PI, lon = ((i + 0.5) / width - 0.5) * 2 * Math.PI;
+    const radiance = studioRadiance([Math.cos(lat) * Math.cos(lon), Math.sin(lat), Math.cos(lat) * Math.sin(lon)], [0, 0, 1], STUDIO.toward, 0);
+    data.set([radiance, radiance, radiance, 1], (j * width + i) * 4);
+  }
+  return {width, height, data};
+}
+// Khronos PBR Neutral (three.js NeutralToneMapping, r180), linear in, display-linear 0..1 out, without its offset for a
+// dielectric's head-on reflection, which faceShade takes off.
+export function neutralToneMap(rgb) {
+  const start = 0.76, peak = Math.max(...rgb);
+  if (peak < start) return rgb.map(v => Math.max(0, v));
+  const top = 1 - (1 - start) ** 2 / (peak + 1 - 2 * start), g = 1 - 1 / (0.15 * (peak - top) + 1);
+  return rgb.map(v => clamp01(((v * top) / peak) * (1 - g) + top * g));
+}
 // Karis, "Physically Based Shading on Mobile" (2014): the split-sum environment BRDF as scale A and bias B of F0.
 function envBrdf(roughness, nDotV) {
   const r = [1 - roughness, -0.0275 * roughness + 0.0425, -0.572 * roughness + 1.04, 0.022 * roughness - 0.04];
   const a004 = Math.min(r[0] * r[0], 2 ** (-9.28 * nDotV)) * r[0] + r[1];
   return [-1.04 * a004 + r[2], 1.04 * a004 + r[3]];
 }
-// The shading of one flat face: pixel = albedo * scale + bias (linear), for metalness m and roughness.
-function faceShade(normal, view, lights, {metalness: m = 0, roughness = 0.68}) {
-  const nDotV = Math.max(1e-4, dot(normal, view)), alpha = Math.max(0.002, roughness * roughness), k = alpha / 2;
-  let diffuse = STUDIO.ambient.floor + (STUDIO.ambient.ceiling - STUDIO.ambient.floor) * (0.5 + 0.5 * normal[1]), specScale = 0, specBias = 0;
-  for (const {direction, intensity} of lights) {
-    const nDotL = dot(normal, direction);
-    if (nDotL <= 0) continue;
-    diffuse += intensity * nDotL;
-    const half = normalize(direction.map((v, a) => v + view[a])), nDotH = Math.max(0, dot(normal, half)), vDotH = Math.max(0, dot(view, half));
-    const d = (alpha * alpha) / (Math.PI * (nDotH * nDotH * (alpha * alpha - 1) + 1) ** 2), visibility = 1 / (4 * (nDotL * (1 - k) + k) * (nDotV * (1 - k) + k));
-    const fresnel = (1 - vDotH) ** 5, direct = Math.min(8, intensity * nDotL * d * visibility);
-    specScale += direct * (1 - fresnel);
-    specBias += direct * fresnel;
-  }
-  const reflected = normal.map((v, a) => 2 * nDotV * v - view[a]), environment = studioRadiance(reflected, roughness), [scaleA, biasB] = envBrdf(roughness, nDotV);
-  specScale += environment * scaleA;
-  specBias += environment * biasB;
-  return {scale: (1 - m) * diffuse + m * specScale, bias: 0.04 * (1 - m) * specScale + specBias};
+// The shading of one flat face of base colour color, metalness m and roughness, relative to a face toward the camera:
+// pixel = albedo * scale + bias (linear). A metal's edge reflection rises to its brightest base-colour channel, not to
+// white, so a dark metal stays dark.
+function faceShade(normal, view, toward, {metalness: m = 0, roughness = 0.68}, color) {
+  const f90 = 1 - m * (1 - Math.max(...color));
+  const shade = n => {
+    const nDotV = Math.max(1e-4, dot(n, view)), [scaleA, biasB] = envBrdf(roughness, nDotV);
+    const environment = studioRadiance(n.map((v, a) => 2 * nDotV * v - view[a]), view, toward, roughness);
+    return {scale: (1 - m) * studioRadiance(n, view, toward, 1) + m * environment * scaleA, bias: environment * (0.04 * (1 - m) * scaleA + biasB * f90)};
+  };
+  const face = shade(normal), headOn = shade(view);
+  return {scale: face.scale / headOn.scale, bias: Math.max(0, face.bias - headOn.bias)};
 }
 
 // camera: {projection: 'orthographic'|'perspective', position, target, up, orthographicScale (half height) | fov (degrees)}
@@ -207,7 +214,7 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
   const perspective = camera.projection === 'perspective';
   const tanHalf = perspective ? Math.tan((camera.fov * Math.PI) / 360) : 0;
   const toWorld = ([r, u, b]) => normalize([0, 1, 2].map(a => r * right[a] + u * up[a] - b * forward[a]));
-  const light = toWorld([0.3, 0.5, 1]), lights = STUDIO.lights.map(l => ({direction: toWorld(l.direction), intensity: l.intensity}));
+  const light = toWorld([0.3, 0.5, 1]), toward = toWorld(STUDIO.toward);
   const depth = new Float64Array(width * height).fill(-Infinity);
   const rgb = Buffer.alloc(width * height * 3);
   for (let i = 0; i < width * height; i++) {
@@ -230,7 +237,7 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
   };
   // A material colour is linear (glTF baseColorFactor, three.js colours), so a shaded value is encoded to sRGB for
   // the PNG. The uniform colour of a geometry-only view is already sRGB.
-  const encode = linear => (shading === 'unlit' ? linear.map(clamp01) : acesFilmic(linear)).map(v => Math.round(toSrgb(v) * 255));
+  const encode = linear => (shading === 'unlit' ? linear.map(clamp01) : neutralToneMap(linear)).map(v => Math.round(toSrgb(v) * 255));
   for (const triangle of triangles) {
     const [a, b, c] = triangle.vertices.map(project);
     if (!a || !b || !c) continue;
@@ -241,7 +248,7 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
     const material = triangle.material ?? {}, image = triangle.uvs && material.image !== null && material.image !== undefined ? images.get(material.image) : null;
     const centre = [0, 1, 2].map(k => (triangle.vertices[0][k] + triangle.vertices[1][k] + triangle.vertices[2][k]) / 3);
     const view = perspective ? normalize(sub(camera.position, centre)) : forward.map(v => -v);
-    const {scale, bias} = uniformColor || shading === 'unlit' || material.unlit ? {scale: 1, bias: 0} : faceShade(normal, view, lights, material);
+    const {scale, bias} = uniformColor || shading === 'unlit' || material.unlit ? {scale: 1, bias: 0} : faceShade(normal, view, toward, material, triangle.color);
     const flat = uniformColor ? uniformColor.map(v => Math.round(clamp01(v * (0.3 + 0.7 * Math.max(0, dot(normal, light)))) * 255)) : encode(triangle.color.map(v => v * scale + bias));
     const minX = Math.max(0, Math.floor(Math.min(a.x, b.x, c.x))), maxX = Math.min(width - 1, Math.ceil(Math.max(a.x, b.x, c.x)));
     const minY = Math.max(0, Math.floor(Math.min(a.y, b.y, c.y))), maxY = Math.min(height - 1, Math.ceil(Math.max(a.y, b.y, c.y)));

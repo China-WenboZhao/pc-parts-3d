@@ -177,8 +177,8 @@ async function comparisonSheets(root, job, geometry, triangles, images, registra
   return sheets;
 }
 
-// A close-up sheet of one part, after img2threejs material_views.py: the mating face, the neutral studio from three
-// sides, grazing light (elevation 8 degrees), the unlit albedo and the geometry in one grey, each framed on the part
+// A close-up sheet of one part, after img2threejs material_views.py: the mating face, the studio from three sides, a
+// grazing view (elevation 8 degrees), the unlit albedo and the geometry in one grey, each framed on the part
 // with its visible-footprint padding. triangles in mm; normal: the mating face's outward normal.
 export function closeupSheet({title, triangles, normal, images = new Map(), tile = 320}) {
   const points = triangles.flatMap(t => t.vertices), heading = Math.abs(normal[1]) > 0.9 ? 0 : Math.atan2(normal[0], normal[2]);
