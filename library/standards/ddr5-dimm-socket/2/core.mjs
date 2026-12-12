@@ -3,9 +3,13 @@
 // (length, key, side notches) come from the Kingston KF552C40BB-16 module drawing and the pitch and thickness from
 // the 288-pin module family; no DDR5 socket drawing could be fetched, so every socket size is an estimate labelled
 // unknown in standard.json. Every number comes from standard.json dimensions.
-// Frame: origin at the slot centre on the board's top surface; +x along the slot from the pin 1 end (-x) to the
-// pin 144 end (+x); +y up out of the board, the way the module goes in (the insertion axis); +z towards the module's
-// front side. The module centre is the slot centre, so the key rib sits keyFromEnd - moduleLength / 2 to +x of it.
+// Frame: origin at the housing centre on the board's top surface, between the towers' ends; +x along the slot from
+// the pin 1 end (-x) to the pin 144 end (+x); +y up out of the board, the way the module goes in (the insertion
+// axis); +z towards the module's front side. Both towers are towerLength long by default, so the origin is the slot
+// centre (the module centre) and the key rib sits keyFromEnd - moduleLength / 2 to +x of it. With a fixed end and
+// fixedTower "short", the fixed end's tower is fixedTowerShortfall shorter than the latch tower, and the origin stays
+// at the centre of the whole housing (a job's `at` is that centre, as the photo shows it, the latch tower and the
+// short tower included): the slot centre and every contact shift fixedTowerShortfall / 2 towards the fixed end.
 // The envelope is centred in x and z: the towers' ends in x, the body's faces in z, the board to the latch tabs in y.
 // Positions: 1-144 the front row at +z, from the pin 1 end (75 before the key, 69 after it, after the Kingston
 // artwork); 145-288 the back row at -z, pin 145 behind pin 1; four segments.
@@ -14,8 +18,8 @@
 // spring contacts: the tagged contact points and their arms).
 // The detailed shape, after the earlier hand-built model's dimm() (c1afc65 build.js: side walls, latch towers at the
 // ends, tagged contacts), every number from standard.json:
-// - the base from the board to the slot floor (floorHeight), the towers' length beyond each slot end, round the slot;
-//   the slot floor, the module length plus slotEndClearance at each end, is a cavity;
+// - the base from the board to the slot floor (floorHeight), each end's tower length beyond its slot end, round the
+//   slot; the slot floor, the module length plus slotEndClearance at each end, is a cavity;
 // - each contact wall from the slot floor to the body top (bodyHeight): a comb of ribs with a pocket for every
 //   contact (pocketWidth along the slot, pocketDepth into the wall), the ribs chamfered by leadIn at the slot mouth,
 //   and an outer skin out to the body face (bodyWidth);
@@ -26,7 +30,8 @@
 // - a latch at each end (fixedEnd "none"), or at the far end only ("pin1-end") or the pin 1 end only ("far-end"),
 //   drawn closed: the lever between the cheeks from the slot floor to its thumb tab above the tower, its tooth reaching
 //   into the module's lower side notch (notchLow to notchHigh above the seated module's edge, notchDepth in from its
-//   end); a fixed end has a guide post between its cheeks instead;
+//   end); a fixed end has a guide post between its cheeks instead, and with fixedTower "short" its end block, cheeks
+//   and guide post end fixedTowerShortfall nearer the slot (the photos' shorter fixed tower);
 // - each contact a spring in its pocket: from the pocket's middle at the slot floor it bows into the slot to the
 //   contact point (contactHeight above the floor, on the module's face) and back into the pocket below the lead-in.
 //   The contact point is a contactWidth x contactWidth x contactThickness pad centred on the contact, tagged; the arms
@@ -38,26 +43,33 @@ import {extrude, rectangle} from '#shapes/profile.mjs';
 const keyX = d => d.keyFromEnd - d.moduleLength / 2;
 const slotEnd = d => d.moduleLength / 2 + d.slotEndClearance;
 const latchTop = d => d.towerHeight + d.tabGap + d.tabHeight;
+// The fixed end's side (1 the far end, -1 the pin 1 end, 0 none), how much shorter its tower is (fixedTower "short"),
+// each end's tower length beyond its slot end, and the slot centre's x in the frame: half the shortfall towards the
+// fixed end, so the housing stays centred on the origin.
+const fixedSide = ({fixedEnd = 'none'} = {}) => (fixedEnd === 'far-end' ? 1 : fixedEnd === 'pin1-end' ? -1 : 0);
+const shortfall = (d, params = {}) => (params.fixedTower === 'short' && fixedSide(params) !== 0 ? d.fixedTowerShortfall : 0);
+const towerAt = (d, params, sign) => (sign === fixedSide(params) ? d.towerLength - shortfall(d, params) : d.towerLength);
+const slotX = (d, params) => (shortfall(d, params) ? (fixedSide(params) * shortfall(d, params)) / 2 : 0);
 
-export function contacts(d) {
+export function contacts(d, params = {}) {
   const {pitch, preKeySpan, postKeySpan, keyGap, floorHeight, contactHeight, moduleThickness} = d;
-  const before = Math.round(preKeySpan / pitch) + 1, after = Math.round(postKeySpan / pitch) + 1, perRow = before + after;
-  const firstX = keyX(d) - keyGap / 2 - preKeySpan, afterX = keyX(d) + keyGap / 2, y = floorHeight + contactHeight, face = moduleThickness / 2;
+  const before = Math.round(preKeySpan / pitch) + 1, after = Math.round(postKeySpan / pitch) + 1, perRow = before + after, key = slotX(d, params) + keyX(d);
+  const firstX = key - keyGap / 2 - preKeySpan, afterX = key + keyGap / 2, y = floorHeight + contactHeight, face = moduleThickness / 2;
   const segment = (firstPosition, cols, x, z) => ({firstPosition, rows: 1, cols, numbering: 'row_major', pin1Mm: [x, y, z], colStepMm: [pitch, 0, 0], rowStepMm: [0, 0, 0]});
   const segments = [segment(1, before, firstX, face), segment(1 + before, after, afterX, face), segment(1 + perRow, before, firstX, -face), segment(1 + perRow + before, after, afterX, -face)];
   const positions = segments.flatMap(s => Array.from({length: s.cols}, (_, c) => ({position: s.firstPosition + c, mm: [s.pin1Mm[0] + c * pitch, y, s.pin1Mm[2]]})));
   return {positions, populated: positions.length, missing: [], segments};
 }
 
-export function envelope(d) {
-  const end = slotEnd(d) + d.towerLength;
+export function envelope(d, params = {}) {
+  const end = slotEnd(d) + d.towerLength - shortfall(d, params) / 2;
   return {min: [-end, 0, -d.bodyWidth / 2], max: [end, latchTop(d), d.bodyWidth / 2]};
 }
 
 // The slot opening in the body top, the module length plus the end clearances, the slot width across.
-export function matingFace(d) {
-  const end = slotEnd(d);
-  return {min: [-end, d.bodyHeight, -d.slotWidth / 2], max: [end, d.bodyHeight, d.slotWidth / 2]};
+export function matingFace(d, params = {}) {
+  const end = slotEnd(d), x = slotX(d, params);
+  return {min: [x - end, d.bodyHeight, -d.slotWidth / 2], max: [x + end, d.bodyHeight, d.slotWidth / 2]};
 }
 
 // ---- The detailed shape ----
@@ -96,9 +108,10 @@ function wall(d, sign) {
   return mesh(sign > 0 ? 'wall-front' : 'wall-back', merge([...ribs, skin]), role('housing'));
 }
 
-// One end: the end block, the guide cheeks, and the closed latch (lever, tooth, thumb tab) or a fixed guide post.
-function end(d, sign, fixed) {
-  const s = slotEnd(d), outer = s + d.towerLength, half = d.bodyWidth / 2, slot = d.slotWidth / 2, top = d.bodyHeight, name = sign > 0 ? 'far' : 'pin1';
+// One end: the end block, the guide cheeks, and the closed latch (lever, tooth, thumb tab) or a fixed guide post,
+// the tower length beyond the slot end.
+function end(d, sign, fixed, length) {
+  const s = slotEnd(d), outer = s + length, half = d.bodyWidth / 2, slot = d.slotWidth / 2, top = d.bodyHeight, name = sign > 0 ? 'far' : 'pin1';
   const parts = [mesh(name + '-end-block', endSpan(sign, s, outer, [d.floorHeight, top], [-half, half]), role('housing'))];
   const cheeks = [[slot, half], [-half, -slot]].map(z => endSpan(sign, s - d.guideOverlap, outer, [top, d.towerHeight], z).toNonIndexed());
   parts.push(mesh(name + '-cheeks', merge(cheeks), role('housing')));
@@ -116,23 +129,26 @@ function end(d, sign, fixed) {
   return group(name + '-end', parts);
 }
 
-// The base round the slot, the slot floor and key rib (mating-face), the contact walls, and the two ends.
-export function housing(d, {fixedEnd = 'none'} = {}) {
-  const s = slotEnd(d), outer = s + d.towerLength, slot = d.slotWidth / 2, rib = d.keyWidth / 2 - d.keyClearance;
-  const base = mesh('base', extrude(rectangle(0, 0, 2 * outer, d.bodyWidth), [rectangle(0, 0, 2 * s, d.slotWidth)], 0, d.floorHeight), role('housing'));
+// The base round the slot, the slot floor and key rib (mating-face), the contact walls, and the two ends, drawn about
+// the slot centre and moved to slotX, so the housing is centred on the origin.
+export function housing(d, params = {}) {
+  const {fixedEnd = 'none'} = params, s = slotEnd(d), slot = d.slotWidth / 2, rib = d.keyWidth / 2 - d.keyClearance;
+  const pin1Tower = towerAt(d, params, -1), farTower = towerAt(d, params, 1), from = -(s + pin1Tower), to = s + farTower;
+  const base = mesh('base', extrude(rectangle((from + to) / 2, 0, to - from, d.bodyWidth), [rectangle(0, 0, 2 * s, d.slotWidth)], 0, d.floorHeight), role('housing'));
   const slotFloor = mesh('slot-floor', span([-s, 0, -slot], [s, d.floorHeight, slot]), role('cavity'));
   const key = mesh('key', span([keyX(d) - rib, d.floorHeight, -slot], [keyX(d) + rib, d.bodyHeight, slot]), role('housing'));
-  return group('housing', [base, group('mating-face', [slotFloor, key]), wall(d, -1), wall(d, 1), end(d, -1, fixedEnd === 'pin1-end'), end(d, 1, fixedEnd === 'far-end')]);
+  const ends = [end(d, -1, fixedEnd === 'pin1-end', pin1Tower), end(d, 1, fixedEnd === 'far-end', farTower)];
+  return group('housing', [base, group('mating-face', [slotFloor, key]), wall(d, -1), wall(d, 1), ...ends], [slotX(d, params), 0, 0]);
 }
 
 // The springs: each contact point a tagged pad, the arms bowing to it from the pocket.
-export function buildCore(d) {
+export function buildCore(d, params = {}) {
   const t = d.contactThickness, w = d.contactWidth, point = d.moduleThickness / 2, pocket = d.slotWidth / 2 + d.pocketDepth / 2, y = d.floorHeight + d.contactHeight;
   // The arm's inner edge, from the pocket at the slot floor to the back of the pad and back up into the pocket.
   const inner = [[pocket, d.floorHeight], [point + t / 2, y - w / 2], [point + t / 2, y + w / 2], [pocket, d.bodyHeight - d.leadIn]];
   const arm = [...inner, ...[...inner].reverse().map(([out, h]) => [out + t, h])];
   const pads = [], arms = [];
-  for (const p of contacts(d).positions) {
+  for (const p of contacts(d, params).positions) {
     pads.push(mesh('contact' + p.position, box([w, w, t], p.mm), role('contact'), {featureType: 'contact', contactPosition: p.position}));
     arms.push(sidePrism(p.mm[2] > 0 ? 1 : -1, arm, p.mm[0] - w / 2, w));
   }

@@ -7,7 +7,7 @@
   "gender": "spring_contact",
   "pinoutRequired": false,
   "keying": "ddr5-dimm-key",
-  "orientation": {"text": "frame: origin at the slot centre on the board's top surface; +x along the slot from the pin 1 end (-x) to the pin 144 end (+x), +y up out of the board (the module goes in from above), +z towards the module's front side (pins 1 to 144); the key rib sits 1.425 to +x of the centre. Positions 1-144 are the front row at +z, 145-288 the back row at -z, pin 145 behind pin 1", "keySide": "+x"},
+  "orientation": {"text": "frame: origin at the housing centre on the board's top surface, which is the slot centre while both towers are towerLength long; +x along the slot from the pin 1 end (-x) to the pin 144 end (+x), +y up out of the board (the module goes in from above), +z towards the module's front side (pins 1 to 144); the key rib sits 1.425 to +x of the slot centre. Positions 1-144 are the front row at +z, 145-288 the back row at -z, pin 145 behind pin 1. fixedEnd names the end with a fixed tower instead of a latch; where the photo shows that tower shorter than the latch tower, set fixedTower \"short\": the origin, and so a job's `at`, is then the centre of the whole housing from the latch tower's end to the short tower's end, and the slot centre and every contact sit fixedTowerShortfall / 2 towards the fixed end", "keySide": "+x"},
   "sources": ["lib:kingston-kf552c40bb-16", "lib:wikipedia-ddr4-sdram"],
   "dimensions": {
     "pitch": {"valueMm": 0.85, "toleranceMm": 0, "source": "lib:wikipedia-ddr4-sdram", "locator": "Wikipedia, DDR4 SDRAM, Module packaging: 288-pin DIMMs with the pins spaced at 0.85 mm; the DDR5 module keeps the 288-pin edge (Kingston KF552C40BB-16 page 2, MODULE DIMENSIONS artwork: 144 pads a side)", "tier": "T2"},
@@ -27,7 +27,8 @@
     "floorHeight": {"valueMm": 2.4, "toleranceMm": 0.5, "source": "lib:kingston-kf552c40bb-16", "locator": "the slot floor above the board, where the module's contact edge seats", "unknown": "no socket drawing; the job sets it from the photos", "tier": "T0"},
     "bodyHeight": {"valueMm": 6.2, "toleranceMm": 0.5, "source": "lib:kingston-kf552c40bb-16", "locator": "the body's top above the board: the slot floor plus a key rib a little under the 3.85 key notch depth", "unknown": "no socket drawing; the job sets it from the photos", "tier": "T0"},
     "bodyWidth": {"valueMm": 6.6, "toleranceMm": 0.5, "source": "lib:wikipedia-ddr4-sdram", "locator": "the body across the slot", "unknown": "no socket drawing; the job sets it from the photos", "tier": "T0"},
-    "towerLength": {"valueMm": 7.2, "toleranceMm": 1.0, "source": "lib:kingston-kf552c40bb-16", "locator": "each end tower and latch beyond the slot end", "unknown": "no socket drawing; the job sets it from the photos", "tier": "T0"},
+    "towerLength": {"valueMm": 7.2, "toleranceMm": 1.0, "source": "lib:kingston-kf552c40bb-16", "locator": "each end tower and latch beyond the slot end; with a fixed end and fixedTower \"short\", the latch tower's, the fixed tower being fixedTowerShortfall shorter (a job's override changes both towers and leaves the contacts in place)", "unknown": "no socket drawing; the job sets it from the photos", "tier": "T0"},
+    "fixedTowerShortfall": {"valueMm": 2.0, "toleranceMm": 1.0, "source": "lib:kingston-kf552c40bb-16", "locator": "with a fixed end and fixedTower \"short\": how much shorter the fixed end's tower (end block, guide cheeks and guide post) is than towerLength. It sets the frame, the housing centre, from which the slot centre and the contacts sit fixedTowerShortfall / 2 towards the fixed end, so a job cannot override it", "unknown": "no socket drawing; about 2 mm, the difference one board's photo shows between its latch tower and its fixed tower (a job's reading on the ROG STRIX B850-A, not a source), so a job compares it with its own photo", "tier": "T0"},
     "towerHeight": {"valueMm": 14.4, "toleranceMm": 1.0, "source": "lib:kingston-kf552c40bb-16", "locator": "the end towers' guide cheeks above the board, 1.0 over the module's lower side notch (11.00 above its edge) when seated", "unknown": "no socket drawing; the job sets it from the photos", "tier": "T0"},
     "guideOverlap": {"valueMm": 1.5, "toleranceMm": 0.5, "source": "lib:kingston-kf552c40bb-16", "locator": "how far the towers' guide cheeks reach in along the module's ends, past the slot end", "unknown": "no socket drawing; the job sets it from the photos", "tier": "T0"},
     "leverInset": {"valueMm": 0.3, "toleranceMm": 0.2, "source": "lib:kingston-kf552c40bb-16", "locator": "the closed latch lever's outer face inside the tower's end", "unknown": "no socket drawing; the job sets it from the photos", "tier": "T0"},
@@ -44,7 +45,15 @@
     "contactWidth": {"valueMm": 0.4, "toleranceMm": 0.1, "source": "lib:wikipedia-ddr4-sdram", "locator": "the contact spring's width at the 0.85 pitch", "unknown": "no socket drawing; the job sets it from the photos", "tier": "T0"},
     "contactThickness": {"valueMm": 0.2, "toleranceMm": 0.05, "source": "lib:wikipedia-ddr4-sdram", "locator": "the contact spring's stock", "unknown": "no socket drawing; the job sets it from the photos", "tier": "T0"}
   },
-  "params": {"fixedEnd": {"enum": ["none", "pin1-end", "far-end"], "default": "none"}},
+  "params": {"fixedEnd": {"enum": ["none", "pin1-end", "far-end"], "default": "none"}, "fixedTower": {"enum": ["full", "short"], "default": "full"}},
+  "combos": [
+    {"fixedEnd": "far-end", "fixedTower": "short"},
+    {"fixedEnd": "none", "fixedTower": "full"},
+    {"fixedEnd": "pin1-end", "fixedTower": "full"},
+    {"fixedEnd": "far-end", "fixedTower": "full"},
+    {"fixedEnd": "pin1-end", "fixedTower": "short"},
+    {"fixedEnd": "none", "fixedTower": "short"}
+  ],
   "insertionAxis": [0, 1, 0],
   "toleranceMm": 0.05
 }
