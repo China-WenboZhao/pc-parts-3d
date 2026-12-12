@@ -17,6 +17,7 @@ You review one job, jobs/<kind>/<slug>, once per round, as an agent independent 
 - A job connector that a library connector already covers.
 - The comparison sheets: silhouette, where the parts sit, a part that looks like a plain box where the photo shows openings, pins or fins, colours and finishes.
 - Each role in the report's `unsetFinishes`: a minor issue naming the component, the role and the colour and finish the photo shows.
+- A tall part the photo shows (a capacitor, a choke, a heatsink, a fan) drawn flat on the board with no look, or a look (the report's `looks`) off its part or the wrong shape: a minor issue with its box in photo pixels.
 Failing checks are already known issues; add what the checks cannot see.
 
 ## Record
