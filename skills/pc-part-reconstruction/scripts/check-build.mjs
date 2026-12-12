@@ -178,6 +178,42 @@ await test('photoTop: a registered edge photo textures the faces toward its edge
   assert.ok(onEdge.every(t => t.material.image !== null), 'the edge photo is embedded');
 });
 
+await test('A sculpted relief: its model.mjs draws the body inside its traced outline\'s prism, linted as any model.mjs; one reaching outside fails conformance', async () => {
+  // SYNTHETIC sculpted relief: a frame block over the outline and a hub look.hubHeight high on half of it.
+  const sculpt = scale => `import {box, mesh, group, role} from '#shapes/geometry.mjs';
+// SYNTHETIC sculpted relief (test fixture): role hub is the raised centre.
+export function build({relief, look}) {
+  const xs = relief.outlineMm.map(p => p[0]), zs = relief.outlineMm.map(p => p[1]);
+  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)], top = relief.baseMm + relief.heightMm, frameTop = top - look.hubHeight;
+  const frame = mesh('frame', box([x1 - x0, frameTop - relief.baseMm, z1 - z0], [(x0 + x1) / 2, (relief.baseMm + frameTop) / 2, (z0 + z1) / 2]), role('body'));
+  const hub = mesh('hub', box([(x1 - x0) * ${scale}, look.hubHeight, (z1 - z0) / 2], [(x0 + x1) / 2, frameTop + look.hubHeight / 2, (z0 + z1) / 2]), role('hub'));
+  return group('sculpted', [frame, hub]);
+}
+`;
+  const sculpted = scale => async job => {
+    await addJobConnector(job, {standard: {...structuredClone(JOB_CONNECTOR.standard), id: 'board-fan', title: 'SYNTHETIC sculpted fan', kind: 'relief', dimensions: undefined}, core: '// SYNTHETIC relief\n'});
+    await writeJobModel(job, 'fan-body', {component: {implements: 'board-fan@1', title: 'SYNTHETIC fan body', look: {hubHeight: {valueMm: 3, unknown: 'SYNTHETIC: no source gives the hub'}}, relief: {
+      outline: {view: 'front', px: [[140, 170], [150, 170], [150, 190], [140, 190]].map(px)},
+      height: {valueMm: 12, unknown: 'SYNTHETIC: no source gives the height'}
+    }}, model: sculpt(scale)});
+    await editJson(path.join(job, LAYOUT.part), part => {
+      part.instances = part.instances.filter(i => i.id !== 'LED1');
+      part.instances.push({id: 'FAN_BODY', component: 'fan-body', evidence: {identity: {sources: ['front'], locator: 'SYNTHETIC front photo, the fan'}}});
+    });
+  };
+  const {job, report: r} = await rebuilt('sculpted-board', sculpted('0.5'));
+  assert.deepEqual([row(r, 'FAN_BODY').position, row(r, 'FAN_BODY').shape, row(r, 'FAN_BODY').housing], ['measured', 'estimated', 'sculpted']);
+  assert.equal(checkOf(r, 'conformance').status, 'pass', JSON.stringify(checkOf(r, 'conformance').issues));
+  const geometry = readGeometry(await readFile(path.join(job, LAYOUT.glb))), box = name => bounds(geometry.subtree(geometry.byName.get(name)).flatMap(n => geometry.vertices(n)).map(v => v.map(x => x * 1000)));
+  near([...box('instance:FAN_BODY').min, ...box('instance:FAN_BODY').max], [140, 0, 170, 150, 12, 190], 1e-4);
+  near([box('FAN_BODY/hub').min[1], box('FAN_BODY/hub').max[0] - box('FAN_BODY/hub').min[0]], [9, 5], 1e-4);
+  // The photo on its top, as on any relief: the hub's top and the frame's top beside it.
+  assert.ok(geometry.triangles(geometry.byName.get('FAN_BODY/hub')).some(t => t.material.name === 'part-top-photo'));
+  // A body twice the outline's width reaches outside the prism: conformance fails on its envelope.
+  const {report: wide} = await rebuilt('sculpted-wide', sculpted('2'));
+  assert.ok(checkOf(wide, 'conformance').issues.some(i => /fan-body: envelope: the model spans x/.test(i)), JSON.stringify(checkOf(wide, 'conformance').issues));
+});
+
 await test('A relief: an outline traced on the registered photo, a height and fins as stacked slabs, placed by its outline with the photo on top', async () => {
   const {job, report: r} = await rebuilt('relief-board', async job => {
     await addJobConnector(job, {standard: {...structuredClone(JOB_CONNECTOR.standard), id: 'board-heatsink', title: 'SYNTHETIC finned heatsink', kind: 'relief', dimensions: undefined}, core: '// SYNTHETIC relief\n'});

@@ -162,9 +162,22 @@ function reliefShape(relief, context) {
   return {shape, centreMm: centre, placement: outline, look};
 }
 
+// A job model's model.mjs build function, linted as every model.mjs is: imports only from shapes/, no clock, random or
+// I/O, and no number that is not a dimension, a look value or 0, 1, 2 or 0.5. Lint findings go to modelIssues.
+async function modelBuild(root, name, source, modelIssues) {
+  const text = source.toString('utf8'), forbidden = forbiddenImports(text, MODEL_LAYOUT.model);
+  if (forbidden.length) throw Error(name + ': ' + forbidden.join('; '));
+  modelIssues.push(...codeIssues(text, {file: MODEL_LAYOUT.model, table: 'component.json look'}));
+  registerResolveHooks();
+  const module = await import(pathToFileURL(await confined(root, componentFile(name, 'model'))).href + '?sha256=' + hash(source));
+  if (typeof module.build !== 'function') throw Error(componentFile(name, 'model') + ' must export build({params, dims, look, colors, core})');
+  return module.build;
+}
+
 // One job model resolved for one variant, in the shape the generator and the checks read. housing: 'model'
-// (model.mjs), 'standard' (the connector's housing()), 'block' (envelope or look block) or null when nothing gives
-// its size. Throws when it cannot be resolved: an unknown model or connector, invalid params, a forbidden import.
+// (model.mjs), 'standard' (the connector's housing()), 'block' (envelope or look block), 'relief' (a relief's traced
+// outline extruded), 'sculpted' (a relief's model.mjs) or null when nothing gives its size. Throws when it cannot be
+// resolved: an unknown model or connector, invalid params, a forbidden import.
 export async function resolveModel(root, name, roots, job, instance, connectors, registrations = {}) {
   if (typeof name !== 'string' || !MODEL_NAME.test(name)) throw Error('component must name a job model under ' + LAYOUT.components + '/: ' + name);
   const model = await confined(root, componentFile(name, 'component')).then(json).catch(e => Promise.reject(Error('job model ' + name + ' needs ' + componentFile(name, 'component') + ' (' + (e.code ?? e.message) + ')')));
@@ -184,22 +197,21 @@ export async function resolveModel(root, name, roots, job, instance, connectors,
   const modelIssues = [...modelSchemaIssues(model, job, FINISHES), ...look.issues, ...sized.issues];
   let build, housing, relief = null;
   if (isRelief(s)) {
-    if (source) throw Error(name + ': a relief is drawn from its relief outline; it has no model.mjs');
     if (model.relief === undefined) throw Error(name + ' implements the relief ' + connector.ref + ': give component.json relief {outline, height, base?, fins?, overhang?}');
     relief = reliefShape(model.relief, {registrations, job});
     const {reliefObject, reliefEnvelope} = await import('../generators/shared/relief.mjs'), envelope = reliefEnvelope(relief.shape);
     iface = {issues: [], expected: {outlineOnly: true, contactCount: 0, positions: [], populated: 0, rows: 0, cols: 0, missing: [], numbering: 'row_major', pitchMm: {row: 0, col: 0}, pin1Mm: null, outlineMm: envelope}, matingFace: null, envelope, outlineOnly: true};
     look.unknowns.push(...relief.look.unknowns);
-    [build, housing] = [() => reliefObject(relief.shape), 'relief'];
+    // A sculpted relief: its model.mjs draws the body from the photos (fans, openings, frames), look only, inside the
+    // prism of its traced outline from base to top, which conformance holds it to. It gets the shape as relief.
+    if (source) {
+      const sculpt = await modelBuild(root, name, source, modelIssues), sculptInput = Object.freeze({...input, relief: Object.freeze(structuredClone(relief.shape))});
+      [build, housing] = [() => sculpt(sculptInput), 'sculpted'];
+    } else [build, housing] = [() => reliefObject(relief.shape), 'relief'];
   } else if (model.relief !== undefined) throw Error(name + ': relief is only for a job model of a relief connector (standard.json kind relief)');
   else if (source) {
-    const text = source.toString('utf8'), forbidden = forbiddenImports(text, MODEL_LAYOUT.model);
-    if (forbidden.length) throw Error(name + ': ' + forbidden.join('; '));
-    modelIssues.push(...codeIssues(text, {file: MODEL_LAYOUT.model, table: 'component.json look'}));
-    registerResolveHooks();
-    const module = await import(pathToFileURL(await confined(root, componentFile(name, 'model'))).href + '?sha256=' + hash(source));
-    if (typeof module.build !== 'function') throw Error(componentFile(name, 'model') + ' must export build({params, dims, look, colors, core})');
-    [build, housing] = [() => module.build(input), 'model'];
+    const made = await modelBuild(root, name, source, modelIssues);
+    [build, housing] = [() => made(input), 'model'];
   } else {
     const {defaultHousing} = await import('../generators/shared/default-housing.mjs');
     const made = () => defaultHousing({...input, iface, axis: s.insertionAxis, toleranceMm: connector.toleranceMm});
