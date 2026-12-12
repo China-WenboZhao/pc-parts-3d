@@ -4,11 +4,14 @@
 // Frame: +y up out of the board, y = 0 at the board's top surface (the seating plane); +x along the slot from the
 // PIN #A1 IDENTIFIER end (-x) to the far end (+x); the A row (the identifier side) at -z, the side with the stepped
 // tabs at +z. The envelope is centred on the origin in x and z, so the slot centreline sits off z = 0 by half the
-// difference between the tab face offset and the plain face offset.
+// difference between the tab face offset and the plain face offset. With latch "lever" the card retention latch
+// stands past the far (+x) end, the end of the long section away from the key and A1, and the origin is the centre of
+// the housing and the latch together (a job's `at` is that centre, as the photo shows it, the latch included): the
+// housing, the slot and every contact shift (latchArmLength + latchHeadLength) / 2 towards -x.
 // Positions: 1-82 are A1-A82 (-z row), 83-164 are B1-B82 (+z row), each row from the identifier end; four segments.
 // Surface roles: housing (the moulded body, its walls, combs, end walls, tabs, standoff feet and the key), cavity (the
-// slot floor), contact (the spring contacts: the tagged contact point and its spring arms), pin (the solder tails
-// between the housing bottom and the board).
+// slot floor, and the latch's channel floor), contact (the spring contacts: the tagged contact point and its spring
+// arms), pin (the solder tails between the housing bottom and the board), latch (the retention latch's arm and head).
 // The detailed shape, after the earlier hand-built model's pcie() (c1afc65 build.js), every number from standard.json:
 // - the base, from housingBottomHeight (the housing stands on a standoff foot at each end, footLength long) to the
 //   slot bottom, round the slot; the slot floor below the card stop is a cavity;
@@ -26,19 +29,29 @@
 //   centred on the contact, tagged; the arms are untagged and sit behind it, so the pad shows from the slot mouth;
 // - a solder tail under each contact from the board to the housing bottom, A1, A3 ... and B1, B3 ... on the inner
 //   rows (tailRowInner off the centreline), the even ones tailRowSpacing further out. The pegs and the tails below
-//   the board are inside it and not drawn.
+//   the board are inside it and not drawn;
+// - with latch "lever" (the default "none" has none), the retention latch the boards' photos show past the far end,
+//   standing on the board up to latchHeight, centred on z = 0 so its widths never move the frame: an arm
+//   latchArmLength long and latchArmWidth wide, the slot continued down its middle to the slot bottom (a cavity floor)
+//   for the card's retention tab, then a wider head latchHeadLength long and latchHeadWidth wide. The Molex drawing has
+//   no latch and no other drawing could be fetched, so its sizes are estimates labelled unknown in standard.json.
 import {box, mesh, group, role, merge} from '#shapes/geometry.mjs';
 import {extrude} from '#shapes/profile.mjs';
 
 const slotZ = ({upperFaceOffset, tabFaceOffset}) => (upperFaceOffset - tabFaceOffset) / 2;
 const keyX = ({keyCentreFromEnd, housingLength}) => keyCentreFromEnd - housingLength / 2;
+// latch "lever": the retention latch past the far end, its reach beyond the housing, and the housing's x in the
+// frame, half the reach towards -x so the housing and latch are centred on the origin.
+const hasLatch = ({latch = 'none'} = {}) => latch === 'lever';
+const latchReach = (d, params) => (hasLatch(params) ? d.latchArmLength + d.latchHeadLength : 0);
+const housingX = (d, params) => (hasLatch(params) ? -latchReach(d, params) / 2 : 0);
 
-export function contacts(dims) {
+export function contacts(dims, params = {}) {
   const {contactPitch: pitch, preKeySpan, postKeySpan, keyToNextContact, pegToTailShort, pegToTailLong, slotBottomHeight, contactHeight, contactGap} = dims;
   const before = Math.round(preKeySpan / pitch) + 1, after = Math.round(postKeySpan / pitch) + 1;
   // The first contact after the key is keyToNextContact past the key centreline; the last contact before it is the
   // tail spacing either side of PEG 1 (the tails drop straight below their contacts) back from that.
-  const afterX = keyX(dims) + keyToNextContact, firstX = afterX - (pegToTailShort + pegToTailLong) - preKeySpan;
+  const afterX = housingX(dims, params) + keyX(dims) + keyToNextContact, firstX = afterX - (pegToTailShort + pegToTailLong) - preKeySpan;
   const y = slotBottomHeight + contactHeight, zA = slotZ(dims) - contactGap / 2, zB = slotZ(dims) + contactGap / 2;
   const segment = (firstPosition, cols, x, z) => ({firstPosition, rows: 1, cols, numbering: 'row_major', pin1Mm: [x, y, z], colStepMm: [pitch, 0, 0], rowStepMm: [0, 0, 0]});
   const segments = [segment(1, before, firstX, zA), segment(1 + before, after, afterX, zA), segment(1 + before + after, before, firstX, zB), segment(1 + 2 * before + after, after, afterX, zB)];
@@ -46,15 +59,18 @@ export function contacts(dims) {
   return {positions, populated: positions.length, missing: [], segments};
 }
 
-export function envelope({housingLength, housingHeight, upperFaceOffset, tabFaceOffset}) {
-  const halfDepth = (upperFaceOffset + tabFaceOffset) / 2;
-  return {min: [-housingLength / 2, 0, -halfDepth], max: [housingLength / 2, housingHeight, halfDepth]};
+export function envelope(dims, params = {}) {
+  const {housingLength, housingHeight, upperFaceOffset, tabFaceOffset} = dims, latch = hasLatch(params);
+  const halfLength = housingLength / 2 + latchReach(dims, params) / 2;
+  const halfDepth = Math.max((upperFaceOffset + tabFaceOffset) / 2, latch ? Math.max(dims.latchArmWidth, dims.latchHeadWidth) / 2 : 0);
+  const top = latch ? Math.max(housingHeight, dims.latchHeight) : housingHeight;
+  return {min: [-halfLength, 0, -halfDepth], max: [halfLength, top, halfDepth]};
 }
 
 // The slot opening in the housing top: from the slot end on the identifier side, past the key, to the far end.
-export function matingFace(dims) {
+export function matingFace(dims, params = {}) {
   const {slotBottomHeight, slotDepth, slotWidth, keyWidth, shortSlotLength, longSlotLength} = dims;
-  const top = slotBottomHeight + slotDepth, x = keyX(dims), z = slotZ(dims);
+  const top = slotBottomHeight + slotDepth, x = housingX(dims, params) + keyX(dims), z = slotZ(dims);
   return {min: [x - keyWidth / 2 - shortSlotLength, top, z - slotWidth / 2], max: [x + keyWidth / 2 + longSlotLength, top, z + slotWidth / 2]};
 }
 
@@ -98,8 +114,9 @@ function tabs(d) {
   return mesh('tabs', merge(Array.from({length: count}, (_, i) => sidePrism(d, 1, profile, -d.housingLength / 2 + i * (length + d.tabGap), length))), role('housing'));
 }
 
-// The base round the slot, the slot floor and key (mating-face), the side walls, end walls, tabs and standoff feet.
-export function housing(d) {
+// The base round the slot, the slot floor and key (mating-face), the side walls, end walls, tabs and standoff feet,
+// and with latch "lever" the retention latch, drawn about the housing centre and moved to housingX.
+export function housing(d, params = {}) {
   const [start, end] = slotEnds(d), half = d.housingLength / 2, z = slotZ(d), face = d.upperFaceOffset, bottom = d.housingBottomHeight, floor = d.slotBottomHeight;
   const footprint = [[-half, z - face], [half, z - face], [half, z + face], [-half, z + face]];
   const slot = [[start, z - d.slotWidth / 2], [end, z - d.slotWidth / 2], [end, z + d.slotWidth / 2], [start, z + d.slotWidth / 2]];
@@ -108,12 +125,23 @@ export function housing(d) {
   const key = mesh('key', span([keyX(d) - d.keyWidth / 2, floor, z - d.slotWidth / 2], [keyX(d) + d.keyWidth / 2, floor + d.slotDepth, z + d.slotWidth / 2]), role('housing'));
   const ends = [[-half, start], [end, half]].map(([a, b], i) => mesh('end-wall' + (i + 1), span([a, floor, z - face], [b, d.housingHeight, z + face]), role('housing')));
   const feet = [[-half, -half + d.footLength], [half - d.footLength, half]].map(([a, b], i) => mesh('foot' + (i + 1), span([a, 0, z - face], [b, bottom, z + face]), role('housing')));
-  return group('housing', [base, group('mating-face', [slotFloor, key]), sideWall(d, -1), sideWall(d, 1), ...ends, tabs(d), ...feet]);
+  const latch = hasLatch(params) ? [retentionLatch(d)] : [];
+  return group('housing', [base, group('mating-face', [slotFloor, key]), sideWall(d, -1), sideWall(d, 1), ...ends, tabs(d), ...feet, ...latch], [housingX(d, params), 0, 0]);
+}
+
+// The retention latch past the far end, in the housing's own x: the arm's two cheeks either side of the slot carried
+// on down its middle, the channel's floor at the slot bottom, and the wider head at the arm's end.
+function retentionLatch(d) {
+  const from = d.housingLength / 2, armEnd = from + d.latchArmLength, headEnd = armEnd + d.latchHeadLength, top = d.latchHeight;
+  const z = slotZ(d), slot = d.slotWidth / 2, arm = d.latchArmWidth / 2, head = d.latchHeadWidth / 2;
+  const solid = [span([from, 0, -arm], [armEnd, top, z - slot]), span([from, 0, z + slot], [armEnd, top, arm]), span([armEnd, 0, -head], [headEnd, top, head])];
+  const channel = mesh('latch-channel', span([from, 0, z - slot], [armEnd, d.slotBottomHeight, z + slot]), role('cavity'));
+  return group('retention-latch', [mesh('latch-arm-and-head', merge(solid.map(g => g.toNonIndexed())), role('latch')), channel]);
 }
 
 // The springs: each contact point a tagged pad, the arms bowing to it from the pocket, and the solder tails.
-export function buildCore(d) {
-  const {positions} = contacts(d), perRow = positions.length / 2, t = d.contactThickness, w = d.contactWidth, z = slotZ(d);
+export function buildCore(d, params = {}) {
+  const {positions} = contacts(d, params), perRow = positions.length / 2, t = d.contactThickness, w = d.contactWidth, z = slotZ(d);
   const point = d.contactGap / 2, pocket = d.slotWidth / 2 + d.pocketDepth / 2, y = d.slotBottomHeight + d.contactHeight;
   // The arm's inner edge, from the pocket at the slot bottom to the back of the pad and back up into the pocket.
   const inner = [[pocket, d.slotBottomHeight], [point + t / 2, y - w / 2], [point + t / 2, y + w / 2], [pocket, d.housingHeight - d.leadIn]];
