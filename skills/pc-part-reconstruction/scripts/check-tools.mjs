@@ -296,7 +296,9 @@ await test('knowledge_query returns the source-backed facts that match; mating_a
   assert.equal((await call(roots, 'knowledge_query', {job, query: 'nothing like this'})).total, 0);
   const other = await copyJob(job, 'knowledge-other');
   const assessed = await call(roots, 'mating_assess', {job, interfaceId: 'FAN1', otherJob: other, otherInterfaceId: 'JHDR1'});
-  assert.equal(typeof assessed.status, 'string');
+  // Both contracts validate, so the pair is assessed by domain: a board with no sourced thickness (the default 1.6 mm)
+  // has it unknown in asset.json, never an invalid contract.
+  assert.deepEqual([assessed.reasons?.includes('Invalid asset contract') ?? false, (assessed.validation ?? []).every(v => v.valid)], [false, true], JSON.stringify(assessed.validation ?? assessed.reasons));
 });
 
 console.log(passed + ' tool tests passed; every job, library and photo is SYNTHETIC and lives in the OS temp folder.');

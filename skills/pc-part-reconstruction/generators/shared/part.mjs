@@ -93,6 +93,17 @@ function bodyIssues(body, instances, cited, evidence) {
   if (cornerRadiusMm !== undefined && !(Number.isFinite(cornerRadiusMm) && cornerRadiusMm >= 0 && cornerRadiusMm < Math.min(width, depth) / 2)) {
     issues.push('body.outlineMm.cornerRadiusMm must be at least 0 and less than half the width and the depth');
   }
+  // outlineMm.points: the polygon the board is cut to (a card's finger tab and key notch), within width x depth.
+  const points = body?.outlineMm?.points, within = ([x, z]) => x >= -1e-6 && x <= width + 1e-6 && z >= -1e-6 && z <= depth + 1e-6;
+  if (points !== undefined && !(outline(points) && points.every(within))) issues.push('body.outlineMm.points needs at least three [x, z] points within its width and depth');
+  // envelopeMm: the whole part's box in the board frame, {min, max} [x, y, z], from the maker's overall size (a
+  // graphics card's cooler longer than its PCB).
+  const envelope = body?.envelopeMm;
+  if (envelope !== undefined) {
+    if (!finite3(envelope?.min) || !finite3(envelope?.max) || envelope.min.some((v, k) => v >= envelope.max[k])) issues.push('body.envelopeMm needs min and max [x, y, z], min below max on each axis');
+    if (!described(envelope?.locator)) issues.push('body.envelopeMm.locator must say where the size comes from');
+    evidence(envelope, 'body.envelopeMm');
+  }
   // holes: drilled at the (x, z) of named instances, inside the outline.
   const holes = body?.holes;
   if (holes !== undefined) {

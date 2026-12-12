@@ -374,6 +374,8 @@ export async function partStatus(root, roots) {
   missing.push(...spec.issues);
   const notes = [];
   for (const c of spec.connectors) {
+    // A relief is board-specific and never promoted, so it gets no promote note.
+    if (c.origin === 'job' && c.standard?.kind === 'relief') continue;
     if (c.origin === 'job') notes.push('job connector ' + c.ref + ' is labelled estimated; library_promote it between batches if it is a real connector interface');
     else {
       const newest = (await libraryVersions(roots.libraryRoot, c.standard.id)).at(-1);

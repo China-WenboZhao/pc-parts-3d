@@ -10,6 +10,7 @@ import {hash} from './files.mjs';
 import {hexMaterial} from '#shapes/profile.mjs';
 import {createLibrary, createJob, register, builtJob, copyJob, call, readJson, editJson, review, writeStandard, writeConnector, writeJobModel, addJobConnector, px, rearPx, syntheticPart, HOLES, PLACED, STANDARDS, REGISTRATION_POINTS, JOB_CONNECTOR, PHOTO, ATX_SOURCE} from './test-fixture.mjs';
 import {validatePart} from '../generators/shared/part.mjs';
+import {validateAsset} from './asset-contract.mjs';
 import {FINISHES, NEUTRAL_HEX, CAVITY, resolveFinish} from '../generators/shared/finishes.mjs';
 import {holeCentres, registrationPoints, FORM_FACTORS} from '../generators/motherboard/kind-rules.mjs';
 import {PIN1_CUE} from './build.mjs';
@@ -200,6 +201,70 @@ await test('A relief: an outline traced on the registered photo, a height and fi
   const offEdge = await copyJob(job, 'relief-off-edge');
   await reliefWith([[-3, 170], [10, 170], [10, 190], [-3, 190]])(offEdge);
   assert.deepEqual(checkOf(await report(offEdge), 'outline').issues, ['HS1 reaches outside the board outline 243.84 x 304.8 mm']);
+  // A part's envelope (body.envelopeMm, a graphics card's cooler longer than its PCB): a relief is tested against it
+  // instead of the board outline, every part must lie inside it, and asset.json gives its sizes.
+  const enveloped = async (slug, min, max) => {
+    const copy = await copyJob(offEdge, slug);
+    await editJson(path.join(copy, LAYOUT.part), part => {
+      part.body.envelopeMm = {min, max, sources: ['manual'], locator: 'SYNTHETIC manual p.1, the overall size'};
+    });
+    await call(roots, 'part_build', {job: copy});
+    return copy;
+  };
+  const wide = await enveloped('relief-envelope', [-5, -2, -5], [250, 20, 310]);
+  assert.equal(checkOf(await report(wide), 'outline').status, 'pass');
+  const asset = await readJson(path.join(wide, LAYOUT.asset));
+  assert.deepEqual(asset.dimensions.envelopeX, {value: 255, unit: 'mm', status: 'nominal', sourceIds: ['manual']});
+  const tight = await enveloped('relief-envelope-tight', [0, -2, 0], [243.84, 10, 304.8]);
+  assert.deepEqual(checkOf(await report(tight), 'outline').issues, ['HS1 reaches outside body.envelopeMm by more than 1.5 mm: 3 mm past its -x side, 2 mm past its +y side']);
+});
+
+await test('A board outline may be a polygon within its width and depth: the body is drawn to it and every footprint must lie inside it', async () => {
+  // A notch cut in from the rear edge across TPM1's left end (x 113.65 to 126.35, z 147.46 to 152.54).
+  const notch = [[0, 0], [243.84, 0], [243.84, 304.8], [0, 304.8], [0, 160], [125, 160], [125, 140], [0, 140]];
+  const {job, report: r} = await rebuilt('notched-board', job => editJson(path.join(job, LAYOUT.part), part => {
+    part.body.outlineMm.points = notch;
+  }));
+  assert.deepEqual(checkOf(r, 'outline').issues, ['TPM1 reaches outside the board outline (body.outlineMm.points)']);
+  const geometry = readGeometry(await readFile(path.join(job, LAYOUT.glb)));
+  const corner = geometry.vertices(geometry.byName.get('body')).some(([x, y, z]) => Math.abs(x * 1000 - 125) < 1e-3 && Math.abs(z * 1000 - 160) < 1e-3);
+  assert.ok(corner, 'the board body has the notch corner at (125, 160)');
+  const part = syntheticPart();
+  part.body.outlineMm.points = [[0, 0], [250, 0], [250, 304.8]];
+  assert.ok(validatePart(part, {kind: 'motherboard', sources: [{id: 'manual'}, {id: 'front'}, {id: 'rear'}], components: new Map()}).includes('body.outlineMm.points needs at least three [x, z] points within its width and depth'));
+});
+
+// A SYNTHETIC card edge: two pads on the board's top face, its frame's mid-height on the board's mid-plane.
+const CARD_EDGE = {
+  standard: {
+    id: 'card-edge', version: '1', title: 'SYNTHETIC card edge (test fixture, not real hardware)', family: 'synthetic-card-edge', matingRole: 'card_edge', gender: 'edge_pad', pinoutRequired: false, keying: null,
+    sources: ['lib:synthetic-drawing'], insertionAxis: [0, 0, 1], toleranceMm: 0.05,
+    dimensions: {length: {valueMm: 20, toleranceMm: 0.1, source: 'lib:synthetic-drawing', locator: 'SYNTHETIC sheet 3, length'}, depth: {valueMm: 8, toleranceMm: 0.1, source: 'lib:synthetic-drawing', locator: 'SYNTHETIC sheet 3, depth'}, thickness: {valueMm: 1.6, toleranceMm: 0.1, source: 'lib:synthetic-drawing', locator: 'SYNTHETIC sheet 3, thickness'}}
+  },
+  core: `// SYNTHETIC test connector: an invented card edge, not a real connector, centred on the frame origin at mid-height.
+export const contacts = ({length, thickness}) => ({positions: [{position: 1, mm: [-length / 2 / 2, thickness / 2, 0]}, {position: 2, mm: [length / 2 / 2, thickness / 2, 0]}], populated: 2, rows: 1, cols: 2, missing: [], numbering: 'row_major', pitchMm: {row: 0, col: length / 2}, pin1Mm: [-length / 2 / 2, thickness / 2, 0]});
+export const envelope = ({length, depth, thickness}) => ({min: [-length / 2, -thickness / 2, -depth / 2], max: [length / 2, thickness / 2, depth / 2]});
+export const matingFace = ({length, depth, thickness}) => ({min: [-length / 2, -thickness / 2, depth / 2], max: [length / 2, thickness / 2, depth / 2]});
+`
+};
+
+await test('A card edge is the board\'s own edge: its frame\'s mid-height sits on the board\'s mid-plane, not on its top face', async () => {
+  const {job, report: r} = await rebuilt('card-edge-board', async job => {
+    await writeConnector(path.join(job, jobConnectorDir('card-edge', '1')), structuredClone(CARD_EDGE));
+    await writeJobModel(job, 'card-edge', {component: {implements: 'card-edge@1', title: 'SYNTHETIC card edge'}});
+    await editJson(path.join(job, LAYOUT.part), part => {
+      part.instances.push({id: 'EDGE1', component: 'card-edge', at: {mm: [200, 290], source: 'manual', locator: 'SYNTHETIC manual p.2, EDGE1 position'}, rotationDeg: 0, evidence: {identity: {sources: ['manual'], locator: 'SYNTHETIC manual p.3, EDGE1'}}});
+    });
+  });
+  const node = readGeometry(await readFile(path.join(job, LAYOUT.glb))).byName.get('instance:EDGE1');
+  near([node.world[13] * 1000], [-0.8], 1e-4);
+  assert.deepEqual(['mating', 'outline', 'contacts'].map(id => checkOf(r, id).status), ['pass', 'pass', 'pass']);
+});
+
+await test('asset.json gives a board size no source gives as unknown, so the contract validates and mating_assess can run', async () => {
+  const asset = await readJson(path.join(base, LAYOUT.asset));
+  assert.deepEqual(asset.dimensions.thickness, {value: null, unit: 'mm', status: 'unknown', sourceIds: []});
+  assert.deepEqual(validateAsset(asset).errors, []);
 });
 
 await test('A default housing builds a pin at each contacts() position, tagged with its position, so a connector without buildCore() passes the contacts check', async () => {

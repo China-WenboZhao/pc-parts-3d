@@ -36,9 +36,10 @@ for (const m of FEATURE_MATERIALS) if (!(m in SIDE_MATERIALS)) throw Error('boar
 // input: {part, partSha256, sources: the job.json sources, components: Map variant -> resolved job model (build.mjs),
 //         images: Map source ID -> {bytes, mimeType, width, height} for every appearance view source,
 //         registrations: [{id, sha256}] of the registrations the views cite,
+//         libraries: the library source entries ({id: 'lib:<id>', ...}) the part cites,
 //         layout: the job layout, LAYOUT of skills/pc-part-reconstruction/scripts/paths.mjs}
 // It returns the five output files as bytes, keyed by their job-relative paths in layout.
-export const boardGenerator = ({kind, generator}) => async function generate({part, partSha256, sources, components, images = new Map(), registrations = [], layout}) {
+export const boardGenerator = ({kind, generator}) => async function generate({part, partSha256, sources, components, images = new Map(), registrations = [], libraries = [], layout}) {
   if (!layout?.glb) throw Error('generate needs the job layout (paths.mjs LAYOUT) to name its outputs');
   const issues = validatePart(part, {kind, sources, components});
   if (issues.length) throw Error(layout.part + ' is invalid: ' + issues.join('; '));
@@ -50,12 +51,12 @@ export const boardGenerator = ({kind, generator}) => async function generate({pa
     return {material: photoMaterial, uv: viewUv(view.registration, image), viewId: view.id, image};
   };
   const top = photo('top', topPhoto), rear = photo('rear', rearPhoto);
-  const {width, depth, cornerRadiusMm = 0} = part.body.outlineMm;
+  const {width, depth, cornerRadiusMm = 0, points = null} = part.body.outlineMm;
   const placed = new Map(part.instances.map(i => [i.id, i.placement.positionMm]));
   const holes = (part.body.holes?.instances ?? []).map(id => ({centerMm: [placed.get(id)[0], placed.get(id)[2]], diameterMm: part.body.holes.diameterMm}));
   // body.color, read from a photo, replaces the default green solder mask (a white, black or brown board).
   const board = part.body.color ? hexMaterial('pcb-solder-mask', part.body.color.hex, 0, 0.6) : solderMask;
-  const nodes = [boardBody({width, depth, thickness: part.body.thicknessMm.value, cornerRadius: cornerRadiusMm, holes, sideMaterial: board, top})];
+  const nodes = [boardBody({width, depth, thickness: part.body.thicknessMm.value, cornerRadius: cornerRadiusMm, points, holes, sideMaterial: board, top})];
   const features = part.body.features ?? [];
   if (features.length) nodes.push(featureGroup(features, SIDE_MATERIALS, top && {...top, material: featurePhoto}));
   if (part.body.rearShield) nodes.push(rearShield(part.body.rearShield, SIDE_MATERIALS.nickel, rear));
@@ -69,7 +70,7 @@ export const boardGenerator = ({kind, generator}) => async function generate({pa
   if (rear) texture(rearPhoto, rear.image);
   const files = {
     [layout.glb]: textures.length ? embedImages(glb, textures) : glb,
-    [layout.asset]: jsonBytes(assetJson({part, sources, instances})),
+    [layout.asset]: jsonBytes(assetJson({part, sources, instances, libraries})),
     [layout.inventory]: jsonBytes(inventoryJson(part)),
     [layout.model]: jsonBytes(modelJson({generator, layout, appearance: nodes.map(node => node.name)}))
   };

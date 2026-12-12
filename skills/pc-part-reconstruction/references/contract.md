@@ -3,8 +3,8 @@ output/asset.json is the source of truth for grounded answers about a built part
 
 ## What asset.json states
 - `schemaVersion "1.0"`, `assetId`, `identity`, `coordinateFrame` (right-handed millimetres, +Y the board normal; the GLB is in metres), `dimensions`, `sources`, `interfaces`, `claims`.
-- A measurement is `{value, unit: "mm", status, toleranceMm, sourceIds}`. part_build maps the labels to statuses: measured or drawn is `nominal` (a standard is not the exact part's geometry), estimated is `estimated`, unknown is `unknown`. An identity citing job sources is `verified`.
-- Sources: each job source the part cites, with its file, and each library source as `lib:<id>` with scope generic_candidate: a generic drawing never verifies the exact part's geometry.
+- A measurement is `{value, unit: "mm", status, toleranceMm, sourceIds}`. `dimensions` gives the board's width, depth and thickness, and envelopeX, envelopeY and envelopeZ where part.json gives the whole part's box; a size no source gives is `{value: null, status: "unknown"}`. part_build maps the labels to statuses: measured or drawn is `nominal` (a standard is not the exact part's geometry), estimated is `estimated`, unknown is `unknown`. An identity citing job sources is `verified`.
+- Sources: each job source the part cites, with its file, and each library source its connectors or part.json cite as `lib:<id>` with scope generic_candidate: a generic drawing never verifies the exact part's geometry.
 - Each interface: id, nodeName `interface:<id>`, family, matingRole, contacts (gender, positions, populated, layout, pin 1, pinout), polarization, geometry, frame (the mating datum, not the mesh centre), insertion normal, keepOut and checks. An outline-only interface states its contact count and leaves its layout and pin 1 unknown.
 - A standalone asset claims `mechanicalFit: "unknown"` and `assemblyReady: false`. Fit is a property of a pair.
 

@@ -13,7 +13,7 @@ Lookup is the job, then the library; an id in both places is an error. A board-s
 - `orientation {text, keySide?}`: in a few words, where the key, wall or latch sits relative to pin 1, and `keySide`, the connector-frame side it is on (+x, -x, +z or -z), which the contact sheets mark on the photo. The frame comment in core.mjs says the same.
 
 ## core.mjs
-Pure functions of `(dims, params)`, in the connector frame: millimetres, the origin at the housing centre in the board plane (at mid-height for a part inserted from the side), +Z of the mating frame along `insertionAxis`.
+Pure functions of `(dims, params)`, in the connector frame: millimetres, the origin at the housing centre in the board plane (at mid-height for a part inserted from the side; for a card_edge, the board's own pads, on the board's mid-plane with pads on both faces), +Z of the mating frame along `insertionAxis`.
 - `contacts()`: `{positions: [{position, mm}], populated, rows, cols, missing, numbering: row_major | column_major | zigzag, pitchMm, pin1Mm}`, or `segments` for a layout numbered across several grids.
 - `envelope()`: `{min, max}` holding every contact and the housing. `matingFace()`: the flat face the mate meets.
 - `buildCore()`: the contacts as meshes tagged `{featureType: "contact", contactPosition}`.

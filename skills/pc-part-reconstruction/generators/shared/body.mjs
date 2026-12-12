@@ -27,8 +27,9 @@ function photoTop(name, geometry, sideMaterial, photo) {
 // The board outline, with optional rounded corners and drilled holes, extruded from y = -thickness to y = 0 as one
 // mesh named 'body'. holes: [{centerMm: [x, z], diameterMm}], each a 32-sided circle as in e48523c build.js circ().
 // With top = {material, uv, viewId, image}, the top face carries the photo.
-export function boardBody({width, depth, thickness, cornerRadius = 0, holes = [], sideMaterial, top = null}) {
-  const outline = cornerRadius > 0 ? roundedRect(width / 2, depth / 2, width, depth, cornerRadius) : rectangle(width / 2, depth / 2, width, depth);
+// points, when given, is the polygon the board is cut to (a card's finger tab and key notch), in board [x, z] mm.
+export function boardBody({width, depth, thickness, cornerRadius = 0, points = null, holes = [], sideMaterial, top = null}) {
+  const outline = points ?? (cornerRadius > 0 ? roundedRect(width / 2, depth / 2, width, depth, cornerRadius) : rectangle(width / 2, depth / 2, width, depth));
   const drilled = holes.map(({centerMm: [x, z], diameterMm}) => circle(x, z, diameterMm / 2));
   return photoTop('body', extrude(outline, drilled, -thickness, thickness, top?.uv ?? null), sideMaterial, top);
 }

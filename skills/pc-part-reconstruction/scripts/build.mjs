@@ -17,6 +17,7 @@ import {registerResolveHooks} from './resolve-hooks.mjs';
 import {variantKey} from '../generators/shared/variants.mjs';
 import {projectPoint, onPlane} from '../generators/shared/appearance.mjs';
 import {lowestLabel, LABELS} from '../generators/shared/contract.mjs';
+import {citedSourceIds} from '../generators/shared/part.mjs';
 import {contactCell} from '../generators/shared/layout.mjs';
 
 export const MODEL_NAME = /^[a-z0-9][a-z0-9-]*$/;
@@ -276,7 +277,10 @@ function placeInstance(instance, resolved, box, {registrations, job, ruleIds, ot
   if (resolved.relief && (at !== undefined || ![undefined, 0].includes(instance.rotationDeg))) throw Error('a relief is placed by its outline; leave at and rotationDeg out');
   if (!Number.isFinite(rotationDeg) || !['top', 'bottom'].includes(side)) throw Error('needs rotationDeg, degrees about +y, and side top or bottom');
   const axis = resolved.connector.standard.insertionAxis, envelope = resolved.iface.envelope ?? box;
-  const lift = axisIndex(axis) === 1 ? 0 : -envelope.min[1], y = side === 'bottom' ? -body.thicknessMm.value - lift : lift;
+  // A card edge is the board's own edge, its pads on both faces: its frame's mid-height (the origin) is the board's
+  // mid-plane. Any other part rests on the board.
+  const edge = resolved.connector.standard.matingRole === 'card_edge';
+  const lift = edge ? -body.thicknessMm.value / 2 : axisIndex(axis) === 1 ? 0 : -envelope.min[1], y = side === 'bottom' ? -body.thicknessMm.value - lift : lift;
   const place = (x, yy, z) => ({positionMm: [x, yy, z].map(v => round(v)), rotationDeg, side});
   if (resolved.relief) {
     const {placement: p, centreMm: [x, z]} = resolved.relief;
@@ -415,13 +419,33 @@ function overlapDepth(a, b) {
 // Each footprint inside the board outline (a rear I/O part may reach past the rear edge), and no two overlapping
 // unless they share a stack id (ports stacked in one housing) or one declares the other in overlaps. Every issue is
 // reported in one build.
-function outlineIssues({instances, geometry, body, placedRear, prints}) {
-  const issues = [], {width, depth} = body.outlineMm;
+// Whether [x, z] lies inside the polygon, or within tolerance of one of its edges.
+function insidePolygon([x, z], polygon, tolerance) {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const [xi, zi] = polygon[i], [xj, zj] = polygon[j], dx = xj - xi, dz = zj - zi, length2 = dx * dx + dz * dz;
+    const t = length2 ? Math.max(0, Math.min(1, ((x - xi) * dx + (z - zi) * dz) / length2)) : 0;
+    if (Math.hypot(x - xi - t * dx, z - zi - t * dz) <= tolerance) return true;
+    if (zi > z !== zj > z && x < xi + ((z - zi) * dx) / dz) inside = !inside;
+  }
+  return inside;
+}
+
+// Each footprint inside the board outline (its polygon when outlineMm.points gives one; a rear I/O part may reach
+// past the rear edge), and no two overlapping unless they share a stack id (ports stacked in one housing) or one
+// declares the other in overlaps. With body.envelopeMm a relief is tested against the envelope instead
+// (envelopeIssues): a card's cooler is longer than its PCB. Every issue is reported in one build.
+function outlineIssues({instances, geometry, body, placedRear, prints, reliefs}) {
+  const issues = [], {width, depth, points} = body.outlineMm;
+  const outside = ([x, z], rear) => {
+    if (rear && x < OUTLINE_TOLERANCE_MM) return false;
+    if (points) return !insidePolygon([x, z], points, OUTLINE_TOLERANCE_MM);
+    return x < -OUTLINE_TOLERANCE_MM || x > width + OUTLINE_TOLERANCE_MM || z < -OUTLINE_TOLERANCE_MM || z > depth + OUTLINE_TOLERANCE_MM;
+  };
   for (const i of instances) {
     const f = prints.get(i.id);
-    if (!f) continue;
-    const lo = placedRear.has(i.id) ? -Infinity : -OUTLINE_TOLERANCE_MM;
-    if (f.some(([x, z]) => x < lo || x > width + OUTLINE_TOLERANCE_MM || z < -OUTLINE_TOLERANCE_MM || z > depth + OUTLINE_TOLERANCE_MM)) issues.push(i.id + ' reaches outside the board outline ' + width + ' x ' + depth + ' mm');
+    if (!f || (body.envelopeMm && reliefs.has(i.id))) continue;
+    if (f.some(p => outside(p, placedRear.has(i.id)))) issues.push(i.id + ' reaches outside the board outline ' + (points ? '(body.outlineMm.points)' : width + ' x ' + depth + ' mm'));
   }
   const declared = (a, b) => (words(a.stack) && a.stack === b.stack) || (a.overlaps ?? []).includes(b.id) || (b.overlaps ?? []).includes(a.id);
   for (let p = 0; p < instances.length; p++) for (let q = p + 1; q < instances.length; q++) {
@@ -429,6 +453,25 @@ function outlineIssues({instances, geometry, body, placedRear, prints}) {
     if (!prints.has(a.id) || !prints.has(b.id) || declared(a, b)) continue;
     const d = overlapDepth(prints.get(a.id), prints.get(b.id));
     if (d > OVERLAP_TOLERANCE_MM) issues.push(a.id + ' and ' + b.id + ' overlap by ' + round(d, 2) + ' mm; move one, give ports stacked in one housing the same stack, or declare overlaps if one sits over the other (an M.2 under its heatsink)');
+  }
+  return issues;
+}
+
+// With body.envelopeMm, the maker's overall size placed in the board frame: every built part, reliefs included,
+// inside it, each side within BOX_TOLERANCE_MM.
+function envelopeIssues({instances, geometry, envelope}) {
+  if (!envelope) return [];
+  const issues = [];
+  for (const i of instances) {
+    const node = geometry.byName.get('instance:' + i.id), box = node && bounds(geometry.subtree(node).flatMap(n => geometry.vertices(n)));
+    if (!box) continue;
+    const past = [];
+    for (const [k, axis] of [[0, 'x'], [1, 'y'], [2, 'z']]) {
+      const below = envelope.min[k] - box.min[k] * 1000, above = box.max[k] * 1000 - envelope.max[k];
+      if (below > BOX_TOLERANCE_MM) past.push(round(below, 2) + ' mm past its -' + axis + ' side');
+      if (above > BOX_TOLERANCE_MM) past.push(round(above, 2) + ' mm past its +' + axis + ' side');
+    }
+    if (past.length) issues.push(i.id + ' reaches outside body.envelopeMm by more than ' + BOX_TOLERANCE_MM + ' mm: ' + past.join(', '));
   }
   return issues;
 }
@@ -533,6 +576,7 @@ export async function partBuild(root, roots) {
   // The board: its outline is drawn when cited, its thickness estimated when part.json gives none.
   const body = structuredClone(part.body ?? {});
   if (body.outlineMm) body.outlineMm.label = body.outlineMm.sources?.length ? 'drawn' : 'estimated';
+  if (body.envelopeMm) body.envelopeMm.label = body.envelopeMm.sources?.length ? 'drawn' : 'estimated';
   if (!(body.thicknessMm?.value > 0)) {
     body.thicknessMm = {value: DEFAULT_THICKNESS_MM, label: 'estimated'};
     unknowns.push('body thickness: none given, ' + DEFAULT_THICKNESS_MM + ' mm assumed');
@@ -630,7 +674,9 @@ export async function partBuild(root, roots) {
   }
   if (built.some(i => i.photoTop) && !views.some(v => v.target === 'top')) unknowns.push('photoTop: no registered top photo, so the parts that take it keep their finishes on top');
   const buildPart = {...part, body, instances: built, ...(part.appearance || views.length ? {appearance: {...part.appearance, views}} : {})};
-  const files = await generator.generate({part: buildPart, partSha256: hash(await readFile(path.join(root, LAYOUT.part))), sources: job.sources, components: models, images, layout: LAYOUT});
+  // The library sources part.json cites (a form factor's holes, a rear shield), for asset.json and the library digest.
+  const {entries: cited} = await librarySources(roots.libraryRoot, [...citedSourceIds(buildPart)].filter(id => id?.startsWith('lib:')));
+  const files = await generator.generate({part: buildPart, partSha256: hash(await readFile(path.join(root, LAYOUT.part))), sources: job.sources, components: models, images, libraries: [...cited.values()], layout: LAYOUT});
   if (JSON.stringify(Object.keys(files).sort()) !== JSON.stringify([...BUILD_OUTPUTS].sort())) throw Error('Generator ' + job.generator + ' must return exactly ' + BUILD_OUTPUTS.join(', '));
   const glb = files[LAYOUT.glb], geometry = readGeometry(glb), asset = JSON.parse(files[LAYOUT.asset].toString('utf8'));
   // The roles the job left without a colour (grey) or a finish (assumed), read back from the model's material names.
@@ -667,9 +713,10 @@ export async function partBuild(root, roots) {
     format = {id: 'format', status: 'not_assessable', reasons: ['the Khronos glTF Validator cannot run (' + e.message + '); run npm ci']};
   }
   const prints = new Map(built.map(i => [i.id, footprint(geometry, i.id)]).filter(([, f]) => f));
+  const reliefs = new Set(built.filter(i => models.get(variantKey(i))?.relief).map(i => i.id));
   const checks = [
     check('sources', sourceIssues), check('connectors', connectorIssues), check('conformance', conform), check('contacts', measured.contacts), check('frames', measured.frames),
-    check('manual', [...manualSchema, ...manual.issues], manual.reasons), check('mating', mating), check('outline', [...placeIssues, ...outlineIssues({instances: built, geometry, body, placedRear, prints}), ...boxIssues({instances: built, prints, boxed})]),
+    check('manual', [...manualSchema, ...manual.issues], manual.reasons), check('mating', mating), check('outline', [...placeIssues, ...outlineIssues({instances: built, geometry, body, placedRear, prints, reliefs}), ...envelopeIssues({instances: built, geometry, envelope: body.envelopeMm}), ...boxIssues({instances: built, prints, boxed})]),
     check('registration', registration, registrationNa), check('kind-rules', await kindRuleIssues({generator, part: buildPart, instances: built, models, geometry, job, roots, prints})), format
   ];
   const count = (key, label) => interfaces.filter(i => i[key] === label).length;
@@ -682,6 +729,7 @@ export async function partBuild(root, roots) {
   const libraryFiles = {};
   for (const c of connectors.values()) if (c.origin === 'library') Object.assign(libraryFiles, c.files);
   for (const resolved of models.values()) for (const s of resolved.sources) libraryFiles['sources/' + s.file] = s.sha256;
+  for (const s of cited.values()) libraryFiles['sources/' + s.file] = s.sha256;
   for (const rule of (generator.kindRules ?? []).filter(r => r.applies(buildPart))) for (const s of (await librarySources(roots.libraryRoot, sourcesOf(rule, buildPart))).entries.values()) libraryFiles['sources/' + s.file] = s.sha256;
   const jobConnectors = [...connectors.values()].filter(c => c.origin === 'job').map(c => ({connector: c.ref, sources: c.standard.sources ?? [], instances: interfaces.filter(i => i.connector === c.ref).map(i => i.id), shape: 'estimated'}));
   // Each job model's overrides of its connector's dimensions, once per model.

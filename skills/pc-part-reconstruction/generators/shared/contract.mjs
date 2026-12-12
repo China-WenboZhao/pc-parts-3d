@@ -105,16 +105,23 @@ function jobSource(s) {
   };
 }
 
-// asset.json lists every job source the part cites, the photos embedded in model.glb among them, then the library sources.
-export function assetJson({part, sources, instances}) {
+// asset.json lists every job source the part cites, the photos embedded in model.glb among them, then the library sources:
+// the connectors' and the ones part.json cites (libraries, resolved by build.mjs, such as a form factor's hole positions).
+export function assetJson({part, sources, instances, libraries = []}) {
   const cited = citedSourceIds(part);
   // A job connector cites the job's own sources, which its interfaces name.
   for (const placed of instances) for (const id of placed.resolved.jobSourceIds ?? []) cited.add(id);
   const jobSources = sources.filter(s => cited.has(s.id)).map(jobSource);
   const libSources = new Map();
   for (const placed of instances) for (const entry of placed.resolved.sources) libSources.set(entry.id, librarySource(entry));
+  for (const entry of libraries) if (cited.has(entry.id)) libSources.set(entry.id, librarySource(entry));
   const body = part.body;
   const bodyState = label => STATE[label ?? 'estimated'];
+  // A body size with its sources and label; one no source gives (the default board thickness) is unknown.
+  const dimension = (value, label, sources) => (sources?.length ? {value, unit: 'mm', status: bodyState(label), sourceIds: sources} : {value: null, unit: 'mm', status: 'unknown', sourceIds: []});
+  // The whole part's box (body.envelopeMm), when the maker gives it: its size along each board axis.
+  const envelope = body.envelopeMm, extent = k => Math.round((envelope.max[k] - envelope.min[k]) * 1e4) / 1e4;
+  const envelopeDimensions = envelope ? Object.fromEntries(['X', 'Y', 'Z'].map((axis, k) => ['envelope' + axis, dimension(extent(k), envelope.label, envelope.sources)])) : {};
   return {
     schemaVersion: '1.0',
     assetId: assetId(part),
@@ -122,9 +129,10 @@ export function assetJson({part, sources, instances}) {
     coordinateFrame: {units: 'mm', handedness: 'right', up: '+Y board normal', origin: 'board corner, top surface'},
     sources: [...jobSources, ...[...libSources.values()].sort((a, b) => a.id.localeCompare(b.id))],
     dimensions: {
-      width: {value: body.outlineMm.width, unit: 'mm', status: bodyState(body.outlineMm.label), sourceIds: body.outlineMm.sources ?? []},
-      depth: {value: body.outlineMm.depth, unit: 'mm', status: bodyState(body.outlineMm.label), sourceIds: body.outlineMm.sources ?? []},
-      thickness: {value: body.thicknessMm.value, unit: 'mm', status: bodyState(body.thicknessMm.label), sourceIds: body.thicknessMm.sources ?? []}
+      width: dimension(body.outlineMm.width, body.outlineMm.label, body.outlineMm.sources),
+      depth: dimension(body.outlineMm.depth, body.outlineMm.label, body.outlineMm.sources),
+      thickness: dimension(body.thicknessMm.value, body.thicknessMm.label, body.thicknessMm.sources),
+      ...envelopeDimensions
     },
     interfaces: instances.map(interfaceContract),
     claims: {mechanicalFit: 'unknown', assemblyReady: false}

@@ -8,7 +8,8 @@
 // The modes of a whole-part view, and the whole-part views of a part kind.
 export const VIEW_MODES = ['beauty', 'geometry_only'];
 export const PART_VIEWS = ['front', 'side', 'rear_io'];
-export const wholePartViews = kind => (kind === 'motherboard' ? [...PART_VIEWS] : ['front', 'side']);
+// A board part has a rear plate: a motherboard's I/O shield, a graphics card's bracket.
+export const wholePartViews = kind => (['motherboard', 'gpu'].includes(kind) ? [...PART_VIEWS] : ['front', 'side']);
 
 // A zlib stream (RFC 1950) of one fixed-Huffman deflate block (RFC 1951), by a greedy LZ77 whose candidates are the
 // previous pixel (distance 3), the pixel above (distance stride, when given) and the last place the next three bytes
