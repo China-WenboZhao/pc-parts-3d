@@ -14,21 +14,25 @@
 // dimension where 5-9 meet the plug: they were at the USB 2.0 contact point, where they would cross contacts 1 and 4,
 // and the port moved them to flat pads on the tongue's root, superSpeedContactDepth from the back of the cavity, their
 // faces contactThickness / 2 proud of the contact face (an estimate, see standard.json).
-// Surface roles: shell (the steel shell, its face lip, the lining of the opening and the four retention springs),
-// insert (the tongue and the back wall of the cavity, the part boards colour), contact (contacts 1-9).
+// Surface roles: shell (the steel shell, its face lip and the four retention springs), cavity (the cavity's walls,
+// which line the opening, and its back wall: they read dark round the tongue), insert (the tongue, the part boards
+// colour, and the insert's rear face at the back of the body), contact (contacts 1-9). Until the fix in place, the
+// walls took the shell role and the back wall the insert role, so the opening read all in the tongue's colour; the
+// fix is look-only, and a cavity needs no finish from the job.
 // The detailed shape, after the earlier hand-built model's rearPort() and faceShape() (c1afc65 build.js), every
 // number from standard.json:
-// - the shell: the body behind the cavity as a solid ring round the insert, the walls round the cavity, the face lip
-//   flangeDepth deep and flangeWidth across, and the lining of the opening (node mating-face) from the back of the
-//   cavity to the face. SD-48406-001 is a double stack, so the single-port shell height is the opening plus the side
-//   wall, (shellWidth - openingWidth) / 2, above and below; the lip stands (flangeWidth - shellWidth) / 2 proud of it;
-//   the corner radius grows by each wall from the opening's R 0.64;
+// - the shell: the body behind the cavity as a solid ring round the insert, the walls round the cavity and the face
+//   lip flangeDepth deep and flangeWidth across. SD-48406-001 is a double stack, so the single-port shell height is
+//   the opening plus the side wall, (shellWidth - openingWidth) / 2, above and below; the lip stands
+//   (flangeWidth - shellWidth) / 2 proud of it; the corner radius grows by each wall from the opening's R 0.64;
+// - the cavity (node mating-face): its walls lining the opening from the back of the cavity to the face, and its back
+//   wall closing the opening there;
 // - the retention springs: two on the top wall and two on the bottom, latchSpringDepth into the opening (Figure 6-7
 //   front view), at the contact point's depth as the side view draws the dimples, at a quarter of the opening width
 //   either side of the centre line as the bottom view draws the V springs;
-// - the insert: the back wall filling the opening behind the cavity, and the tongue, tongueWidth x tongueThickness,
-//   tongueLength from the back of the cavity, with the tip chamfers of the side view and a slot under each of
-//   contacts 1-4, springBow deep, from where the contact leaves the tongue to the tip;
+// - the insert: its rear face closing the opening at the back of the body, and the tongue, tongueWidth x
+//   tongueThickness, tongueLength from the back of the cavity, with the tip chamfers of the side view and a slot
+//   under each of contacts 1-4, springBow deep, from where the contact leaves the tongue to the tip;
 // - contacts 1-4 as bowed springs contactWidth wide, springBow tall, centred on the contact face and the contact
 //   point, so their upper half lies in the slot and the bow below; contacts 5-9 as flat pads.
 import {THREE, box, merge, mesh, group, role} from '#shapes/geometry.mjs';
@@ -129,17 +133,19 @@ function retentionSprings(d, z) {
   return [-1, 1].flatMap(sign => [-x, x].map(cx => slab(wedge(sign), cx - d.latchSpringWidth / 2, cx + d.latchSpringWidth / 2)));
 }
 
-// The shell (its lining of the opening the node mating-face), the retention springs and the insert.
+// The shell, the cavity (node mating-face: its walls and back wall), the retention springs and the insert. The shell
+// ring behind the cavity holds the insert, whose rear face closes the opening at the back; only the cavity draws the
+// back wall, so no insert face lies on it.
 export function housing(d) {
   const z = depths(d), {wall, lip, shellHeight, flangeHeight} = sizes(d), lipBack = z.face - d.flangeDepth;
   const opening = roundedRect(0, 0, d.openingWidth, d.openingHeight, d.openingCornerRadius);
   const outer = roundedRect(0, 0, d.shellWidth, shellHeight, d.openingCornerRadius + wall);
   const flange = roundedRect(0, 0, d.flangeWidth, flangeHeight, d.openingCornerRadius + wall + lip);
   const shell = merge([prism(outer, [opening], z.back, z.cavity), walls(outer, z.cavity, lipBack, true), plate(flange, [outer], lipBack, false), walls(flange, lipBack, z.face, true), plate(flange, [opening], z.face, true)]);
-  const insert = merge([prism(opening, [], z.back, z.cavity), ...tongue(d, z)]);
+  const insert = merge([plate(opening, [], z.back, false), ...tongue(d, z)]);
   return group('housing', [
     mesh('shell', shell, role('shell')),
-    mesh('mating-face', walls(opening, z.cavity, z.face, false), role('shell')),
+    mesh('mating-face', merge([walls(opening, z.cavity, z.face, false), plate(opening, [], z.cavity, true)]), role('cavity')),
     mesh('retention-springs', merge(retentionSprings(d, z)), role('shell')),
     mesh('insert', insert, role('insert'))
   ]);
