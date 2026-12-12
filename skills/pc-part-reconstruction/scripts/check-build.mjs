@@ -252,6 +252,27 @@ await test('A housing size that leaves the contacts in place to the micrometre i
   assert.deepEqual([checkOf(r, 'conformance').status, r.overrides?.map(o => o.dimension)], ['pass', ['housingHeight']], checkOf(r, 'conformance').issues?.join('\n'));
 });
 
+await test('An instance placed by its box on a top photo sits at the box centre, and the outline check compares its built footprint with the box, each edge within 1.5 mm', async () => {
+  // JHDR1's housing is 12.7 x 5.08 mm about PLACED.JHDR1.at; longer is how much longer the box is at +x.
+  const [x, z] = PLACED.JHDR1.at, [hx, hz] = PLACED.JHDR1.half;
+  const boxed = longer => editInstance('JHDR1', i => {
+    i.at = {view: 'front', box: [px([x - hx, z - hz]), px([x + hx + longer, z + hz])]};
+  });
+  // A box 1 mm long: the part sits 0.5 mm along +x, and each edge is within 0.5 mm of the box.
+  const {job, report: f} = await rebuilt('box-board', boxed(1));
+  const node = readGeometry(await readFile(path.join(job, LAYOUT.glb))).byName.get('instance:JHDR1');
+  near([node.world[12], node.world[14]].map(v => v * 1000), [x + 0.5, z], 1e-3);
+  assert.deepEqual([row(f, 'JHDR1').position, checkOf(f, 'outline').status], ['measured', 'pass']);
+  // A box 5 mm long: both x edges fall 2.5 mm short of it.
+  const {report: s} = await rebuilt('short-box-board', boxed(5));
+  assert.deepEqual(checkOf(s, 'outline').issues, ['JHDR1: the built footprint (12.7 x 5.08 mm) misses its box on front (17.7 x 5.08 mm) by more than 1.5 mm: its -x edge is 2.5 mm short of the box, its +x edge 2.5 mm short; correct the part\'s size (component.json dimensions) or the box']);
+  // A box is read on a top photo only: a rear photo shows the part's face, not its footprint.
+  const {report: rear} = await rebuilt('rear-box-board', editInstance('REAR1', i => {
+    i.at = {view: 'rear_io', box: [rearPx([20, 5]), rearPx([30, 10])]};
+  }));
+  assert.match(row(rear, 'REAR1').notBuilt, /at box is read on a top photo; rear is a rear photo, so give at px/);
+});
+
 await test('A connector whose pin 1 is an empty site marks that cell for the contact sheet\'s green ring', async () => {
   const {report: r} = await gapVariant('pin1-gap-board', core => core.replace('grid(dims, ROWS, COLS, ROWS * COLS)', 'grid(dims, ROWS, COLS, 1)'));
   const {missingMm, pin1Mm} = row(r, 'TPM1').marks;

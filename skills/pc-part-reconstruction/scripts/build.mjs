@@ -34,7 +34,9 @@ export const PIN1_CUE = {test: text => CUE_WORDS.test(text) || /\bPIN ?1\b/.test
 // A pin1Side across a single row (every contact within PIN1_LINE_MM of one line along that axis) is not compared: it
 // says only where the row sits in its housing, a sub-millimetre offset that a tall post's parallax on a photo flips,
 // so a side read from it repeats the misreading. Across two rows, or along the row, it names pin 1's row or end.
-const PIN1_MIN_MM = 0.01, PIN1_LINE_MM = 0.1, OVERLAP_TOLERANCE_MM = 0.05, OUTLINE_TOLERANCE_MM = 0.05;
+// BOX_TOLERANCE_MM: how far a built footprint's edge may lie from the box read on the photo. It allows for the
+// registration's own limit and a tall part's parallax: a 10 mm high top 150 mm off a 1 m camera's axis reads 1.5 mm out.
+const PIN1_MIN_MM = 0.01, PIN1_LINE_MM = 0.1, OVERLAP_TOLERANCE_MM = 0.05, OUTLINE_TOLERANCE_MM = 0.05, BOX_TOLERANCE_MM = 1.5;
 const entries = value => (value && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value) : []);
 const round = (v, places = 4) => Math.round(v * 10 ** places) / 10 ** places;
 const point2 = v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
@@ -280,6 +282,18 @@ function placeInstance(instance, resolved, box, {registrations, job, ruleIds, ot
     const {placement: p, centreMm: [x, z]} = resolved.relief;
     return {placement: place(x, y, z), label: p.label, rear: false, ...(p.on ? {on: p.on} : {}), evidence: p.evidence, ...(p.why ? {why: p.why} : {})};
   }
+  // A box: two opposite corners of the part read on a top photo at board level. The part sits at the box's centre, and
+  // the outline check compares its built footprint with the box (boxIssues).
+  if (at?.box !== undefined) {
+    if (!words(at.view) || !Array.isArray(at.box) || at.box.length !== 2 || !at.box.every(point2)) throw Error('at {view, box: [[x0, y0], [x1, y1]]} names a registered top photo and two opposite corners of the part on it');
+    const r = registrationFor(at.view, registrations, job);
+    if (r.target !== 'top') throw Error('at box is read on a top photo; ' + r.sourceId + ' is a ' + r.target + ' photo, so give at px');
+    const [[x0, y0], [x1, y1]] = at.box, corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(p => projectPoint(invertHomography(r.homography), p));
+    const boxMm = {min: [0, 1].map(k => Math.min(...corners.map(c => c[k]))), max: [0, 1].map(k => Math.max(...corners.map(c => c[k])))};
+    const label = r.basis === 'checked' ? 'measured' : 'estimated';
+    const evidence = {sources: [r.sourceId], locator: 'at box [' + at.box.map(p => '[' + p.join(', ') + ']').join(', ') + '] on ' + r.sourceId + ', ' + registrationText(r)};
+    return {label, rear: false, on: r.sourceId, evidence, boxMm, ...(label === 'estimated' ? {why: 'placed on ' + r.sourceId + ', ' + registrationText(r)} : {}), placement: place((boxMm.min[0] + boxMm.max[0]) / 2, y, (boxMm.min[1] + boxMm.max[1]) / 2)};
+  }
   if (at?.px !== undefined) {
     if (!words(at.view) || !point2(at.px)) throw Error('at {view, px: [x, y]} names a registered photo and a point on it');
     const r = registrationFor(at.view, registrations, job), [u, v] = projectPoint(invertHomography(r.homography), at.px);
@@ -302,7 +316,7 @@ function placeInstance(instance, resolved, box, {registrations, job, ruleIds, ot
     const ruled = ruleIds.has(at.source), drawn = ruled || at.source.startsWith('lib:') || (positionKinds.includes(cited.kind) && !cited.derivedFrom);
     return {placement: place(at.mm[0], y, at.mm[1]), label: drawn ? 'drawn' : 'estimated', ruled, rear: false, evidence: {sources: [at.source], locator: at.locator}, ...(drawn ? {} : {why: at.source + ' is not a drawing, so the position is estimated'})};
   }
-  throw Error('at must be {view, px} or {mm, source, locator}');
+  throw Error('at must be {view, px}, {view, box} or {mm, source, locator}');
 }
 
 // What a contact sheet draws over the photo besides the pin 1 contact, in the connector frame: the missing positions,
@@ -419,6 +433,25 @@ function outlineIssues({instances, geometry, body, placedRear, prints}) {
   return issues;
 }
 
+// Each instance placed by its box: the built footprint's edges against the box's, in the board frame, each within
+// BOX_TOLERANCE_MM. This is what catches a size no drawing gives (a socket frame estimated short), a part turned a
+// quarter turn, or a wrong size override.
+function boxIssues({instances, prints, boxed}) {
+  const issues = [], extent = b => round(b.max[0] - b.min[0], 2) + ' x ' + round(b.max[1] - b.min[1], 2) + ' mm';
+  for (const i of instances) {
+    const box = boxed.get(i.id), f = prints.get(i.id);
+    if (!box || !f) continue;
+    const built = {min: [0, 1].map(k => Math.min(...f.map(p => p[k]))), max: [0, 1].map(k => Math.max(...f.map(p => p[k])))}, off = [];
+    for (const [k, axis] of [[0, 'x'], [1, 'z']]) for (const [end, sign] of [['min', '-'], ['max', '+']]) {
+      // Past the box when the built edge lies outside it, short of it when inside.
+      const past = (sign === '+' ? 1 : -1) * (built[end][k] - box.mm[end][k]);
+      if (Math.abs(past) > BOX_TOLERANCE_MM) off.push({side: sign + axis, mm: round(Math.abs(past), 2), past: past > 0});
+    }
+    if (off.length) issues.push(i.id + ': the built footprint (' + extent(built) + ') misses its box on ' + box.on + ' (' + extent(box.mm) + ') by more than ' + BOX_TOLERANCE_MM + ' mm: ' + off.map((e, n) => 'its ' + e.side + ' edge ' + (n ? '' : 'is ') + e.mm + ' mm ' + (e.past ? 'past' : 'short') + (n ? '' : e.past ? ' the box' : ' of the box')).join(', ') + '; correct the part\'s size (component.json dimensions) or the box');
+  }
+  return issues;
+}
+
 // The IDs that stand for a kind rule's sources (given a part, the ones it uses for that part: a form factor's own
 // standard): each lib: ID and each job source with the same bytes.
 const sourcesOf = (rule, part) => (part && rule.sourcesFor ? rule.sourcesFor(part) : rule.sources);
@@ -513,7 +546,7 @@ export async function partBuild(root, roots) {
     for (const id of await ruleSourceIds(rule, job, roots)) otherRuleIds.add(id);
   }
   for (const id of ruleIds) otherRuleIds.delete(id);
-  const interfaces = [], built = [], placedRear = new Set(), placeIssues = [], manualSchema = [];
+  const interfaces = [], built = [], placedRear = new Set(), boxed = new Map(), placeIssues = [], manualSchema = [];
   for (const instance of part.instances ?? []) {
     const key = variantKey(instance), resolved = models.get(key), row = {id: instance.id, component: instance.component, connector: resolved?.connector.ref ?? null, origin: resolved?.origin ?? null};
     interfaces.push(row);
@@ -525,6 +558,7 @@ export async function partBuild(root, roots) {
       try {
         const placed = placeInstance(instance, resolved, boxes.get(key), {registrations, job, ruleIds, otherRuleIds, body});
         if (placed.rear) placedRear.add(instance.id);
+        if (placed.boxMm) boxed.set(instance.id, {mm: placed.boxMm, on: placed.on});
         if (instance.photoTop !== undefined && typeof instance.photoTop !== 'boolean') throw Error('photoTop must be true or false');
         const notes = [placed.why, resolved.overrides.length ? 'job dimensions ' + resolved.overrides.map(o => o.dimension + ' ' + o.valueMm + ' mm (library ' + o.libraryMm + ' mm)').join(', ') : null].filter(Boolean);
         Object.assign(row, {position: placed.label, shape: resolved.shapeLabel, housing: resolved.housing, ...(placed.on ? {placedOn: placed.on} : {}), ...(notes.length ? {note: notes.join('; ')} : {}), ...overlayMarks(resolved)});
@@ -635,7 +669,7 @@ export async function partBuild(root, roots) {
   const prints = new Map(built.map(i => [i.id, footprint(geometry, i.id)]).filter(([, f]) => f));
   const checks = [
     check('sources', sourceIssues), check('connectors', connectorIssues), check('conformance', conform), check('contacts', measured.contacts), check('frames', measured.frames),
-    check('manual', [...manualSchema, ...manual.issues], manual.reasons), check('mating', mating), check('outline', [...placeIssues, ...outlineIssues({instances: built, geometry, body, placedRear, prints})]),
+    check('manual', [...manualSchema, ...manual.issues], manual.reasons), check('mating', mating), check('outline', [...placeIssues, ...outlineIssues({instances: built, geometry, body, placedRear, prints}), ...boxIssues({instances: built, prints, boxed})]),
     check('registration', registration, registrationNa), check('kind-rules', await kindRuleIssues({generator, part: buildPart, instances: built, models, geometry, job, roots, prints})), format
   ];
   const count = (key, label) => interfaces.filter(i => i[key] === label).length;
