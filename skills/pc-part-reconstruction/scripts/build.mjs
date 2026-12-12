@@ -10,7 +10,7 @@ import {pathToFileURL} from 'node:url';
 import {hash, json, jsonDigest, readJsonOr, saveBytes, save, confined, imageInfo, words} from './files.mjs';
 import {readJob, sourceBytes, librarySources, DRAWING_KINDS} from './sources.mjs';
 import {readRegistrations, recreateCrops, invertHomography, decodePng, regionEvidence} from './photo.mjs';
-import {resolveConnector, connectorInterface, conformanceIssues, codeIssues, forbiddenImports, validateParams, withDefaults, frameQuaternion, exportGlb, isOutlineOnly, isRelief, axisIndex} from './connectors.mjs';
+import {resolveConnector, connectorInterface, conformanceIssues, codeIssues, forbiddenImports, validateParams, withDefaults, frameQuaternion, exportGlb, isOutlineOnly, isRelief, axisIndex, rayDistance} from './connectors.mjs';
 import {readGeometry, contactCentres, bounds, measureContactGrid, compareFrames, placementMatrix, interfaceFrameMatrix, scaleMatrix, fromTRS, transformPoint, transformDirection, invertRigid, validateGlb, DEFAULT_TOLERANCE_MM} from './glb.mjs';
 import {LAYOUT, BUILD_OUTPUTS, MODEL_LAYOUT, componentFile} from './paths.mjs';
 import {registerResolveHooks} from './resolve-hooks.mjs';
@@ -503,7 +503,7 @@ function envelopeIssues({instances, geometry, envelope}) {
 // part.json looks: [{id, shape (block|choke|cylinder|heatsink|fan), at: {view, box: [[x0, y0], [x1, y1]]} or {view,
 // boxes: [box, ...]} on a registered top photo, height and base? (each {valueMm, sourceId, locator} or {valueMm,
 // unknown}), locator (what the boxes are), axis? (a cylinder's), fins? {count, along?} (a heatsink's), blades and
-// frame? (a fan's), finish? {hex?, finish?, sourceId, locator}, photoTop? (default true), overlaps?}]. Each box is
+// frame? (a fan's), finish? {hex?, finish?, sourceId, locator}, photoTop? (default true), overlaps?, removable?}]. Each box is
 // one part, '<id>.<n>' when there are several, drawn as a generic solid (generators/shared/looks.mjs) from the base
 // (the board top by default) to the base plus the height. Its position is measured or estimated by its registration,
 // its size and shape are estimated, and its colour is the photo's inside the box unless finish gives a hex. A look
@@ -525,6 +525,7 @@ async function resolveLooks(specs, {registrations, job, presets, taken, samplePh
       if (f !== undefined && ((f.hex !== undefined && !HEX.test(f.hex)) || (f.finish !== undefined && !presets[f.finish]) || (f.hex === undefined && f.finish === undefined) || !job.sources.some(s => s.id === f.sourceId) || !words(f.locator))) look.issues.push('finish {hex?, finish?, sourceId, locator} gives a hex #rrggbb or a finish (' + Object.keys(presets).join(', ') + ') and cites the photo it was read from');
       if (spec.photoTop !== undefined && typeof spec.photoTop !== 'boolean') look.issues.push('photoTop must be true or false');
       if (spec.overlaps !== undefined && !(Array.isArray(spec.overlaps) && spec.overlaps.every(words))) look.issues.push('overlaps must list the ids of the parts it sits over or under');
+      if (spec.removable !== undefined && !words(spec.removable)) look.issues.push('removable must say what the part is and when it comes off');
       if (look.issues.length) throw Error(look.issues.join('; '));
       const ids = boxes.map((_, n) => (boxes.length > 1 ? spec.id + '.' + (n + 1) : spec.id)), clash = ids.find(id => used.has(id));
       if (clash) throw Error('id ' + clash + ' is already an instance or a look');
@@ -539,7 +540,7 @@ async function resolveLooks(specs, {registrations, job, presets, taken, samplePh
         const found = f?.hex ? null : await samplePhoto(r.sourceId, [px0 + 0.15 * (px1 - px0), py0 + 0.15 * (py1 - py0), px1 - 0.15 * (px1 - px0), py1 - 0.15 * (py1 - py0)]);
         const finish = f?.hex ? {hex: f.hex.toLowerCase(), finish: f.finish ?? 'matte-plastic'} : found ? {hex: found.albedo, finish: f?.finish ?? found.finishHint, sampled: true} : {hex: NEUTRAL_LOOK_HEX, finish: f?.finish ?? 'matte-plastic'};
         if (!f?.hex && !found) unknowns.push(ids[n] + ': no photo colour inside its box, so it is grey');
-        looks.push({id: ids[n], shape: spec.shape, boxMm, baseMm, heightMm: spec.height.valueMm, finish, photoTop: spec.photoTop ?? true, ...(spec.axis !== undefined ? {axis: spec.axis} : {}), ...(spec.fins !== undefined ? {fins: spec.fins} : {}), ...(spec.blades !== undefined ? {blades: spec.blades} : {}), ...(spec.frame !== undefined ? {frame: spec.frame} : {}), ...(spec.overlaps ? {overlaps: spec.overlaps} : {})});
+        looks.push({id: ids[n], shape: spec.shape, boxMm, baseMm, heightMm: spec.height.valueMm, finish, photoTop: spec.photoTop ?? true, ...(spec.axis !== undefined ? {axis: spec.axis} : {}), ...(spec.fins !== undefined ? {fins: spec.fins} : {}), ...(spec.blades !== undefined ? {blades: spec.blades} : {}), ...(spec.frame !== undefined ? {frame: spec.frame} : {}), ...(spec.overlaps ? {overlaps: spec.overlaps} : {}), ...(spec.removable ? {removable: spec.removable} : {})});
         rows.push({id: ids[n], shape: spec.shape, position: label, size: 'estimated', lookOnly: true, on: r.sourceId, boxMm, baseMm, heightMm: spec.height.valueMm, colour: f?.hex ? 'given' : found ? 'photo-sampled' : 'neutral', locator: spec.locator});
       }
     } catch (e) {
@@ -571,6 +572,55 @@ function lookIssues({looks, instances, prints, body}) {
   for (let p = 0; p < looks.length; p++) for (let q = p + 1; q < looks.length; q++) {
     const d = declared(looks[p], looks[q]) ? 0 : overlapDepth(corners(looks[p].boxMm), corners(looks[q].boxMm));
     if (d > OVERLAP_TOLERANCE_MM) issues.push(message('look ' + looks[p].id, 'look ' + looks[q].id, d));
+  }
+  return issues;
+}
+
+// ---- Plug clearance ----
+
+// CLEARANCE_MM: how far out from a connector's mating face its mate needs room (a plug's body and grip, a card).
+const CLEARANCE_MM = 10;
+// Each built connector's mate has room: rays from the centre and four corners of its mating face (each corner 10% of
+// the way in, starting just off the face) out along its insertion axis, for CLEARANCE_MM, cross no triangle of another
+// instance, a relief, a look part, a board feature or the rear plate. The PCB never blocks, nor a part that says it
+// is removable (a pick-and-place cap over a socket, a dust cover), and a mount (a hole, a standoff, a cell holder) is
+// not checked: its mate goes in with the part bare. A declared overlap does not exempt a blocker: a shroud over a power
+// connector leaves no room for the plug, overlap or not.
+function clearanceIssues({instances, models, geometry, looks}) {
+  const issues = [], toMm = v => v.map(x => x * 1000);
+  const removable = new Set([...instances.filter(i => words(i.removable)).map(i => 'instance:' + i.id), ...looks.filter(l => words(l.removable)).map(l => 'look:' + l.id)]);
+  const owner = node => {
+    let n = node;
+    while (n && !/^(instance|look):/.test(n.name ?? '') && n.parent !== null) n = geometry.nodes[n.parent];
+    return n && /^(instance|look):/.test(n.name ?? '') ? n.name : node.name;
+  };
+  const solids = geometry.nodes.filter(n => n.mesh !== null && n.name !== 'body').map(n => ({owner: owner(n), triangles: geometry.triangles(n).map(t => t.vertices.map(toMm))}));
+  const triangles = solids.flatMap(s => s.triangles.map(t => ({owner: s.owner, t, min: [0, 1, 2].map(k => Math.min(t[0][k], t[1][k], t[2][k])), max: [0, 1, 2].map(k => Math.max(t[0][k], t[1][k], t[2][k]))})));
+  for (const instance of instances) {
+    const resolved = models.get(variantKey(instance)), face = resolved?.iface.matingFace, node = geometry.byName.get('instance:' + instance.id);
+    if (!face || !node || resolved.connector.standard.matingRole === 'mount') continue;
+    const axis = resolved.connector.standard.insertionAxis, k = axisIndex(axis), across = [0, 1, 2].filter(j => j !== k);
+    const direction = transformDirection(node.world, axis), length = Math.hypot(...direction), d = direction.map(v => v / length);
+    const point = (f0, f1) => {
+      const p = [...face.min];
+      p[across[0]] = face.min[across[0]] + f0 * (face.max[across[0]] - face.min[across[0]]);
+      p[across[1]] = face.min[across[1]] + f1 * (face.max[across[1]] - face.min[across[1]]);
+      p[k] += Math.sign(axis[k]) * 0.01;
+      return toMm(transformPoint(node.world, p.map(v => v / 1000)));
+    };
+    const starts = [[0.5, 0.5], [0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]].map(([a, b]) => point(a, b));
+    const reach = starts.flatMap(p => [p, p.map((v, j) => v + d[j] * CLEARANCE_MM)]), lo = [0, 1, 2].map(j => Math.min(...reach.map(p => p[j]))), hi = [0, 1, 2].map(j => Math.max(...reach.map(p => p[j])));
+    let nearest = null;
+    for (const c of triangles) {
+      if (c.owner === 'instance:' + instance.id || removable.has(c.owner) || c.min.some((v, j) => v > hi[j]) || c.max.some((v, j) => v < lo[j])) continue;
+      for (const s of starts) {
+        const t = rayDistance(s, d, c.t);
+        if (t !== null && t > 1e-4 && t < CLEARANCE_MM && (!nearest || t < nearest.t)) nearest = {t, owner: c.owner};
+      }
+    }
+    if (!nearest) continue;
+    const name = nearest.owner.replace(/^instance:/, '').replace(/^look:/, 'look ');
+    issues.push(instance.id + ': ' + name + ' lies ' + round(nearest.t + 0.01, 2) + ' mm out from its mating face along its insertion axis, within the ' + CLEARANCE_MM + ' mm its mate needs');
   }
   return issues;
 }
@@ -703,6 +753,7 @@ export async function partBuild(root, roots) {
         if (placed.rear) placedRear.add(instance.id);
         if (placed.boxMm) boxed.set(instance.id, {mm: placed.boxMm, on: placed.on});
         if (instance.photoTop !== undefined && typeof instance.photoTop !== 'boolean') throw Error('photoTop must be true or false');
+        if (instance.removable !== undefined && !words(instance.removable)) throw Error('removable must say what the part is and when it comes off (a pick-and-place cap, removed before the CPU goes in)');
         const notes = [placed.why, resolved.overrides.length ? 'job dimensions ' + resolved.overrides.map(o => o.dimension + ' ' + o.valueMm + ' mm (library ' + o.libraryMm + ' mm)').join(', ') : null].filter(Boolean);
         Object.assign(row, {position: placed.label, shape: resolved.shapeLabel, housing: resolved.housing, ...(placed.on ? {placedOn: placed.on} : {}), ...(notes.length ? {note: notes.join('; ')} : {}), ...overlayMarks(resolved)});
         built.push({...instance, placement: placed.placement, photoTop: instance.photoTop ?? resolved.photoTop, placedOn: placed.on ?? null, evidence: {identity: instance.evidence?.identity ?? {sources: [], locator: ''}, position: placed.evidence}, labels: {position: placed.label, shape: resolved.shapeLabel}});
@@ -832,7 +883,7 @@ export async function partBuild(root, roots) {
   const checks = [
     check('sources', sourceIssues), check('connectors', connectorIssues), check('conformance', conform), check('contacts', measured.contacts), check('frames', measured.frames),
     check('manual', [...manualSchema, ...manual.issues], manual.reasons), check('mating', mating), check('outline', [...placeIssues, ...outlineIssues({instances: built, geometry, body, placedRear, prints, reliefs}), ...envelopeIssues({instances: built, geometry, envelope: body.envelopeMm}), ...boxIssues({instances: built, prints, boxed}), ...lookIssues({looks: looked.looks, instances: built, prints, body})]),
-    check('registration', registration, registrationNa), check('kind-rules', await kindRuleIssues({generator, part: buildPart, instances: built, models, geometry, job, roots, prints})), format
+    check('clearance', clearanceIssues({instances: built, models, geometry, looks: looked.looks})), check('registration', registration, registrationNa), check('kind-rules', await kindRuleIssues({generator, part: buildPart, instances: built, models, geometry, job, roots, prints})), format
   ];
   const count = (key, label) => interfaces.filter(i => i[key] === label).length;
   const confidence = {

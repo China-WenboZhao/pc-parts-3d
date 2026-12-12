@@ -447,15 +447,17 @@ export function conformanceIssues({geometry, iface, toleranceMm, axis, core = fa
 const vsub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const vdot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const vcross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-// Whether the ray from o along d crosses triangle [a, b, c] ahead of o (Moller-Trumbore).
-function rayHits(o, d, [a, b, c]) {
+// How far along d (a unit vector) the ray from o crosses triangle [a, b, c], or null where it misses (Moller-Trumbore).
+export function rayDistance(o, d, [a, b, c]) {
   const e1 = vsub(b, a), e2 = vsub(c, a), p = vcross(d, e2), det = vdot(e1, p);
-  if (Math.abs(det) < 1e-12) return false;
+  if (Math.abs(det) < 1e-12) return null;
   const s = vsub(o, a), u = vdot(s, p) / det;
-  if (u < 0 || u > 1) return false;
+  if (u < 0 || u > 1) return null;
   const q = vcross(s, e1), v = vdot(d, q) / det;
-  return v >= 0 && u + v <= 1 && vdot(e2, q) / det > 1e-4;
+  return v >= 0 && u + v <= 1 ? vdot(e2, q) / det : null;
 }
+// Whether the ray from o along d crosses triangle [a, b, c] ahead of o.
+const rayHits = (o, d, triangle) => (rayDistance(o, d, triangle) ?? 0) > 1e-4;
 // Which tagged contacts of a built connector can be seen from its mating side. A contact is visible when a ray from
 // its outermost point along the insertion axis (the way the mate comes in), at its centre across the axis, leaves
 // the model without crossing a triangle of any other mesh. A contact boxed in by its housing is hidden.

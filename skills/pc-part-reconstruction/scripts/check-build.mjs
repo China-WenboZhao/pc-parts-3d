@@ -61,7 +61,7 @@ await test('Each interface gets a position and a shape label from its at and its
   });
   assert.deepEqual(r.confidence, {interfaces: 8, built: 7, position: {drawn: 3, measured: 4, estimated: 0, unknown: 1}, shape: {drawn: 2, measured: 0, estimated: 5, unknown: 1}, score: 0.563});
   assert.deepEqual(r.unknowns, ['body thickness: none given, 1.6 mm assumed', 'SOC1 look height: no source gives the height', 'M2_1: unplaced, under the SYNTHETIC heatsink in every photo']);
-  assert.deepEqual(Object.fromEntries(r.checks.map(c => [c.id, c.status])), {sources: 'pass', connectors: 'pass', conformance: 'pass', contacts: 'pass', frames: 'pass', manual: 'pass', mating: 'pass', outline: 'pass', registration: 'pass', 'kind-rules': 'pass', format: 'pass'});
+  assert.deepEqual(Object.fromEntries(r.checks.map(c => [c.id, c.status])), {sources: 'pass', connectors: 'pass', conformance: 'pass', contacts: 'pass', frames: 'pass', manual: 'pass', mating: 'pass', outline: 'pass', clearance: 'pass', registration: 'pass', 'kind-rules': 'pass', format: 'pass'});
   assert.deepEqual([r.modelSha256, r.knownIssues, r.jobConnectors], [first.modelSha256, [], []]);
   // Placed on the registered photo: the pixel through the homography, resting on the board.
   const placed = Object.fromEntries((await readJson(path.join(base, LAYOUT.asset))).interfaces.map(i => [i.id, i.frame.positionMm]));
@@ -218,6 +218,23 @@ await test('Look parts: boxes read on the top photo become 3D capacitors, a heat
   const {build: bad, report: w} = await rebuilt('looks-bad', withLooks([{...LOOKS[0], shape: 'sphere'}, LOOKS[2]]));
   assert.ok(checkOf(w, 'outline').issues.some(i => /^look CAP: shape must be one of block, choke, cylinder, heatsink, fan/.test(i)), checkOf(w, 'outline').issues.join('; '));
   assert.deepEqual([bad.built, w.looks.map(l => l.id)], [7, ['FAN']]);
+});
+
+await test('Plug clearance: a part within 10 mm of a connector\'s mating face along its insertion axis blocks its mate, declared overlap or not; one higher up or removable leaves room', async () => {
+  const cover = baseMm => job => editJson(path.join(job, LAYOUT.part), part => {
+    part.looks = [{id: 'COVER', shape: 'block', at: {view: 'front', box: [px([PLACED.JHDR1.at[0] - 8, PLACED.JHDR1.at[1] - 4]), px([PLACED.JHDR1.at[0] + 8, PLACED.JHDR1.at[1] + 4])]}, base: {valueMm: baseMm, unknown: 'SYNTHETIC: a cover on standoffs'}, height: {valueMm: 2, unknown: 'SYNTHETIC: no source gives the cover'}, overlaps: ['JHDR1'], locator: 'SYNTHETIC front photo, a cover over the header'}];
+  });
+  assert.equal(first.checks.clearance, 'pass');
+  const {build: low, report: r} = await rebuilt('clearance-low', cover(8));
+  assert.deepEqual([low.checks.outline, low.checks.clearance], ['pass', 'fail']);
+  assert.deepEqual(checkOf(r, 'clearance').issues, ['JHDR1: look COVER lies 5.5 mm out from its mating face along its insertion axis, within the 10 mm its mate needs']);
+  const {build: high} = await rebuilt('clearance-high', cover(13));
+  assert.equal(high.checks.clearance, 'pass', high.failing.join('; '));
+  // A part that comes off before the mate goes in (a pick-and-place cap) says so, and leaves room.
+  const {build: cap} = await rebuilt('clearance-removable', job => cover(8)(job).then(() => editJson(path.join(job, LAYOUT.part), part => {
+    part.looks[0].removable = 'SYNTHETIC: a dust cover, removed before the header is used';
+  })));
+  assert.equal(cap.checks.clearance, 'pass', cap.failing.join('; '));
 });
 
 await test('A sculpted relief: its model.mjs draws the body inside its traced outline\'s prism, linted as any model.mjs; one reaching outside fails conformance', async () => {
