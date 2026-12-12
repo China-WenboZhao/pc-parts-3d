@@ -33,8 +33,8 @@ function comparedOn(row, normal, registrations) {
 }
 
 // The marks drawn over the photo cell, so a part turned or mirrored on the board shows against the photo: the
-// model's footprint outline, pin 1 (a green ring) and, in magenta, each missing position (a ring) and the side of
-// the housing the key or wall is on (a bar), from the report row's marks.
+// model's footprint outline, pin 1 (a green ring, at its cell when it is a site with no land) and, in magenta, each
+// missing position (a ring) and the side of the housing the key or wall is on (a bar), from the report row's marks.
 const OUTLINE = [255, 214, 0], PIN1_RING = [0, 210, 60], KEY = [235, 40, 205];
 function drawLine(rgb, [x0, y0], [x1, y1], colour) {
   const steps = Math.min(4 * CELL, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))) + 1);
@@ -59,6 +59,7 @@ function overlay(cell, {geometry, node, registration, marks, toCell}) {
   }
   const pin1 = geometry.subtree(node).filter(n => n.extras.featureType === 'contact' && n.extras.contactPosition === 1).flatMap(n => geometry.vertices(n));
   if (pin1.length) ring(cell, toCell(bounds(pin1).center.map(v => v * 1000)), 6, PIN1_RING);
+  else if (marks?.pin1Mm) ring(cell, toCell(toBoard(marks.pin1Mm)), 6, PIN1_RING);
   for (const mm of marks?.missingMm ?? []) ring(cell, toCell(toBoard(mm)), 5, KEY);
   if (marks?.keySide) {
     const {min, max} = marks.envelopeMm, [sign, axis] = [marks.keySide[0], marks.keySide[1] === 'x' ? 0 : 2], other = 2 - axis, at = sign === '+' ? max[axis] : min[axis];

@@ -95,7 +95,9 @@ function dimensionOverrides(model, connector, params, job) {
     }
   }
   if (!overrides.length) return {dims: connector.dims, overrides, issues};
-  const contactsOf = values => JSON.stringify(connectorInterface({...connector, dims: values}, params).expected?.positions ?? null);
+  // Compared to the micrometre: a connector centred on its drawn bounds picks up float noise from a size that leaves
+  // its contacts in place, and that noise must not refuse the size.
+  const contactsOf = values => JSON.stringify(connectorInterface({...connector, dims: values}, params).expected?.positions?.map(p => [p.position, p.mm.map(v => round(v, 3))]) ?? null);
   if (contactsOf(dims) !== contactsOf(connector.dims)) return {dims: connector.dims, overrides: [], issues: [...issues, 'dimensions ' + overrides.map(o => o.dimension).join(', ') + ' would move the contacts; only housing and envelope sizes may be overridden, so the library values are used']};
   return {dims: Object.freeze(dims), overrides, issues};
 }
@@ -303,14 +305,17 @@ function placeInstance(instance, resolved, box, {registrations, job, ruleIds, ot
   throw Error('at must be {view, px} or {mm, source, locator}');
 }
 
-// What a contact sheet draws over the photo besides pin 1, in the connector frame: the missing positions, and the
-// side of the envelope its key or wall is on (standard.json orientation.keySide). {} when there is neither.
+// What a contact sheet draws over the photo besides the pin 1 contact, in the connector frame: the missing positions,
+// pin 1's cell when it is one of them (a socket's corner site, with no land to ring), and the side of the envelope its
+// key or wall is on (standard.json orientation.keySide). {} when there is none of these.
 function overlayMarks(resolved) {
   const expected = resolved.iface.expected, envelope = resolved.iface.envelope, keySide = resolved.connector.standard.orientation?.keySide;
-  const missingMm = expected?.positions?.length ? (expected.missing ?? []).map(p => contactCell(expected, p)).filter(Boolean).map(c => c.map(v => round(v, 3))) : [];
+  const cellMm = p => contactCell(expected, p)?.map(v => round(v, 3)) ?? null;
+  const missingMm = expected?.positions?.length ? (expected.missing ?? []).map(cellMm).filter(Boolean) : [];
+  const pin1Mm = missingMm.length && expected.missing.includes(1) ? cellMm(1) : null;
   const keyed = PIN1_SIDES.includes(keySide) && envelope;
   if (!missingMm.length && !keyed) return {};
-  return {marks: {...(missingMm.length ? {missingMm} : {}), ...(keyed ? {keySide, envelopeMm: {min: envelope.min.map(v => round(v, 3)), max: envelope.max.map(v => round(v, 3))}} : {})}};
+  return {marks: {...(missingMm.length ? {missingMm} : {}), ...(pin1Mm ? {pin1Mm} : {}), ...(keyed ? {keySide, envelopeMm: {min: envelope.min.map(v => round(v, 3)), max: envelope.max.map(v => round(v, 3))}} : {})}};
 }
 
 // ---- Checks on the built model ----

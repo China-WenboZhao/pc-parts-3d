@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import {readFile, writeFile, rm} from 'node:fs/promises';
 import path from 'node:path';
 import {readGeometry, bounds} from './glb.mjs';
-import {LAYOUT, componentFile} from './paths.mjs';
+import {LAYOUT, componentFile, jobConnectorDir} from './paths.mjs';
 import {hash} from './files.mjs';
 import {hexMaterial} from '#shapes/profile.mjs';
-import {createLibrary, createJob, register, builtJob, copyJob, call, readJson, editJson, review, writeStandard, writeJobModel, addJobConnector, px, rearPx, syntheticPart, HOLES, PLACED, STANDARDS, REGISTRATION_POINTS, JOB_CONNECTOR, PHOTO, ATX_SOURCE} from './test-fixture.mjs';
+import {createLibrary, createJob, register, builtJob, copyJob, call, readJson, editJson, review, writeStandard, writeConnector, writeJobModel, addJobConnector, px, rearPx, syntheticPart, HOLES, PLACED, STANDARDS, REGISTRATION_POINTS, JOB_CONNECTOR, PHOTO, ATX_SOURCE} from './test-fixture.mjs';
 import {validatePart} from '../generators/shared/part.mjs';
 import {FINISHES, NEUTRAL_HEX, CAVITY, resolveFinish} from '../generators/shared/finishes.mjs';
 import {holeCentres, registrationPoints, FORM_FACTORS} from '../generators/motherboard/kind-rules.mjs';
@@ -230,6 +230,34 @@ await test('A job model may override a housing size with a sourced value: the sh
   }));
   assert.match(moved.failing.join('\n'), /pin-header-2x5: dimensions pitch would move the contacts; only housing and envelope sizes may be overridden, so the library values are used/);
   assert.deepEqual([row(m, 'JHDR1').shape, m.overrides], ['drawn', undefined]);
+});
+
+// TPM1 on a job copy of gap-header@1 whose core.mjs is changed by edit, with the component changed by component.
+const gapVariant = (slug, edit, component = () => {}) => rebuilt(slug, async job => {
+  const {standard, core} = STANDARDS['gap-header@1'];
+  await writeConnector(path.join(job, jobConnectorDir('gap-variant', '1')), {standard: {...standard, id: 'gap-variant'}, core: edit(core)});
+  await editJson(path.join(job, componentFile('gap-header', 'component')), c => {
+    c.implements = 'gap-variant@1';
+    component(c);
+  });
+});
+
+await test('A housing size that leaves the contacts in place to the micrometre is accepted: float noise never refuses an override', async () => {
+  // The pitch takes 1e-7 of the housing height's change, as a connector centred on its drawn bounds picks up float
+  // noise from a size that does not move its contacts.
+  const noisy = core => core.replace('grid(dims, ROWS', 'grid({...dims, pitch: dims.pitch + (dims.housingHeight - 2.5) * 1e-7}, ROWS');
+  const {report: r} = await gapVariant('noise-board', noisy, c => {
+    c.dimensions = {housingHeight: {valueMm: 3.2, sourceId: 'front', locator: 'SYNTHETIC front photo, TPM1 read off the crop'}};
+  });
+  assert.deepEqual([checkOf(r, 'conformance').status, r.overrides?.map(o => o.dimension)], ['pass', ['housingHeight']], checkOf(r, 'conformance').issues?.join('\n'));
+});
+
+await test('A connector whose pin 1 is an empty site marks that cell for the contact sheet\'s green ring', async () => {
+  const {report: r} = await gapVariant('pin1-gap-board', core => core.replace('grid(dims, ROWS, COLS, ROWS * COLS)', 'grid(dims, ROWS, COLS, 1)'));
+  const {missingMm, pin1Mm} = row(r, 'TPM1').marks;
+  assert.deepEqual([pin1Mm, missingMm], [[-5.08, 3, -1.27], [[-5.08, 3, -1.27]]]);
+  // With a land at pin 1 the contact itself is ringed, so no pin1Mm is marked.
+  assert.equal(row(await report(base), 'TPM1').marks.pin1Mm, undefined);
 });
 
 await test('The manual cross-check fails a pin count that is not the connector\'s and a pin 1 on the wrong side; a field left out checks nothing', async () => {
