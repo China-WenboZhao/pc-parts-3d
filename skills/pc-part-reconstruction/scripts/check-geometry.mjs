@@ -360,6 +360,20 @@ await test('A textured face samples its image through its UVs; a photo-mapped ca
   assert.deepEqual(mapped.foreground && [mapped.foreground.minX, mapped.foreground.maxX], [0, 3]);
 });
 
+await test('A geometry pass outlines where the depth steps, so a part on the board shows on an orthographic top or edge', async () => {
+  // SYNTHETIC: a small square 1 nearer than a large one, both facing the camera; in one grey the step does not show.
+  const grey = [0.6, 0.6, 0.6], triangles = [...square(0, 1.5, grey), ...square(1, 0.5, grey)];
+  const camera = {projection: 'mapped', direction: [0, 0, -1], up: [0, 1, 0], map: ([x, y, z]) => [(x + 2) * 8, (2 - y) * 8, z]};
+  const plain = renderTriangles({triangles, camera, viewport: [32, 32], uniformColor: grey}), outlined = renderTriangles({triangles, camera, viewport: [32, 32], uniformColor: grey, edges: 0.5});
+  const at = (image, x, y) => image.rgb[(y * 32 + x) * 3];
+  // The small square spans px 12-19 and the large 4-27. Plain, the small one's edge is the board's grey.
+  assert.equal(at(plain, 12, 16), at(plain, 8, 16));
+  // Outlined, the nearer surface's border darkens: the small square's edge and the silhouette; the rest is unchanged.
+  assert.ok(at(outlined, 12, 16) < at(plain, 12, 16) - 40, 'step edge ' + at(outlined, 12, 16));
+  assert.ok(at(outlined, 4, 16) < at(plain, 4, 16) - 40, 'silhouette ' + at(outlined, 4, 16));
+  assert.deepEqual([at(outlined, 8, 16), at(outlined, 16, 16), at(outlined, 11, 16)], [at(plain, 8, 16), at(plain, 16, 16), at(plain, 11, 16)]);
+});
+
 await test('Whole-part views render a beauty and a colourless geometry_only pass of each view', async () => {
   const geometry = readGeometry(await exportGlb(syntheticHeader()));
   const triangles = geometry.subtree(geometry.byName.get('interface:J1')).flatMap(n => geometry.triangles(n));

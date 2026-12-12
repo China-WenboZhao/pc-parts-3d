@@ -8,6 +8,8 @@
 // The modes of a whole-part view, and the whole-part views of a part kind.
 export const VIEW_MODES = ['beauty', 'geometry_only'];
 export const PART_VIEWS = ['front', 'side', 'rear_io'];
+// The depth step, in mm, a geometry-only render outlines: a part 0.5 mm proud of the board shows.
+export const EDGE_STEP_MM = 0.5;
 // A board part has a rear plate: a motherboard's I/O shield, a graphics card's bracket.
 export const wholePartViews = kind => (['motherboard', 'gpu'].includes(kind) ? [...PART_VIEWS] : ['front', 'side']);
 
@@ -201,9 +203,11 @@ function faceShade(normal, view, toward, {metalness: m = 0, roughness = 0.68}, c
 //   through a photo's registration.
 // triangles: [{vertices: [[x,y,z] x3], color: [r,g,b] linear in 0..1, material?: {metalness, roughness, image, unlit},
 //   uvs?: 3 x [u, v]}]; images: image index -> {width, height, rgb} (sRGB bytes) for textured triangles.
-// shading: 'studio' (default), 'unlit', or a uniform sRGB colour for a geometry-only pass (uniformColor).
+// shading: 'studio' (default), 'unlit', or a uniform sRGB colour for a geometry-only pass (uniformColor). edges, for a
+// geometry-only pass with no perspective: the depth step, in the triangles' units, past which the nearer surface's
+// border is drawn dark, so a part shows on the board in an orthographic top or edge view, where their faces are lit alike.
 // Returns {png, width, height, foreground: {pixels, minX, minY, maxX, maxY} | null}.
-export function renderTriangles({triangles, camera, viewport, background = [1, 1, 1], uniformColor = null, shading = 'studio', images = new Map()}) {
+export function renderTriangles({triangles, camera, viewport, background = [1, 1, 1], uniformColor = null, shading = 'studio', images = new Map(), edges = 0}) {
   const [width, height] = viewport;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) throw Error('Viewport must be two positive integers');
   const mapped = camera.projection === 'mapped';
@@ -277,6 +281,14 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
       }
     }
   }
+  if (uniformColor && edges > 0 && !perspective) {
+    const border = [];
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const d = depth[y * width + x];
+      if (d !== -Infinity && [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].some(([u, v]) => u >= 0 && v >= 0 && u < width && v < height && depth[v * width + u] < d - edges)) border.push(y * width + x);
+    }
+    for (const i of border) for (let c = 0; c < 3; c++) rgb[i * 3 + c] = Math.round(rgb[i * 3 + c] * 0.35);
+  }
   let pixels = 0, fMinX = width, fMinY = height, fMaxX = -1, fMaxY = -1;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     if (depth[y * width + x] === -Infinity) continue;
@@ -314,7 +326,7 @@ export function partViews({triangles, views, viewport = [1024, 1024], images = n
     rear_io: {projection: 'orthographic', position: at([-1, 0, 0], radius * 4), target: center, up: [0, 1, 0], orthographicScale: fit([-1, 0, 0], [0, 1, 0])}
   };
   return views.flatMap(view => VIEW_MODES.map(mode => {
-    const image = renderTriangles({triangles, camera: cameras[view], viewport, images, uniformColor: mode === 'geometry_only' ? GEOMETRY_GREY : null});
+    const image = renderTriangles({triangles, camera: cameras[view], viewport, images, uniformColor: mode === 'geometry_only' ? GEOMETRY_GREY : null, edges: EDGE_STEP_MM});
     return {view, mode, camera: cameras[view], viewport, png: image.png};
   }));
 }

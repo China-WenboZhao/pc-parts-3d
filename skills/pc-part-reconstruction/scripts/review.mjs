@@ -7,7 +7,7 @@ import {hash, json, readJsonOr, save, saveBytes, withFileLock, confined, words} 
 import {readJob, sourceBytes} from './sources.mjs';
 import {readRegistrations, decodePng, drawText, ADVANCE, GLYPH_HEIGHT} from './photo.mjs';
 import {readGeometry, bounds, transformPoint, transformDirection, invertRigid} from './glb.mjs';
-import {partViews, wholePartViews, renderTriangles, encodePng, framing, GEOMETRY_GREY} from './render.mjs';
+import {partViews, wholePartViews, renderTriangles, encodePng, framing, GEOMETRY_GREY, EDGE_STEP_MM} from './render.mjs';
 import {resolveConnector, connectorInterface, libraryVersions, parseRef} from './connectors.mjs';
 import {effectiveParams, buildInputs, loadGenerator, knownIssues, MODEL_NAME} from './build.mjs';
 import {LAYOUT, componentFile, sheetFile, viewFile, compareFile, closeupFile} from './paths.mjs';
@@ -174,7 +174,7 @@ async function comparisonSheets(root, job, geometry, triangles, images, registra
     const panelW = Math.round(Math.min(PANEL_W, PANEL_MAX_H / aspect)), panelH = Math.round(panelW * aspect);
     const reference = {title: 'reference ' + r.sourceId, width: panelW, height: panelH, rgb: photoCrop(photo, box, panelW, panelH)};
     for (const pass of COMPARE_PASSES) {
-      const render = renderTriangles({triangles, camera: photoCamera(r, box, [panelW, panelH]), viewport: [panelW, panelH], images, background: PANEL.map(v => v / 255), uniformColor: pass === 'structural-pass' ? GEOMETRY_GREY : null});
+      const render = renderTriangles({triangles, camera: photoCamera(r, box, [panelW, panelH]), viewport: [panelW, panelH], images, background: PANEL.map(v => v / 255), uniformColor: pass === 'structural-pass' ? GEOMETRY_GREY : null, edges: EDGE_STEP_MM});
       const image = panelRow([reference, {title: 'render ' + pass + ' - ' + (r.target === 'top' ? 'orthographic top' : r.target), width: panelW, height: panelH, rgb: render.rgb}]);
       sheets.push({file: compareFile(r.sourceId, pass), png: encodePng(image.width, image.height, image.rgb), sourceId: r.sourceId, pass, layout: 'left=reference,right=render'});
     }
