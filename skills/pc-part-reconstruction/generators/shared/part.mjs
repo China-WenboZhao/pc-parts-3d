@@ -84,8 +84,9 @@ const finsValid = (fins, height) =>
   positive(fins?.coreHeightMm) && fins.coreHeightMm <= height &&
   Array.isArray(fins?.coreScale) && fins.coreScale.length === 2 && fins.coreScale.every(s => Number.isFinite(s) && s > 0 && s <= 1);
 
-// The optional body parts. cited(list, where) reports a missing or unknown source receipt.
-function bodyIssues(body, instances, cited) {
+// The optional body parts. cited(list, where) reports a missing or unknown source receipt; evidence(value, where)
+// does the same for value.sources, which may also give lib: IDs (the rear shield's ATX aperture).
+function bodyIssues(body, instances, cited, evidence) {
   const issues = [];
   // outlineMm.cornerRadiusMm rounds the four corners.
   const {width, depth, cornerRadiusMm} = body?.outlineMm ?? {};
@@ -148,7 +149,7 @@ function bodyIssues(body, instances, cited) {
       if (!outline(aperture?.outlineMm)) issues.push(where + ': outlineMm needs at least three [z, -y] points');
     }
     if (!described(shield?.method)) issues.push('body.rearShield.method must say how the shield was measured');
-    cited(shield?.sources, 'body.rearShield.sources');
+    evidence(shield, 'body.rearShield');
   }
   return issues;
 }
@@ -179,7 +180,7 @@ export function validatePart(part, {kind, sources, components}) {
   if (part.body?.thicknessMm?.sources !== undefined) evidence(part.body.thicknessMm, 'body.thicknessMm');
   if (typeof part.inventory?.complete !== 'boolean') issues.push('inventory.complete must be true or false');
   cited(part.inventory?.sources, 'inventory.sources');
-  issues.push(...bodyIssues(part.body, part.instances, cited));
+  issues.push(...bodyIssues(part.body, part.instances, cited, evidence));
   issues.push(...appearanceIssues(part.appearance, sources, part.body));
   if (!Array.isArray(part.instances) || !part.instances.length) return [...issues, 'instances must list at least one placed job model'];
   const ids = new Set();

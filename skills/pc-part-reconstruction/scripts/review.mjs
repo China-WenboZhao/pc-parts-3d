@@ -103,7 +103,8 @@ function pairCells(geometry, node, registration, photo, marks, images) {
   const pin1 = n => n.extras.featureType === 'contact' && n.extras.contactPosition === 1;
   const tris = mmTriangles(geometry.subtree(node).flatMap(n => geometry.triangles(n).map(t => (pin1(n) ? {...t, color: PIN1, material: {metalness: 0, roughness: 0.6, image: null}} : t))));
   const px = tris.flatMap(t => t.vertices.map(p => projectPoint(registration.homography, onPlane(registration.target, p))));
-  const lo = [0, 1].map(k => Math.min(...px.map(p => p[k]))), hi = [0, 1].map(k => Math.max(...px.map(p => p[k])));
+  // A reduce, not a spread: a socket's thousands of contacts give more vertices than a call's arguments may hold.
+  const lo = [0, 1].map(k => px.reduce((m, p) => Math.min(m, p[k]), Infinity)), hi = [0, 1].map(k => px.reduce((m, p) => Math.max(m, p[k]), -Infinity));
   const centre = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2], side = Math.max(hi[0] - lo[0], hi[1] - lo[1]) * 1.3 + 2 * MARGIN_PX;
   const box = [centre[0] - side / 2, centre[1] - side / 2, centre[0] + side / 2, centre[1] + side / 2];
   const model = renderTriangles({triangles: tris, camera: photoCamera(registration, box, [CELL, CELL]), viewport: [CELL, CELL], images});

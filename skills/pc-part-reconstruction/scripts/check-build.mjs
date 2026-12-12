@@ -8,7 +8,8 @@ import {readGeometry, bounds} from './glb.mjs';
 import {LAYOUT, componentFile} from './paths.mjs';
 import {hash} from './files.mjs';
 import {hexMaterial} from '#shapes/profile.mjs';
-import {createLibrary, createJob, register, builtJob, copyJob, call, readJson, editJson, review, writeStandard, writeJobModel, addJobConnector, px, rearPx, HOLES, PLACED, STANDARDS, REGISTRATION_POINTS, JOB_CONNECTOR, PHOTO} from './test-fixture.mjs';
+import {createLibrary, createJob, register, builtJob, copyJob, call, readJson, editJson, review, writeStandard, writeJobModel, addJobConnector, px, rearPx, syntheticPart, HOLES, PLACED, STANDARDS, REGISTRATION_POINTS, JOB_CONNECTOR, PHOTO, ATX_SOURCE} from './test-fixture.mjs';
+import {validatePart} from '../generators/shared/part.mjs';
 import {FINISHES, NEUTRAL_HEX, CAVITY, resolveFinish} from '../generators/shared/finishes.mjs';
 import {holeCentres, registrationPoints, FORM_FACTORS} from '../generators/motherboard/kind-rules.mjs';
 import {PIN1_CUE} from './build.mjs';
@@ -320,6 +321,16 @@ await test('The outline check fails a part off the board and two parts that over
     i.at = {view: 'side', px: [1, 1]};
   }));
   assert.deepEqual([wrong.built, row(w, 'TPM1').notBuilt], [6, 'at: view side is not a registered photo or layout drawing; photo_register it first']);
+});
+
+await test('The rear shield cites job or library sources, as other evidence does; an unknown job source is refused', () => {
+  const part = syntheticPart(), shieldIssues = sources => {
+    part.body.rearShield = {faceXMm: -4, thicknessMm: 0.5, outlineMm: [[0, 0], [100, 0], [100, -40], [0, -40]], apertures: [], method: 'SYNTHETIC: the ATX I/O aperture', sources};
+    return validatePart(part, {kind: 'motherboard', sources: [{id: 'manual'}], components: new Map()}).filter(i => i.includes('rearShield'));
+  };
+  assert.deepEqual(shieldIssues([ATX_SOURCE]), []);
+  assert.deepEqual(shieldIssues(['manual']), []);
+  assert.deepEqual(shieldIssues(['nowhere']), ['body.rearShield cites unknown source nowhere']);
 });
 
 await test('The mating check fails a rear I/O port that does not face out of the rear edge', async () => {
