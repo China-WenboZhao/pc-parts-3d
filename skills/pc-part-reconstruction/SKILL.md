@@ -23,6 +23,7 @@ The output is `{ok, tool, result}`. Exit 0 is success, 1 an error, 2 a tool that
 | `part_render {job, interfaces?, views?}` | the whole-part views, a comparison sheet per registered photo and pass (the photo beside the model drawn through its registration), a close-up of each component, and the contact sheets: each instance's model beside the same region of its photo |
 | `part_review {job, by, verdict, issues, passes}` | the reviewer's round: `ship` or `fix`, with `[{instance?, issue, severity: major\|minor}]` and a decision on each comparison sheet, bound to model.glb |
 | `part_status {job}` | the phase, what is missing or failing, notes, and what to do next |
+| `library_sources {}` | read-only batch check of the shared source receipts, with one result per missing or changed source |
 | `library_promote {job, connector, as?}` | between batches only: a job connector into the library as a new id or version; under its own id the job switches to the library copy |
 | `knowledge_query {job, query}` | the job's sourced facts |
 | `mating_assess {job, interfaceId, otherJob, otherInterfaceId}` | one interface against another job's, by domain |
@@ -52,11 +53,16 @@ Every interface gets a position label and a shape label: `measured` (placed on a
 - **Pushing**: only when the user asks. First confirm the remote is private: resources/ and library/sources/ hold restricted manufacturer bytes. After `git push`, run `git lfs push origin main`.
 - **Stop and ask the user** only when no exact part can be identified from the name.
 
+When writing the inventory, transcribe the exact part’s expected counts by connector type from the manual, specifications or photographs before choosing models. Record separate physical plugs separately and give the populated contacts per plug when visible. Check fitted latches, stands and screws against the as-shipped photographs. Record alternate holes or loose accessories in their observed state. Use `inventory.expected` as specified in [format.md](references/format.md). An unavailable count remains unassessable. The reviewer checks for types absent from the tally as well as missing instances within a type.
+
+For a rear port, place its centre on the rear photo. When a top photo shows its projection, add `at.tip` from the visible outer tip. Compare the sleeve width independently of the shield aperture using the job dimension override when available. For a rotor, record visible blade sweep with the viewing face. Identify spin and airflow only from a direction arrow or documentation that establishes them.
+
 ## Working fast
 - **Batch**: give source_add, photo_crop and photo_register a JSON array of inputs in one call.
 - **Crop once**: crop the whole board once to read coarse positions, then zoom only where a point needs it.
 - **Looks in batches**: the tall parts with no interface (capacitors, chokes, heatsinks, fans) are `looks` in part.json, a box each on the top photo and one height per kind: a row of capacitors is one entry with its boxes. Give looks after the interfaces pass, and only where they show.
 - **Default housings**: a job model needs no model.mjs. part_build draws the connector's housing(), or its envelope as a block, sized by the job's look for an outline-only connector, with a pin at each contact. Write a model.mjs only where the housing's shape matters. A housing size this part differs in goes in component.json `dimensions`, sourced.
+- **Before a batch**, run `library_sources` once to identify shared reference problems. Each job still verifies the sources it uses. Unavailable references remain known issues.
 - **Parallel jobs**: each job writes only its own folder, and commits with `git commit -- <job path>`.
 
 ## References

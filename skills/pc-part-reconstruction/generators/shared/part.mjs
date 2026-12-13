@@ -198,6 +198,23 @@ export function validatePart(part, {kind, sources, components}) {
   if (part.body?.thicknessMm?.sources !== undefined) evidence(part.body.thicknessMm, 'body.thicknessMm');
   if (typeof part.inventory?.complete !== 'boolean') issues.push('inventory.complete must be true or false');
   cited(part.inventory?.sources, 'inventory.sources');
+  const expected = part.inventory?.expected;
+  if (expected !== undefined && !Array.isArray(expected)) issues.push('inventory.expected must be an array');
+  const selectors = new Set();
+  for (const row of Array.isArray(expected) ? expected : []) {
+    const keys = ['connector', 'component'].filter(k => row?.[k] !== undefined);
+    if (keys.length !== 1 || typeof row[keys[0]] !== 'string' || !/^[a-z][a-z0-9-]*$/.test(row[keys[0]])) {
+      issues.push('inventory.expected needs exactly one connector type (without a version) or component name');
+      continue;
+    }
+    const selector = keys[0] + ' ' + row[keys[0]];
+    if (selectors.has(selector)) issues.push('inventory.expected repeats ' + selector);
+    selectors.add(selector);
+    if (!Number.isSafeInteger(row.count) || row.count < 0) issues.push(selector + ': expected count must be a nonnegative integer');
+    if (row.contactsEach !== undefined && (!Number.isSafeInteger(row.contactsEach) || row.contactsEach < 0)) issues.push(selector + ': contactsEach must be a nonnegative integer');
+    if (!described(row.locator)) issues.push(selector + ': expected count needs a source locator');
+    cited(row.sources, selector + ' expected count');
+  }
   issues.push(...bodyIssues(part.body, part.instances, cited, evidence));
   issues.push(...appearanceIssues(part.appearance, sources, part.body));
   if (!Array.isArray(part.instances) || !part.instances.length) return [...issues, 'instances must list at least one placed job model'];

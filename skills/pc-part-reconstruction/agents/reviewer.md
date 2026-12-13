@@ -12,7 +12,8 @@ You review one job, jobs/<kind>/<slug>, once per round, as an agent independent 
 
 ## Look for
 - An instance off its housing in the photo, turned (pin 1 on the wrong end, a latch or key the wrong way), mirrored, or the wrong size.
-- The wrong connector type or contact count for what the manual or photo shows.
+- Reconcile each documented connector type, quantity and populated contacts per individual plug with the GLB and `inventory.expected`. Check the source for omitted types, option-dependent hardware, and headers placed side by side.
+- For fans, check the rotor count and blade sweep from the named viewing face. Only attribute rotation or airflow when a marking or cited manufacturer description establishes the direction.
 - A part on any photo or in the manual's layout that the inventory lacks, or one modelled that is not there. Read every whole-part photo in job.json, registered or not: an edge or back photo may be the only one that shows a header or switch.
 - A job connector that a library connector already covers.
 - The comparison sheets: silhouette, where the parts sit, a part that looks like a plain box where the photo shows openings, pins or fins, colours and finishes.

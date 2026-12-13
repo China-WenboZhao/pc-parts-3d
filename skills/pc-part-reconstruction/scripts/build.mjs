@@ -295,6 +295,7 @@ export const registrationText = r => 'registered ' + r.basis.replace('_', ' ') +
 
 function placeInstance(instance, resolved, box, {registrations, job, ruleIds, otherRuleIds, body}) {
   const {at, side = 'top'} = instance, rotationDeg = resolved.relief ? 0 : instance.rotationDeg;
+  if (at?.tip !== undefined && (!at.px || at.box || at.mm || placingOn(at.view, registrations, job, 'rear tip').target !== 'rear')) throw Error('at.tip needs a rear-photo at.px for the housing centre');
   // A relief sits where its outline was traced, unturned: its outline is already in the board frame.
   if (resolved.relief && (at !== undefined || ![undefined, 0].includes(instance.rotationDeg))) throw Error('a relief is placed by its outline; leave at and rotationDeg out');
   if (!Number.isFinite(rotationDeg) || !['top', 'bottom'].includes(side)) throw Error('needs rotationDeg, degrees about +y, and side top or bottom');
@@ -327,10 +328,20 @@ function placeInstance(instance, resolved, box, {registrations, job, ruleIds, ot
     const evidence = {sources: [r.sourceId], locator: 'at px [' + at.px.join(', ') + '] on ' + r.sourceId + ', ' + registrationText(r)};
     const result = {label, rear: r.target === 'rear', on: r.sourceId, evidence, ...(label === 'estimated' ? {why: 'placed on ' + r.sourceId + ', ' + registrationText(r)} : {})};
     if (r.target === 'top') return {...result, placement: place(u, y, v)};
-    // The rear plane is (z, -y): the point is the housing centre. Flush: the model's rearmost point at the shield face.
+    // The rear plane is (z, -y). A second photograph can supply the outer tip X. Otherwise the tip sits flush.
     const turned = placementMatrix({positionMm: [0, 0, 0], rotationDeg, side});
     const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(i => transformPoint(turned, [i & 1 ? box.max[0] : box.min[0], i & 2 ? box.max[1] : box.min[1], i & 4 ? box.max[2] : box.min[2]]));
-    return {...result, placement: place((body.rearShield?.faceXMm ?? 0) - Math.min(...corners.map(c => c[0])), -v, u)};
+    let tipX = body.rearShield?.faceXMm ?? 0;
+    if (at.tip !== undefined) {
+      if (!words(at.tip?.view) || !point2(at.tip.px)) throw Error('at.tip needs a registered top photo and [x, y] pixel at the outermost port tip');
+      const top = placingOn(at.tip.view, registrations, job, 'rear tip');
+      if (top.target !== 'top' || !job.sources.find(s => s.id === top.sourceId)?.kind.endsWith('_photo')) throw Error('at.tip must use a registered top photo');
+      [tipX] = projectPoint(invertHomography(top.homography), at.tip.px);
+      evidence.sources.push(top.sourceId);
+      evidence.locator += '; outer tip at [' + at.tip.px + '] on ' + top.sourceId + ', board x = ' + round(tipX) + ' mm, ' + registrationText(top);
+      if (label !== 'measured' || top.basis !== 'checked') Object.assign(result, {label: 'estimated', why: evidence.locator});
+    }
+    return {...result, placement: place(tipX - Math.min(...corners.map(c => c[0])), -v, u)};
   }
   if (at?.mm !== undefined) {
     if (!point2(at.mm) || !words(at.source) || !words(at.locator)) throw Error('at {mm: [x, z], source, locator} cites where the position comes from');
@@ -361,6 +372,42 @@ function overlayMarks(resolved) {
 // ---- Checks on the built model ----
 
 const check = (id, issues, notAssessable = []) => ({id, status: issues.length ? 'fail' : notAssessable.length ? 'not_assessable' : 'pass', ...(issues.length ? {issues} : {}), ...(notAssessable.length ? {reasons: notAssessable} : {})});
+
+// Compare an independently transcribed source tally to interface and contact nodes in the exported GLB.
+// A real but unplaced item stays in the inventory; its absence from the deliverable must remain visible.
+function inventoryCheck(inventory, interfaces, geometry, unavailableSources) {
+  const issues = [], reasons = [], counts = [];
+  const nodes = geometry.nodes.filter(n => n.extras.featureType === 'interface');
+  const connectorByComponent = new Map(interfaces.filter(i => i.connector).map(i => [i.component, i.connector.split('@')[0]]));
+  const pins = new Map(), covered = new Set();
+  for (const n of geometry.nodes) if (n.mesh !== null && n.extras.featureType === 'contact') {
+    const id = n.extras.interfaceId;
+    pins.set(id, (pins.get(id) ?? 0) + 1);
+  }
+  for (const row of inventory?.expected ?? []) {
+    const type = row.connector ?? row.component;
+    const unavailable = row.sources.filter(id => unavailableSources.has(id));
+    if (unavailable.length) reasons.push(type + ': source receipt could not be verified: ' + unavailable.join(', '));
+    const matches = nodes.filter(n => row.connector
+      ? connectorByComponent.get(n.extras.component) === type
+      : n.extras.component === type);
+    const ids = matches.map(n => n.extras.interfaceId);
+    counts.push({...row, built: ids});
+    for (const id of ids) covered.add(id);
+    if (ids.length !== row.count) issues.push(type + ': expected ' + row.count + ' from ' + row.locator + ', built ' + ids.length + ' (' + (ids.join(', ') || 'none') + ')');
+    if (row.contactsEach !== undefined) for (const id of ids) {
+      const actual = pins.get(id) ?? 0;
+      if (actual !== row.contactsEach) issues.push(id + ': expected ' + row.contactsEach + ' contacts from ' + row.locator + ', built ' + actual);
+    }
+  }
+  if (!inventory?.complete) reasons.push('The source inventory is still incomplete');
+  if (!counts.length) reasons.push('No exact-part count by connector type was recorded');
+  else {
+    const uncovered = nodes.filter(n => n.extras.matingRole !== 'mount' && !covered.has(n.extras.interfaceId));
+    if (uncovered.length) reasons.push('No source tally covers: ' + uncovered.map(n => n.extras.interfaceId).join(', '));
+  }
+  return {...check('inventory', issues, reasons), counts};
+}
 
 // Contacts (count, cells, pitch, gaps and gender tags) and interface frames of every built instance, measured from
 // model.glb and asset.json.
@@ -581,13 +628,29 @@ function lookIssues({looks, instances, prints, body}) {
 
 // CLEARANCE_MM: how far out from a connector's mating face its mate needs room (a plug's body and grip, a card).
 const CLEARANCE_MM = 10;
+
+// Look into the assembled rear opening from outside the board (-x). On a recessed port, its own first
+// surface is the end of the visible bore. A cage or hood can fill that bore behind the nominal mating face.
+function rearObstruction(triangles, target, [y, z], outsideX) {
+  const origin = [outsideX, y, z], inward = [1, 0, 0];
+  let own = Infinity, other = Infinity, blocker;
+  for (const c of triangles) {
+    if (y < c.min[1] || y > c.max[1] || z < c.min[2] || z > c.max[2]) continue;
+    const distance = rayDistance(origin, inward, c.t);
+    if (distance === null || distance < 0) continue;
+    if (c.owner === target) own = Math.min(own, distance);
+    else if (distance < other) { other = distance; blocker = c.owner; }
+  }
+  // An open-ended bore can show parts beyond it. Only compare hits when the port defines an endpoint.
+  if (Number.isFinite(own) && other < own - 1e-4) return blocker;
+}
 // Each built connector's mate has room: rays from the centre and four corners of its mating face (each corner 10% of
 // the way in, starting just off the face) out along its insertion axis, for CLEARANCE_MM, cross no triangle of another
 // instance, a relief, a look part, a board feature or the rear plate. The PCB never blocks, nor a part that says it
 // is removable (a pick-and-place cap over a socket, a dust cover), and a mount (a hole, a standoff, a cell holder) is
 // not checked: its mate goes in with the part bare. A declared overlap does not exempt a blocker: a shroud over a power
 // connector leaves no room for the plug, overlap or not.
-function clearanceIssues({instances, models, geometry, looks}) {
+function clearanceIssues({instances, models, geometry, looks, placedRear, rearShield}) {
   const issues = [], toMm = v => v.map(x => x * 1000);
   const removable = new Set([...instances.filter(i => words(i.removable)).map(i => 'instance:' + i.id), ...looks.filter(l => words(l.removable)).map(l => 'look:' + l.id)]);
   const owner = node => {
@@ -595,10 +658,37 @@ function clearanceIssues({instances, models, geometry, looks}) {
     while (n && !/^(instance|look):/.test(n.name ?? '') && n.parent !== null) n = geometry.nodes[n.parent];
     return n && /^(instance|look):/.test(n.name ?? '') ? n.name : node.name;
   };
-  const solids = geometry.nodes.filter(n => n.mesh !== null && n.name !== 'body').map(n => ({owner: owner(n), triangles: geometry.triangles(n).map(t => t.vertices.map(toMm))}));
+  const solids = geometry.nodes.filter(n => n.mesh !== null && n.name !== 'body' && !removable.has(owner(n))).map(n => ({owner: owner(n), triangles: geometry.triangles(n).map(t => t.vertices.map(toMm))}));
   const triangles = solids.flatMap(s => s.triangles.map(t => ({owner: s.owner, t, min: [0, 1, 2].map(k => Math.min(t[0][k], t[1][k], t[2][k])), max: [0, 1, 2].map(k => Math.max(t[0][k], t[1][k], t[2][k]))})));
+  const outsideX = triangles.reduce((x, c) => Math.min(x, c.min[0]), 0) - 1;
+  const apertures = new Map((rearShield?.apertures ?? []).map(a => [a.id, a.outlineMm]));
   for (const instance of instances) {
     const resolved = models.get(variantKey(instance)), face = resolved?.iface.matingFace, node = geometry.byName.get('instance:' + instance.id);
+    const aperture = apertures.get(instance.id);
+    if (node && (aperture || placedRear.has(instance.id))) {
+      let y = node.world[13] * 1000, z = node.world[14] * 1000, height = 0;
+      if (aperture) {
+        // Shield coordinates are [z, -y]. Vent cutouts without an instance are never probed.
+        const zs = aperture.map(p => p[0]), ys = aperture.map(p => -p[1]);
+        y = (Math.min(...ys) + Math.max(...ys)) / 2;
+        z = (Math.min(...zs) + Math.max(...zs)) / 2;
+        height = Math.max(...ys) - Math.min(...ys);
+      } else if (face) {
+        const centre = transformPoint(node.world, face.min.map((v, k) => (v + face.max[k]) / 2000));
+        [y, z] = centre.slice(1).map(v => v * 1000);
+        height = face.max[1] - face.min[1];
+      }
+      // Probe both sides of a USB tongue as well as the centre. Only compare rays within the aperture.
+      for (const offset of height ? [0, -0.25, 0.25] : [0]) {
+        const sampleY = y + offset * height;
+        if (aperture && !insidePolygon([z, -sampleY], aperture, 0)) continue;
+        const blocker = rearObstruction(triangles, node.name, [sampleY, z], outsideX);
+        if (blocker) {
+          issues.push(instance.id + ': ' + blocker.replace(/^instance:/, '').replace(/^look:/, 'look ') + ' obstructs its rear opening before the port surface');
+          break;
+        }
+      }
+    }
     if (!face || !node || resolved.connector.standard.matingRole === 'mount') continue;
     const axis = resolved.connector.standard.insertionAxis, k = axisIndex(axis), across = [0, 1, 2].filter(j => j !== k);
     const direction = transformDirection(node.world, axis), length = Math.hypot(...direction), d = direction.map(v => v / length);
@@ -613,7 +703,7 @@ function clearanceIssues({instances, models, geometry, looks}) {
     const reach = starts.flatMap(p => [p, p.map((v, j) => v + d[j] * CLEARANCE_MM)]), lo = [0, 1, 2].map(j => Math.min(...reach.map(p => p[j]))), hi = [0, 1, 2].map(j => Math.max(...reach.map(p => p[j])));
     let nearest = null;
     for (const c of triangles) {
-      if (c.owner === 'instance:' + instance.id || removable.has(c.owner) || c.min.some((v, j) => v > hi[j]) || c.max.some((v, j) => v < lo[j])) continue;
+      if (c.owner === node.name || c.min.some((v, j) => v > hi[j]) || c.max.some((v, j) => v < lo[j])) continue;
       for (const s of starts) {
         const t = rayDistance(s, d, c.t);
         if (t !== null && t > 1e-4 && t < CLEARANCE_MM && (!nearest || t < nearest.t)) nearest = {t, owner: c.owner};
@@ -701,8 +791,11 @@ export async function partBuild(root, roots) {
   root = path.resolve(root);
   const job = await readJob(root), generator = await loadGenerator(roots.generatorsRoot, job.generator);
   const crops = await recreateCrops(root, job);
-  const sourceIssues = [];
-  for (const source of job.sources) await sourceBytes(root, source).catch(e => sourceIssues.push(e.message));
+  const sourceIssues = [], unavailableSources = new Set();
+  for (const source of job.sources) await sourceBytes(root, source).catch(e => {
+    sourceIssues.push(e.message);
+    unavailableSources.add(source.id);
+  });
   const part = await json(path.join(root, LAYOUT.part)).catch(e => Promise.reject(Error(LAYOUT.part + ' is missing or not JSON: ' + e.message)));
   const registrations = {};
   for (const [id, r] of entries(await readRegistrations(root))) {
@@ -884,9 +977,9 @@ export async function partBuild(root, roots) {
   const prints = new Map(built.map(i => [i.id, footprint(geometry, i.id)]).filter(([, f]) => f));
   const reliefs = new Set(built.filter(i => models.get(variantKey(i))?.relief).map(i => i.id));
   const checks = [
-    check('sources', sourceIssues), check('connectors', connectorIssues), check('conformance', conform), check('contacts', measured.contacts), check('frames', measured.frames),
+    check('sources', [...new Set(sourceIssues)]), inventoryCheck(part.inventory, interfaces, geometry, unavailableSources), check('connectors', connectorIssues), check('conformance', conform), check('contacts', measured.contacts), check('frames', measured.frames),
     check('manual', [...manualSchema, ...manual.issues], manual.reasons), check('mating', mating), check('outline', [...placeIssues, ...outlineIssues({instances: built, geometry, body, placedRear, prints, reliefs}), ...envelopeIssues({instances: built, geometry, envelope: body.envelopeMm}), ...boxIssues({instances: built, prints, boxed}), ...lookIssues({looks: looked.looks, instances: built, prints, body})]),
-    check('clearance', clearanceIssues({instances: built, models, geometry, looks: looked.looks})), check('registration', registration, registrationNa), check('kind-rules', await kindRuleIssues({generator, part: buildPart, instances: built, models, geometry, job, roots, prints})), format
+    check('clearance', clearanceIssues({instances: built, models, geometry, looks: looked.looks, placedRear, rearShield: body.rearShield})), check('registration', registration, registrationNa), check('kind-rules', await kindRuleIssues({generator, part: buildPart, instances: built, models, geometry, job, roots, prints})), format
   ];
   const count = (key, label) => interfaces.filter(i => i[key] === label).length;
   const confidence = {

@@ -61,7 +61,7 @@ await test('Each interface gets a position and a shape label from its at and its
   });
   assert.deepEqual(r.confidence, {interfaces: 8, built: 7, position: {drawn: 3, measured: 4, estimated: 0, unknown: 1}, shape: {drawn: 2, measured: 0, estimated: 5, unknown: 1}, score: 0.563});
   assert.deepEqual(r.unknowns, ['body thickness: none given, 1.6 mm assumed', 'SOC1 look height: no source gives the height', 'M2_1: unplaced, under the SYNTHETIC heatsink in every photo']);
-  assert.deepEqual(Object.fromEntries(r.checks.map(c => [c.id, c.status])), {sources: 'pass', connectors: 'pass', conformance: 'pass', contacts: 'pass', frames: 'pass', manual: 'pass', mating: 'pass', outline: 'pass', clearance: 'pass', registration: 'pass', 'kind-rules': 'pass', format: 'pass'});
+  assert.deepEqual(Object.fromEntries(r.checks.map(c => [c.id, c.status])), {sources: 'pass', inventory: 'not_assessable', connectors: 'pass', conformance: 'pass', contacts: 'pass', frames: 'pass', manual: 'pass', mating: 'pass', outline: 'pass', clearance: 'pass', registration: 'pass', 'kind-rules': 'pass', format: 'pass'});
   assert.deepEqual([r.modelSha256, r.knownIssues, r.jobConnectors], [first.modelSha256, [], []]);
   // Placed on the registered photo: the pixel through the homography, resting on the board.
   const placed = Object.fromEntries((await readJson(path.join(base, LAYOUT.asset))).interfaces.map(i => [i.id, i.frame.positionMm]));
@@ -279,6 +279,62 @@ await test('Plug clearance: a part within 10 mm of a connector\'s mating face al
     part.looks[0].removable = 'SYNTHETIC: a dust cover, removed before the header is used';
   })));
   assert.equal(cap.checks.clearance, 'pass', cap.failing.join('; '));
+});
+
+await test('The assembled rear opening stays clear to the recessed port surface and the top photo can locate its tip', async () => {
+  const recessed = async (job, blocked) => {
+    // The two side walls define the front tip. A separate plate inside the bore must be detected
+    // even when the centre hits the connector's tongue first, as on a USB socket.
+    const module = `import {box, group, mesh, role} from '#shapes/geometry.mjs';
+export function build({dims, params, core}) {
+  const {width, depth, height, pinWidth} = dims;
+  const wall = (name, size, pos) => mesh(name, box(size, pos), role('housing'));
+  const x = (width - pinWidth) / 2;
+  return group('port', [core.buildCore(dims, params),
+    wall('left', [pinWidth,height,depth], [-x,0,0]), wall('right', [pinWidth,height,depth], [x,0,0]),
+    wall('tongue', [width,pinWidth,depth], [0,0,0]), wall('back', [width,height,pinWidth], [0,0,(pinWidth-depth)/2])]);
+}`;
+    await writeFile(path.join(job, componentFile('side-port', 'model')), module);
+    await editJson(path.join(job, LAYOUT.part), part => {
+      const port = part.instances.find(i => i.id === 'REAR1');
+      port.at.tip = {view: 'front', px: px([-2, 50])};
+      if (blocked) part.looks = [{id: 'CAGE', shape: 'block', at: {view: 'front', box: [px([2,45]), px([3,55])]}, height: {valueMm: 6, unknown: 'SYNTHETIC assembled cage'}, overlaps: ['REAR1'], locator: 'SYNTHETIC port backing'}];
+    });
+  };
+  const {report: blocked} = await rebuilt('rear-backing', job => recessed(job, true));
+  assert.deepEqual(checkOf(blocked, 'clearance').issues, ['REAR1: look CAGE obstructs its rear opening before the port surface']);
+  const {job, build} = await rebuilt('rear-open', job => recessed(job, false));
+  assert.equal(build.checks.clearance, 'pass');
+  const port = (await readJson(path.join(job, LAYOUT.asset))).interfaces.find(i => i.id === 'REAR1');
+  near(port.frame.positionMm, [3,3,50], 1e-4);
+});
+
+await test('Sourced inventory counts independent GLB interfaces and their contacts per connector', async () => {
+  const expected = {connector: 'side-port', count: 1, contactsEach: 4, sources: ['manual'], locator: 'SYNTHETIC p.3'};
+  const tally = rows => job => editJson(path.join(job, LAYOUT.part), part => { part.inventory.expected = rows; });
+  const {report: good} = await rebuilt('inventory-match', tally([expected]));
+  assert.deepEqual(checkOf(good, 'inventory').counts[0].built, ['REAR1']);
+  assert.equal(checkOf(good, 'inventory').status, 'not_assessable');
+  assert.match(checkOf(good, 'inventory').reasons[0], /No source tally covers/);
+  const {report: unavailable} = await rebuilt('inventory-unverified', async job => {
+    await tally([expected])(job);
+    await editJson(path.join(job, LAYOUT.job), input => { input.sources.find(s => s.id === 'manual').sha256 = '0'.repeat(64); });
+    await editJson(path.join(job, LAYOUT.part), part => { part.inventory.complete = false; });
+  });
+  const unverified = checkOf(unavailable, 'inventory');
+  assert.equal(unverified.status, 'not_assessable');
+  assert.ok(unverified.reasons.some(r => r.includes('could not be verified: manual')));
+  assert.ok(unverified.reasons.some(r => r.includes('incomplete')));
+  const invalid = await copyJob(base, 'invalid-tally');
+  await tally([{...expected, sources: ['unrecorded']}])(invalid);
+  await assert.rejects(call(roots, 'part_build', {job: invalid}), /expected count cites unknown source receipt/);
+  const {report: bad} = await rebuilt('inventory-mismatch', tally([{...expected, count: 2, contactsEach: 2}, {...expected, connector: 'different-port'}]));
+  const issues = checkOf(bad, 'inventory').issues;
+  assert.equal(issues.length, 3);
+  assert.match(issues[0], /side-port: expected 2 .*built 1/);
+  assert.match(issues[1], /REAR1: expected 2 contacts .*built 4/);
+  assert.match(issues[2], /different-port: expected 1 .*built 0/);
+  assert.equal(first.checks.inventory, 'not_assessable');
 });
 
 await test('A sculpted relief: its model.mjs draws the body inside its traced outline\'s prism, linted as any model.mjs; one reaching outside fails conformance', async () => {

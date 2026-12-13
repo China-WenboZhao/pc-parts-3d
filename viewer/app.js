@@ -138,7 +138,11 @@ async function start() {
   model.traverse(o => {
     if (o.isMesh) originals.set(o, o.material);
   });
-  for (const id of interfaces.keys()) $('#interfaces').add(new Option(id, id));
+  for (const [id, {node, contacts}] of interfaces) {
+    const label = [id, node.userData.component];
+    if (contacts.length) label.push(contacts.length + (contacts.length === 1 ? ' contact' : ' contacts'));
+    $('#interfaces').add(new Option(label.filter(Boolean).join(' · '), id));
+  }
   $('#interfaces').onchange = () => select($('#interfaces').value);
   $('#whole').onclick = () => select('');
   $('#isolate').onclick = () => setIsolated(!isolated);

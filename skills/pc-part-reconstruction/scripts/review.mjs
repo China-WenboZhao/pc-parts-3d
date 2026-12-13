@@ -403,7 +403,10 @@ export async function partStatus(root, roots) {
   if (!fresh) return {...result('build'), counts, missing: [report ? LAYOUT.report + ' is older than the job\'s files' : 'no ' + LAYOUT.report], ...withNotes, next: 'part_build'};
   const failing = report.checks.filter(c => c.status === 'fail').flatMap(c => c.issues.map(i => c.id + ': ' + i)), latest = reviews.at(-1);
   const state = {counts, confidence: report.confidence.score, ...(failing.length ? {failing: list(failing)} : {}), knownIssues: report.knownIssues.length, ...withNotes};
-  if (latest?.verdict === 'ship' && latest.modelSha256 === glb) return {...result('done'), ...state, unknowns: report.unknowns.length, next: 'commit the job: git commit -- ' + path.relative(roots.repoRoot, root) + '; the commit is the release'};
+  if (latest?.verdict === 'ship' && latest.modelSha256 === glb) {
+    const reviewIssues = Object.fromEntries(SEVERITIES.map(s => [s, latest.issues.filter(i => i.severity === s).length]));
+    return {...result('done'), ...state, reviewIssues, unknowns: report.unknowns.length, next: 'commit the job: git commit -- ' + path.relative(roots.repoRoot, root) + '; the commit is the release'};
+  }
   const rendered = (await readJsonOr(path.join(root, LAYOUT.renderIndex), null))?.modelSha256 === glb;
   const spent = reviews.length >= ROUNDS, round = reviews.length + 1;
   let next;

@@ -28,7 +28,9 @@ const exists = file => access(file).then(() => true, () => false);
 const world = await createLibrary(), {roots} = world;
 
 await test('The CLI lists the tools, prints {ok, tool, result}, runs a JSON array as a batch stopped at its first failure, and exits 0, 1 or 2', async () => {
-  const names = ['part_init', 'source_add', 'photo_crop', 'photo_register', 'part_build', 'part_render', 'part_review', 'part_status', 'library_promote', 'knowledge_query', 'mating_assess'];
+  const names = ['part_init', 'source_add', 'photo_crop', 'photo_register', 'part_build', 'part_render', 'part_review', 'part_status', 'library_sources', 'library_promote', 'knowledge_query', 'mating_assess'];
+  const refs = await call(roots, 'library_sources', {});
+  assert.ok(refs.passed && refs.total > 0 && refs.total === refs.verified && !refs.issues.length);
   const listed = run('list');
   assert.equal(listed.status, 0);
   assert.deepEqual(listed.out.tools.map(t => t.name), names);
@@ -216,6 +218,7 @@ await test('part_status walks init, sources, spec, build, review and done, and s
   await call(roots, 'part_build', {job});
   await review(roots, job);
   const done = await status();
+  assert.deepEqual(done.reviewIssues, {major: 0, minor: 0});
   assert.deepEqual([done.phase, done.done, done.counts.rounds, done.confidence, done.unknowns, done.knownIssues], ['done', true, 2, 0.563, 3, 0]);
   assert.match(done.next, /^commit the job: git commit -- .*loop-board; the commit is the release$/);
   // Done is a ship on the current model.glb: a rebuild of other bytes reopens the review.
