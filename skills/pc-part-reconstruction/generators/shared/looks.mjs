@@ -16,13 +16,16 @@ import {LOOK_SHAPES} from './part.mjs';
 const CHOKE_CORNER = 0.2, HEATSINK_BASE = 0.25, FIN_SHARE = 0.4, FAN_RING = 0.92, FAN_HUB = 0.34, BLADE_SPAN = 0.7, BLADE_SWEEP = 1 / 3, BLADE_RISE = 0.8, BLADE_THICKNESS = 0.08;
 const SEGMENTS = 32;
 
-// A cylinder of radius 1 and length 1 along +y, turned to axis 'x', 'y' or 'z' and scaled to fill the box.
-function filledCylinder(axis, [cx, cy, cz], [w, h, d]) {
-  const geometry = new THREE.CylinderGeometry(1, 1, 1, SEGMENTS);
+// A round cylinder along axis 'x', 'y' or 'z' in the box: its length the box's along the axis, its diameter the
+// smaller of the box's two sizes across it (a can's box read long by parallax stays round), centred across the box
+// and resting on its base.
+function roundCylinder(axis, [x0, b, z0], [w, h, d]) {
+  const k = 'xyz'.indexOf(axis), size = [w, h, d], across = [0, 1, 2].filter(j => j !== k), diameter = Math.min(...across.map(j => size[j]));
+  const geometry = new THREE.CylinderGeometry(diameter / 2, diameter / 2, size[k], SEGMENTS);
   if (axis === 'x') geometry.rotateZ(-Math.PI / 2);
   if (axis === 'z') geometry.rotateX(Math.PI / 2);
-  geometry.scale(axis === 'x' ? w : w / 2, axis === 'y' ? h : h / 2, axis === 'z' ? d : d / 2);
-  geometry.translate(cx, cy, cz);
+  const centre = [x0 + w / 2, axis === 'y' ? b + h / 2 : b + diameter / 2, z0 + d / 2];
+  geometry.translate(...centre);
   return geometry;
 }
 // An ellipse of half-sizes rx, rz about (cx, cz).
@@ -33,7 +36,7 @@ function pieces(look) {
   const {boxMm: {min: [x0, z0], max: [x1, z1]}, baseMm: b, heightMm: h} = look, [w, d, cx, cz] = [x1 - x0, z1 - z0, (x0 + x1) / 2, (z0 + z1) / 2];
   if (look.shape === 'block') return [['body', extrude(rectangle(cx, cz, w, d), [], b, h), true]];
   if (look.shape === 'choke') return [['body', extrude(roundedRect(cx, cz, w, d, CHOKE_CORNER * Math.min(w, d)), [], b, h), true]];
-  if (look.shape === 'cylinder') return [['body', filledCylinder(look.axis ?? 'y', [cx, b + h / 2, cz], [w, h, d]), true]];
+  if (look.shape === 'cylinder') return [['body', roundCylinder(look.axis ?? 'y', [x0, b, z0], [w, h, d]), true]];
   if (look.shape === 'heatsink') {
     // Fins run along the box's longer side unless fins.along says otherwise, spread evenly across the other.
     const along = look.fins.along ?? (w >= d ? 'x' : 'z'), across = along === 'x' ? d : w, pitch = across / look.fins.count, plate = HEATSINK_BASE * h;
@@ -53,15 +56,17 @@ function pieces(look) {
   // back, pitched about its radial line so it rises to at most BLADE_RISE of the height, centred on the box's
   // mid-height, turned to its angle and stretched to the box.
   const r = Math.min(rx, rz), arc = (radius, from, to) => Array.from({length: 9}, (_, i) => [r * radius * Math.cos(from + ((to - from) * i) / 8), r * radius * Math.sin(from + ((to - from) * i) / 8)]);
-  const outline = [...arc(hub, -span / 2, span / 2), ...arc(tip, span / 2 + BLADE_SWEEP, -span / 2 + BLADE_SWEEP)], zs = outline.map(p => p[1]);
+  // A mirrored fan (mirror: true) is the same fan reflected across the box's x centre line: it turns the other way.
+  const flip = look.mirror ? -1 : 1, swept = [...arc(hub, -span / 2, span / 2), ...arc(tip, span / 2 + BLADE_SWEEP, -span / 2 + BLADE_SWEEP)];
+  const outline = swept.map(([x, z]) => [x, flip * z]), zs = outline.map(p => p[1]);
   const across = Math.max(...zs) - Math.min(...zs), pitch = Math.asin(Math.max(0, Math.min(0.5, (BLADE_RISE * h - thickness) / Math.max(1e-9, across))));
   const blade = extrude(outline, [], -thickness / 2, thickness);
-  blade.rotateX(pitch);
+  blade.rotateX(flip * pitch);
   blade.computeBoundingBox();
   blade.translate(0, -(blade.boundingBox.min.y + blade.boundingBox.max.y) / 2, 0);
   for (let k = 0; k < look.blades; k++) {
     const geometry = blade.clone();
-    geometry.rotateY(-k * share);
+    geometry.rotateY(-flip * k * share);
     geometry.scale(rx / r, 1, rz / r);
     geometry.translate(cx, b + h / 2, cz);
     out.push(['blade' + k, geometry, false]);

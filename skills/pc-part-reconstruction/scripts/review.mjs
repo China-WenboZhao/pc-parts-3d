@@ -307,8 +307,9 @@ export async function partReview(root, {by, verdict, issues = [], passes = []}) 
   if (!fresh) throw Error('The build is missing or older than the job\'s files; the author runs part_build and part_render first');
   const rendered = await readJsonOr(path.join(root, LAYOUT.renderIndex), null);
   if (rendered?.modelSha256 !== glb) throw Error('The renders are missing or show another model.glb; the author runs part_render first');
-  const part = await json(path.join(root, LAYOUT.part)), ids = new Set([...(part.instances ?? []), ...(part.unplaced ?? [])].map(i => i.id));
-  for (const i of issues) if (!words(i?.issue) || !SEVERITIES.includes(i?.severity) || (i.instance !== undefined && !ids.has(i.instance)) || Object.keys(i).some(k => !['instance', 'issue', 'severity'].includes(k))) throw Error('issue ' + JSON.stringify(i) + ' needs issue, severity major|minor and, optionally, instance, an instance id of part.json');
+  // An issue's instance is an instance or a look: a look's id or, in a batch, one of its numbered parts (report.json looks).
+  const part = await json(path.join(root, LAYOUT.part)), ids = new Set([...(part.instances ?? []), ...(part.unplaced ?? []), ...(Array.isArray(part.looks) ? part.looks : []), ...(report.looks ?? [])].map(i => i?.id));
+  for (const i of issues) if (!words(i?.issue) || !SEVERITIES.includes(i?.severity) || (i.instance !== undefined && !ids.has(i.instance)) || Object.keys(i).some(k => !['instance', 'issue', 'severity'].includes(k))) throw Error('issue ' + JSON.stringify(i) + ' needs issue, severity major|minor and, optionally, instance, an instance or look id of part.json');
   if (verdict === 'fix' && !issues.length) throw Error('A fix lists the issues to fix');
   const sheets = (rendered.compare ?? []).map(c => c.file);
   for (const p of passes) if (!sheets.includes(p?.sheet) || !PASS_DECISIONS.includes(p?.decision) || !words(p?.notes) || Object.keys(p).some(k => !['sheet', 'decision', 'notes'].includes(k))) throw Error('pass ' + JSON.stringify(p) + ' needs sheet (one of the comparison sheets: ' + sheets.join(', ') + '), decision ' + PASS_DECISIONS.join(' | ') + ' and notes');

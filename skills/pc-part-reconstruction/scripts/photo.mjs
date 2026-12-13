@@ -210,7 +210,10 @@ export async function photoCrop(root, {sourceId, boxPx: box, scale}) {
     await saveBytes(await confined(root, file, false), png);
     const crops = (await readCrops(root)).filter(c => c.file !== file);
     await save(path.join(root, LAYOUT.cropIndex), {crops: [...crops, record].sort((a, b) => a.file.localeCompare(b.file))});
-    return {file, boxPx: box, gridStepPx, scale: factor, note: 'a grid line at N is the left or top edge of full-image pixel N'};
+    // fullPx: how pixel (u, v) of the crop file maps to the full photo, past the label margins, so a box read on the
+    // crop needs no ruler arithmetic.
+    const {left, top} = LABEL_MARGIN, fullPx = {x: 'x0 + (u - ' + left + ') / ' + factor, y: 'y0 + (v - ' + top + ') / ' + factor, x0: box[0], y0: box[1], left, top, scale: factor};
+    return {file, boxPx: box, gridStepPx, scale: factor, fullPx, note: 'a grid line at N is the left or top edge of full-image pixel N'};
   });
 }
 

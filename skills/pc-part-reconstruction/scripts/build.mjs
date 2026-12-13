@@ -503,8 +503,8 @@ function envelopeIssues({instances, geometry, envelope}) {
 
 // part.json looks: [{id, shape (block|choke|cylinder|heatsink|fan), at: {view, box: [[x0, y0], [x1, y1]]} or {view,
 // boxes: [box, ...]} on a registered top photo, height and base? (each {valueMm, sourceId, locator} or {valueMm,
-// unknown}), locator (what the boxes are), axis? (a cylinder's), fins? {count, along?} (a heatsink's), blades and
-// frame? (a fan's), finish? {hex?, finish?, sourceId, locator}, photoTop? (default true), overlaps?, removable?}]. Each box is
+// unknown}), locator (what the boxes are), axis? (a cylinder's), fins? {count, along?} (a heatsink's), blades,
+// frame? and mirror? (a fan's), finish? {hex?, finish?, sourceId, locator}, photoTop? (default true), overlaps?, removable?}]. Each box is
 // one part, '<id>.<n>' when there are several, drawn as a generic solid (generators/shared/looks.mjs) from the base
 // (the board top by default) to the base plus the height. Its position is measured or estimated by its registration,
 // its size and shape are estimated, and its colour is the photo's inside the box unless finish gives a hex. A look
@@ -541,7 +541,7 @@ async function resolveLooks(specs, {registrations, job, presets, taken, samplePh
         const found = f?.hex ? null : await samplePhoto(r.sourceId, [px0 + 0.15 * (px1 - px0), py0 + 0.15 * (py1 - py0), px1 - 0.15 * (px1 - px0), py1 - 0.15 * (py1 - py0)]);
         const finish = f?.hex ? {hex: f.hex.toLowerCase(), finish: f.finish ?? 'matte-plastic'} : found ? {hex: found.albedo, finish: f?.finish ?? found.finishHint, sampled: true} : {hex: NEUTRAL_LOOK_HEX, finish: f?.finish ?? 'matte-plastic'};
         if (!f?.hex && !found) unknowns.push(ids[n] + ': no photo colour inside its box, so it is grey');
-        looks.push({id: ids[n], shape: spec.shape, boxMm, baseMm, heightMm: spec.height.valueMm, finish, photoTop: spec.photoTop ?? true, ...(spec.axis !== undefined ? {axis: spec.axis} : {}), ...(spec.fins !== undefined ? {fins: spec.fins} : {}), ...(spec.blades !== undefined ? {blades: spec.blades} : {}), ...(spec.frame !== undefined ? {frame: spec.frame} : {}), ...(spec.overlaps ? {overlaps: spec.overlaps} : {}), ...(spec.removable ? {removable: spec.removable} : {})});
+        looks.push({id: ids[n], shape: spec.shape, boxMm, baseMm, heightMm: spec.height.valueMm, finish, photoTop: spec.photoTop ?? true, ...(spec.axis !== undefined ? {axis: spec.axis} : {}), ...(spec.fins !== undefined ? {fins: spec.fins} : {}), ...(spec.blades !== undefined ? {blades: spec.blades} : {}), ...(spec.frame !== undefined ? {frame: spec.frame} : {}), ...(spec.mirror !== undefined ? {mirror: spec.mirror} : {}), ...(spec.overlaps ? {overlaps: spec.overlaps} : {}), ...(spec.removable ? {removable: spec.removable} : {})});
         rows.push({id: ids[n], shape: spec.shape, position: label, size: 'estimated', lookOnly: true, on: r.sourceId, boxMm, baseMm, heightMm: spec.height.valueMm, colour: f?.hex ? 'given' : found ? 'photo-sampled' : 'neutral', locator: spec.locator});
       }
     } catch (e) {

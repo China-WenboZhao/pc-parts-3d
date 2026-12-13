@@ -11,7 +11,7 @@ import {LAYOUT, componentFile} from './paths.mjs';
 import {repoRoot} from './files.mjs';
 import {decodePng} from './photo.mjs';
 import {comparedOn} from './review.mjs';
-import {createLibrary, createJob, register, review, passes, builtJob, copyJob, call, tempRoot, saveJson, readJson, editJson, drawnPng, PHOTO, AUTHOR, REVIEWER, REGISTRATION_POINTS, REAR_POINTS, BOARD} from './test-fixture.mjs';
+import {createLibrary, createJob, register, review, passes, builtJob, copyJob, call, tempRoot, saveJson, readJson, editJson, drawnPng, px, PHOTO, AUTHOR, REVIEWER, REGISTRATION_POINTS, REAR_POINTS, BOARD} from './test-fixture.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -123,10 +123,13 @@ await test('source_add imports a file or fetches HTTPS through redirects, record
   await assert.rejects(call(roots, 'source_add', {job, library: true, id: 'both', file: page, kind: 'standard', license: 'redistributable'}), /Give job, a job directory, or library: true/);
 });
 
+const {LABEL_MARGIN: {left: LABEL_LEFT, top: LABEL_TOP}} = await import('./photo.mjs');
 await test('photo_crop writes ruled crops, records them, and refuses boxes off the photo and sources that are not photos', async () => {
   const job = await createJob(world, 'photo-board');
   const crop = await call(roots, 'photo_crop', {job, sourceId: 'front', boxPx: [100, 200, 200, 260]});
   assert.deepEqual([crop.file, crop.scale, crop.gridStepPx], ['work/crops/front-100-200-200-260.png', 5, 5]);
+  // How a pixel of the crop file maps to the full photo, so a box read on the crop needs no ruler arithmetic.
+  assert.deepEqual(crop.fullPx, {x: 'x0 + (u - ' + LABEL_LEFT + ') / 5', y: 'y0 + (v - ' + LABEL_TOP + ') / 5', x0: 100, y0: 200, left: LABEL_LEFT, top: LABEL_TOP, scale: 5});
   assert.ok(await exists(path.join(job, crop.file)));
   await assert.rejects(call(roots, 'photo_crop', {job, sourceId: 'front', boxPx: [100, 200, 200, 260], scale: 2}), /too small; use at least 5/);
   await assert.rejects(call(roots, 'photo_crop', {job, sourceId: 'front', boxPx: [0, 0, PHOTO.width + 1, 10]}), /boxPx must be four integers/);
@@ -230,6 +233,10 @@ await test('part_review: never the author, only on a current build and its rende
   await assert.rejects(verdict(fresh, {by: AUTHOR}), /is the author of this job/);
   await register(roots, fresh);
   await assert.rejects(verdict(fresh, {}), /The build is missing or older than the job's files/);
+  // A look part, so an issue may name one.
+  await editJson(path.join(fresh, LAYOUT.part), part => {
+    part.looks = [{id: 'CAP', shape: 'cylinder', at: {view: 'front', boxes: [[px([140, 200]), px([148, 208])], [px([150, 200]), px([158, 208])]]}, height: {valueMm: 8, unknown: 'SYNTHETIC: no source gives the height'}, locator: 'SYNTHETIC front photo, two capacitors'}];
+  });
   await call(roots, 'part_build', {job: fresh});
   await assert.rejects(verdict(fresh, {}), /The renders are missing or show another model\.glb; the author runs part_render first/);
   await call(roots, 'part_render', {job: fresh});
@@ -240,16 +247,17 @@ await test('part_review: never the author, only on a current build and its rende
   await assert.rejects(verdict(fresh, {verdict: 'fix'}), /A fix lists the issues to fix/);
   await assert.rejects(verdict(fresh, {verdict: 'maybe'}), /verdict must be ship or fix/);
   await assert.rejects(verdict(fresh, {verdict: 'fix', issues: [{issue: 'x', severity: 'huge'}]}), /needs issue, severity major\|minor/);
-  await assert.rejects(verdict(fresh, {verdict: 'fix', issues: [{instance: 'NOPE', issue: 'x', severity: 'minor'}]}), /an instance id of part\.json/);
+  await assert.rejects(verdict(fresh, {verdict: 'fix', issues: [{instance: 'NOPE', issue: 'x', severity: 'minor'}]}), /an instance or look id of part\.json/);
   const issue = {instance: 'TPM1', issue: 'SYNTHETIC: the housing reads taller in the photo', severity: 'minor'};
   for (const round of [1, 2, 3]) assert.deepEqual(await verdict(fresh, {verdict: 'fix', issues: [issue]}), {round, verdict: 'fix', issues: 1, bound: 'model.glb ' + (await readJson(path.join(fresh, LAYOUT.report))).modelSha256.slice(0, 12), roundsLeft: 3 - round, done: false});
   await assert.rejects(verdict(fresh, {verdict: 'fix', issues: [issue]}), /The revision budget of 3 rounds is spent: record ship/);
   const spent = await call(roots, 'part_status', {job: fresh});
   assert.match(spent.next, /^the revision budget of 3 rounds is spent/);
-  const shipped = await verdict(fresh, {issues: [issue]});
+  // An issue may name a look, by its id or a batch's numbered part.
+  const shipped = await verdict(fresh, {issues: [issue, {instance: 'CAP.2', issue: 'SYNTHETIC: the can reads 1 mm wider', severity: 'minor'}, {instance: 'CAP', issue: 'SYNTHETIC: the cans read 1 mm taller', severity: 'minor'}]});
   assert.deepEqual([shipped.round, shipped.done], [4, true]);
   const status = await call(roots, 'part_status', {job: fresh});
-  assert.deepEqual([status.phase, status.knownIssues], ['done', 1]);
+  assert.deepEqual([status.phase, status.knownIssues], ['done', 3]);
   const reviews = (await readJson(path.join(fresh, LAYOUT.review))).reviews;
   assert.deepEqual(reviews.map(r => [r.round, r.by, r.verdict, r.passes.length]), [[1, REVIEWER, 'fix', 4], [2, REVIEWER, 'fix', 4], [3, REVIEWER, 'fix', 4], [4, REVIEWER, 'ship', 4]]);
 });

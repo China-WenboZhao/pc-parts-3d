@@ -241,8 +241,8 @@ export function validatePart(part, {kind, sources, components}) {
     if (typeof entry?.evidence?.identity?.locator !== 'string' || !entry.evidence.identity.locator.trim()) issues.push(where + ' evidence.identity.locator is required');
   }
   // looks: the look parts part_build resolved, {id, shape, boxMm: {min: [x, z], max: [x, z]}, baseMm, heightMm,
-  // finish: {hex, finish, sampled?}, photoTop, axis? (a cylinder), fins? {count, along?} (a heatsink), blades and
-  // frame? (a fan)}, in the board frame.
+  // finish: {hex, finish, sampled?}, photoTop, axis? (a cylinder), fins? {count, along?} (a heatsink), blades, frame?
+  // and mirror? (a fan)}, in the board frame.
   if (part.looks !== undefined && !Array.isArray(part.looks)) issues.push('looks must be a list');
   for (const [index, look] of (Array.isArray(part.looks) ? part.looks : []).entries()) {
     const where = 'looks[' + index + ']' + (look?.id ? ' ' + look.id : '');
@@ -259,6 +259,7 @@ export function validatePart(part, {kind, sources, components}) {
     if (look?.shape === 'heatsink' ? !(Number.isInteger(look.fins?.count) && look.fins.count >= 1 && [undefined, 'x', 'z'].includes(look.fins.along)) : look?.fins !== undefined) issues.push(where + ': fins {count, along? x|z} are a heatsink\'s, at least one');
     if (look?.shape === 'fan' ? !(Number.isInteger(look.blades) && look.blades >= 2) : look?.blades !== undefined) issues.push(where + ': blades are a fan\'s, at least two');
     if (look?.frame !== undefined && (look.shape !== 'fan' || !FAN_FRAMES.includes(look.frame))) issues.push(where + ': frame is a fan\'s, one of ' + FAN_FRAMES.join(', '));
+    if (look?.mirror !== undefined && (look.shape !== 'fan' || typeof look.mirror !== 'boolean')) issues.push(where + ': mirror is a fan\'s, true or false');
   }
   return issues;
 }

@@ -206,6 +206,20 @@ await test('Look parts: boxes read on the top photo become 3D capacitors, a heat
   assert.ok([...materials('CAP.1/body')].some(m => /^role:body matte-plastic #[0-9a-f]{6} \(photo-sampled\)$/.test(m)), [...materials('CAP.1/body')].join(', '));
   assert.ok(materials('FAN/hub').has('part-top-photo'));
   assert.equal(materials('FAN/blade0').has('part-top-photo'), false);
+  // A cylinder is round whatever its box: an upright can read 8 x 10 mm (its side seen in parallax) is 8 mm across,
+  // centred in the box; one lying along x is round across y and z, resting on its base.
+  const {job: round} = await rebuilt('looks-round', withLooks([
+    {id: 'CAN', shape: 'cylinder', at: {view: 'front', box: [px([140, 200]), px([148, 210])]}, height: unknown('cap'), locator: 'SYNTHETIC front photo, a can seen in parallax'},
+    {id: 'CELL', shape: 'cylinder', axis: 'x', at: {view: 'front', box: [px([150, 200]), px([170, 206])]}, height: unknown('fan'), locator: 'SYNTHETIC front photo, a cell lying down'},
+    {id: 'MIRRORED', shape: 'fan', blades: 7, mirror: true, at: {view: 'front', box: [px([180, 200]), px([220, 240])]}, height: unknown('fan'), locator: 'SYNTHETIC front photo, a fan turning the other way'}
+  ]));
+  const g = readGeometry(await readFile(path.join(round, LAYOUT.glb))), boxOf = name => bounds(g.subtree(g.byName.get(name)).flatMap(n => g.vertices(n)).map(v => v.map(x => x * 1000)));
+  near([...boxOf('look:CAN').min, ...boxOf('look:CAN').max], [140, 0, 201, 148, 10, 209], 1e-3);
+  near([...boxOf('look:CELL').min, ...boxOf('look:CELL').max], [150, 0, 200, 170, 6, 206], 1e-3);
+  // A mirrored fan's blades are the plain fan's reflected across the box's x centre line.
+  const blade = (geometry, name) => bounds(geometry.vertices(geometry.byName.get(name)).map(v => v.map(x => x * 1000)));
+  const plain = blade(geometry, 'FAN/blade0'), mirrored = blade(g, 'MIRRORED/blade0');
+  near([mirrored.min[0], mirrored.max[0], mirrored.min[2] - 200, mirrored.max[2] - 200], [plain.min[0], plain.max[0], 240 - plain.max[2], 240 - plain.min[2]], 1e-3);
   // Off the board, over a part, or with a shape that is not one: each is listed, and the rest still builds.
   const {build: off, report: o} = await rebuilt('looks-off-board', withLooks([{...LOOKS[0], at: {view: 'front', box: [px([238, 296]), px([250, 304])]}}]));
   assert.ok(checkOf(o, 'outline').issues.includes('look CAP reaches outside the board outline 243.84 x 304.8 mm'), checkOf(o, 'outline').issues.join('; '));
