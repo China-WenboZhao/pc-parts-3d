@@ -91,7 +91,7 @@ function interfaceContract(placed) {
     electrical: {},
     geometry: {
       status: geometry, complete: false, sourceIds: sourcesFor(geometry), omittedFeatures: [],
-      criticalDimensions: Object.entries(component.dimensions ?? {}).map(([name, d]) => ({name, value: d.value, unit: 'mm', status: iface, toleranceMm: d.toleranceMm, sourceIds: iface === 'nominal' ? [d.source] : positionSources}))
+      criticalDimensions: Object.entries(component.dimensions ?? {}).map(([name, d]) => ({name, value: d.value, unit: 'mm', status: iface, toleranceMm: d.toleranceMm, sourceIds: [d.source]}))
     },
     frame: {positionMm: worldFrame.positionMm, quaternion: worldFrame.quaternion, status: iface, sourceIds: sourcesFor(iface)},
     insertion: {outwardNormal: worldFrame.outwardNormal, status: iface, sourceIds: sourcesFor(iface)},
