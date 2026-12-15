@@ -395,8 +395,13 @@ function inventoryCheck(inventory, interfaces, geometry, unavailableSources) {
     counts.push({...row, built: ids});
     for (const id of ids) covered.add(id);
     if (ids.length !== row.count) issues.push(type + ': expected ' + row.count + ' from ' + row.locator + ', built ' + ids.length + ' (' + (ids.join(', ') || 'none') + ')');
-    if (row.contactsEach !== undefined) for (const id of ids) {
+    if (row.contactsEach !== undefined) for (const node of matches) {
+      const id = node.extras.interfaceId;
       const actual = pins.get(id) ?? 0;
+      if (node.extras.contactEvidence?.status === 'estimated') {
+        reasons.push(id + ': modeled contacts are inferred and cannot establish fitted population');
+        continue;
+      }
       if (actual !== row.contactsEach) issues.push(id + ': expected ' + row.contactsEach + ' contacts from ' + row.locator + ', built ' + actual);
     }
   }
@@ -859,6 +864,7 @@ export async function partBuild(root, roots) {
       }
     }
     if (row.notBuilt) unknowns.push(instance.id + ': ' + row.notBuilt);
+    if (instance.inferredContacts) unknowns.push(instance.id + ': ' + instance.inferredContacts.locator);
     for (const u of resolved?.lookUnknowns ?? []) unknowns.push(instance.id + ' ' + u);
   }
   for (const entry of part.unplaced ?? []) {

@@ -235,6 +235,10 @@ export function validatePart(part, {kind, sources, components}) {
     if (instance?.stack !== undefined && !described(instance.stack)) issues.push(where + ': stack must name the housing its stacked ports share');
     evidence(instance?.evidence?.identity, where + ' evidence.identity');
     if (typeof instance?.evidence?.identity?.locator !== 'string' || !instance.evidence.identity.locator.trim()) issues.push(where + ' evidence.identity.locator is required');
+    if (instance?.inferredContacts !== undefined) {
+      evidence(instance.inferredContacts, where + ' inferredContacts');
+      if (!described(instance.inferredContacts?.locator)) issues.push(where + ' inferredContacts needs the basis for the illustrated contacts');
+    }
     if (instance?.pinout !== undefined) {
       if (resolved && (!resolved.component.pinoutRequired || resolved.component.contacts?.pinout)) issues.push(where + ': a pinout override is only for pinoutRequired standards without a static pinout');
       const pins = Array.isArray(instance.pinout) ? instance.pinout : [];

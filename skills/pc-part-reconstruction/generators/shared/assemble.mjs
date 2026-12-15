@@ -4,6 +4,7 @@ import {THREE, group, roleOf} from '#shapes/geometry.mjs';
 import {createHash} from 'node:crypto';
 import {citedSourceIds} from './part.mjs';
 import {variantKey} from './variants.mjs';
+import {contactTotal} from './layout.mjs';
 import {applyFinishes} from './finishes.mjs';
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -18,14 +19,17 @@ export function placementQuaternion(placement) {
 // Prefix every node name with the instance ID and tag contact meshes with interfaceId, and with the connector's
 // gender where the model gives none: part_build's contacts check compares every tag with standard.json.
 // Later repeats of the same prefixed name get a '#n' suffix to prevent duplicate node names in the GLB.
-function tagInstance(object, id, gender) {
+function tagInstance(object, id, gender, inferredContacts) {
   const seen = new Map();
   object.traverse(node => {
     const base = id + '/' + (node.name || node.type.toLowerCase());
     const count = seen.get(base) ?? 0;
     node.name = count === 0 ? base : base + '#' + count;
     seen.set(base, count + 1);
-    if (node.userData?.featureType === 'contact') Object.assign(node.userData, {interfaceId: id, gender: node.userData.gender ?? gender});
+    if (node.userData?.featureType === 'contact') {
+      Object.assign(node.userData, {interfaceId: id, gender: node.userData.gender ?? gender});
+      if (inferredContacts) node.userData.evidenceStatus = 'estimated';
+    }
   });
 }
 
@@ -111,7 +115,7 @@ export function assembleInstances({part, components, photos = []}) {
     const built = resolved.mating.build();
     const expected = resolved.mating.expected();
     applyFinishes(built.object3d, resolved.finishes, instance.sampled);
-    tagInstance(built.object3d, instance.id, resolved.component.gender);
+    tagInstance(built.object3d, instance.id, resolved.component.gender, instance.inferredContacts);
     const placed = new THREE.Group();
     placed.name = 'instance:' + instance.id;
     placed.position.fromArray(instance.placement.positionMm);
@@ -121,6 +125,10 @@ export function assembleInstances({part, components, photos = []}) {
     frame.position.fromArray(built.frame.positionMm);
     frame.quaternion.fromArray(built.frame.quaternion);
     frame.userData = {featureType: 'interface', interfaceId: instance.id, component: instance.component, matingRole: resolved.component.matingRole};
+    if (instance.inferredContacts) Object.assign(frame.userData, {
+      connectorFamily: resolved.component.family, contactGender: resolved.component.gender, nominalPositions: contactTotal(expected), populatedContacts: null,
+      contactEvidence: {status: 'estimated', sourceIds: instance.inferredContacts.sources, locator: instance.inferredContacts.locator}
+    });
     placed.add(built.object3d, frame);
     layer.add(placed);
     layer.updateMatrixWorld(true);

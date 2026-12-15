@@ -45,11 +45,26 @@ export function interfaceAt(object, interfaces) {
 // What the side panel shows for one interface. Contact centres are world vertex-bounds centres in millimetres,
 // the same measure the measured gate uses.
 export function describeInterface(id, entry) {
+  let housing;
+  let inferredContacts = 0;
+  entry.instance.traverse(o => {
+    if (o.userData.featureType === 'inferredContact' && o.isMesh) inferredContacts++;
+    if (o.userData.featureType === 'connectorHousing') {
+      const {connectorFamily, contactGender, nominalPositions, populatedContacts, pinGeometryBasis} = o.userData;
+      housing = {connectorFamily, contactGender, nominalPositions, populatedContacts, pinGeometryBasis};
+    }
+  });
+  const frame = entry.node.userData;
+  if (frame.contactEvidence) {
+    housing = {connectorFamily: frame.connectorFamily, contactGender: frame.contactGender?.replaceAll('_', ' '),
+      nominalPositions: frame.nominalPositions, populatedContacts: frame.populatedContacts, pinGeometryBasis: frame.contactEvidence.locator};
+  }
   return {
     id,
     component: entry.node.userData.component ?? 'unknown',
     matingRole: entry.node.userData.matingRole ?? 'unknown',
-    contactCount: entry.contacts.length,
+    ...(housing && {housing}),
+    contactCount: entry.contacts.length + inferredContacts,
     contacts: entry.contacts.map(c => ({
       position: c.userData.contactPosition,
       centreMm: new THREE.Box3().setFromObject(c, true).getCenter(new THREE.Vector3()).multiplyScalar(1000).toArray()

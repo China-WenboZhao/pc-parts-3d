@@ -60,8 +60,10 @@ function interfaceContract(placed) {
   const withLib = [...identitySources, ...libIds];
   const sourcesFor = state => (state === 'nominal' ? [...positionSources, ...libIds] : positionSources);
   const counted = value => ({value, status: identity, sourceIds: withLib});
+  const inference = instance.inferredContacts;
+  const illustrated = inference && {status: 'estimated', sourceIds: inference.sources, locator: inference.locator};
   // The stated keying is null for a mount: nothing shows how it is polarized, so the polarization is unknown.
-  const keying = statedKeying(component, expected);
+  const keying = inference ? expected.keying ?? component.keying : statedKeying(component, expected);
   // An outline-only standard gives a sourced contact count and no contact geometry: its layout and pin 1 are unknown,
   // and no contact is modelled.
   const outline = component.outlineOnly ?? null, count = outline && !mount ? outline.contactCount : null;
@@ -76,13 +78,14 @@ function interfaceContract(placed) {
     sourceIds: identitySources,
     ...(outline ? {outlineOnly: {reason: outline.reason, upgrade: outline.upgrade}} : {}),
     contacts: {
-      gender: mount || component.gender === 'unknown' ? {value: 'unknown', ...unknown()} : counted(component.gender),
-      positions: counted(count ?? contactTotal(expected)),
-      populated: counted(count ?? expected.populated),
-      layout: outline ? {rows: null, columns: null, missingPositions: [], numbering: null, ...unknown()} : layoutOf(expected, identity, withLib),
+      gender: mount || component.gender === 'unknown' ? {value: 'unknown', ...unknown()} : inference ? {value: component.gender, ...illustrated} : counted(component.gender),
+      positions: inference ? {value: contactTotal(expected), status: 'nominal', sourceIds: inference.sources} : counted(count ?? contactTotal(expected)),
+      populated: inference ? {value: null, ...unknown()} : counted(count ?? expected.populated),
+      layout: outline ? {rows: null, columns: null, missingPositions: [], numbering: null, ...unknown()} : layoutOf(expected, illustrated?.status ?? identity, illustrated?.sourceIds ?? withLib),
       modeledCount: expected.populated,
-      pin1: mount || outline ? unknown() : {localMm: contactCell(expected, 1), status: identity, sourceIds: withLib},
-      pinout: mount ? {...unknown(), pins: []} : pinoutOf(placed, identity, withLib)
+      ...(illustrated && {geometryEvidence: illustrated}),
+      pin1: mount || outline || inference ? unknown() : {localMm: contactCell(expected, 1), status: identity, sourceIds: withLib},
+      pinout: mount || inference ? {...unknown(), pins: []} : pinoutOf(placed, identity, withLib)
     },
     polarization: keying === null ? {code: null, ...unknown()} : {code: keying, status: identity, sourceIds: withLib},
     electrical: {},

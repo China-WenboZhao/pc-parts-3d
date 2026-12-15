@@ -51,11 +51,11 @@ function resize() {
 new ResizeObserver(resize).observe(stage);
 
 // Orbit around an object, far enough back to fit its bounding sphere. Models are in metres.
-function frame(object) {
+function frame(object, direction = new THREE.Vector3(-0.6, 0.9, 0.7)) {
   const sphere = new THREE.Box3().setFromObject(object).getBoundingSphere(new THREE.Sphere());
   const distance = Math.max(sphere.radius, 0.002) / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.1;
   controls.target.copy(sphere.center);
-  camera.position.copy(sphere.center).addScaledVector(new THREE.Vector3(-0.6, 0.9, 0.7).normalize(), distance);
+  camera.position.copy(sphere.center).addScaledVector(direction.normalize(), distance);
   camera.near = distance / 1000;
   camera.far = distance * 100;
   camera.updateProjectionMatrix();
@@ -95,10 +95,22 @@ function setIsolated(flag) {
 function show(description) {
   const info = $('#info');
   info.replaceChildren();
-  for (const [term, value] of [['Interface', description.id], ['Component', description.component], ['Mating role', String(description.matingRole).replaceAll('_', ' ')], ['Contacts', String(description.contactCount)]]) {
+  const fields = [['Interface', description.id], ['Component', description.component]];
+  const housing = description.housing;
+  if (housing) {
+    fields.push(['Connector housing', housing.connectorFamily ?? 'Unknown'],
+      ['Contact gender', housing.contactGender ?? 'Unknown'],
+      ['Nominal positions', housing.nominalPositions ?? 'Unknown'],
+      ['Fitted contacts', housing.populatedContacts ?? 'Unverified']);
+  } else {
+    fields.push(['Mating role', String(description.matingRole).replaceAll('_', ' ')]);
+  }
+  fields.push(['Modeled contacts', description.contactCount]);
+  if (housing?.pinGeometryBasis) fields.push(['Pin geometry', housing.pinGeometryBasis]);
+  for (const [term, value] of fields) {
     const dt = document.createElement('dt'), dd = document.createElement('dd');
     dt.textContent = term;
-    dd.textContent = value;
+    dd.textContent = String(value);
     info.append(dt, dd);
   }
   const rows = description.contacts.map(c => String(c.position).padStart(4) + '  ' + c.centreMm.map(v => v.toFixed(2).padStart(9)).join(' '));
@@ -117,9 +129,14 @@ function select(id) {
     applyVisibility();
     return frame(model);
   }
-  show(describeInterface(selected, interfaces.get(selected)));
+  const entry = interfaces.get(selected);
+  const description = describeInterface(selected, entry);
+  show(description);
   applyVisibility();
-  frame(interfaces.get(selected).instance);
+  const faceView = description.housing?.pinGeometryBasis
+    ? new THREE.Vector3(0.30, 0.18, 1).applyQuaternion(entry.node.getWorldQuaternion(new THREE.Quaternion()))
+    : undefined;
+  frame(entry.instance, faceView);
 }
 
 async function start() {
@@ -140,7 +157,10 @@ async function start() {
   });
   for (const [id, {node, contacts}] of interfaces) {
     const label = [id, node.userData.component];
-    if (contacts.length) label.push(contacts.length + (contacts.length === 1 ? ' contact' : ' contacts'));
+    if (contacts.length) {
+      const countLabel = contacts.length + (contacts.length === 1 ? ' contact' : ' contacts');
+      label.push(node.userData.contactEvidence ? countLabel + ' illustrated' : countLabel);
+    }
     $('#interfaces').add(new Option(label.filter(Boolean).join(' · '), id));
   }
   $('#interfaces').onchange = () => select($('#interfaces').value);
