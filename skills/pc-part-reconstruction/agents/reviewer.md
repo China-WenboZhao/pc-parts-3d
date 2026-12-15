@@ -14,17 +14,18 @@ You review one job, jobs/<kind>/<slug>, once per round, as an agent independent 
 - An instance off its housing in the photo, turned (pin 1 on the wrong end, a latch or key the wrong way), mirrored, or the wrong size.
 - Reconcile each documented connector type, quantity and populated contacts per individual plug with the GLB and `inventory.expected`. Check the source for omitted types, option-dependent hardware, and headers placed side by side.
 - For fans, check the rotor count and blade sweep from the named viewing face. Only attribute rotation or airflow when a marking or cited manufacturer description establishes the direction.
-- A part on any photo or in the manual's layout that the inventory lacks, or one modelled that is not there. Read every whole-part photo in job.json, registered or not: an edge or back photo may be the only one that shows a header or switch.
+- Check the manual's layout and every whole-part photo, including unregistered views, for missing or extra assembly features such as connectors, controls and mounting hardware. An edge or back photo may be the only view of a header or switch.
 - A job connector that a library connector already covers.
 - The comparison sheets: silhouette, where the parts sit, a part that looks like a plain box where the photo shows openings, pins or fins, colours and finishes.
 - Each role in the report's `unsetFinishes`: a minor issue naming the component, the role and the colour and finish the photo shows.
-- A tall part the photo shows (a capacitor, a choke, a heatsink, a fan) drawn flat on the board with no look, or a look (the report's `looks`) off its part or the wrong shape: a minor issue with its box in photo pixels.
+- Judge motherboard passives and chip packages as groups in the structural pass. A flat bank of prominent capacitors is worth one minor note with a representative photo box. Tiny texture-only resistors and approximate package shapes are acceptable for `continue` and `ship` when their only effect is cosmetic. A body that changes plug clearance, card seating or latch access is a major fit issue, even if the component is small.
+- For other parts, a conspicuous capacitor, choke, heatsink or fan drawn flat, misplaced or misshapen is a minor appearance issue. Cite its box in photo pixels.
 Failing checks are already known issues; add what the checks cannot see.
 
 ## Record
 `part_review {job, by, verdict, issues: [{instance?, issue, severity}], passes: [{sheet, decision, notes}]}`, one call per round:
 - `passes`: a decision on each comparison sheet, as img2threejs records one per pass: `continue` when the sheet matches the photo, `refine` when it does not, with notes saying what matches or differs.
-- `fix` with the issues the author should fix: what is wrong, where, and what the source shows. `major` for a wrong position, orientation, type or count; `minor` for a look or colour.
+- For a `fix`, give the location, discrepancy and source. Wrong interface counts, types, positions or orientations are `major`, as are errors in how a part fits, mates or operates. Cosmetic discrepancies are `minor`.
 - Every issue gives exact numbers, never "a little left" or "about here": rows x columns and the empty positions for a header, or board coordinates in mm (or photo pixels), and the crop or page it read them from, by file (work/crops/<file>.png, or the source id and page).
 - `ship` when nothing major remains, listing what remains as minor issues. After 3 rounds, ship with every remaining issue: they ship as known issues.
 
