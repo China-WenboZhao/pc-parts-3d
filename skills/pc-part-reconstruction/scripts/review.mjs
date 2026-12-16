@@ -265,8 +265,26 @@ export async function partRender(root, {interfaces = null, views = null}) {
   const report = await json(path.join(root, LAYOUT.report)), geometry = readGeometry(glb), files = [], images = modelImages(geometry);
   const rows = report.interfaces.filter(i => i.housing && (!interfaces || interfaces.includes(i.id)));
   for (const id of interfaces ?? []) if (!rows.some(r => r.id === id)) throw Error(LAYOUT.glb + ' has no built interface ' + id);
-  const kinds = views ?? (interfaces ? [] : wholePartViews(job.part.kind)), triangles = mmTriangles(geometry.nodes.flatMap(n => geometry.triangles(n)));
+  const kinds = views ?? (interfaces ? [] : wholePartViews(job.part.kind));
+  const meshes = geometry.nodes.filter(node => node.mesh !== null).map(node => ({node, triangles: mmTriangles(geometry.triangles(node))}));
+  const triangles = meshes.flatMap(mesh => mesh.triangles);
   if (kinds.length) for (const view of partViews({triangles, views: kinds, kind: job.part.kind, viewport: [1024, 1024], images})) files.push({file: viewFile(view.view, view.mode), png: view.png});
+  if (job.part.kind === 'case' && views === null && interfaces === null) {
+    const asset = await json(path.join(root, LAYOUT.asset));
+    const hidden = new Set();
+    for (const id of asset.caseAssembly?.removablePanels ?? []) {
+      const panel = geometry.byName.get('instance:' + id);
+      if (panel) for (const node of geometry.subtree(panel)) hidden.add(node.index);
+    }
+    const visible = meshes.filter(mesh => !hidden.has(mesh.node.index)).flatMap(mesh => mesh.triangles);
+    if (visible.length && visible.length < triangles.length) {
+      const points = triangles.flatMap(t => t.vertices), viewport = [1024, 1024];
+      for (const [view, direction] of [['interior', [-1, 0.31, 0.6]], ['service', [1, 0.27, -0.58]]]) {
+        const camera = framing(points, direction, [0, 1, 0], viewport, 0.05);
+        files.push({file: viewFile(view, 'beauty'), png: renderTriangles({triangles: visible, camera, viewport, images}).png});
+      }
+    }
+  }
   const registrations = await readRegistrations(root), photos = new Map();
   const photoOf = async r => {
     if (!photos.has(r.sourceId)) photos.set(r.sourceId, decodePng(await sourceBytes(root, job.sources.find(s => s.id === r.sourceId))));

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {readFile, writeFile, rm} from 'node:fs/promises';
 import path from 'node:path';
 import {readGeometry, bounds} from './glb.mjs';
-import {LAYOUT, componentFile, jobConnectorDir} from './paths.mjs';
+import {LAYOUT, componentFile, jobConnectorDir, viewFile} from './paths.mjs';
 import {hash} from './files.mjs';
 import {hexMaterial} from '#shapes/profile.mjs';
 import {createLibrary, createJob, register, builtJob, copyJob, call, readJson, editJson, review, writeStandard, writeConnector, writeJobModel, addJobConnector, px, rearPx, syntheticPart, HOLES, PLACED, STANDARDS, REGISTRATION_POINTS, JOB_CONNECTOR, PHOTO, ATX_SOURCE, drawnPng, tempRoot} from './test-fixture.mjs';
@@ -67,11 +67,18 @@ await test('A case exports elevated, rolled mounts and associates alternate layo
     part.instances = [{...header, at: {...at, quaternion: [0, 0, Math.SQRT1_2, Math.SQRT1_2]}, rotationDeg: 0},
       {...mount, at: {...at, xyzMm: [60, 16, 100]}, rotationDeg: 0}];
     part.unplaced = [];
-    part.caseAssembly = {locations: [{interfaceId: 'JHDR1', options: [option], installed: ['MH_A']}],
+    part.caseAssembly = {removablePanels: ['JHDR1'], locations: [{interfaceId: 'JHDR1', options: [option], installed: ['MH_A']}],
       limits: [{kind: 'gpu', dimension: 'length', valueMm: null, conditions: 'Source omits installed clearance.', sources: ['manual'], locator: at.locator}]};
   });
   await call(roots, 'part_build', {job});
   const asset = await readJson(path.join(job, LAYOUT.asset));
+  await call(roots, 'part_render', {job});
+  const renders = await readJson(path.join(job, LAYOUT.renderIndex));
+  for (const name of ['interior', 'service']) {
+    const file = viewFile(name, 'beauty');
+    assert.ok(renders.views.includes(file));
+    assert.ok((await readFile(path.join(job, file))).length > 0);
+  }
   assert.deepEqual(asset.caseAssembly.locations[0].options, [option]);
   assert.equal(asset.caseAssembly.limits[0].valueMm, null);
   const header = asset.interfaces.find(row => row.id === 'JHDR1');
