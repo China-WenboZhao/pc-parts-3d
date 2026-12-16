@@ -1,4 +1,5 @@
 // The asset contract part_build generates (generators/shared/contract.mjs) and the pair assessor mating_assess runs.
+import {caseAssemblyIssues} from '../generators/case/assembly.mjs';
 const states=new Set(['verified','nominal','estimated','unknown']);
 const domains=['mechanical','electrical','firmware','clearance'];
 export const genders=new Set(['male_pin','female_contact','edge_pad','spring_contact','unknown']);
@@ -60,6 +61,7 @@ export function validateAsset(a){
  }
  if(!ids.size)fail('Individual interfaces required');
  if(a.claims?.mechanicalFit!=='unknown'||a.claims?.assemblyReady!==false)fail('Standalone asset cannot claim pair fit or assembly readiness');
+ errors.push(...caseAssemblyIssues(a.caseAssembly,a.interfaces,a.sources));
  return {valid:!errors.length,errors,interfaceCount:ids.size};
 }
 function precision(i){const c=i.contacts;return i.identityStatus==='verified'&&i.geometry.status==='verified'&&i.geometry.complete&&i.geometry.criticalDimensions.every(m=>m.status==='verified')&&i.frame.status==='verified'&&i.insertion.status==='verified'&&i.keepOut?.status==='verified'&&c.pin1.status==='verified'&&known(c.gender)&&known(c.positions)&&known(c.populated)&&c.layout.status==='verified'&&i.polarization.status==='verified';}

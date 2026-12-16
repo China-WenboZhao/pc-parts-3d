@@ -51,6 +51,39 @@ const editInstance = (id, change) => job => editJson(path.join(job, LAYOUT.part)
   change(part.instances.find(i => i.id === id), part);
 });
 
+await test('A case exports elevated, rolled mounts and associates alternate layouts with the installed hardware', async () => {
+  const job = await copyJob(base, 'case-mounts');
+  await editJson(path.join(job, LAYOUT.job), spec => {
+    spec.part.kind = 'case';
+    spec.generator = 'case';
+  });
+  const at = {xyzMm: [60, 80, 100], source: 'manual', locator: 'SYNTHETIC upright case drawing.'};
+  const option = {id: 'single', kind: 'fan', format: '120 mm', count: 1, sources: ['manual'], locator: at.locator};
+  await editJson(path.join(job, LAYOUT.part), part => {
+    part.identity.kind = 'case';
+    part.body = {pcb: false, outlineMm: {width: 180, depth: 200}, envelopeMm: {min: [0,0,0], max: [180,160,200], sources: ['manual'], locator: at.locator}};
+    const header = part.instances.find(row => row.id === 'JHDR1');
+    const mount = part.instances.find(row => row.id === 'MH_A');
+    part.instances = [{...header, at: {...at, quaternion: [0, 0, Math.SQRT1_2, Math.SQRT1_2]}, rotationDeg: 0},
+      {...mount, at: {...at, xyzMm: [60, 16, 100]}, rotationDeg: 0}];
+    part.unplaced = [];
+    part.caseAssembly = {locations: [{interfaceId: 'JHDR1', options: [option], installed: ['MH_A']}],
+      limits: [{kind: 'gpu', dimension: 'length', valueMm: null, conditions: 'Source omits installed clearance.', sources: ['manual'], locator: at.locator}]};
+  });
+  await call(roots, 'part_build', {job});
+  const asset = await readJson(path.join(job, LAYOUT.asset));
+  assert.deepEqual(asset.caseAssembly.locations[0].options, [option]);
+  assert.equal(asset.caseAssembly.limits[0].valueMm, null);
+  const header = asset.interfaces.find(row => row.id === 'JHDR1');
+  near(header.frame.positionMm, at.xyzMm);
+  near(header.insertion.outwardNormal, [-1,0,0]);
+  const r = await report(job);
+  for (const id of ['contacts', 'frames', 'outline']) assert.equal(checkOf(r, id).status, 'pass', id);
+  assert.deepEqual(validateAsset(asset).errors, []);
+  asset.caseAssembly.locations[0].installed = ['MISSING'];
+  assert.match(validateAsset(asset).errors.join(' '), /missing interface MISSING/);
+});
+
 await test('Each interface gets a position and a shape label from its at and its connector; missing evidence lowers them and is listed, never blocking', async () => {
   assert.equal(first.passed, true);
   const r = await report(base);

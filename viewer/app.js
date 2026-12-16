@@ -30,6 +30,7 @@ pmrem.dispose();
 map.dispose();
 
 let model = null, interfaces = new Map(), selected = '', isolated = false, geometryOnly = false;
+let caseAssembly = null, panelsHidden = false;
 const originals = new Map();
 const clay = new THREE.MeshStandardMaterial({color: 0xa8a9ac, roughness: 0.8, metalness: 0});
 
@@ -51,7 +52,7 @@ function resize() {
 new ResizeObserver(resize).observe(stage);
 
 // Orbit around an object, far enough back to fit its bounding sphere. Models are in metres.
-function frame(object, direction = new THREE.Vector3(-0.6, 0.9, 0.7)) {
+function frame(object, direction = caseAssembly ? new THREE.Vector3(-1, 0.45, 0.8) : new THREE.Vector3(-0.6, 0.9, 0.7)) {
   const sphere = new THREE.Box3().setFromObject(object).getBoundingSphere(new THREE.Sphere());
   const distance = Math.max(sphere.radius, 0.002) / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.1;
   controls.target.copy(sphere.center);
@@ -70,8 +71,9 @@ function isInside(object, ancestor) {
 
 function applyVisibility() {
   const keep = isolated && selected ? interfaces.get(selected).instance : null;
+  const hiddenPanels = panelsHidden ? (caseAssembly?.removablePanels ?? []).map(id => interfaces.get(id)?.instance).filter(Boolean) : [];
   model.traverse(o => {
-    if (o.isMesh) o.visible = !keep || isInside(o, keep);
+    if (o.isMesh) o.visible = (!keep || isInside(o, keep)) && !hiddenPanels.some(panel => isInside(o, panel));
   });
   draw();
 }
@@ -117,8 +119,56 @@ function show(description) {
   $('#contacts').textContent = rows.length ? ' pos       x mm      y mm      z mm\n' + rows.join('\n') : '';
 }
 
+function caseDetails(id) {
+  const info = $('#case-options');
+  info.replaceChildren();
+  if (!caseAssembly || !id) return;
+  const location = caseAssembly.locations?.find(row => row.interfaceId === id);
+  for (const option of location?.options ?? []) {
+    const p = document.createElement('p');
+    p.textContent = option.count + ' × ' + option.format + ' ' + option.kind +
+      (option.conditions ? ' — ' + option.conditions : '') + (option.status === 'estimated' ? ' (estimated)' : '');
+    info.append(p);
+  }
+  if (Array.isArray(location?.installed)) {
+    const p = document.createElement('p');
+    p.textContent = 'Factory-installed: ' + (location.installed.join(', ') || 'none');
+    info.append(p);
+  }
+}
+
+function showCase() {
+  if (!caseAssembly) return;
+  const summary = $('#case-summary'), content = summary.querySelector('div');
+  for (const limit of caseAssembly.limits ?? []) {
+    const p = document.createElement('p');
+    const value = limit.valueMm == null ? 'unknown' : limit.valueMm + ' mm' + (limit.status === 'estimated' ? ' (estimated)' : '');
+    p.textContent = (limit.interfaceId ? limit.interfaceId + ' · ' : '') + limit.kind + ' ' + limit.dimension + ': ' + value + '. ' + limit.conditions;
+    content.append(p);
+  }
+  for (const row of caseAssembly.locations ?? []) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = row.interfaceId;
+    button.onclick = () => select(row.interfaceId);
+    content.append(button);
+  }
+  summary.hidden = !content.childElementCount;
+  const panels = $('#panels');
+  panels.hidden = !caseAssembly.removablePanels?.length;
+  panels.onclick = () => {
+    panelsHidden = !panelsHidden;
+    panels.setAttribute('aria-pressed', String(panelsHidden));
+    panels.textContent = panelsHidden ? 'Show panels' : 'Hide panels';
+    if (panelsHidden && caseAssembly.removablePanels.includes(selected)) select('');
+    else applyVisibility();
+  };
+}
+
 function select(id) {
   selected = interfaces.has(id) ? id : '';
+  if (panelsHidden && caseAssembly?.removablePanels?.includes(selected)) $('#panels').click();
+  caseDetails(selected);
   $('#interfaces').value = selected;
   $('#isolate').disabled = !selected;
   if (!selected) {
@@ -152,6 +202,12 @@ async function start() {
   model = (await new GLTFLoader().loadAsync(href(glb))).scene;
   scene.add(model);
   interfaces = indexInterfaces(model);
+  if (descriptor.generator?.id === 'case') {
+    const contract = await fetch(href(job + '/' + LAYOUT.asset));
+    if (!contract.ok) throw Error('Cannot read the case assembly contract (HTTP ' + contract.status + ')');
+    caseAssembly = (await contract.json()).caseAssembly ?? null;
+    showCase();
+  }
   model.traverse(o => {
     if (o.isMesh) originals.set(o, o.material);
   });

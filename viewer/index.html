@@ -23,6 +23,8 @@
     #controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
     dt { font-size: 12px; color: #59696f; margin-top: 10px; }
     dd { margin: 2px 0; }
+    #case-options p, #case-summary p { margin: 6px 0; line-height: 1.4; }
+    summary { cursor: pointer; font-weight: 600; margin: 12px 0 8px; }
     #contacts { max-height: 260px; overflow: auto; font: 12px ui-monospace, Menlo, monospace; white-space: pre; }
     #status { color: #485d63; }
     @media (max-width: 720px) { main { display: flex; flex-direction: column; } #stage { min-height: 58dvh; } aside { border: 0; } }
@@ -43,11 +45,14 @@
       <p id="status" role="status">Open /viewer/?job=&lt;repository-relative job path&gt;</p>
       <div id="controls">
         <button id="whole">Whole part</button>
+        <button id="panels" aria-pressed="false" hidden>Hide panels</button>
         <button id="isolate" aria-pressed="false" disabled>Isolate</button>
         <button id="geometry" aria-pressed="false">Geometry only</button>
       </div>
       <label for="interfaces">Interface</label>
       <select id="interfaces"><option value="">Whole part</option></select>
+      <section id="case-options"></section>
+      <details id="case-summary" hidden><summary>Mounts and clearances</summary><div></div></details>
       <dl id="info"></dl>
       <div id="contacts"></div>
     </aside>

@@ -15,6 +15,7 @@ export const FINISHES = Object.freeze({
   copper: {profile: 'metal.copper', metalness: 1, roughness: 0.28, f0: [0.955, 0.638, 0.538]},
   'matte-plastic': {profile: 'plastic.matte', metalness: 0, roughness: 0.68},
   'gloss-plastic': {profile: 'plastic.glossy', metalness: 0, roughness: 0.28},
+  glass: {profile: 'tinted glass, visual approximation', metalness: 0, roughness: 0.12, opacity: 0.20},
   rubber: {profile: 'rubber.matte', metalness: 0, roughness: 0.88}
 });
 export const FINISH_NAMES = Object.keys(FINISHES);
@@ -43,6 +44,11 @@ export function finishMaterial(roleName, entry) {
   const name = hex ? 'role:' + roleName + ' ' + (entry.finish ?? 'matte-plastic') + ' ' + hex.toLowerCase() + note : 'role:' + roleName + ' unset';
   if (!cache.has(name)) {
     const values = preset ?? FINISHES['matte-plastic'], made = hexMaterial(name, hex ?? NEUTRAL_HEX, values.metalness, values.roughness);
+    if (values.opacity !== undefined) {
+      made.transparent = true;
+      made.opacity = values.opacity;
+      made.depthWrite = false;
+    }
     made.userData.role = roleName;
     cache.set(name, made);
   }

@@ -43,7 +43,7 @@ for (const m of FEATURE_MATERIALS) if (!(m in SIDE_MATERIALS)) throw Error('boar
 //         libraries: the library source entries ({id: 'lib:<id>', ...}) the part cites,
 //         layout: the job layout, LAYOUT of skills/pc-part-reconstruction/scripts/paths.mjs}
 // It returns the five output files as bytes, keyed by their job-relative paths in layout.
-export const boardGenerator = ({kind, generator}) => async function generate({part, partSha256, sources, components, images = new Map(), registrations = [], libraries = [], layout}) {
+export const boardGenerator = ({kind, generator, assetFields}) => async function generate({part, partSha256, sources, components, images = new Map(), registrations = [], libraries = [], layout}) {
   if (!layout?.glb) throw Error('generate needs the job layout (paths.mjs LAYOUT) to name its outputs');
   const issues = validatePart(part, {kind, sources, components});
   if (issues.length) throw Error(layout.part + ' is invalid: ' + issues.join('; '));
@@ -85,7 +85,7 @@ export const boardGenerator = ({kind, generator}) => async function generate({pa
   if (rear) texture(rearPhoto, rear.image);
   const files = {
     [layout.glb]: textures.length ? embedImages(glb, textures) : glb,
-    [layout.asset]: jsonBytes(assetJson({part, sources, instances, libraries})),
+    [layout.asset]: jsonBytes({...assetJson({part, sources, instances, libraries}), ...assetFields?.({part})}),
     [layout.inventory]: jsonBytes(inventoryJson(part)),
     [layout.model]: jsonBytes(modelJson({generator, layout, appearance: nodes.map(node => node.name)}))
   };

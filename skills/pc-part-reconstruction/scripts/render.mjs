@@ -11,7 +11,7 @@ export const PART_VIEWS = ['front', 'side', 'rear_io'];
 // The depth step, in mm, a geometry-only render outlines: a part 0.5 mm proud of the board shows.
 export const EDGE_STEP_MM = 0.5;
 // A board part has a rear plate: a motherboard's I/O shield, a graphics card's bracket.
-export const wholePartViews = kind => (['motherboard', 'gpu'].includes(kind) ? [...PART_VIEWS] : ['front', 'side']);
+export const wholePartViews = kind => (['motherboard', 'gpu', 'case'].includes(kind) ? [...PART_VIEWS] : ['front', 'side']);
 
 // A zlib stream (RFC 1950) of one fixed-Huffman deflate block (RFC 1951), by a greedy LZ77 whose candidates are the
 // previous pixel (distance 3), the pixel above (distance stride, when given) and the last place the next three bytes
@@ -243,7 +243,21 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
   // A material colour is linear (glTF baseColorFactor, three.js colours), so a shaded value is encoded to sRGB for
   // the PNG. The uniform colour of a geometry-only view is already sRGB.
   const encode = linear => (shading === 'unlit' ? linear.map(clamp01) : neutralToneMap(linear)).map(v => Math.round(toSrgb(v) * 255));
-  for (const triangle of triangles) {
+  // glTF BLEND materials (e.g. glass) draw back to front over the opaque depth buffer.
+  const translucent = triangles.filter(t => t.material?.opacity < 1);
+  let ordered = triangles;
+  if (translucent.length) {
+    const distanceKey = t => t.vertices.reduce((sum, v) => sum + (project(v)?.key ?? -Infinity), 0);
+    const sorted = translucent.map(t => ({t, key: distanceKey(t)})).sort((a,b) => a.key - b.key);
+    ordered = triangles.filter(t => !(t.material?.opacity < 1)).concat(sorted.map(entry => entry.t));
+  }
+  const displayedDepth = translucent.length ? depth.slice() : depth;
+  // Give a shared screen-space edge to one triangle. Without this rule a glass quad's
+  // diagonal is blended twice, even though the two triangles form a single surface.
+  const ownsEdge = (a,b,area) => area < 0 ? ownsEdge(b,a,-area) : a.y < b.y || (a.y === b.y && a.x < b.x);
+  for (const triangle of ordered) {
+    const alpha = triangle.material?.opacity ?? 1;
+    if (alpha <= 0) continue;
     const [a, b, c] = triangle.vertices.map(project);
     if (!a || !b || !c) continue;
     const area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
@@ -264,10 +278,12 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
         const w1 = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) / area;
         const w2 = 1 - w0 - w1;
         if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+        if (alpha < 1 && ((w0 < 1e-10 && !ownsEdge(b,c,area)) || (w1 < 1e-10 && !ownsEdge(c,a,area)) || (w2 < 1e-10 && !ownsEdge(a,b,area)))) continue;
         const key = w0 * a.key + w1 * b.key + w2 * c.key;
         const index = y * width + x;
         if (key <= depth[index]) continue;
-        depth[index] = key;
+        if (alpha >= 1) depth[index] = key;
+        displayedDepth[index] = Math.max(key, displayedDepth[index]);
         let color = flat;
         if (image && !uniformColor) {
           // The texel at the interpolated UV (perspective-correct), nearest, times the base colour.
@@ -275,9 +291,13 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
           const tx = Math.min(image.width - 1, Math.max(0, Math.floor(uv[0] * image.width))), ty = Math.min(image.height - 1, Math.max(0, Math.floor(uv[1] * image.height))), t = (ty * image.width + tx) * 3;
           color = encode([0, 1, 2].map(k => SRGB_TO_LINEAR[image.rgb[t + k]] * triangle.color[k] * scale + bias));
         }
-        rgb[index * 3] = color[0];
-        rgb[index * 3 + 1] = color[1];
-        rgb[index * 3 + 2] = color[2];
+        if (alpha < 1) {
+          for (let k = 0; k < 3; k++) rgb[index * 3 + k] = Math.round(color[k] * alpha + rgb[index * 3 + k] * (1 - alpha));
+        } else {
+          rgb[index * 3] = color[0];
+          rgb[index * 3 + 1] = color[1];
+          rgb[index * 3 + 2] = color[2];
+        }
       }
     }
   }
@@ -291,7 +311,7 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
   }
   let pixels = 0, fMinX = width, fMinY = height, fMaxX = -1, fMaxY = -1;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    if (depth[y * width + x] === -Infinity) continue;
+    if (displayedDepth[y * width + x] === -Infinity) continue;
     pixels++;
     fMinX = Math.min(fMinX, x); fMaxX = Math.max(fMaxX, x);
     fMinY = Math.min(fMinY, y); fMaxY = Math.max(fMaxY, y);
@@ -304,7 +324,7 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
 // x = 0), set up like the usual product photos. 'front' looks straight down on the top face with the top edge at the
 // top of the image; 'side' is a perspective three-quarter view from above the rear edge; 'rear_io' looks at the rear
 // edge from outside. Each view has a 'beauty' pass in material colours and a colourless 'geometry_only' pass.
-export function partViews({triangles, views, viewport = [1024, 1024], images = new Map()}) {
+export function partViews({triangles, views, kind, viewport = [1024, 1024], images = new Map()}) {
   if (!triangles.length) throw Error('Nothing to render');
   for (const view of views) if (!PART_VIEWS.includes(view)) throw Error('Unknown whole-part view ' + view + '; use ' + PART_VIEWS.join(', '));
   const points = triangles.flatMap(t => t.vertices);
@@ -325,6 +345,13 @@ export function partViews({triangles, views, viewport = [1024, 1024], images = n
     side: {projection: 'perspective', position: at(side, (radius * 1.1) / Math.tan((30 * Math.PI) / 360)), target: center, up: [0, 0, -1], fov: 30},
     rear_io: {projection: 'orthographic', position: at([-1, 0, 0], radius * 4), target: center, up: [0, 1, 0], orthographicScale: fit([-1, 0, 0], [0, 1, 0])}
   };
+  if (kind === 'case') {
+    const upright = [0, 1, 0];
+    for (const [name, direction] of [['front', [0,0,1]], ['rear_io', [0,0,-1]]]) {
+      cameras[name] = {projection: 'orthographic', position: at(direction, radius * 4), target: center, up: upright, orthographicScale: fit(direction, upright)};
+    }
+    cameras.side = {...cameras.side, position: at([-1, 0.45, 0.8], (radius * 1.1) / Math.tan(Math.PI / 12)), up: upright};
+  }
   return views.flatMap(view => VIEW_MODES.map(mode => {
     const image = renderTriangles({triangles, camera: cameras[view], viewport, images, uniformColor: mode === 'geometry_only' ? GEOMETRY_GREY : null, edges: EDGE_STEP_MM});
     return {view, mode, camera: cameras[view], viewport, png: image.png};

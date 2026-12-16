@@ -310,12 +310,14 @@ await test('A face toward the camera renders its photo texture: the photo colour
   }
 });
 
-await test('A face toward the camera renders its sampled hex in every finish; faces that turn away shade by it', async () => {
+await test('A face toward the camera renders its sampled finish over the background; faces that turn away shade by it', async () => {
   // The M5A97's audio shell #84756f rendered #58514d in nickel and #4e413c in tin under the old studio.
   for (const hex of ['#84756f', '#47484c', '#c8c9cc', '#111215']) {
     const color = hexMaterial('sampled', hex).color.toArray();
     for (const [finish, values] of Object.entries(FINISHES)) {
-      for (const [name, {camera, normal}] of Object.entries(studioCameras)) within(centrePixel(facing(normal, color, values), camera), bytesOf(hex), name, hex + ' ' + finish);
+      const opacity = values.opacity ?? 1;
+      const expected = bytesOf(hex).map(v => Math.round(v * opacity + 255 * (1 - opacity)));
+      for (const [name, {camera, normal}] of Object.entries(studioCameras)) within(centrePixel(facing(normal, color, values), camera), expected, name, hex + ' ' + finish);
     }
   }
   // Turned 60 degrees from the view, no face renders brighter than head-on, and one turned down, away from the studio's

@@ -11,6 +11,7 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 // Top-side parts turn about +Y. Bottom-side parts are first flipped 180 degrees about +X, so their +Y faces down.
 export function placementQuaternion(placement) {
+  if (placement.quaternion) return new THREE.Quaternion().fromArray(placement.quaternion);
   const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(placement.rotationDeg));
   if (placement.side === 'bottom') turn.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI));
   return turn;

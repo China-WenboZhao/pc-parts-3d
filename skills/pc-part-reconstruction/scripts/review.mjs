@@ -266,7 +266,7 @@ export async function partRender(root, {interfaces = null, views = null}) {
   const rows = report.interfaces.filter(i => i.housing && (!interfaces || interfaces.includes(i.id)));
   for (const id of interfaces ?? []) if (!rows.some(r => r.id === id)) throw Error(LAYOUT.glb + ' has no built interface ' + id);
   const kinds = views ?? (interfaces ? [] : wholePartViews(job.part.kind)), triangles = mmTriangles(geometry.nodes.flatMap(n => geometry.triangles(n)));
-  if (kinds.length) for (const view of partViews({triangles, views: kinds, viewport: [1024, 1024], images})) files.push({file: viewFile(view.view, view.mode), png: view.png});
+  if (kinds.length) for (const view of partViews({triangles, views: kinds, kind: job.part.kind, viewport: [1024, 1024], images})) files.push({file: viewFile(view.view, view.mode), png: view.png});
   const registrations = await readRegistrations(root), photos = new Map();
   const photoOf = async r => {
     if (!photos.has(r.sourceId)) photos.set(r.sourceId, decodePng(await sourceBytes(root, job.sources.find(s => s.id === r.sourceId))));

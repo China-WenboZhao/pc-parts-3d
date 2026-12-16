@@ -48,6 +48,7 @@ export const scaleMatrix = (m, factor) => m.map((value, index) => (index >= 12 &
 
 // An instance placement {positionMm, rotationDeg about +Y, side top|bottom} as a matrix in mm.
 export function placementMatrix(placement) {
+  if (placement.quaternion) return fromTRS(placement.positionMm, placement.quaternion);
   let rotation = quatFromAxisAngle([0, 1, 0], placement.rotationDeg);
   if (placement.side === 'bottom') rotation = quatMultiply(rotation, quatFromAxisAngle([1, 0, 0], 180));
   return fromTRS(placement.positionMm, rotation);
@@ -111,7 +112,7 @@ export function readGeometry(bytes) {
   // base-colour texture when it has one.
   const materialOf = index => {
     const m = gltf.materials?.[index], pbr = m?.pbrMetallicRoughness ?? {}, texture = pbr.baseColorTexture ? gltf.textures?.[pbr.baseColorTexture.index]?.source ?? null : null;
-    return {name: m?.name ?? null, color: (pbr.baseColorFactor ?? [1, 1, 1, 1]).slice(0, 3), metalness: pbr.metallicFactor ?? 1, roughness: pbr.roughnessFactor ?? 1, image: texture, unlit: Boolean(m?.extensions?.KHR_materials_unlit)};
+    return {name: m?.name ?? null, color: (pbr.baseColorFactor ?? [1, 1, 1, 1]).slice(0, 3), metalness: pbr.metallicFactor ?? 1, roughness: pbr.roughnessFactor ?? 1, ...(m?.alphaMode === 'BLEND' && {opacity: pbr.baseColorFactor?.[3] ?? 1}), image: texture, unlit: Boolean(m?.extensions?.KHR_materials_unlit)};
   };
   const triangles = node => primitives(node).flatMap(p => {
     const points = readAccessor(gltf, bin, p.attributes.POSITION).map(v => transformPoint(node.world, v));

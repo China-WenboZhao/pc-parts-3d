@@ -299,6 +299,21 @@ function placeInstance(instance, resolved, box, {registrations, job, ruleIds, ot
   // A relief sits where its outline was traced, unturned: its outline is already in the board frame.
   if (resolved.relief && (at !== undefined || ![undefined, 0].includes(instance.rotationDeg))) throw Error('a relief is placed by its outline; leave at and rotationDeg out');
   if (!Number.isFinite(rotationDeg) || !['top', 'bottom'].includes(side)) throw Error('needs rotationDeg, degrees about +y, and side top or bottom');
+  if (at?.xyzMm !== undefined) {
+    if (job.part.kind !== 'case' || !Array.isArray(at.xyzMm) || at.xyzMm.length !== 3 || !at.xyzMm.every(Number.isFinite))
+      throw Error('at.xyzMm needs a case position [x,y,z] in millimetres');
+    const source = job.sources.find(s => s.id === at.source);
+    if (!source || !words(at.locator)) throw Error('A case position needs its source and locator');
+    // A manual can illustrate a placement without dimensioning it. Only an explicitly
+    // drawn position on a dimensional source earns the higher label.
+    const drawn = at.method === 'dimensioned' && positionKinds.includes(source.kind);
+    const q = at.quaternion;
+    if (q !== undefined && (!Array.isArray(q) || q.length !== 4 || !q.every(Number.isFinite) ||
+      Math.abs(Math.hypot(...q) - 1) > 1e-5 || rotationDeg !== 0 || side !== 'top'))
+      throw Error('A case quaternion is a unit [x,y,z,w], with rotationDeg 0 and side top');
+    return {placement: {positionMm: at.xyzMm.map(v => round(v)), rotationDeg, side, ...(q && {quaternion: q})}, label: drawn ? 'drawn' : 'estimated',
+      rear: false, evidence: {sources: [at.source], locator: at.locator}};
+  }
   const axis = resolved.connector.standard.insertionAxis, envelope = resolved.iface.envelope ?? box;
   // A card edge is the board's own edge, its pads on both faces: its frame's mid-height (the origin) is the board's
   // mid-plane. Any other part rests on the board.
@@ -375,8 +390,8 @@ const check = (id, issues, notAssessable = []) => ({id, status: issues.length ? 
 
 // Compare an independently transcribed source tally to interface and contact nodes in the exported GLB.
 // A real but unplaced item stays in the inventory; its absence from the deliverable must remain visible.
-function inventoryCheck(inventory, interfaces, geometry, unavailableSources) {
-  const issues = [], reasons = [], counts = [];
+function inventoryCheck(inventory, interfaces, geometry, unavailableSources, issues = []) {
+  const reasons = [], counts = [];
   const nodes = geometry.nodes.filter(n => n.extras.featureType === 'interface');
   const connectorByComponent = new Map(interfaces.filter(i => i.connector).map(i => [i.component, i.connector.split('@')[0]]));
   const pins = new Map(), covered = new Set();
@@ -510,7 +525,7 @@ function insidePolygon([x, z], polygon, tolerance) {
 // declares the other in overlaps. With body.envelopeMm a relief is tested against the envelope instead
 // (envelopeIssues): a card's cooler is longer than its PCB. A plug on a cable (instance cable: a fan's lead) is laid
 // where the author puts it, inside neither. Every issue is reported in one build.
-function outlineIssues({instances, geometry, body, placedRear, prints, reliefs}) {
+function outlineIssues({instances, geometry, body, placedRear, prints, reliefs, kind}) {
   const issues = [], {width, depth, points} = body.outlineMm;
   const outside = ([x, z], rear) => {
     if (rear && x < OUTLINE_TOLERANCE_MM) return false;
@@ -519,9 +534,13 @@ function outlineIssues({instances, geometry, body, placedRear, prints, reliefs})
   };
   for (const i of instances) {
     const f = prints.get(i.id);
-    if (!f || (body.envelopeMm && reliefs.has(i.id)) || words(i.cable)) continue;
+    if (!f || (body.envelopeMm && (kind === 'case' || reliefs.has(i.id))) || words(i.cable)) continue;
     if (f.some(p => outside(p, placedRear.has(i.id)))) issues.push(i.id + ' reaches outside the board outline ' + (points ? '(body.outlineMm.points)' : width + ' x ' + depth + ' mm'));
   }
+  // The XZ footprints of a tower's roof, floor, side door and vertical mounts intentionally
+  // intersect. Case enclosure bounds are measured in 3-D by envelopeIssues. Component fit
+  // depends on the selected occupants and cannot be inferred from their floor projections.
+  if (kind === 'case') return issues;
   const declared = (a, b) => (words(a.stack) && a.stack === b.stack) || (a.overlaps ?? []).includes(b.id) || (b.overlaps ?? []).includes(a.id);
   for (let p = 0; p < instances.length; p++) for (let q = p + 1; q < instances.length; q++) {
     const [a, b] = [instances[p], instances[q]];
@@ -983,8 +1002,8 @@ export async function partBuild(root, roots) {
   const prints = new Map(built.map(i => [i.id, footprint(geometry, i.id)]).filter(([, f]) => f));
   const reliefs = new Set(built.filter(i => models.get(variantKey(i))?.relief).map(i => i.id));
   const checks = [
-    check('sources', [...new Set(sourceIssues)]), inventoryCheck(part.inventory, interfaces, geometry, unavailableSources), check('connectors', connectorIssues), check('conformance', conform), check('contacts', measured.contacts), check('frames', measured.frames),
-    check('manual', [...manualSchema, ...manual.issues], manual.reasons), check('mating', mating), check('outline', [...placeIssues, ...outlineIssues({instances: built, geometry, body, placedRear, prints, reliefs}), ...envelopeIssues({instances: built, geometry, envelope: body.envelopeMm}), ...boxIssues({instances: built, prints, boxed}), ...lookIssues({looks: looked.looks, instances: built, prints, body})]),
+    check('sources', [...new Set(sourceIssues)]), inventoryCheck(part.inventory, interfaces, geometry, unavailableSources, generator.assemblyIssues?.(asset.caseAssembly, asset.interfaces, asset.sources)), check('connectors', connectorIssues), check('conformance', conform), check('contacts', measured.contacts), check('frames', measured.frames),
+    check('manual', [...manualSchema, ...manual.issues], manual.reasons), check('mating', mating), check('outline', [...placeIssues, ...outlineIssues({instances: built, geometry, body, placedRear, prints, reliefs, kind: job.part.kind}), ...envelopeIssues({instances: built, geometry, envelope: body.envelopeMm}), ...boxIssues({instances: built, prints, boxed}), ...lookIssues({looks: looked.looks, instances: built, prints, body})]),
     check('clearance', clearanceIssues({instances: built, models, geometry, looks: looked.looks, placedRear, rearShield: body.rearShield})), check('registration', registration, registrationNa), check('kind-rules', await kindRuleIssues({generator, part: buildPart, instances: built, models, geometry, job, roots, prints})), format
   ];
   const count = (key, label) => interfaces.filter(i => i[key] === label).length;
