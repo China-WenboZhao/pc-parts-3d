@@ -326,7 +326,7 @@ await test('Look parts: boxes read on the top photo become 3D capacitors, a heat
   assert.deepEqual([bad.built, w.looks.map(l => l.id)], [7, ['FAN']]);
 });
 
-await test('A part with no PCB (a fan, a battery): body.pcb false draws no board, the outline is its footprint, and a plug on a cable may lie outside it', async () => {
+await test('A part with no PCB: body.pcb false draws no board, the outline is its footprint, and a plug on a cable may lie outside it', async () => {
   const fan = cable => job => editJson(path.join(job, LAYOUT.part), part => {
     part.body.pcb = false;
     part.looks = [{id: 'ROTOR', shape: 'fan', blades: 9, frame: 'square', at: {view: 'front', box: [px([140, 170]), px([220, 250])]}, height: {valueMm: 25, unknown: 'SYNTHETIC: no source gives the frame depth'}, locator: 'SYNTHETIC front photo, the fan'}];
@@ -341,8 +341,8 @@ await test('A part with no PCB (a fan, a battery): body.pcb false draws no board
   assert.deepEqual([geometry.byName.has('body'), geometry.byName.has('ROTOR/blade8'), geometry.byName.has('ROTOR/frame')], [false, true, true]);
   const {build: loose} = await rebuilt('no-pcb-loose', fan(false));
   assert.match(loose.failing.join('\n'), /outline: FAN1 reaches outside the board outline/);
-  // The thin fan, battery and CPU generators are the shared one for their kind.
-  for (const kind of ['fan', 'battery', 'cpu']) {
+  // The fan and CPU generators use the shared generator for their kind.
+  for (const kind of ['fan', 'cpu']) {
     const {build: own, report: k} = await rebuilt('kind-' + kind, job => fan(true)(job).then(async () => {
       await editJson(path.join(job, LAYOUT.job), j => {
         Object.assign(j, {generator: kind, part: {...j.part, kind}});

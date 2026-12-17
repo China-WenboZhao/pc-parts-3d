@@ -853,7 +853,7 @@ export async function partBuild(root, roots) {
   }
   if (!(body.thicknessMm?.value > 0)) {
     body.thicknessMm = {value: DEFAULT_THICKNESS_MM, label: 'estimated'};
-    // A part with no PCB (body.pcb false: a fan, a battery) draws no board, so its thickness only sets the plane.
+    // A part with no PCB (body.pcb false, for example a fan) draws no board, so its thickness only sets the plane.
     if (body.pcb !== false) unknowns.push('body thickness: none given, ' + DEFAULT_THICKNESS_MM + ' mm assumed');
   } else body.thicknessMm.label = body.thicknessMm.sources?.length ? 'drawn' : 'estimated';
   // Placements and labels: an instance is built when its model resolves, has a housing to draw and at places it.

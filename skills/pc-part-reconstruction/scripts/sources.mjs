@@ -35,6 +35,7 @@ export async function updateJob(root, change) {
 // part_init: a new job.json. The generator is a directory of generators/ with generate.mjs.
 export async function partInit(root, {kind, manufacturer, name, revision = null, generator, author}, {generatorsRoot}) {
   if (await exists(path.join(root, LAYOUT.job))) throw Error(LAYOUT.job + ' already exists in ' + root + '; a job is started once');
+  if (kind === 'battery') throw Error('Model the RTC battery and holder in the motherboard job.');
   if (!/^[a-z0-9][a-z0-9-]*$/.test(generator) || !await exists(path.join(generatorsRoot, generator, 'generate.mjs'))) throw Error('generator must name a directory of ' + generatorsRoot + ' with generate.mjs, such as motherboard');
   const job = {schemaVersion: JOB_SCHEMA, part: {kind, manufacturer, model: name, revision}, generator, author, sources: []};
   await mkdir(root, {recursive: true});
