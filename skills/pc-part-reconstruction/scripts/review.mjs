@@ -269,6 +269,11 @@ export async function partRender(root, {interfaces = null, views = null}) {
   const meshes = geometry.nodes.filter(node => node.mesh !== null).map(node => ({node, triangles: mmTriangles(geometry.triangles(node))}));
   const triangles = meshes.flatMap(mesh => mesh.triangles);
   if (kinds.length) for (const view of partViews({triangles, views: kinds, kind: job.part.kind, viewport: [1024, 1024], images})) files.push({file: viewFile(view.view, view.mode), png: view.png});
+  if (job.part.kind === 'cooler' && views === null && interfaces === null) {
+    const viewport = [1024, 1024];
+    const camera = framing(triangles.flatMap(t => t.vertices), [0, -1, 0], [0, 0, 1], viewport, 0.05);
+    files.push({file: viewFile('underside', 'beauty'), png: renderTriangles({triangles, camera, viewport, images}).png});
+  }
   if (job.part.kind === 'case' && views === null && interfaces === null) {
     const asset = await json(path.join(root, LAYOUT.asset));
     const hidden = new Set();

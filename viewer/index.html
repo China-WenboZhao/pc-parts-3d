@@ -45,6 +45,7 @@
       <p id="status" role="status">Open /viewer/?job=&lt;repository-relative job path&gt;</p>
       <div id="controls">
         <button id="whole">Whole part</button>
+        <button id="cables" aria-pressed="false" hidden>Hide supplied cables</button>
         <button id="panels" aria-pressed="false" hidden>Hide panels</button>
         <button id="isolate" aria-pressed="false" disabled>Isolate</button>
         <button id="geometry" aria-pressed="false">Geometry only</button>
@@ -53,6 +54,8 @@
       <select id="interfaces"><option value="">Whole part</option></select>
       <section id="case-options"></section>
       <details id="case-summary" hidden><summary>Mounts and clearances</summary><div></div></details>
+      <details id="product-facts" hidden><summary>Specifications</summary><div></div></details>
+      <details id="cable-kit" hidden><summary>Supplied cables</summary><div></div></details>
       <dl id="info"></dl>
       <div id="contacts"></div>
     </aside>

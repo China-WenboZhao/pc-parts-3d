@@ -12,7 +12,6 @@ export const LABELS = ['drawn', 'measured', 'estimated', 'unknown'];
 // The lower of labels, in the order drawn > measured > estimated > unknown.
 export const lowestLabel = labels => LABELS[Math.max(0, ...labels.map(l => LABELS.indexOf(l ?? 'unknown')).map(i => (i < 0 ? 3 : i)))];
 const STATE = {drawn: 'nominal', measured: 'nominal', estimated: 'estimated', unknown: 'unknown'};
-const identityState = sources => (sources?.length ? 'verified' : 'estimated');
 const geometryState = (...labels) => STATE[lowestLabel(labels)];
 
 export function assetId(part) {
@@ -54,7 +53,8 @@ function interfaceContract(placed) {
   const libIds = [...resolved.sources.map(s => s.id), ...(resolved.jobSourceIds ?? [])];
   const identitySources = instance.evidence.identity.sources;
   const positionSources = instance.evidence.position?.sources ?? [];
-  const identity = identityState(identitySources);
+  // A family-level source can identify a candidate while leaving its presence on this SKU estimated.
+  const identity = identitySources.length && instance.evidence.identity.status !== 'estimated' ? 'verified' : 'estimated';
   const geometry = geometryState(instance.labels?.shape, instance.labels?.position);
   const iface = geometryState(component.interfaceLabel, instance.labels?.position);
   const withLib = [...identitySources, ...libIds];
@@ -64,9 +64,17 @@ function interfaceContract(placed) {
   const illustrated = inference && {status: 'estimated', sourceIds: inference.sources, locator: inference.locator};
   // The stated keying is null for a mount: nothing shows how it is polarized, so the polarization is unknown.
   const keying = inference ? expected.keying ?? component.keying : statedKeying(component, expected);
-  // An outline-only standard gives a sourced contact count and no contact geometry: its layout and pin 1 are unknown,
-  // and no contact is modelled.
+  // An outline-only standard gives a sourced count without contact geometry.
   const outline = component.outlineOnly ?? null, count = outline && !mount ? outline.contactCount : null;
+  const pinEvidence = instance.evidence.pin1;
+  let pin1 = unknown();
+  if (!mount && !outline && !inference) {
+    if (pinEvidence?.status === 'unknown') pin1.locator = pinEvidence.locator;
+    else {
+      pin1 = {localMm: contactCell(expected, 1), status: identity, sourceIds: pinEvidence?.sources ?? withLib};
+      if (pinEvidence) pin1.locator = pinEvidence.locator;
+    }
+  }
   return {
     id: instance.id,
     nodeName: 'interface:' + instance.id,
@@ -84,7 +92,7 @@ function interfaceContract(placed) {
       layout: outline ? {rows: null, columns: null, missingPositions: [], numbering: null, ...unknown()} : layoutOf(expected, illustrated?.status ?? identity, illustrated?.sourceIds ?? withLib),
       modeledCount: expected.populated,
       ...(illustrated && {geometryEvidence: illustrated}),
-      pin1: mount || outline || inference ? unknown() : {localMm: contactCell(expected, 1), status: identity, sourceIds: withLib},
+      pin1,
       pinout: mount || inference ? {...unknown(), pins: []} : pinoutOf(placed, identity, withLib)
     },
     polarization: keying === null ? {code: null, ...unknown()} : {code: keying, status: identity, sourceIds: withLib},

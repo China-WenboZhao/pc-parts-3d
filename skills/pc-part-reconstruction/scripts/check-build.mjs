@@ -87,6 +87,14 @@ await test('A case exports elevated, rolled mounts and associates alternate layo
   const r = await report(job);
   for (const id of ['contacts', 'frames', 'outline']) assert.equal(checkOf(r, id).status, 'pass', id);
   assert.deepEqual(validateAsset(asset).errors, []);
+  await editJson(path.join(job, LAYOUT.part), part => {
+    part.instances[0].evidence.pin1 = {status: 'unknown', locator: 'Synthetic photo shows terminals but hides numbering.'};
+  });
+  await call(roots, 'part_build', {job});
+  const counted = (await readJson(path.join(job, LAYOUT.asset))).interfaces.find(i => i.id === 'JHDR1').contacts;
+  assert.deepEqual(counted.populated, header.contacts.populated);
+  assert.equal(counted.pin1.status, 'unknown');
+  assert.equal(counted.pin1.localMm, undefined);
   asset.caseAssembly.locations[0].installed = ['MISSING'];
   assert.match(validateAsset(asset).errors.join(' '), /missing interface MISSING/);
 });
@@ -94,6 +102,8 @@ await test('A case exports elevated, rolled mounts and associates alternate layo
 await test('A PSU and a cooler export spatial mounts and retain the stated basis of their envelope', async () => {
   for (const kind of ['psu', 'cooler']) {
     const job = await copyJob(base, kind + '-mount');
+    const facts = [{id: 'size', subject: 'Mount', predicate: 'width', value: 100, status: 'nominal', sourceIds: ['manual'], locator: 'Synthetic page 1.'}];
+    await editJson(path.join(job, LAYOUT.knowledge), k => { k.facts = facts; });
     await editJson(path.join(job, LAYOUT.job), spec => {
       spec.part.kind = kind;
       spec.generator = kind;
@@ -107,6 +117,9 @@ await test('A PSU and a cooler export spatial mounts and retain the stated basis
       const mount = part.instances.find(i => i.id === 'MH_A');
       part.instances = [{...mount, rotationDeg: 0, at: {xyzMm: [60,40,80], source: 'manual',
         locator: 'Synthetic mount position.', quaternion: [0,0,Math.SQRT1_2,Math.SQRT1_2]}}];
+      if (kind === 'cooler') part.instances[0].evidence.identity.status = 'estimated';
+      if (kind === 'psu') part.cableAssemblies = [{id: 'harness', label: 'Test harness', sources: ['manual'], locator: 'Synthetic bundle.',
+        lengthMm: 600, ends: [{interfaceId: 'MH_A', side: 'psu'}]}];
       part.unplaced = [];
     });
     await call(roots, 'part_build', {job});
@@ -114,6 +127,18 @@ await test('A PSU and a cooler export spatial mounts and retain the stated basis
     const mount = asset.interfaces.find(row => row.id === 'MH_A');
     near(mount.frame.positionMm, [60,40,80]);
     assert.equal(asset.dimensions.envelopeX.status, kind === 'cooler' ? 'estimated' : 'nominal');
+    assert.deepEqual(asset.facts, facts);
+    assert.equal(mount.identityStatus, kind === 'cooler' ? 'estimated' : 'verified');
+    if (kind === 'cooler') {
+      await call(roots, 'part_render', {job});
+      assert.ok((await readJson(path.join(job, LAYOUT.renderIndex))).views.includes(viewFile('underside', 'beauty')));
+    }
+    assert.deepEqual(validateAsset(asset).errors, []);
+    if (kind === 'psu') {
+      assert.equal(asset.cableAssemblies[0].ends[0].interfaceId, 'MH_A');
+      asset.cableAssemblies[0].bodies = ['MH_A'];
+      assert.match(validateAsset(asset).errors.join(' '), /repeated member/);
+    }
     assert.equal(checkOf(await report(job), 'outline').status, 'pass');
   }
 });

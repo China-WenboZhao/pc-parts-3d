@@ -31,6 +31,9 @@ map.dispose();
 
 let model = null, interfaces = new Map(), selected = '', isolated = false, geometryOnly = false;
 let caseAssembly = null, panelsHidden = false;
+const interfaceContracts = new Map();
+const cableParts = new Set();
+let cablesHidden = false, housingBounds = null;
 const originals = new Map();
 const clay = new THREE.MeshStandardMaterial({color: 0xa8a9ac, roughness: 0.8, metalness: 0});
 
@@ -53,7 +56,8 @@ new ResizeObserver(resize).observe(stage);
 
 // Orbit around an object, far enough back to fit its bounding sphere. Models are in metres.
 function frame(object, direction = caseAssembly ? new THREE.Vector3(-1, 0.45, 0.8) : new THREE.Vector3(-0.6, 0.9, 0.7)) {
-  const sphere = new THREE.Box3().setFromObject(object).getBoundingSphere(new THREE.Sphere());
+  const box = object === model && cablesHidden && housingBounds ? housingBounds : new THREE.Box3().setFromObject(object);
+  const sphere = box.getBoundingSphere(new THREE.Sphere());
   const distance = Math.max(sphere.radius, 0.002) / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.1;
   controls.target.copy(sphere.center);
   camera.position.copy(sphere.center).addScaledVector(direction.normalize(), distance);
@@ -73,7 +77,8 @@ function applyVisibility() {
   const keep = isolated && selected ? interfaces.get(selected).instance : null;
   const hiddenPanels = panelsHidden ? (caseAssembly?.removablePanels ?? []).map(id => interfaces.get(id)?.instance).filter(Boolean) : [];
   model.traverse(o => {
-    if (o.isMesh) o.visible = (!keep || isInside(o, keep)) && !hiddenPanels.some(panel => isInside(o, panel));
+    if (o.isMesh) o.visible = (!keep || isInside(o, keep)) && !hiddenPanels.some(panel => isInside(o, panel)) &&
+      !(cablesHidden && cableParts.has(o));
   });
   draw();
 }
@@ -98,6 +103,7 @@ function show(description) {
   const info = $('#info');
   info.replaceChildren();
   const fields = [['Interface', description.id], ['Component', description.component]];
+  const contract = interfaceContracts.get(description.id);
   const housing = description.housing;
   if (housing) {
     fields.push(['Connector housing', housing.connectorFamily ?? 'Unknown'],
@@ -106,7 +112,13 @@ function show(description) {
       ['Fitted contacts', housing.populatedContacts ?? 'Unverified']);
   } else {
     fields.push(['Mating role', String(description.matingRole).replaceAll('_', ' ')]);
+    if (contract && contract.contacts.positions.value > 0) {
+      fields.push(['Nominal positions', contract.contacts.positions.value],
+        ['Fitted contacts', contract.contacts.populated.value ?? 'Unverified']);
+    }
   }
+  if (contract?.identityStatus === 'estimated') fields.push(['Interface identification', 'Estimated']);
+  if (contract?.contacts.pin1.locator) fields.push(['Pin 1', contract.contacts.pin1.locator]);
   fields.push(['Modeled contacts', description.contactCount]);
   if (housing?.pinGeometryBasis) fields.push(['Pin geometry', housing.pinGeometryBasis]);
   for (const [term, value] of fields) {
@@ -135,6 +147,59 @@ function caseDetails(id) {
     p.textContent = 'Factory-installed: ' + (location.installed.join(', ') || 'none');
     info.append(p);
   }
+}
+
+function setCablesHidden(hidden) {
+  cablesHidden = hidden;
+  const button = $('#cables');
+  button.setAttribute('aria-pressed', String(hidden));
+  button.textContent = hidden ? 'Show supplied cables' : 'Hide supplied cables';
+}
+
+function showProduct(asset) {
+  const facts = $('#product-facts'), cables = $('#cable-kit');
+  for (const fact of asset.facts ?? []) {
+    const entry = document.createElement('details'), title = document.createElement('summary'), detail = document.createElement('p');
+    title.textContent = fact.predicate;
+    const value = Array.isArray(fact.value) ? fact.value.join(' × ') : fact.value;
+    detail.textContent = [value, fact.status, fact.conditions, fact.locator].filter(v => v != null && v !== '').join(' · ');
+    entry.append(title, detail);
+    facts.querySelector('div').append(entry);
+  }
+  facts.hidden = !facts.querySelector('div').childElementCount;
+  for (const cable of asset.cableAssemblies ?? []) {
+    const entry = document.createElement('details'), title = document.createElement('summary');
+    title.textContent = cable.label + (cable.lengthMm != null ? ' · '+cable.lengthMm+' mm' : '');
+    entry.append(title);
+    for (const end of cable.ends) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = (end.side === 'psu' ? 'PSU' : end.side === 'wall' ? 'Wall' : 'Device') + ' · ' + end.interfaceId;
+      button.onclick = () => select(end.interfaceId);
+      entry.append(button);
+    }
+    cables.querySelector('div').append(entry);
+  }
+  cables.hidden = !cables.querySelector('div').childElementCount;
+  if (cables.hidden) return;
+  for (const cable of asset.cableAssemblies) {
+    const members = [...cable.ends.map(end => end.interfaceId), ...(cable.bodies ?? [])];
+    for (const id of members) interfaces.get(id)?.instance.traverse(node => cableParts.add(node));
+  }
+  const button = $('#cables');
+  button.hidden = false;
+  model.updateMatrixWorld(true);
+  housingBounds = new THREE.Box3();
+  model.traverse(node => {
+    if (!node.isMesh || cableParts.has(node)) return;
+    if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+    housingBounds.union(node.geometry.boundingBox.clone().applyMatrix4(node.matrixWorld));
+  });
+  if (housingBounds.isEmpty()) housingBounds = null;
+  button.onclick = () => {
+    setCablesHidden(!cablesHidden);
+    select('');
+  };
 }
 
 function showCase() {
@@ -168,6 +233,7 @@ function showCase() {
 function select(id) {
   selected = interfaces.has(id) ? id : '';
   if (panelsHidden && caseAssembly?.removablePanels?.includes(selected)) $('#panels').click();
+  if (cablesHidden && cableParts.has(interfaces.get(selected)?.instance)) setCablesHidden(false);
   caseDetails(selected);
   $('#interfaces').value = selected;
   $('#isolate').disabled = !selected;
@@ -202,11 +268,14 @@ async function start() {
   model = (await new GLTFLoader().loadAsync(href(glb))).scene;
   scene.add(model);
   interfaces = indexInterfaces(model);
-  if (descriptor.generator?.id === 'case') {
+  if (['case', 'psu', 'cooler'].includes(descriptor.generator?.id)) {
     const contract = await fetch(href(job + '/' + LAYOUT.asset));
-    if (!contract.ok) throw Error('Cannot read the case assembly contract (HTTP ' + contract.status + ')');
-    caseAssembly = (await contract.json()).caseAssembly ?? null;
+    if (!contract.ok) throw Error('Cannot read the asset contract (HTTP ' + contract.status + ')');
+    const asset = await contract.json();
+    caseAssembly = asset.caseAssembly ?? null;
     showCase();
+    showProduct(asset);
+    for (const row of asset.interfaces) interfaceContracts.set(row.id, row);
   }
   model.traverse(o => {
     if (o.isMesh) originals.set(o, o.material);

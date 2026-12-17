@@ -1,5 +1,6 @@
 // The asset contract part_build generates (generators/shared/contract.mjs) and the pair assessor mating_assess runs.
 import {caseAssemblyIssues} from '../generators/case/assembly.mjs';
+import {cableAssemblyIssues} from '../generators/psu/assembly.mjs';
 const states=new Set(['verified','nominal','estimated','unknown']);
 const domains=['mechanical','electrical','firmware','clearance'];
 export const genders=new Set(['male_pin','female_contact','edge_pad','spring_contact','unknown']);
@@ -61,6 +62,14 @@ export function validateAsset(a){
  }
  if(!ids.size)fail('Individual interfaces required');
  if(a.claims?.mechanicalFit!=='unknown'||a.claims?.assemblyReady!==false)fail('Standalone asset cannot claim pair fit or assembly readiness');
+ if (a.facts !== undefined) {
+  if (!Array.isArray(a.facts)) fail('facts must be an array');
+  else for (const f of a.facts) {
+   if (!f?.id || !f.predicate || !f.status || !f.locator) fail('A product fact needs its identity, evidence status and locator');
+   if (f?.status !== 'unknown' || f?.sourceIds?.length) refs(f?.sourceIds, 'fact '+(f?.id ?? '?'));
+  }
+ }
+ errors.push(...cableAssemblyIssues(a.cableAssemblies,a.interfaces,a.sources));
  errors.push(...caseAssemblyIssues(a.caseAssembly,a.interfaces,a.sources));
  return {valid:!errors.length,errors,interfaceCount:ids.size};
 }

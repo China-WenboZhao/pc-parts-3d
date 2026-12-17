@@ -1,8 +1,9 @@
 // An enclosure has a floor coordinate system and mounts on many planes. Use the shared
 // geometry/export path so names, sources, contact meshes and frames retain their normal meanings.
 import {boardGenerator} from '../shared/board-generator.mjs';
+import {caseAssemblyIssues} from './assembly.mjs';
 
-export {caseAssemblyIssues as assemblyIssues} from './assembly.mjs';
+export const assemblyIssues = asset => caseAssemblyIssues(asset.caseAssembly, asset.interfaces, asset.sources);
 
 export const generator = {id: 'case', version: '1.0.0'};
 

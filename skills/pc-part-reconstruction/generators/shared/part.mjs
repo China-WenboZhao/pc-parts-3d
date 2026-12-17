@@ -73,7 +73,7 @@ export function citedSourceIds(part) {
   const collect = value => {
     if (Array.isArray(value)) value.forEach(collect);
     else if (value && typeof value === 'object') for (const [key, child] of Object.entries(value)) {
-      if (key === 'sources' && Array.isArray(child)) child.forEach(id => cited.add(id));
+      if ((key === 'sources' || key === 'sourceIds') && Array.isArray(child)) child.forEach(id => cited.add(id));
       else collect(child);
     }
   };
@@ -234,7 +234,13 @@ export function validatePart(part, {kind, sources, components}) {
     // stack: ports stacked in one housing share an id and may overlap one another.
     if (instance?.stack !== undefined && !described(instance.stack)) issues.push(where + ': stack must name the housing its stacked ports share');
     evidence(instance?.evidence?.identity, where + ' evidence.identity');
+    if (instance?.evidence?.identity?.status !== undefined && instance.evidence.identity.status !== 'estimated') issues.push(where + ' evidence.identity.status may only lower a sourced identity to estimated');
     if (typeof instance?.evidence?.identity?.locator !== 'string' || !instance.evidence.identity.locator.trim()) issues.push(where + ' evidence.identity.locator is required');
+    const pin1 = instance?.evidence?.pin1;
+    if (pin1 !== undefined) {
+      if (!['verified', 'unknown'].includes(pin1?.status) || !described(pin1?.locator)) issues.push(where + ' evidence.pin1 needs a status and a locator for the numbering');
+      if (pin1?.status === 'verified') evidence(pin1, where + ' evidence.pin1');
+    }
     if (instance?.inferredContacts !== undefined) {
       evidence(instance.inferredContacts, where + ' inferredContacts');
       if (!described(instance.inferredContacts?.locator)) issues.push(where + ' inferredContacts needs the basis for the illustrated contacts');

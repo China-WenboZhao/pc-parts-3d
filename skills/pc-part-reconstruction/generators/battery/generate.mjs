@@ -1,6 +1,5 @@
-// Battery generator: the shared part generator (generators/shared/board-generator.mjs) for kind battery. A coin cell
-// or a pack has no PCB (body.pcb false): its outline is its footprint, its cells and wrap look parts (cylinder, block)
-// or a sculpted relief, and its terminals or plug connector instances, a plug on a lead with instance cable.
+// A standalone replacement cell or pack uses its footprint, terminals and optional lead.
+// The motherboard job includes its fitted RTC battery and holder.
 import {boardGenerator} from '../shared/board-generator.mjs';
 
 export const generator = {id: 'battery', version: '0.1.0'};

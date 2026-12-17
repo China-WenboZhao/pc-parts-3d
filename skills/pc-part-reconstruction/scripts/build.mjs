@@ -808,7 +808,10 @@ export async function buildInputs(root) {
   const read = file => readFile(path.join(root, file)).then(hash, () => null), files = {};
   for (const name of await readdir(path.join(root, LAYOUT.components)).catch(() => [])) for (const file of Object.keys(MODEL_LAYOUT)) files[componentFile(name, file)] = await read(componentFile(name, file));
   for (const id of await readdir(path.join(root, LAYOUT.connectors)).catch(() => [])) for (const version of await readdir(path.join(root, LAYOUT.connectors, id)).catch(() => [])) for (const file of ['standard.json', 'core.mjs']) files[LAYOUT.connectors + '/' + id + '/' + version + '/' + file] = await read(LAYOUT.connectors + '/' + id + '/' + version + '/' + file);
-  return jsonDigest({job: await read(LAYOUT.job), part: await read(LAYOUT.part), registrations: await read(LAYOUT.registrations), files});
+  const inputs = {job: await read(LAYOUT.job), part: await read(LAYOUT.part), registrations: await read(LAYOUT.registrations), files};
+  const job = await readJob(root);
+  if (['cooler', 'psu'].includes(job.part.kind)) inputs.knowledge = await read(LAYOUT.knowledge);
+  return jsonDigest(inputs);
 }
 
 export async function partBuild(root, roots) {
@@ -877,7 +880,7 @@ export async function partBuild(root, roots) {
         if (instance.removable !== undefined && !words(instance.removable)) throw Error('removable must say what the part is and when it comes off (a pick-and-place cap, removed before the CPU goes in)');
         const notes = [placed.why, resolved.overrides.length ? 'job dimensions ' + resolved.overrides.map(o => o.dimension + ' ' + o.valueMm + ' mm (library ' + o.libraryMm + ' mm)').join(', ') : null].filter(Boolean);
         Object.assign(row, {position: placed.label, shape: resolved.shapeLabel, housing: resolved.housing, ...(placed.on ? {placedOn: placed.on} : {}), ...(notes.length ? {note: notes.join('; ')} : {}), ...overlayMarks(resolved)});
-        built.push({...instance, placement: placed.placement, photoTop: instance.photoTop ?? resolved.photoTop, placedOn: placed.on ?? null, evidence: {identity: instance.evidence?.identity ?? {sources: [], locator: ''}, position: placed.evidence}, labels: {position: placed.label, shape: resolved.shapeLabel}});
+        built.push({...instance, placement: placed.placement, photoTop: instance.photoTop ?? resolved.photoTop, placedOn: placed.on ?? null, evidence: {...instance.evidence, identity: instance.evidence?.identity ?? {sources: [], locator: ''}, position: placed.evidence}, labels: {position: placed.label, shape: resolved.shapeLabel}});
       } catch (e) {
         placeIssues.push(instance.id + ': ' + e.message);
         Object.assign(row, {position: 'unknown', shape: resolved.shapeLabel, notBuilt: 'at: ' + e.message});
@@ -962,6 +965,10 @@ export async function partBuild(root, roots) {
   unknowns.push(...looked.unknowns);
   const {looks: _looks, ...spec} = part;
   const buildPart = {...spec, body, instances: built, ...(looked.looks.length ? {looks: looked.looks} : {}), ...(part.appearance || views.length ? {appearance: {...part.appearance, views}} : {})};
+  if (['cooler', 'psu'].includes(job.part.kind)) {
+    const knowledge = await readJsonOr(path.join(root, LAYOUT.knowledge), {});
+    if (Array.isArray(knowledge.facts)) buildPart.facts = knowledge.facts;
+  }
   // The library sources part.json cites (a form factor's holes, a rear shield), for asset.json and the library digest.
   const {entries: cited} = await librarySources(roots.libraryRoot, [...citedSourceIds(buildPart)].filter(id => id?.startsWith('lib:')));
   const files = await generator.generate({part: buildPart, partSha256: hash(await readFile(path.join(root, LAYOUT.part))), sources: job.sources, components: models, images, libraries: [...cited.values()], layout: LAYOUT});
@@ -1003,7 +1010,7 @@ export async function partBuild(root, roots) {
   const prints = new Map(built.map(i => [i.id, footprint(geometry, i.id)]).filter(([, f]) => f));
   const reliefs = new Set(built.filter(i => models.get(variantKey(i))?.relief).map(i => i.id));
   const checks = [
-    check('sources', [...new Set(sourceIssues)]), inventoryCheck(part.inventory, interfaces, geometry, unavailableSources, generator.assemblyIssues?.(asset.caseAssembly, asset.interfaces, asset.sources)), check('connectors', connectorIssues), check('conformance', conform), check('contacts', measured.contacts), check('frames', measured.frames),
+    check('sources', [...new Set(sourceIssues)]), inventoryCheck(part.inventory, interfaces, geometry, unavailableSources, generator.assemblyIssues?.(asset)), check('connectors', connectorIssues), check('conformance', conform), check('contacts', measured.contacts), check('frames', measured.frames),
     check('manual', [...manualSchema, ...manual.issues], manual.reasons), check('mating', mating), check('outline', [...placeIssues, ...outlineIssues({instances: built, geometry, body, placedRear, prints, reliefs, kind: job.part.kind}), ...envelopeIssues({instances: built, geometry, envelope: body.envelopeMm}), ...boxIssues({instances: built, prints, boxed}), ...lookIssues({looks: looked.looks, instances: built, prints, body})]),
     check('clearance', clearanceIssues({instances: built, models, geometry, looks: looked.looks, placedRear, rearShield: body.rearShield})), check('registration', registration, registrationNa), check('kind-rules', await kindRuleIssues({generator, part: buildPart, instances: built, models, geometry, job, roots, prints})), format
   ];
