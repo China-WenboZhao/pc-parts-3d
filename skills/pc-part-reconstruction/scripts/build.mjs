@@ -43,6 +43,7 @@ const PIN1_MIN_MM = 0.01, PIN1_LINE_MM = 0.1, OVERLAP_TOLERANCE_MM = 0.05, OUTLI
 const entries = value => (value && typeof value === 'object' && !Array.isArray(value) ? Object.entries(value) : []);
 const round = (v, places = 4) => Math.round(v * 10 ** places) / 10 ** places;
 const point2 = v => Array.isArray(v) && v.length === 2 && v.every(Number.isFinite);
+const spatialKinds = new Set(['case', 'cooler', 'psu']);
 
 // <generatorsRoot>/<id>/generate.mjs exports generator {id, version}, generate(input) and optionally kindRules,
 // registrationPoints and facingIssue.
@@ -300,17 +301,17 @@ function placeInstance(instance, resolved, box, {registrations, job, ruleIds, ot
   if (resolved.relief && (at !== undefined || ![undefined, 0].includes(instance.rotationDeg))) throw Error('a relief is placed by its outline; leave at and rotationDeg out');
   if (!Number.isFinite(rotationDeg) || !['top', 'bottom'].includes(side)) throw Error('needs rotationDeg, degrees about +y, and side top or bottom');
   if (at?.xyzMm !== undefined) {
-    if (job.part.kind !== 'case' || !Array.isArray(at.xyzMm) || at.xyzMm.length !== 3 || !at.xyzMm.every(Number.isFinite))
-      throw Error('at.xyzMm needs a case position [x,y,z] in millimetres');
+    if (!spatialKinds.has(job.part.kind) || !Array.isArray(at.xyzMm) || at.xyzMm.length !== 3 || !at.xyzMm.every(Number.isFinite))
+      throw Error('at.xyzMm needs a case, cooler or PSU position [x,y,z] in millimetres');
     const source = job.sources.find(s => s.id === at.source);
-    if (!source || !words(at.locator)) throw Error('A case position needs its source and locator');
+    if (!source || !words(at.locator)) throw Error('A 3D position needs its source and locator');
     // A manual can illustrate a placement without dimensioning it. Only an explicitly
     // drawn position on a dimensional source earns the higher label.
     const drawn = at.method === 'dimensioned' && positionKinds.includes(source.kind);
     const q = at.quaternion;
     if (q !== undefined && (!Array.isArray(q) || q.length !== 4 || !q.every(Number.isFinite) ||
       Math.abs(Math.hypot(...q) - 1) > 1e-5 || rotationDeg !== 0 || side !== 'top'))
-      throw Error('A case quaternion is a unit [x,y,z,w], with rotationDeg 0 and side top');
+      throw Error('A placement quaternion is a unit [x,y,z,w], with rotationDeg 0 and side top');
     return {placement: {positionMm: at.xyzMm.map(v => round(v)), rotationDeg, side, ...(q && {quaternion: q})}, label: drawn ? 'drawn' : 'estimated',
       rear: false, evidence: {sources: [at.source], locator: at.locator}};
   }
@@ -534,13 +535,12 @@ function outlineIssues({instances, geometry, body, placedRear, prints, reliefs, 
   };
   for (const i of instances) {
     const f = prints.get(i.id);
-    if (!f || (body.envelopeMm && (kind === 'case' || reliefs.has(i.id))) || words(i.cable)) continue;
+    if (!f || (body.envelopeMm && (spatialKinds.has(kind) || reliefs.has(i.id))) || words(i.cable)) continue;
     if (f.some(p => outside(p, placedRear.has(i.id)))) issues.push(i.id + ' reaches outside the board outline ' + (points ? '(body.outlineMm.points)' : width + ' x ' + depth + ' mm'));
   }
-  // The XZ footprints of a tower's roof, floor, side door and vertical mounts intentionally
-  // intersect. Case enclosure bounds are measured in 3-D by envelopeIssues. Component fit
-  // depends on the selected occupants and cannot be inferred from their floor projections.
-  if (kind === 'case') return issues;
+  // A fan on a radiator and the opposite panels of an enclosure share an XZ footprint.
+  // Their physical bounds are checked in 3-D by envelopeIssues.
+  if (spatialKinds.has(kind)) return issues;
   const declared = (a, b) => (words(a.stack) && a.stack === b.stack) || (a.overlaps ?? []).includes(b.id) || (b.overlaps ?? []).includes(a.id);
   for (let p = 0; p < instances.length; p++) for (let q = p + 1; q < instances.length; q++) {
     const [a, b] = [instances[p], instances[q]];
@@ -840,10 +840,11 @@ export async function partBuild(root, roots) {
       modelIssues.push({key, issue: e.message});
     }
   }
-  // The board: its outline is drawn when cited, its thickness estimated when part.json gives none.
+  // A cited photograph can describe an illustrative pose without dimensioning its bounds.
   const body = structuredClone(part.body ?? {});
-  if (body.outlineMm) body.outlineMm.label = body.outlineMm.sources?.length ? 'drawn' : 'estimated';
-  if (body.envelopeMm) body.envelopeMm.label = body.envelopeMm.sources?.length ? 'drawn' : 'estimated';
+  for (const dimension of [body.outlineMm, body.envelopeMm]) {
+    if (dimension) dimension.label = dimension.sources?.length && dimension.label !== 'estimated' ? 'drawn' : 'estimated';
+  }
   if (!(body.thicknessMm?.value > 0)) {
     body.thicknessMm = {value: DEFAULT_THICKNESS_MM, label: 'estimated'};
     // A part with no PCB (body.pcb false: a fan, a battery) draws no board, so its thickness only sets the plane.

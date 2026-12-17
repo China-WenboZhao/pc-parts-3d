@@ -91,6 +91,33 @@ await test('A case exports elevated, rolled mounts and associates alternate layo
   assert.match(validateAsset(asset).errors.join(' '), /missing interface MISSING/);
 });
 
+await test('A PSU and a cooler export spatial mounts and retain the stated basis of their envelope', async () => {
+  for (const kind of ['psu', 'cooler']) {
+    const job = await copyJob(base, kind + '-mount');
+    await editJson(path.join(job, LAYOUT.job), spec => {
+      spec.part.kind = kind;
+      spec.generator = kind;
+    });
+    await editJson(path.join(job, LAYOUT.part), part => {
+      part.identity.kind = kind;
+      part.body = {pcb: false, outlineMm: {width: 180, depth: 200}, envelopeMm: {
+        min: [0,0,0], max: [180,160,200], sources: ['manual'], locator: 'Synthetic mechanical example.',
+        ...(kind === 'cooler' && {label: 'estimated'})
+      }};
+      const mount = part.instances.find(i => i.id === 'MH_A');
+      part.instances = [{...mount, rotationDeg: 0, at: {xyzMm: [60,40,80], source: 'manual',
+        locator: 'Synthetic mount position.', quaternion: [0,0,Math.SQRT1_2,Math.SQRT1_2]}}];
+      part.unplaced = [];
+    });
+    await call(roots, 'part_build', {job});
+    const asset = await readJson(path.join(job, LAYOUT.asset));
+    const mount = asset.interfaces.find(row => row.id === 'MH_A');
+    near(mount.frame.positionMm, [60,40,80]);
+    assert.equal(asset.dimensions.envelopeX.status, kind === 'cooler' ? 'estimated' : 'nominal');
+    assert.equal(checkOf(await report(job), 'outline').status, 'pass');
+  }
+});
+
 await test('Each interface gets a position and a shape label from its at and its connector; missing evidence lowers them and is listed, never blocking', async () => {
   assert.equal(first.passed, true);
   const r = await report(base);

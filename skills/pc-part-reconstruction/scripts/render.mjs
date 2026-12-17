@@ -11,7 +11,7 @@ export const PART_VIEWS = ['front', 'side', 'rear_io'];
 // The depth step, in mm, a geometry-only render outlines: a part 0.5 mm proud of the board shows.
 export const EDGE_STEP_MM = 0.5;
 // A board part has a rear plate: a motherboard's I/O shield, a graphics card's bracket.
-export const wholePartViews = kind => (['motherboard', 'gpu', 'case'].includes(kind) ? [...PART_VIEWS] : ['front', 'side']);
+export const wholePartViews = kind => (['motherboard', 'gpu', 'case', 'psu'].includes(kind) ? [...PART_VIEWS] : ['front', 'side']);
 
 // A zlib stream (RFC 1950) of one fixed-Huffman deflate block (RFC 1951), by a greedy LZ77 whose candidates are the
 // previous pixel (distance 3), the pixel above (distance stride, when given) and the last place the next three bytes
@@ -345,7 +345,7 @@ export function partViews({triangles, views, kind, viewport = [1024, 1024], imag
     side: {projection: 'perspective', position: at(side, (radius * 1.1) / Math.tan((30 * Math.PI) / 360)), target: center, up: [0, 0, -1], fov: 30},
     rear_io: {projection: 'orthographic', position: at([-1, 0, 0], radius * 4), target: center, up: [0, 1, 0], orthographicScale: fit([-1, 0, 0], [0, 1, 0])}
   };
-  if (kind === 'case') {
+  if (kind === 'case' || kind === 'psu') {
     const upright = [0, 1, 0];
     for (const [name, direction] of [['front', [0,0,1]], ['rear_io', [0,0,-1]]]) {
       cameras[name] = {projection: 'orthographic', position: at(direction, radius * 4), target: center, up: upright, orthographicScale: fit(direction, upright)};
