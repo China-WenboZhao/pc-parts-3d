@@ -221,7 +221,27 @@ await test('part_status walks init, sources, spec, build, review and done, and s
   assert.deepEqual(done.reviewIssues, {major: 0, minor: 0});
   assert.deepEqual([done.phase, done.done, done.counts.rounds, done.confidence, done.unknowns, done.knownIssues], ['done', true, 2, 0.563, 3, 0]);
   assert.match(done.next, /^commit the job: git commit -- .*loop-board; the commit is the release$/);
-  // Done is a ship on the current model.glb: a rebuild of other bytes reopens the review.
+  // A change in pin-numbering evidence changes only the contract. Keep the GLB renders for its review.
+  const shipped = (await readJson(path.join(job, LAYOUT.review))).reviews.at(-1);
+  assert.equal(shipped.assetSha256, (await readJson(path.join(job, LAYOUT.manifest))).outputs[LAYOUT.asset]);
+  await editJson(path.join(job, LAYOUT.part), part => {
+    part.instances.find(i => i.id === 'FAN1').evidence.pin1 = {status: 'unknown', locator: 'Synthetic photo shows pins without a pin 1 mark.'};
+  });
+  await call(roots, 'part_build', {job});
+  const metadata = await status();
+  assert.deepEqual([metadata.phase, metadata.latest.onCurrentModel], ['review', true]);
+  assert.match(metadata.next, /review the updated asset.json with the existing renders/);
+  const updated = await call(roots, 'part_review', {job, by: REVIEWER, verdict: 'ship', passes: await passes(job)});
+  assert.notEqual(updated.assetSha256, shipped.assetSha256);
+  assert.equal((await status()).phase, 'done');
+  // A historical review retains its original GLB-only semantics.
+  await editJson(path.join(job, LAYOUT.review), r => { delete r.reviews.at(-1).assetSha256; });
+  assert.equal((await status()).phase, 'done');
+  // A modified output must be rebuilt before a reviewer can sign it.
+  await writeFile(path.join(job, LAYOUT.asset), '{}');
+  assert.equal((await status()).phase, 'build');
+  await assert.rejects(call(roots, 'part_review', {job, by: REVIEWER, verdict: 'ship', passes: []}), /build is missing or older/);
+  // Geometry changes also reopen the review.
   await editJson(path.join(job, LAYOUT.part), part => {
     part.instances.find(i => i.id === 'FAN1').at.mm = [102, 220];
   });
@@ -252,7 +272,11 @@ await test('part_review: never the author, only on a current build and its rende
   await assert.rejects(verdict(fresh, {verdict: 'fix', issues: [{issue: 'x', severity: 'huge'}]}), /needs issue, severity major\|minor/);
   await assert.rejects(verdict(fresh, {verdict: 'fix', issues: [{instance: 'NOPE', issue: 'x', severity: 'minor'}]}), /an instance or look id of part\.json/);
   const issue = {instance: 'TPM1', issue: 'SYNTHETIC: the housing reads taller in the photo', severity: 'minor'};
-  for (const round of [1, 2, 3]) assert.deepEqual(await verdict(fresh, {verdict: 'fix', issues: [issue]}), {round, verdict: 'fix', issues: 1, bound: 'model.glb ' + (await readJson(path.join(fresh, LAYOUT.report))).modelSha256.slice(0, 12), roundsLeft: 3 - round, done: false});
+  const outputs = (await readJson(path.join(fresh, LAYOUT.manifest))).outputs;
+  for (const round of [1, 2, 3]) {
+    assert.deepEqual(await verdict(fresh, {verdict: 'fix', issues: [issue]}), {round, verdict: 'fix', issues: 1,
+      bound: 'model.glb ' + outputs[LAYOUT.glb].slice(0, 12), assetSha256: outputs[LAYOUT.asset], roundsLeft: 3 - round, done: false});
+  }
   await assert.rejects(verdict(fresh, {verdict: 'fix', issues: [issue]}), /The revision budget of 3 rounds is spent: record ship/);
   const spent = await call(roots, 'part_status', {job: fresh});
   assert.match(spent.next, /^the revision budget of 3 rounds is spent/);

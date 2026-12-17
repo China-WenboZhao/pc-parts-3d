@@ -1,6 +1,6 @@
 // The review and the job's status. part_render draws what the reviewer reads: the whole-part views and contact
 // sheets, each instance's model beside the same region of its registered photo or layout drawing. part_review records
-// one review round, bound to model.glb. part_status says the phase, what is missing or failing and what to do next.
+// one review round for model.glb and asset.json. part_status says what to do next.
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {hash, json, readJsonOr, save, saveBytes, withFileLock, confined, words} from './files.mjs';
@@ -9,7 +9,7 @@ import {readRegistrations, decodePng, drawText, ADVANCE, GLYPH_HEIGHT} from './p
 import {readGeometry, bounds, transformPoint, transformDirection, invertRigid} from './glb.mjs';
 import {partViews, wholePartViews, renderTriangles, encodePng, framing, GEOMETRY_GREY, EDGE_STEP_MM} from './render.mjs';
 import {resolveConnector, connectorInterface, libraryVersions, parseRef} from './connectors.mjs';
-import {effectiveParams, buildInputs, loadGenerator, knownIssues, MODEL_NAME} from './build.mjs';
+import {effectiveParams, buildInputs, loadGenerator, knownIssues, reviewMatches, MODEL_NAME} from './build.mjs';
 import {LAYOUT, componentFile, sheetFile, viewFile, compareFile, closeupFile} from './paths.mjs';
 import {onPlane, projectPoint, TARGETS, SIDE_TARGETS, REGISTRATION_TARGETS} from '../generators/shared/appearance.mjs';
 import {variantKey} from '../generators/shared/variants.mjs';
@@ -310,14 +310,20 @@ export async function partRender(root, {interfaces = null, views = null}) {
 
 // The state the review and the status read: the report, whether it is current, and the model on disk.
 async function current(root) {
-  const report = await json(path.join(root, LAYOUT.report)).catch(() => null);
-  const glb = await readFile(path.join(root, LAYOUT.glb)).then(hash, () => null);
-  const fresh = !!report && report.inputs === await buildInputs(root) && report.modelSha256 === glb;
-  return {report, glb, fresh};
+  const [report, glb, assetSha256] = await Promise.all([
+    json(path.join(root, LAYOUT.report)).catch(() => null),
+    readFile(path.join(root, LAYOUT.glb)).then(hash, () => null),
+    readFile(path.join(root, LAYOUT.asset)).then(hash, () => null)
+  ]);
+  const legacyManifest = report && !report.assetSha256 ? await json(path.join(root, LAYOUT.manifest)).catch(() => null) : null;
+  const builtAsset = report?.assetSha256 ?? legacyManifest?.outputs?.[LAYOUT.asset];
+  const fresh = !!report && !!assetSha256 && builtAsset === assetSha256 &&
+    report.modelSha256 === glb && report.inputs === await buildInputs(root);
+  return {report, glb, assetSha256, fresh};
 }
 
 // part_review {by, verdict: ship | fix, issues, passes}: one review round by a reviewer who is not the job's author,
-// bound to the current model.glb, after part_render. passes: a decision on each comparison sheet part_render made,
+// bound to the current model.glb and asset.json, after part_render. passes: a decision on each comparison sheet part_render made,
 // as img2threejs append_review.py records one per pass: [{sheet, decision: continue | refine, notes}]. After ROUNDS
 // rounds the reviewer records a final ship with what remains as known issues. The round's issues join report.json's
 // knownIssues.
@@ -326,7 +332,7 @@ export async function partReview(root, {by, verdict, issues = [], passes = []}) 
   const job = await readJob(root);
   if (by === job.author) throw Error(by + ' is the author of this job; the reviewer is another agent');
   if (!['ship', 'fix'].includes(verdict)) throw Error('verdict must be ship or fix');
-  const {report, glb, fresh} = await current(root);
+  const {report, glb, assetSha256, fresh} = await current(root);
   if (!fresh) throw Error('The build is missing or older than the job\'s files; the author runs part_build and part_render first');
   const rendered = await readJsonOr(path.join(root, LAYOUT.renderIndex), null);
   if (rendered?.modelSha256 !== glb) throw Error('The renders are missing or show another model.glb; the author runs part_render first');
@@ -341,10 +347,10 @@ export async function partReview(root, {by, verdict, issues = [], passes = []}) 
   return withFileLock(path.join(root, LAYOUT.lock), 'The job ' + root + ' is locked by another tool; retry', async () => {
     const reviews = await readReviews(root);
     if (verdict === 'fix' && reviews.length >= ROUNDS) throw Error('The revision budget of ' + ROUNDS + ' rounds is spent: record ship, listing what remains as issues; they ship as known issues');
-    const record = {round: reviews.length + 1, by, verdict, issues, ...(passes.length ? {passes} : {}), modelSha256: glb};
+    const record = {round: reviews.length + 1, by, verdict, issues, ...(passes.length ? {passes} : {}), modelSha256: glb, assetSha256};
     await save(path.join(root, LAYOUT.review), {reviews: [...reviews, record]});
-    await save(path.join(root, LAYOUT.report), {...report, knownIssues: knownIssues(report.checks, [...reviews, record], glb)});
-    return {round: record.round, verdict, issues: issues.length, bound: 'model.glb ' + glb.slice(0, 12), roundsLeft: Math.max(0, ROUNDS - record.round), done: verdict === 'ship'};
+    await save(path.join(root, LAYOUT.report), {...report, knownIssues: knownIssues(report.checks, [...reviews, record], glb, assetSha256)});
+    return {round: record.round, verdict, issues: issues.length, bound: 'model.glb ' + glb.slice(0, 12), assetSha256, roundsLeft: Math.max(0, ROUNDS - record.round), done: verdict === 'ship'};
   });
 }
 
@@ -422,20 +428,22 @@ export async function partStatus(root, roots) {
     if (onlyInventory) return {...result('spec'), counts, missing, ...withNotes, next: 'only inventory.complete: false is left: set it to true in ' + LAYOUT.part + ' once every part the inventory sources list is an instance or in unplaced, then part_build'};
     return {...result('spec'), counts, missing: list(missing), ...withNotes, ...(points.length ? {registrationPoints: points} : {}), next: 'write ' + LAYOUT.part + ', ' + LAYOUT.knowledge + ' and the job models (a connector the library lacks goes in ' + LAYOUT.connectors + '/), photo_register the photos, and give each instance at and rotationDeg'};
   }
-  const {report, glb, fresh} = await current(root);
+  const {report, glb, assetSha256, fresh} = await current(root);
   if (!fresh) return {...result('build'), counts, missing: [report ? LAYOUT.report + ' is older than the job\'s files' : 'no ' + LAYOUT.report], ...withNotes, next: 'part_build'};
   const failing = report.checks.filter(c => c.status === 'fail').flatMap(c => c.issues.map(i => c.id + ': ' + i)), latest = reviews.at(-1);
   const state = {counts, confidence: report.confidence.score, ...(failing.length ? {failing: list(failing)} : {}), knownIssues: report.knownIssues.length, ...withNotes};
-  if (latest?.verdict === 'ship' && latest.modelSha256 === glb) {
+  const reviewed = reviewMatches(latest, glb, assetSha256);
+  if (latest?.verdict === 'ship' && reviewed) {
     const reviewIssues = Object.fromEntries(SEVERITIES.map(s => [s, latest.issues.filter(i => i.severity === s).length]));
     return {...result('done'), ...state, reviewIssues, unknowns: report.unknowns.length, next: 'commit the job: git commit -- ' + path.relative(roots.repoRoot, root) + '; the commit is the release'};
   }
   const rendered = (await readJsonOr(path.join(root, LAYOUT.renderIndex), null))?.modelSha256 === glb;
   const spent = reviews.length >= ROUNDS, round = reviews.length + 1;
   let next;
-  if (latest?.verdict === 'fix' && latest.modelSha256 === glb && !spent) next = 'fix the reviewer\'s round ' + latest.round + ' issues, part_build and part_render, then the reviewer reviews round ' + round + ' of ' + ROUNDS;
+  if (latest?.verdict === 'fix' && reviewed && !spent) next = 'fix the reviewer\'s round ' + latest.round + ' issues, part_build and part_render, then the reviewer reviews round ' + round + ' of ' + ROUNDS;
   else if (!rendered) next = 'part_render, then dispatch the reviewer (agents/reviewer.md) for round ' + Math.min(round, ROUNDS) + ' of ' + ROUNDS;
   else if (spent) next = 'the revision budget of ' + ROUNDS + ' rounds is spent: the reviewer records a final ship with the remaining issues, which ship as known issues';
+  else if (latest?.modelSha256 === glb && !reviewed) next = 'review the updated asset.json with the existing renders, then part_review for round ' + round + ' of ' + ROUNDS;
   else next = 'dispatch the reviewer (agents/reviewer.md) for round ' + round + ' of ' + ROUNDS + ': part_review {job, by, verdict, issues, passes}';
   return {...result('review'), ...state, ...(latest ? {latest: {round: latest.round, verdict: latest.verdict, issues: latest.issues.length, onCurrentModel: latest.modelSha256 === glb}} : {}), next};
 }

@@ -3,7 +3,7 @@ name: pc-part-reconstruction
 description: Given a PC part's full name, such as a motherboard model, reconstruct it as an annotated 3D asset whose every interface is placed and shaped from cited sources and labelled measured, drawn, estimated or unknown, checked automatically on the built model and reviewed once by an independent reviewer. Use for hardware reconstruction, connector review and PC assembly evidence.
 ---
 # PC part reconstruction
-Goal: one exact part in jobs/<kind>/<slug>, as output/model.glb and its contract, with output/report.json giving each interface's position and shape label, every check, every unknown and the known issues. You drive the work with the tools below. A job is done when the reviewer's latest review ships the current model.glb; failing checks and open issues ship as known issues. The git commit of a done job is its release.
+Goal: one exact part in jobs/<kind>/<slug>, as output/model.glb and its contract, with output/report.json giving each interface's position and shape label, every check, every unknown and the known issues. You drive the work with the tools below. A job is done when the reviewer's latest review ships the current model.glb and asset.json. Failing checks and open issues ship as known issues. The git commit of a done job is its release.
 
 ## The tools
 Run from the repository root, after `npm ci`:
@@ -21,7 +21,7 @@ The output is `{ok, tool, result}`. Exit 0 is success, 1 an error, 2 a tool that
 | `photo_register {job, sourceId, target, points, checkPoints?}` | the homography of a photo onto the top, rear or an edge plane (edge-z, edge+z, edge+x), from points a cited source places; checked automatically by leave-one-out over five or more points, or by the checkPoints. It always saves the fit: within the limit it is checked (measured), beyond it unchecked (estimated), with the residual stated; a strong perspective is reported, never refused |
 | `part_build {job}` | builds output/ and runs every check into output/report.json |
 | `part_render {job, interfaces?, views?}` | the whole-part views, a comparison sheet per registered photo and pass (the photo beside the model drawn through its registration), a close-up of each component, and the contact sheets: each instance's model beside the same region of its photo |
-| `part_review {job, by, verdict, issues, passes}` | the reviewer's round: `ship` or `fix`, with `[{instance?, issue, severity: major\|minor}]` and a decision on each comparison sheet, bound to model.glb |
+| `part_review {job, by, verdict, issues, passes}` | the reviewer's round: `ship` or `fix`, with `[{instance?, issue, severity: major\|minor}]` and a decision on each comparison sheet, bound to model.glb and asset.json |
 | `part_status {job}` | the phase, what is missing or failing, notes, and what to do next |
 | `library_sources {}` | read-only batch check of the shared source receipts, with one result per missing or changed source |
 | `library_promote {job, connector, as?}` | between batches only: a job connector into the library as a new id or version; under its own id the job switches to the library copy |

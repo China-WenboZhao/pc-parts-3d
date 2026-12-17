@@ -794,10 +794,13 @@ async function kindRuleIssues({generator, part, instances, models, geometry, job
   return issues;
 }
 
-// The known issues of a build: every failing check's issues, and the latest review's issues when it judged this
-// model. [{check, issue} | {review, instance?, issue, severity}].
-export function knownIssues(checks, reviews, modelSha256) {
-  const latest = reviews.at(-1), review = latest?.modelSha256 === modelSha256 ? latest : null;
+// Older reviews were bound only to the GLB. New reviews also identify the assembly contract they inspected.
+export function reviewMatches(review, modelSha256, assetSha256) {
+  return !!review && review.modelSha256 === modelSha256 && (review.assetSha256 === undefined || review.assetSha256 === assetSha256);
+}
+
+export function knownIssues(checks, reviews, modelSha256, assetSha256) {
+  const latest = reviews.at(-1), review = reviewMatches(latest, modelSha256, assetSha256) ? latest : null;
   return [...checks.filter(c => c.status === 'fail').flatMap(c => c.issues.map(issue => ({check: c.id, issue}))), ...(review?.issues ?? []).map(i => ({review: review.round, ...i}))];
 }
 
@@ -1029,10 +1032,11 @@ export async function partBuild(root, roots) {
   const jobConnectors = [...connectors.values()].filter(c => c.origin === 'job').map(c => ({connector: c.ref, sources: c.standard.sources ?? [], instances: interfaces.filter(i => i.connector === c.ref).map(i => i.id), shape: 'estimated'}));
   // Each job model's overrides of its connector's dimensions, once per model.
   const overrides = [...new Map([...models.values()].flatMap(m => m.overrides.map(o => [m.name + ' ' + o.dimension, {component: m.name, connector: m.connector.ref, ...o}]))).values()];
-  const modelSha256 = hash(glb), reviews = (await readJsonOr(path.join(root, LAYOUT.review), {reviews: []})).reviews;
+  const modelSha256 = hash(glb), assetSha256 = hash(files[LAYOUT.asset]);
+  const reviews = (await readJsonOr(path.join(root, LAYOUT.review), {reviews: []})).reviews;
   const report = {
-    job: path.basename(root), modelSha256, inputs: await buildInputs(root), library: {digest: jsonDigest(libraryFiles), files: Object.fromEntries(Object.entries(libraryFiles).sort())},
-    confidence, checks, interfaces, jobConnectors, ...(overrides.length ? {overrides} : {}), ...(appearance.length ? {appearance} : {}), ...(looked.rows.length ? {looks: looked.rows} : {}), unsetFinishes, photoEvidence, unknowns, knownIssues: knownIssues(checks, reviews, modelSha256)
+    job: path.basename(root), modelSha256, assetSha256, inputs: await buildInputs(root), library: {digest: jsonDigest(libraryFiles), files: Object.fromEntries(Object.entries(libraryFiles).sort())},
+    confidence, checks, interfaces, jobConnectors, ...(overrides.length ? {overrides} : {}), ...(appearance.length ? {appearance} : {}), ...(looked.rows.length ? {looks: looked.rows} : {}), unsetFinishes, photoEvidence, unknowns, knownIssues: knownIssues(checks, reviews, modelSha256, assetSha256)
   };
   for (const name of BUILD_OUTPUTS) await saveBytes(await confined(root, name, false), files[name]);
   await save(await confined(root, LAYOUT.report, false), report);
