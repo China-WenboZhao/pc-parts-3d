@@ -226,6 +226,8 @@ export function validatePart(part, {kind, sources, components}) {
     ids.add(instance?.id);
     const resolved = components.get(variantKey(instance));
     if (!resolved) issues.push(where + ': job model ' + instance?.component + ' was not resolved');
+    if (instance?.lookOnly !== undefined && typeof instance.lookOnly !== 'boolean') issues.push(where + ': lookOnly must be a boolean');
+    if (instance?.lookOnly && resolved && resolved.component.matingRole !== 'mount') issues.push(where + ': lookOnly requires a contactless mount or relief');
     // placement is what part_build computes from the instance's at and rotationDeg; it builds only placed instances.
     // Its position evidence cites the registered photo or the source the position comes from.
     const placement = instance?.placement;

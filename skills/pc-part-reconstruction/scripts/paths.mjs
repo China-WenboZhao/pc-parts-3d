@@ -39,6 +39,9 @@ export const LAYOUT = Object.freeze({
   report: 'output/report.json'
 });
 
+// These kinds include spec/knowledge.json in the build inputs and expose its facts in output/asset.json.
+export const exportsProductFacts = kind => ['cooler', 'psu', 'memory', 'storage'].includes(kind);
+
 // The files the generator returns, by job-relative path.
 export const BUILD_OUTPUTS = Object.freeze([LAYOUT.glb, LAYOUT.asset, LAYOUT.inventory, LAYOUT.model, LAYOUT.manifest]);
 

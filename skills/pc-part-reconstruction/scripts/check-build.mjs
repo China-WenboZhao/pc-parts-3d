@@ -2,7 +2,7 @@
 // every check that can fail, the library digest and the known issues. Every job, library and photo is SYNTHETIC, in
 // the OS temp folder.
 import assert from 'node:assert/strict';
-import {readFile, writeFile, rm} from 'node:fs/promises';
+import {cp, readFile, writeFile, rm} from 'node:fs/promises';
 import path from 'node:path';
 import {readGeometry, bounds} from './glb.mjs';
 import {LAYOUT, componentFile, jobConnectorDir, viewFile} from './paths.mjs';
@@ -97,6 +97,49 @@ await test('A case exports elevated, rolled mounts and associates alternate layo
   assert.equal(counted.pin1.localMm, undefined);
   asset.caseAssembly.locations[0].installed = ['MISSING'];
   assert.match(validateAsset(asset).errors.join(' '), /missing interface MISSING/);
+});
+
+await test('Memory and storage exports follow edits to the sourced product facts', async () => {
+  for (const kind of ['memory', 'storage']) {
+    const fact = {id: 'capacity', subject: 'Module', predicate: 'Capacity in GB', value: 16, status: 'nominal', sourceIds: ['manual'], locator: 'Synthetic specification, table 1.'};
+    const {job} = await rebuilt(kind + '-facts', async job => {
+      await editJson(path.join(job, LAYOUT.job), j => { j.part.kind = kind; j.generator = kind; });
+      await editJson(path.join(job, LAYOUT.part), part => { part.identity.kind = kind; });
+      await editJson(path.join(job, LAYOUT.knowledge), knowledge => { knowledge.facts = [fact]; });
+    });
+    assert.deepEqual((await readJson(path.join(job, LAYOUT.asset))).facts, [fact]);
+    await editJson(path.join(job, LAYOUT.knowledge), knowledge => { knowledge.facts[0].value = 32; });
+    assert.equal((await call(roots, 'part_status', {job})).phase, 'build');
+    await call(roots, 'part_build', {job});
+    assert.equal((await readJson(path.join(job, LAYOUT.asset))).facts[0].value, 32);
+  }
+});
+
+await test('A visual-only component keeps its mesh and close-up without becoming a mating interface', async () => {
+  const {job, report: r} = await rebuilt('visual-detail', async job => {
+    await cp(path.join(job, LAYOUT.components, 'mount-pad'), path.join(job, LAYOUT.components, 'drill-detail'), {recursive: true});
+    await editJson(path.join(job, LAYOUT.part), part => {
+      const mount = part.instances.find(i => i.id === 'MH_A');
+      part.instances.push({...mount, component: 'drill-detail', id: 'DETAIL', lookOnly: true, at: {mm: [80, 120], source: 'manual', locator: 'Synthetic board drilling detail.'}});
+    });
+  });
+  const geometry = readGeometry(await readFile(path.join(job, LAYOUT.glb)));
+  const detail = geometry.byName.get('instance:DETAIL');
+  assert.equal(geometry.nodes[detail.parent].name, 'visual-details');
+  assert.ok(geometry.subtree(detail).some(n => n.mesh !== null));
+  assert.equal(geometry.byName.has('interface:DETAIL'), false);
+  for (const file of [LAYOUT.asset, LAYOUT.inventory, LAYOUT.report]) {
+    assert.equal((await readJson(path.join(job, file))).interfaces.some(i => i.id === 'DETAIL'), false, file);
+  }
+  assert.equal(r.visualDetails[0].id, 'DETAIL');
+  assert.equal(checkOf(r, 'frames').status, 'pass');
+  assert.deepEqual(checkOf(r, 'inventory'), checkOf(await report(base), 'inventory'));
+  await call(roots, 'part_render', {job});
+  const index = await readJson(path.join(job, LAYOUT.renderIndex));
+  assert.ok(index.closeups.some(c => c.instance === 'DETAIL'));
+  assert.ok(index.sheets.every(s => !s.instances.includes('DETAIL')));
+  await editInstance('JHDR1', i => { i.lookOnly = true; })(job);
+  await assert.rejects(call(roots, 'part_build', {job}), /lookOnly requires a contactless mount or relief/);
 });
 
 await test('A PSU and a cooler export spatial mounts and retain the stated basis of their envelope', async () => {

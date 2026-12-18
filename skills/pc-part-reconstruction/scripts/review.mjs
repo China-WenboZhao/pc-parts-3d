@@ -211,7 +211,7 @@ function closeups(geometry, rows, images) {
     seen.add(row.component);
     const node = geometry.byName.get('instance:' + row.id), frame = geometry.byName.get('interface:' + row.id), toLocal = invertRigid(node.world);
     const triangles = mmTriangles(geometry.subtree(node).flatMap(n => geometry.triangles(n)).map(t => ({...t, vertices: t.vertices.map(p => transformPoint(toLocal, p))})));
-    const local = transformDirection(toLocal, transformDirection(frame.world, [0, 0, 1]));
+    const local = frame ? transformDirection(toLocal, transformDirection(frame.world, [0, 0, 1])) : [0, 1, 0];
     const png = closeupSheet({title: row.component + ' - ' + row.connector + ' - ' + row.id, triangles, normal: local.map(v => v / Math.hypot(...local)), images});
     sheets.push({file: closeupFile(row.component), png, component: row.component, instance: row.id});
   }
@@ -296,7 +296,8 @@ export async function partRender(root, {interfaces = null, views = null}) {
     return photos.get(r.sourceId);
   };
   const compare = interfaces ? [] : await comparisonSheets(root, job, geometry, triangles, images, registrations, photoOf);
-  const close = closeups(geometry, rows, images), sheets = await contactSheets(geometry, rows, registrations, photoOf, images);
+  const details = interfaces ? [] : (report.visualDetails ?? []).filter(i => i.housing);
+  const close = closeups(geometry, [...rows, ...details], images), sheets = await contactSheets(geometry, rows, registrations, photoOf, images);
   for (const {file, png} of [...files, ...compare, ...close, ...sheets]) await saveBytes(await confined(root, file, false), png);
   const index = {
     modelSha256: hash(glb), views: files.map(f => f.file), compare: compare.map(({file, sourceId, pass, layout}) => ({file, sourceId, pass, layout})),

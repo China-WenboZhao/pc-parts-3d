@@ -72,7 +72,8 @@ export const boardGenerator = ({kind, generator, assetFields}) => async function
     const view = photo(t, sidePhotos[t]);
     return view && {...view, target: t};
   })].filter(Boolean).map(p => ({...p, outward: outward(p.target), plane: point => onPlane(p.target, point)}));
-  const {layer, instances, photosUsed} = assembleInstances({part, components, photos: partPhotos});
+  const {layer, details, instances, photosUsed} = assembleInstances({part, components, photos: partPhotos});
+  if (details.children.length) nodes.push(details);
   // The look parts, after the instances, with the same photos: a part without looks has no 'looks' layer.
   const looks = part.looks?.length ? assembleLooks(part.looks, partPhotos) : null;
   for (const k of looks?.photosUsed ?? []) photosUsed.add(k);

@@ -4,6 +4,7 @@
 //   geometry: the lower of the instance's shape and position labels; measured or drawn -> nominal, never verified
 //   (a standard is not exact-part geometry); estimated -> estimated; unknown -> unknown. The frame, insertion and
 //   critical dimensions are the standard's, so they take its label with the position.
+import {exportsProductFacts} from '../../scripts/paths.mjs';
 import {citedSourceIds} from './part.mjs';
 import {statedKeying} from './keying.mjs';
 import {contactCell, contactTotal} from './layout.mjs';
@@ -146,14 +147,15 @@ export function assetJson({part, sources, instances, libraries = []}) {
       ...envelopeDimensions
     },
     interfaces: instances.map(interfaceContract),
-    claims: {mechanicalFit: 'unknown', assemblyReady: false}
+    claims: {mechanicalFit: 'unknown', assemblyReady: false},
+    ...(exportsProductFacts(part.identity.kind) && part.facts?.length && {facts: part.facts})
   };
 }
 
 export function inventoryJson(part) {
   // An unplaced instance is inventoried, not modelled: unplaced says why, and the contract has no interface for it.
   const unplaced = (part.unplaced ?? []).map(i => ({id: i.id, component: i.component, sourceIds: i.evidence.identity.sources, unplaced: i.hidden}));
-  return {complete: part.inventory.complete, sourceIds: part.inventory.sources, interfaces: [...part.instances.map(i => ({id: i.id, component: i.component, sourceIds: i.evidence.identity.sources})), ...unplaced]};
+  return {complete: part.inventory.complete, sourceIds: part.inventory.sources, interfaces: [...part.instances.filter(i => !i.lookOnly).map(i => ({id: i.id, component: i.component, sourceIds: i.evidence.identity.sources})), ...unplaced]};
 }
 
 // appearance: the names of the appearance-layer nodes, the board body first. layout: the job layout (paths.mjs

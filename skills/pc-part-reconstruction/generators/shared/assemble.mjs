@@ -109,7 +109,7 @@ export function projectPhotos(object, photos, keepFinish = () => false) {
 // on the faces it sees. Returns the 'interfaces' layer node, the indices of the photos used and, per instance, what the
 // contract needs: the expected layout and the world mating frame in mm.
 export function assembleInstances({part, components, photos = []}) {
-  const layer = group('interfaces');
+  const layer = group('interfaces'), details = group('visual-details');
   const instances = [], photosUsed = new Set();
   for (const instance of part.instances) {
     const resolved = components.get(variantKey(instance));
@@ -121,6 +121,12 @@ export function assembleInstances({part, components, photos = []}) {
     placed.name = 'instance:' + instance.id;
     placed.position.fromArray(instance.placement.positionMm);
     placed.quaternion.copy(placementQuaternion(instance.placement));
+    placed.add(built.object3d);
+    const parent = instance.lookOnly ? details : layer;
+    parent.add(placed);
+    placed.updateWorldMatrix(true, true);
+    if (photos.length && instance.photoTop) for (const k of projectPhotos(built.object3d, photos)) photosUsed.add(k);
+    if (instance.lookOnly) continue;
     const frame = new THREE.Object3D();
     frame.name = 'interface:' + instance.id;
     frame.position.fromArray(built.frame.positionMm);
@@ -130,16 +136,14 @@ export function assembleInstances({part, components, photos = []}) {
       connectorFamily: resolved.component.family, contactGender: resolved.component.gender, nominalPositions: contactTotal(expected), populatedContacts: null,
       contactEvidence: {status: 'estimated', sourceIds: instance.inferredContacts.sources, locator: instance.inferredContacts.locator}
     });
-    placed.add(built.object3d, frame);
-    layer.add(placed);
-    layer.updateMatrixWorld(true);
-    if (photos.length && instance.photoTop) for (const k of projectPhotos(built.object3d, photos)) photosUsed.add(k);
+    placed.add(frame);
+    frame.updateWorldMatrix(true, false);
     const position = new THREE.Vector3(), quaternion = new THREE.Quaternion(), scale = new THREE.Vector3();
     frame.matrixWorld.decompose(position, quaternion, scale);
     const outwardNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(quaternion).normalize();
     instances.push({instance, resolved, expected, worldFrame: {positionMm: position.toArray(), quaternion: quaternion.toArray(), outwardNormal: outwardNormal.toArray()}});
   }
-  return {layer, instances, photosUsed};
+  return {layer, details, instances, photosUsed};
 }
 
 export const jsonBytes = value => Buffer.from(JSON.stringify(value, null, 2) + '\n');

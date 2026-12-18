@@ -12,7 +12,7 @@ import {readJob, sourceBytes, librarySources, DRAWING_KINDS} from './sources.mjs
 import {readRegistrations, recreateCrops, invertHomography, decodePng, regionEvidence} from './photo.mjs';
 import {resolveConnector, connectorInterface, conformanceIssues, codeIssues, forbiddenImports, validateParams, withDefaults, frameQuaternion, exportGlb, isOutlineOnly, isRelief, axisIndex, rayDistance} from './connectors.mjs';
 import {readGeometry, contactCentres, bounds, measureContactGrid, compareFrames, placementMatrix, interfaceFrameMatrix, scaleMatrix, fromTRS, transformPoint, transformDirection, invertRigid, validateGlb, DEFAULT_TOLERANCE_MM} from './glb.mjs';
-import {LAYOUT, BUILD_OUTPUTS, MODEL_LAYOUT, componentFile} from './paths.mjs';
+import {LAYOUT, BUILD_OUTPUTS, MODEL_LAYOUT, componentFile, exportsProductFacts} from './paths.mjs';
 import {registerResolveHooks} from './resolve-hooks.mjs';
 import {variantKey} from '../generators/shared/variants.mjs';
 import {projectPoint, onPlane, SIDE_TARGETS, TARGETS} from '../generators/shared/appearance.mjs';
@@ -526,7 +526,7 @@ function insidePolygon([x, z], polygon, tolerance) {
 // declares the other in overlaps. With body.envelopeMm a relief is tested against the envelope instead
 // (envelopeIssues): a card's cooler is longer than its PCB. A plug on a cable (instance cable: a fan's lead) is laid
 // where the author puts it, inside neither. Every issue is reported in one build.
-function outlineIssues({instances, geometry, body, placedRear, prints, reliefs, kind}) {
+function outlineIssues({instances, geometry, body, placedRear, prints, reliefs, models, kind}) {
   const issues = [], {width, depth, points} = body.outlineMm;
   const outside = ([x, z], rear) => {
     if (rear && x < OUTLINE_TOLERANCE_MM) return false;
@@ -536,7 +536,13 @@ function outlineIssues({instances, geometry, body, placedRear, prints, reliefs, 
   for (const i of instances) {
     const f = prints.get(i.id);
     if (!f || (body.envelopeMm && (spatialKinds.has(kind) || reliefs.has(i.id))) || words(i.cable)) continue;
-    if (f.some(p => outside(p, placedRear.has(i.id)))) issues.push(i.id + ' reaches outside the board outline ' + (points ? '(body.outlineMm.points)' : width + ' x ' + depth + ' mm'));
+    // A keyed card edge can follow a stepped PCB. The bounding rectangle spans empty space between pads.
+    const rear = placedRear.has(i.id);
+    const edge = points && models.get(variantKey(i)).component.matingRole === 'card_edge';
+    const protrudes = edge
+      ? geometry.subtree(geometry.byName.get('instance:' + i.id)).some(n => geometry.vertices(n).some(([x, , z]) => outside([x * 1000, z * 1000], rear)))
+      : f.some(p => outside(p, rear));
+    if (protrudes) issues.push(i.id + ' reaches outside the board outline ' + (points ? '(body.outlineMm.points)' : width + ' x ' + depth + ' mm'));
   }
   // A fan on a radiator and the opposite panels of an enclosure share an XZ footprint.
   // Their physical bounds are checked in 3-D by envelopeIssues.
@@ -813,7 +819,7 @@ export async function buildInputs(root) {
   for (const id of await readdir(path.join(root, LAYOUT.connectors)).catch(() => [])) for (const version of await readdir(path.join(root, LAYOUT.connectors, id)).catch(() => [])) for (const file of ['standard.json', 'core.mjs']) files[LAYOUT.connectors + '/' + id + '/' + version + '/' + file] = await read(LAYOUT.connectors + '/' + id + '/' + version + '/' + file);
   const inputs = {job: await read(LAYOUT.job), part: await read(LAYOUT.part), registrations: await read(LAYOUT.registrations), files};
   const job = await readJob(root);
-  if (['cooler', 'psu'].includes(job.part.kind)) inputs.knowledge = await read(LAYOUT.knowledge);
+  if (exportsProductFacts(job.part.kind)) inputs.knowledge = await read(LAYOUT.knowledge);
   return jsonDigest(inputs);
 }
 
@@ -865,10 +871,11 @@ export async function partBuild(root, roots) {
     for (const id of await ruleSourceIds(rule, job, roots)) otherRuleIds.add(id);
   }
   for (const id of ruleIds) otherRuleIds.delete(id);
-  const interfaces = [], built = [], placedRear = new Set(), boxed = new Map(), placeIssues = [], manualSchema = [];
+  const interfaces = [], visualDetails = [], built = [], placedRear = new Set(), boxed = new Map(), placeIssues = [], manualSchema = [];
   for (const instance of part.instances ?? []) {
     const key = variantKey(instance), resolved = models.get(key), row = {id: instance.id, component: instance.component, connector: resolved?.connector.ref ?? null, origin: resolved?.origin ?? null};
-    interfaces.push(row);
+    if (instance.lookOnly) visualDetails.push(row);
+    else interfaces.push(row);
     if (instance.manual !== undefined && (!words(instance.manual?.locator) || (instance.manual.pins !== undefined && !(Number.isInteger(instance.manual.pins) && instance.manual.pins >= 0)) || (instance.manual.pin1Side !== undefined && !PIN1_SIDES.includes(instance.manual.pin1Side)))) manualSchema.push(instance.id + ': manual needs a locator, pins a whole number and pin1Side one of ' + PIN1_SIDES.join(', ') + ' (the board plane is x, z; +y is the board normal)');
     if (!resolved) Object.assign(row, {position: 'unknown', shape: 'unknown', notBuilt: modelIssues.find(m => m.key === key).issue});
     else if (!resolved.housing || !boxes.get(key)) Object.assign(row, {position: 'unknown', shape: 'unknown', notBuilt: resolved.housing ? 'its model did not build' : resolved.connector.ref + ' is outline-only with no envelope: give look width, depth and height, or a model.mjs'});
@@ -968,7 +975,7 @@ export async function partBuild(root, roots) {
   unknowns.push(...looked.unknowns);
   const {looks: _looks, ...spec} = part;
   const buildPart = {...spec, body, instances: built, ...(looked.looks.length ? {looks: looked.looks} : {}), ...(part.appearance || views.length ? {appearance: {...part.appearance, views}} : {})};
-  if (['cooler', 'psu', 'memory', 'storage'].includes(job.part.kind)) {
+  if (exportsProductFacts(job.part.kind)) {
     const knowledge = await readJsonOr(path.join(root, LAYOUT.knowledge), {});
     if (Array.isArray(knowledge.facts)) buildPart.facts = knowledge.facts;
   }
@@ -989,9 +996,10 @@ export async function partBuild(root, roots) {
   const unsetFinishes = [...unset.values()].map(u => ({...u, instances: [...u.instances].sort()}));
 
   // The checks.
-  const measured = measureInstances({instances: built, models, geometry, asset}), manual = manualIssues({instances: built, models, geometry});
+  const matingInstances = built.filter(i => !i.lookOnly);
+  const measured = measureInstances({instances: matingInstances, models, geometry, asset}), manual = manualIssues({instances: matingInstances, models, geometry});
   const mating = [];
-  if (typeof generator.facingIssue === 'function') for (const instance of built) {
+  if (typeof generator.facingIssue === 'function') for (const instance of matingInstances) {
     const node = geometry.byName.get('interface:' + instance.id), resolved = models.get(variantKey(instance));
     const issue = node && generator.facingIssue({rear: placedRear.has(instance.id), insertionAxis: resolved.connector.standard.insertionAxis, side: instance.placement.side, normal: transformDirection(node.world, [0, 0, 1])});
     if (issue) mating.push(instance.id + ': ' + issue);
@@ -1014,12 +1022,12 @@ export async function partBuild(root, roots) {
   const reliefs = new Set(built.filter(i => models.get(variantKey(i))?.relief).map(i => i.id));
   const checks = [
     check('sources', [...new Set(sourceIssues)]), inventoryCheck(part.inventory, interfaces, geometry, unavailableSources, generator.assemblyIssues?.(asset)), check('connectors', connectorIssues), check('conformance', conform), check('contacts', measured.contacts), check('frames', measured.frames),
-    check('manual', [...manualSchema, ...manual.issues], manual.reasons), check('mating', mating), check('outline', [...placeIssues, ...outlineIssues({instances: built, geometry, body, placedRear, prints, reliefs, kind: job.part.kind}), ...envelopeIssues({instances: built, geometry, envelope: body.envelopeMm}), ...boxIssues({instances: built, prints, boxed}), ...lookIssues({looks: looked.looks, instances: built, prints, body})]),
-    check('clearance', clearanceIssues({instances: built, models, geometry, looks: looked.looks, placedRear, rearShield: body.rearShield})), check('registration', registration, registrationNa), check('kind-rules', await kindRuleIssues({generator, part: buildPart, instances: built, models, geometry, job, roots, prints})), format
+    check('manual', [...manualSchema, ...manual.issues], manual.reasons), check('mating', mating), check('outline', [...placeIssues, ...outlineIssues({instances: built, geometry, body, placedRear, prints, reliefs, models, kind: job.part.kind}), ...envelopeIssues({instances: built, geometry, envelope: body.envelopeMm}), ...boxIssues({instances: built, prints, boxed}), ...lookIssues({looks: looked.looks, instances: built, prints, body})]),
+    check('clearance', clearanceIssues({instances: built, models, geometry, looks: looked.looks, placedRear, rearShield: body.rearShield})), check('registration', registration, registrationNa), check('kind-rules', await kindRuleIssues({generator, part: buildPart, instances: matingInstances, models, geometry, job, roots, prints})), format
   ];
   const count = (key, label) => interfaces.filter(i => i[key] === label).length;
   const confidence = {
-    interfaces: interfaces.length, built: built.length,
+    interfaces: interfaces.length, built: matingInstances.length,
     position: Object.fromEntries(LABELS.map(l => [l, count('position', l)])), shape: Object.fromEntries(LABELS.map(l => [l, count('shape', l)])),
     score: round(interfaces.reduce((s, i) => s + ['drawn', 'measured'].includes(i.position) + ['drawn', 'measured'].includes(i.shape), 0) / Math.max(1, 2 * interfaces.length), 3)
   };
@@ -1029,21 +1037,21 @@ export async function partBuild(root, roots) {
   for (const resolved of models.values()) for (const s of resolved.sources) libraryFiles['sources/' + s.file] = s.sha256;
   for (const s of cited.values()) libraryFiles['sources/' + s.file] = s.sha256;
   for (const rule of (generator.kindRules ?? []).filter(r => r.applies(buildPart))) for (const s of (await librarySources(roots.libraryRoot, sourcesOf(rule, buildPart))).entries.values()) libraryFiles['sources/' + s.file] = s.sha256;
-  const jobConnectors = [...connectors.values()].filter(c => c.origin === 'job').map(c => ({connector: c.ref, sources: c.standard.sources ?? [], instances: interfaces.filter(i => i.connector === c.ref).map(i => i.id), shape: 'estimated'}));
+  const jobConnectors = [...connectors.values()].filter(c => c.origin === 'job').map(c => ({connector: c.ref, sources: c.standard.sources ?? [], instances: [...interfaces, ...visualDetails].filter(i => i.connector === c.ref).map(i => i.id), shape: 'estimated'}));
   // Each job model's overrides of its connector's dimensions, once per model.
   const overrides = [...new Map([...models.values()].flatMap(m => m.overrides.map(o => [m.name + ' ' + o.dimension, {component: m.name, connector: m.connector.ref, ...o}]))).values()];
   const modelSha256 = hash(glb), assetSha256 = hash(files[LAYOUT.asset]);
   const reviews = (await readJsonOr(path.join(root, LAYOUT.review), {reviews: []})).reviews;
   const report = {
     job: path.basename(root), modelSha256, assetSha256, inputs: await buildInputs(root), library: {digest: jsonDigest(libraryFiles), files: Object.fromEntries(Object.entries(libraryFiles).sort())},
-    confidence, checks, interfaces, jobConnectors, ...(overrides.length ? {overrides} : {}), ...(appearance.length ? {appearance} : {}), ...(looked.rows.length ? {looks: looked.rows} : {}), unsetFinishes, photoEvidence, unknowns, knownIssues: knownIssues(checks, reviews, modelSha256, assetSha256)
+    confidence, checks, interfaces, ...(visualDetails.length && {visualDetails}), jobConnectors, ...(overrides.length ? {overrides} : {}), ...(appearance.length ? {appearance} : {}), ...(looked.rows.length ? {looks: looked.rows} : {}), unsetFinishes, photoEvidence, unknowns, knownIssues: knownIssues(checks, reviews, modelSha256, assetSha256)
   };
   for (const name of BUILD_OUTPUTS) await saveBytes(await confined(root, name, false), files[name]);
   await save(await confined(root, LAYOUT.report, false), report);
   const failing = checks.filter(c => c.status === 'fail');
   // The outline's issues are listed in full, so every overlap can be fixed in one pass; the others' first three.
   return {
-    passed: !failing.length, built: built.length, of: interfaces.length, modelSha256, confidence: {score: confidence.score, position: confidence.position, shape: confidence.shape},
+    passed: !failing.length, built: matingInstances.length, of: interfaces.length, modelSha256, confidence: {score: confidence.score, position: confidence.position, shape: confidence.shape},
     checks: Object.fromEntries(checks.map(c => [c.id, c.status])), failing: failing.flatMap(c => (c.id === 'outline' ? c.issues : c.issues.slice(0, 3)).map(i => c.id + ': ' + i)),
     ...(failing.length ? {failingCounts: Object.fromEntries(failing.map(c => [c.id, c.issues.length]))} : {}),
     unknowns: unknowns.length, unsetFinishes: unsetFinishes.length, photoSampled: Object.keys(photoEvidence).length, jobConnectors: jobConnectors.map(c => c.connector), crops: crops.length ? crops.length + ' recreated' : undefined, report: LAYOUT.report,

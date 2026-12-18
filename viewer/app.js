@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from './model-index.js';
-import {LAYOUT} from '../skills/pc-part-reconstruction/scripts/paths.mjs';
+import {LAYOUT, exportsProductFacts} from '../skills/pc-part-reconstruction/scripts/paths.mjs';
 import {studioEquirect} from '../skills/pc-part-reconstruction/scripts/render.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -156,12 +156,18 @@ function setCablesHidden(hidden) {
   button.textContent = hidden ? 'Show supplied cables' : 'Hide supplied cables';
 }
 
+function formatFactValue(value) {
+  if (Array.isArray(value)) return value.map(formatFactValue).join(', ');
+  if (value && typeof value === 'object') return Object.entries(value).map(([name, item]) => name + ' = ' + formatFactValue(item)).join(' · ');
+  return value == null ? '' : String(value);
+}
+
 function showProduct(asset) {
   const facts = $('#product-facts'), cables = $('#cable-kit');
   for (const fact of asset.facts ?? []) {
     const entry = document.createElement('details'), title = document.createElement('summary'), detail = document.createElement('p');
     title.textContent = fact.predicate;
-    const value = Array.isArray(fact.value) ? fact.value.join(' × ') : fact.value;
+    const value = formatFactValue(fact.value);
     detail.textContent = [value, fact.status, fact.conditions, fact.locator].filter(v => v != null && v !== '').join(' · ');
     entry.append(title, detail);
     facts.querySelector('div').append(entry);
@@ -268,7 +274,7 @@ async function start() {
   model = (await new GLTFLoader().loadAsync(href(glb))).scene;
   scene.add(model);
   interfaces = indexInterfaces(model);
-  if (['case', 'psu', 'cooler'].includes(descriptor.generator?.id)) {
+  if (descriptor.generator?.id === 'case' || exportsProductFacts(descriptor.generator?.id)) {
     const contract = await fetch(href(job + '/' + LAYOUT.asset));
     if (!contract.ok) throw Error('Cannot read the asset contract (HTTP ' + contract.status + ')');
     const asset = await contract.json();
