@@ -968,7 +968,7 @@ export async function partBuild(root, roots) {
   unknowns.push(...looked.unknowns);
   const {looks: _looks, ...spec} = part;
   const buildPart = {...spec, body, instances: built, ...(looked.looks.length ? {looks: looked.looks} : {}), ...(part.appearance || views.length ? {appearance: {...part.appearance, views}} : {})};
-  if (['cooler', 'psu'].includes(job.part.kind)) {
+  if (['cooler', 'psu', 'memory', 'storage'].includes(job.part.kind)) {
     const knowledge = await readJsonOr(path.join(root, LAYOUT.knowledge), {});
     if (Array.isArray(knowledge.facts)) buildPart.facts = knowledge.facts;
   }
