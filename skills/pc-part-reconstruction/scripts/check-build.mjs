@@ -384,6 +384,15 @@ await test('A part with no PCB: body.pcb false draws no board, the outline is it
   assert.deepEqual([geometry.byName.has('body'), geometry.byName.has('ROTOR/blade8'), geometry.byName.has('ROTOR/frame')], [false, true, true]);
   const {build: loose} = await rebuilt('no-pcb-loose', fan(false));
   assert.match(loose.failing.join('\n'), /outline: FAN1 reaches outside the board outline/);
+  const {build: accessory, job: accessoryJob} = await rebuilt('loose-accessory', job =>
+    fan(false)(job).then(() => editJson(path.join(job, LAYOUT.part), part => {
+      const item = part.instances.find(i => i.id === 'FAN1');
+      item.accessory = 'Separately supplied replacement clip';
+      item.at = {xyzMm: [260, 8, 100], source: 'manual', locator: 'Independent loose pose.'};
+    })));
+  assert.equal(accessory.checks.outline, 'pass', accessory.failing.join('; '));
+  const accessoryAsset = JSON.parse(await readFile(path.join(accessoryJob, LAYOUT.asset), 'utf8'));
+  assert.equal(accessoryAsset.interfaces.find(i => i.id === 'FAN1').accessory, 'Separately supplied replacement clip');
   // The fan and CPU generators use the shared generator for their kind.
   for (const kind of ['fan', 'cpu']) {
     const {build: own, report: k} = await rebuilt('kind-' + kind, job => fan(true)(job).then(async () => {

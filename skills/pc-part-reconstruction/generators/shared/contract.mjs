@@ -80,6 +80,7 @@ function interfaceContract(placed, availableSources) {
     id: instance.id,
     nodeName: 'interface:' + instance.id,
     label: instance.label ?? component.family,
+    ...(instance.accessory && {accessory: instance.accessory}),
     family: component.family,
     component: instance.component,
     matingRole: component.matingRole,

@@ -302,8 +302,8 @@ function placeInstance(instance, resolved, box, {registrations, job, ruleIds, ot
   if (resolved.relief && (at !== undefined || ![undefined, 0].includes(instance.rotationDeg))) throw Error('a relief is placed by its outline; leave at and rotationDeg out');
   if (!Number.isFinite(rotationDeg) || !['top', 'bottom'].includes(side)) throw Error('needs rotationDeg, degrees about +y, and side top or bottom');
   if (at?.xyzMm !== undefined) {
-    if (!(spatialKinds.has(job.part.kind) || job.part.kind === 'storage') || !Array.isArray(at.xyzMm) || at.xyzMm.length !== 3 || !at.xyzMm.every(Number.isFinite))
-      throw Error('at.xyzMm needs a case, cooler, PSU or storage position [x,y,z] in millimetres');
+    if (!Array.isArray(at.xyzMm) || at.xyzMm.length !== 3 || !at.xyzMm.every(Number.isFinite))
+      throw Error('at.xyzMm needs a position [x,y,z] in millimetres');
     const source = job.sources.find(s => s.id === at.source);
     if (!source || !words(at.locator)) throw Error('A 3D position needs its source and locator');
     // A manual can illustrate a placement without dimensioning it. Only an explicitly
@@ -536,7 +536,7 @@ function outlineIssues({instances, geometry, body, placedRear, prints, reliefs, 
   };
   for (const i of instances) {
     const f = prints.get(i.id);
-    if (!f || (body.envelopeMm && (spatialKinds.has(kind) || reliefs.has(i.id))) || words(i.cable)) continue;
+    if (!f || (body.envelopeMm && (spatialKinds.has(kind) || reliefs.has(i.id) || (i.at?.xyzMm && models.get(variantKey(i))?.component.matingRole === 'mount'))) || words(i.cable) || words(i.accessory)) continue;
     // A keyed card edge can follow a stepped PCB. The bounding rectangle spans empty space between pads.
     const rear = placedRear.has(i.id);
     const edge = points && models.get(variantKey(i)).component.matingRole === 'card_edge';
@@ -564,7 +564,7 @@ function envelopeIssues({instances, geometry, envelope}) {
   if (!envelope) return [];
   const issues = [];
   for (const i of instances) {
-    const node = geometry.byName.get('instance:' + i.id), box = node && !words(i.cable) && bounds(geometry.subtree(node).flatMap(n => geometry.vertices(n)));
+    const node = geometry.byName.get('instance:' + i.id), box = node && !words(i.cable) && !words(i.accessory) && bounds(geometry.subtree(node).flatMap(n => geometry.vertices(n)));
     if (!box) continue;
     const past = [];
     for (const [k, axis] of [[0, 'x'], [1, 'y'], [2, 'z']]) {
@@ -887,6 +887,7 @@ export async function partBuild(root, roots) {
         if (placed.rear) placedRear.add(instance.id);
         if (placed.boxMm) boxed.set(instance.id, {mm: placed.boxMm, on: placed.on});
         if (instance.photoTop !== undefined && typeof instance.photoTop !== 'boolean') throw Error('photoTop must be true or false');
+        if (instance.accessory !== undefined && !words(instance.accessory)) throw Error('accessory must identify the separately supplied item drawn in its loose pose');
         if (instance.cable !== undefined && !words(instance.cable)) throw Error('cable must say what the plug hangs on (its lead and length) and where it is laid');
         if (instance.removable !== undefined && !words(instance.removable)) throw Error('removable must say what the part is and when it comes off (a pick-and-place cap, removed before the CPU goes in)');
         const notes = [placed.why, resolved.overrides.length ? 'job dimensions ' + resolved.overrides.map(o => o.dimension + ' ' + o.valueMm + ' mm (library ' + o.libraryMm + ' mm)').join(', ') : null].filter(Boolean);
