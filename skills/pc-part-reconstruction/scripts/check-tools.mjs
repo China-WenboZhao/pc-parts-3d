@@ -135,7 +135,15 @@ await test('photo_crop writes ruled crops, records them, and refuses boxes off t
   assert.ok(await exists(path.join(job, crop.file)));
   await assert.rejects(call(roots, 'photo_crop', {job, sourceId: 'front', boxPx: [100, 200, 200, 260], scale: 2}), /too small; use at least 5/);
   await assert.rejects(call(roots, 'photo_crop', {job, sourceId: 'front', boxPx: [0, 0, PHOTO.width + 1, 10]}), /boxPx must be four integers/);
-  await assert.rejects(call(roots, 'photo_crop', {job, sourceId: 'manual', boxPx: [0, 0, 10, 10]}), /not a manufacturer_photo or a layout drawing/);
+  await assert.rejects(call(roots, 'photo_crop', {job, sourceId: 'manual', boxPx: [0, 0, 10, 10]}), /not a part photograph or a layout drawing/);
+  // An editorial or field photo retains its provenance when it is used for the same measurements.
+  for (const kind of ['editorial_photo', 'field_photo']) {
+    const id = kind.replace('_', '-');
+    const receipt = await call(roots, 'source_add', {job, id, kind, license: 'restricted', file: path.join(job, 'resources/front.png')});
+    assert.equal(receipt.source?.kind ?? receipt.kind, kind);
+    const result = await call(roots, 'photo_register', {job, sourceId: id, target: 'top', points: REGISTRATION_POINTS});
+    assert.equal(result.basis, 'checked');
+  }
   const index = await readJson(path.join(job, LAYOUT.cropIndex));
   assert.deepEqual(index.crops.map(c => [c.file, c.boxPx]), [[crop.file, [100, 200, 200, 260]]]);
 });

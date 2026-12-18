@@ -4,6 +4,7 @@
 // not_assessable, the unknowns and the known issues. Missing evidence lowers a label and is listed; a failing check
 // is a known issue for the reviewer, never a block. No three.js at import: the generator, the connectors and the
 // job models load it when part_build runs.
+import {isPartPhoto} from '../generators/shared/source-kinds.mjs';
 import {readFile, readdir} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -114,7 +115,7 @@ function dimensionOverrides(model, connector, params, job) {
 function modelSchemaIssues(model, job, presets) {
   const issues = Object.keys(model).filter(key => !MODEL_KEYS.includes(key)).map(key => 'component.json key ' + key + ' is not one of ' + MODEL_KEYS.join(', '));
   const photo = (c, what) => {
-    if (job.sources.find(s => s.id === c?.sourceId)?.kind !== 'manufacturer_photo' || !words(c?.locator)) issues.push(what + ' needs sourceId, the photo it was read from, and a locator');
+    if (!isPartPhoto(job.sources.find(s => s.id === c?.sourceId)) || !words(c?.locator)) issues.push(what + ' needs sourceId, the photo it was read from, and a locator');
   };
   for (const [name, c] of entries(model.colors)) {
     if (!NAME.test(name) || !HEX.test(c?.hex ?? '')) issues.push('colour ' + name + ' needs a camelCase name and hex #rrggbb');
@@ -301,8 +302,8 @@ function placeInstance(instance, resolved, box, {registrations, job, ruleIds, ot
   if (resolved.relief && (at !== undefined || ![undefined, 0].includes(instance.rotationDeg))) throw Error('a relief is placed by its outline; leave at and rotationDeg out');
   if (!Number.isFinite(rotationDeg) || !['top', 'bottom'].includes(side)) throw Error('needs rotationDeg, degrees about +y, and side top or bottom');
   if (at?.xyzMm !== undefined) {
-    if (!spatialKinds.has(job.part.kind) || !Array.isArray(at.xyzMm) || at.xyzMm.length !== 3 || !at.xyzMm.every(Number.isFinite))
-      throw Error('at.xyzMm needs a case, cooler or PSU position [x,y,z] in millimetres');
+    if (!(spatialKinds.has(job.part.kind) || job.part.kind === 'storage') || !Array.isArray(at.xyzMm) || at.xyzMm.length !== 3 || !at.xyzMm.every(Number.isFinite))
+      throw Error('at.xyzMm needs a case, cooler, PSU or storage position [x,y,z] in millimetres');
     const source = job.sources.find(s => s.id === at.source);
     if (!source || !words(at.locator)) throw Error('A 3D position needs its source and locator');
     // A manual can illustrate a placement without dimensioning it. Only an explicitly
@@ -921,7 +922,7 @@ export async function partBuild(root, roots) {
     }
   }
   // With no top view, the board top takes the registered top photo (the front view first), as photoTop parts do.
-  const isPhoto = id => job.sources.find(s => s.id === id)?.kind === 'manufacturer_photo';
+  const isPhoto = id => isPartPhoto(job.sources.find(s => s.id === id));
   const photoRegistrations = target => Object.values(registrations).filter(r => r.target === target && isPhoto(r.sourceId)).sort((a, b) => (job.sources.find(s => s.id === b.sourceId)?.view === 'front') - (job.sources.find(s => s.id === a.sourceId)?.view === 'front'));
   if (!views.some(v => v.target === 'top') && photoRegistrations('top').length) {
     const r = photoRegistrations('top')[0], boardMm = r.points.slice(0, 4).map(p => p.boardMm);
@@ -941,7 +942,7 @@ export async function partBuild(root, roots) {
   const images = new Map();
   for (const view of views) {
     const source = job.sources.find(s => s.id === view.source);
-    if (!source || images.has(source.id) || source.kind !== 'manufacturer_photo') continue;
+    if (!source || images.has(source.id) || !isPartPhoto(source)) continue;
     const bytes = await sourceBytes(root, source), info = imageInfo(bytes);
     images.set(source.id, {bytes, mimeType: 'image/' + info.format, width: info.width, height: info.height});
   }

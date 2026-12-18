@@ -46,7 +46,7 @@ function layoutOf(expected, status, sourceIds) {
 }
 const unknown = () => ({status: 'unknown', sourceIds: []});
 
-function interfaceContract(placed) {
+function interfaceContract(placed, availableSources) {
   const {instance, resolved, expected, worldFrame} = placed;
   const component = resolved.component;
   // Contactless: a mount, or an optical port (TOSLINK), which mates by light (scripts/asset-contract.mjs contactless).
@@ -100,7 +100,11 @@ function interfaceContract(placed) {
     electrical: {},
     geometry: {
       status: geometry, complete: false, sourceIds: sourcesFor(geometry), omittedFeatures: [],
-      criticalDimensions: Object.entries(component.dimensions ?? {}).map(([name, d]) => ({name, value: d.value, unit: 'mm', status: iface, toleranceMm: d.toleranceMm, sourceIds: [d.source]}))
+      criticalDimensions: Object.entries(component.dimensions ?? {}).map(([name, d]) => {
+        // A missing drawing cannot establish a mating dimension, even when the model has a nominal shape.
+        if (!availableSources.has(d.source)) return {name, value: null, unit: 'mm', status: 'unknown', sourceIds: []};
+        return {name, value: d.value, unit: 'mm', status: iface, toleranceMm: d.toleranceMm, sourceIds: [d.source]};
+      })
     },
     frame: {positionMm: worldFrame.positionMm, quaternion: worldFrame.quaternion, status: iface, sourceIds: sourcesFor(iface)},
     insertion: {outwardNormal: worldFrame.outwardNormal, status: iface, sourceIds: sourcesFor(iface)},
@@ -127,6 +131,7 @@ export function assetJson({part, sources, instances, libraries = []}) {
   const libSources = new Map();
   for (const placed of instances) for (const entry of placed.resolved.sources) libSources.set(entry.id, librarySource(entry));
   for (const entry of libraries) if (cited.has(entry.id)) libSources.set(entry.id, librarySource(entry));
+  const availableSources = new Set([...jobSources.map(source => source.id), ...libSources.keys()]);
   const body = part.body;
   const bodyState = label => STATE[label ?? 'estimated'];
   // A body size with its sources and label; one no source gives (the default board thickness) is unknown.
@@ -146,7 +151,7 @@ export function assetJson({part, sources, instances, libraries = []}) {
       thickness: dimension(body.thicknessMm.value, body.thicknessMm.label, body.thicknessMm.sources),
       ...envelopeDimensions
     },
-    interfaces: instances.map(interfaceContract),
+    interfaces: instances.map(placed => interfaceContract(placed, availableSources)),
     claims: {mechanicalFit: 'unknown', assemblyReady: false},
     ...(exportsProductFacts(part.identity.kind) && part.facts?.length && {facts: part.facts})
   };

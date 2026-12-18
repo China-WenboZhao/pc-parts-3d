@@ -616,6 +616,24 @@ await test('A card edge is the board\'s own edge: its frame\'s mid-height sits o
   assert.deepEqual(['mating', 'outline', 'contacts'].map(id => checkOf(r, id).status), ['pass', 'pass', 'pass']);
 });
 
+await test('a missing connector drawing leaves its dimensions unknown in a usable asset contract', async () => {
+  const {job} = await rebuilt('missing-dimension-drawing', async job => {
+    const connector = structuredClone(CARD_SLOT);
+    connector.standard.sources = ['lib:missing-drawing'];
+    for (const dimension of Object.values(connector.standard.dimensions)) dimension.source = 'lib:missing-drawing';
+    await writeConnector(path.join(job, jobConnectorDir('card-slot', '1')), connector);
+    await writeJobModel(job, 'card-slot', {component: {implements: 'card-slot@1', title: 'SYNTHETIC test slot'}});
+    await editJson(path.join(job, LAYOUT.part), part => {
+      part.instances.push({id: 'MISSING_DRAWING_SLOT', component: 'card-slot', at: {mm: [160, 130], source: 'manual', locator: 'Synthetic slot position'}, rotationDeg: 0, evidence: {identity: {sources: ['manual'], locator: 'Synthetic slot identity'}}});
+    });
+  });
+  const asset = await readJson(path.join(job, LAYOUT.asset));
+  const dimensions = asset.interfaces.find(iface => iface.id === 'MISSING_DRAWING_SLOT').geometry.criticalDimensions;
+  assert.ok(dimensions.length > 0);
+  assert.ok(dimensions.every(d => d.status === 'unknown' && d.value === null && d.sourceIds.length === 0));
+  assert.deepEqual(validateAsset(asset).errors, []);
+});
+
 await test('asset.json gives a board size no source gives as unknown, so the contract validates and mating_assess can run', async () => {
   const asset = await readJson(path.join(base, LAYOUT.asset));
   assert.deepEqual(asset.dimensions.thickness, {value: null, unit: 'mm', status: 'unknown', sourceIds: []});

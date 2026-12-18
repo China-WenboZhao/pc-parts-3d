@@ -1,6 +1,7 @@
 // The job file and the sources. part_init writes job.json; source_add fetches, imports or attaches a file into the
 // job's resources/ (or library/sources/ with its index) and records it with its url, kind, license and sha256. Only
 // source_add writes those folders; the project hook blocks direct writes. No three.js.
+import {isPartPhoto} from '../generators/shared/source-kinds.mjs';
 import {readFile, writeFile, mkdir, realpath, stat, access} from 'node:fs/promises';
 import path from 'node:path';
 import {hash, json, save, withFileLock, confined, imageInfo, words} from './files.mjs';
@@ -123,7 +124,7 @@ export async function sourceAdd(input, {libraryRoot}, fetchImpl = fetch) {
   const got = input.file !== undefined ? await localBytes(root && !path.isAbsolute(input.file) && await exists(path.join(root, input.file)) ? path.join(root, input.file) : input.file) : await fetchBytes(input.url, fetchImpl);
   const {bytes} = got, sha256 = hash(bytes);
   if (input.sha256 !== undefined && input.sha256 !== sha256) throw Error('The bytes hash ' + sha256 + ', not the expected ' + input.sha256);
-  if (input.kind === 'manufacturer_photo' && !imageInfo(bytes)) throw Error('A manufacturer_photo must be PNG or JPEG bytes');
+  if (isPartPhoto(input) && !imageInfo(bytes)) throw Error(input.kind + ' must be PNG or JPEG bytes');
   const extension = sourceExtension(got.name, got.contentType, bytes);
   const record = {id: input.id, kind: input.kind, ...(input.title ? {title: input.title} : {}), url: input.url ?? null, locator: input.locator ?? null, ...(input.view ? {view: input.view} : {}), license: input.license, sha256, bytes: bytes.length};
   if (root === null) return addLibrarySource(libraryRoot, record, bytes, extension);

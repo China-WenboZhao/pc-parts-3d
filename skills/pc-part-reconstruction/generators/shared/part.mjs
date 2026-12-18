@@ -1,6 +1,7 @@
 // part.json structure shared by every generator. Each instance pins a job model by name, and may give params: the
 // standard's params for that instance, over the ones the model's component.json gives, so one job model serves
 // several variants. part_build checks each against the standard (build.mjs effectiveParams).
+import {isPartPhoto} from './source-kinds.mjs';
 import {APPEARANCE_TARGETS, homography, checkPointOrientation} from './appearance.mjs';
 import {variantKey} from './variants.mjs';
 
@@ -35,7 +36,7 @@ function appearanceIssues(appearance, sources, body) {
     targets.add(view?.target);
     const receipt = sources.find(s => s.id === view?.source);
     if (!receipt) issues.push(where + ': cites unknown source receipt ' + view?.source);
-    else if (receipt.kind !== 'manufacturer_photo') issues.push(where + ': source ' + receipt.id + ' must be a manufacturer_photo receipt');
+    else if (!isPartPhoto(receipt)) issues.push(where + ': source ' + receipt.id + ' must be a part photograph');
     if (typeof view?.method !== 'string' || !view.method.trim()) issues.push(where + ': method must say how the registration points were measured');
     const {imagePx, boardMm} = view?.registration ?? {};
     if (![imagePx, boardMm].every(list => Array.isArray(list) && list.length === 4 && list.every(point2))) {

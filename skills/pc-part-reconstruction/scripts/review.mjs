@@ -1,6 +1,7 @@
 // The review and the job's status. part_render draws what the reviewer reads: the whole-part views and contact
 // sheets, each instance's model beside the same region of its registered photo or layout drawing. part_review records
 // one review round for model.glb and asset.json. part_status says what to do next.
+import {isPartPhoto} from '../generators/shared/source-kinds.mjs';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {hash, json, readJsonOr, save, saveBytes, withFileLock, confined, words} from './files.mjs';
@@ -164,7 +165,7 @@ const PANEL_W = 720, PANEL_MAX_H = 1080;
 async function comparisonSheets(root, job, geometry, triangles, images, registrations, photoOf) {
   const sheets = [], {min: lo, max: hi} = bounds(triangles.flatMap(t => t.vertices));
   for (const r of Object.values(registrations)) {
-    if (job.sources.find(s => s.id === r.sourceId)?.kind !== 'manufacturer_photo') continue;
+    if (!isPartPhoto(job.sources.find(s => s.id === r.sourceId))) continue;
     const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(k => projectPoint(r.homography, onPlane(r.target, [k & 1 ? hi[0] : lo[0], k & 2 ? hi[1] : lo[1], k & 4 ? hi[2] : lo[2]])));
     // The model's extent on the photo, within the photo (a rear photo shows the I/O end only), with a margin.
     const photo = await photoOf(r), size = [photo.width, photo.height];
@@ -397,7 +398,7 @@ export async function partStatus(root, roots) {
   }
   const sourceIssues = [];
   for (const source of job.sources) await sourceBytes(root, source).catch(e => sourceIssues.push(e.message));
-  const photos = job.sources.filter(s => s.kind === 'manufacturer_photo'), counts = {sources: job.sources.length, photos: photos.length};
+  const photos = job.sources.filter(isPartPhoto), counts = {sources: job.sources.length, photos: photos.length};
   const documents = job.sources.some(s => DOCUMENTS.includes(s.kind));
   if (!documents || !photos.length || sourceIssues.length) return {...result('sources'), counts, missing: list([...sourceIssues, ...(documents ? [] : ['the exact part\'s manual or drawing']), ...(photos.length ? [] : ['a photo of each whole-part view (' + wholePartViews(job.part.kind).join(', ') + ')'])]), next: 'source_add the missing sources'};
   const part = await json(path.join(root, LAYOUT.part)).catch(() => null), knowledge = await json(path.join(root, LAYOUT.knowledge)).catch(() => null);

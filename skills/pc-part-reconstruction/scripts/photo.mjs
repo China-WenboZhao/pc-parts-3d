@@ -1,6 +1,7 @@
 // Photos: gridded crops an agent reads coordinates off (photo_crop) and the homography from board mm to photo px
 // (photo_register), checked by its own held-out residuals. Nothing here detects anything in an image by itself. PNG
 // decoding uses node:zlib, encoding render.mjs. No three.js.
+import {isPartPhoto} from '../generators/shared/source-kinds.mjs';
 import {inflateSync} from 'node:zlib';
 import {access} from 'node:fs/promises';
 import path from 'node:path';
@@ -189,7 +190,7 @@ export async function photoSource(root, sourceId, job = null) {
   job ??= await readJob(root);
   const source = job.sources.find(s => s.id === sourceId);
   if (!source) throw Error('Unknown source ' + sourceId);
-  if (source.kind !== 'manufacturer_photo' && !isLayoutDrawing(source)) throw Error(sourceId + ' is a ' + source.kind + ', not a manufacturer_photo or a layout drawing (a manual or drawing page added as PNG with derivedFrom)');
+  if (!isPartPhoto(source) && !isLayoutDrawing(source)) throw Error(sourceId + ' is a ' + source.kind + ', not a part photograph or a layout drawing (a manual or drawing page added as PNG with derivedFrom)');
   const bytes = await sourceBytes(root, source);
   if (imageInfo(bytes)?.format !== 'png') throw Error(sourceId + ' is not a PNG; photo tools read PNG only, so add a PNG copy with source_add');
   return {job, source, bytes, drawing: isLayoutDrawing(source)};
