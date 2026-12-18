@@ -6,6 +6,9 @@
 // or edge photo the faces of photoTop parts toward it, and the photo bytes are embedded in the GLB unchanged. Pure:
 // same inputs give the same bytes. part_build resolves the job models, the sources and the image bytes beforehand.
 import {material, group} from '#shapes/geometry.mjs';
+import {createHash} from 'node:crypto';
+import {accessoryGroups} from './accessories.mjs';
+import {accessoryFile} from '../../scripts/paths.mjs';
 import {hexMaterial} from '#shapes/profile.mjs';
 import {exportGlb} from './glb-export.mjs';
 import {embedImages} from './glb-images.mjs';
@@ -62,9 +65,10 @@ export const boardGenerator = ({kind, generator, assetFields}) => async function
   const board = part.body.color ? hexMaterial('pcb-solder-mask', part.body.color.hex, 0, 0.6) : solderMask;
   // body.pcb false (for example, a fan): no board is drawn; the outline is the part's footprint.
   const pcb = part.body.pcb !== false;
-  const nodes = pcb ? [boardBody({width, depth, thickness: part.body.thicknessMm.value, cornerRadius: cornerRadiusMm, points, holes, sideMaterial: board, top})] : [];
+  const boardTop = part.body.photoTop === false ? null : top;
+  const nodes = pcb ? [boardBody({width, depth, thickness: part.body.thicknessMm.value, cornerRadius: cornerRadiusMm, points, holes, sideMaterial: board, top: boardTop})] : [];
   const features = part.body.features ?? [];
-  if (features.length) nodes.push(featureGroup(features, SIDE_MATERIALS, top && {...top, material: featurePhoto}));
+  if (features.length) nodes.push(featureGroup(features, SIDE_MATERIALS, boardTop && {...boardTop, material: featurePhoto}));
   if (part.body.rearShield) nodes.push(rearShield(part.body.rearShield, SIDE_MATERIALS.nickel, rear));
   // The photos on the instances: the top first, then the bottom and the edges, each seen from outside along its target.
   const outward = target => TARGETS[target].direction.map(v => -v);
@@ -77,19 +81,36 @@ export const boardGenerator = ({kind, generator, assetFields}) => async function
   // The look parts, after the instances, with the same photos: a part without looks has no 'looks' layer.
   const looks = part.looks?.length ? assembleLooks(part.looks, partPhotos) : null;
   for (const k of looks?.photosUsed ?? []) photosUsed.add(k);
-  const glb = await exportGlb(group(assetId(part), [...nodes, layer, ...(looks ? [looks.layer] : [])]));
+  const scene = group(assetId(part), [...nodes, layer, ...(looks ? [looks.layer] : [])]);
   const textures = [];
   const texture = (photoMaterial, image) => textures.push({material: photoMaterial.name, mimeType: image.mimeType, bytes: image.bytes});
-  if (top && pcb) texture(topPhoto, top.image);
-  if (top && features.length) texture(featurePhoto, top.image);
+  if (boardTop && pcb) texture(topPhoto, boardTop.image);
+  if (boardTop && features.length) texture(featurePhoto, boardTop.image);
   for (const k of [...photosUsed].sort((a, b) => a - b)) texture(partPhotos[k].material, partPhotos[k].image);
   if (rear) texture(rearPhoto, rear.image);
-  const files = {
-    [layout.glb]: textures.length ? embedImages(glb, textures) : glb,
-    [layout.asset]: jsonBytes({...assetJson({part, sources, instances, libraries}), ...assetFields?.({part})}),
-    [layout.inventory]: jsonBytes(inventoryJson(part)),
-    [layout.model]: jsonBytes(modelJson({generator, layout, appearance: nodes.map(node => node.name)}))
+  const groups = accessoryGroups(part), files = {}, accessories = [];
+  const exportObject = async object => {
+    const glb = await exportGlb(object);
+    return textures.length ? embedImages(glb, textures, {onlyUsed: !!groups.length}) : glb;
   };
+  // All placement layers are at the identity. Reparent each complete member (including its mating
+  // frame) once, preserving authored coordinates and exporting only its used meshes and materials.
+  for (const entry of groups) {
+    const object = group(entry.id), members = new Set(entry.members);
+    for (const source of [layer, details, ...(looks ? [looks.layer] : [])]) {
+      const children = source.children.filter(node => members.has(node.name.slice(node.name.indexOf(':') + 1)));
+      if (children.length) object.add(group(source.name, children));
+    }
+    const glb = accessoryFile(entry.id), bytes = await exportObject(object);
+    files[glb] = bytes;
+    accessories.push({...entry, glb, sha256: createHash('sha256').update(bytes).digest('hex')});
+  }
+  Object.assign(files, {
+    [layout.glb]: await exportObject(scene),
+    [layout.asset]: jsonBytes({...assetJson({part, sources, instances, libraries}), ...assetFields?.({part}), ...(accessories.length && {accessories})}),
+    [layout.inventory]: jsonBytes(inventoryJson(part)),
+    [layout.model]: jsonBytes(modelJson({generator, layout, appearance: nodes.map(node => node.name), envelope: part.body.envelopeMm}))
+  });
   files[layout.manifest] = jsonBytes(buildManifest({generator, partSha256, part, sources, components, files, registrations, layout}));
   return files;
 };

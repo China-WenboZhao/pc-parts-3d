@@ -30,7 +30,13 @@ const AXES = 'xyz';
 
 export const SHAPE_IMPORTS = ['#shapes/geometry.mjs', '#shapes/profile.mjs'];
 const IMPORT_SPECIFIERS = /\b(?:import|export)\b[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]/g;
-export const forbiddenImports = (text, file) => [...text.matchAll(IMPORT_SPECIFIERS)].map(m => m[1] ?? m[2]).filter(spec => !SHAPE_IMPORTS.includes(spec)).map(spec => file + ' imports \'' + spec + '\'; it may import only ' + SHAPE_IMPORTS.join(' and '));
+export function forbiddenImports(text, file) {
+  // Blades are visual job geometry; standards continue to use the two connector shape modules.
+  const allowed = path.basename(file) === 'model.mjs' ? [...SHAPE_IMPORTS, '#shapes/blade.mjs'] : SHAPE_IMPORTS;
+  return [...text.matchAll(IMPORT_SPECIFIERS)].map(match => match[1] ?? match[2])
+    .filter(spec => !allowed.includes(spec))
+    .map(spec => file + " imports '" + spec + "'; it may import only " + allowed.join(' and '));
+}
 export function purityIssues(text, file) {
   const forbidden = [[/\bimport\s*\(/, 'dynamic import'], [/\brequire\s*\(/, 'require'], [/\bprocess\b/, 'process'], [/\bDate\b/, 'Date'], [/Math\.random/, 'Math.random'], [/\bfetch\s*\(/, 'fetch'], [/\bglobalThis\b/, 'globalThis'], [/\bperformance\b/, 'performance']];
   return forbidden.filter(([pattern]) => pattern.test(text)).map(([, what]) => file + ' must be pure; it uses ' + what);

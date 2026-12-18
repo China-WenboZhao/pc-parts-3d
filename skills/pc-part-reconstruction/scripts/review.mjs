@@ -4,7 +4,8 @@
 import {isPartPhoto} from '../generators/shared/source-kinds.mjs';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
-import {hash, json, readJsonOr, save, saveBytes, withFileLock, confined, words} from './files.mjs';
+import {hash, json, jsonDigest, readJsonOr, save, saveBytes, withFileLock, confined, words} from './files.mjs';
+import {readAccessoryFiles} from './accessory-files.mjs';
 import {readJob, sourceBytes} from './sources.mjs';
 import {readRegistrations, decodePng, drawText, ADVANCE, GLYPH_HEIGHT} from './photo.mjs';
 import {readGeometry, bounds, transformPoint, transformDirection, invertRigid} from './glb.mjs';
@@ -205,11 +206,12 @@ export function closeupSheet({title, triangles, normal, images = new Map(), tile
 }
 
 // The close-up of each component, on its first built instance, in the instance's own frame.
-function closeups(geometry, rows, images) {
+function closeups(objectFor, rows) {
   const seen = new Set(), sheets = [];
   for (const row of rows) {
     if (seen.has(row.component)) continue;
     seen.add(row.component);
+    const {geometry, images} = objectFor(row.id);
     const node = geometry.byName.get('instance:' + row.id), frame = geometry.byName.get('interface:' + row.id), toLocal = invertRigid(node.world);
     const triangles = mmTriangles(geometry.subtree(node).flatMap(n => geometry.triangles(n)).map(t => ({...t, vertices: t.vertices.map(p => transformPoint(toLocal, p))})));
     const local = frame ? transformDirection(toLocal, transformDirection(frame.world, [0, 0, 1])) : [0, 1, 0];
@@ -220,15 +222,17 @@ function closeups(geometry, rows, images) {
 }
 
 // Contact sheets of PAIRS x ROWS instances each: the label (id, connector, labels), the model, the photo.
-async function contactSheets(geometry, rows, registrations, photoOf, images) {
+async function contactSheets(objectFor, rows, registrations, photoOf) {
   const sheets = [];
   for (let start = 0; start < rows.length; start += PAIRS * ROWS) {
     const batch = rows.slice(start, start + PAIRS * ROWS), height = PAD + Math.ceil(batch.length / PAIRS) * ROW_H;
     const image = {width: SHEET_W, height, rgb: Buffer.alloc(SHEET_W * height * 3, 235)};
     for (const [k, row] of batch.entries()) {
+      const {geometry, images, accessory} = objectFor(row.id);
       const x0 = PAD + (k % PAIRS) * (PAIR_W + PAD), y0 = PAD + Math.floor(k / PAIRS) * ROW_H;
       const node = geometry.byName.get('instance:' + row.id), frame = geometry.byName.get('interface:' + row.id);
-      const normal = [8, 9, 10].map(i => frame.world[i]), registration = comparedOn(row, normal, registrations);
+      const normal = [8, 9, 10].map(i => frame.world[i]);
+      const registration = accessory ? registrations[row.placedOn] : comparedOn(row, normal, registrations);
       const text = (row.id + ' ' + row.connector + ' ' + row.position + '/' + row.shape).slice(0, Math.floor(PAIR_W / ADVANCE));
       drawText(image, text, x0, y0 + 2);
       const cells = registration ? pairCells(geometry, node, registration, await photoOf(registration), row.marks, images) : null;
@@ -264,19 +268,28 @@ function modelImages(geometry) {
 export async function partRender(root, {interfaces = null, views = null}) {
   const job = await readJob(root), glb = await readFile(path.join(root, LAYOUT.glb)).catch(() => Promise.reject(Error(LAYOUT.glb + ' is missing; run part_build first')));
   const report = await json(path.join(root, LAYOUT.report)), geometry = readGeometry(glb), files = [], images = modelImages(geometry);
+  const asset = await json(path.join(root, LAYOUT.asset)), accessoryFiles = await readAccessoryFiles(root, asset);
+  const primary = {geometry, images}, owners = new Map(), accessoryViews = [];
+  for (const entry of asset.accessories ?? []) {
+    const loose = readGeometry(accessoryFiles.get(entry.glb)), textures = modelImages(loose);
+    const object = {geometry: loose, images: textures, accessory: true};
+    for (const id of entry.members) owners.set(id, object);
+    if (interfaces || views) continue;
+    const tris = mmTriangles(loose.nodes.flatMap(node => loose.triangles(node)));
+    const viewport = [640, 480], camera = framing(tris.flatMap(t => t.vertices), [-0.6, 1, 0.55], [0, 1, 0], viewport);
+    const file = LAYOUT.renders + '/accessories/' + entry.id + '.png';
+    files.push({file, png: renderTriangles({triangles: tris, camera, viewport, images: textures}).png});
+    accessoryViews.push({id: entry.id, file, sha256: entry.sha256});
+  }
+  const objectFor = id => owners.get(id) ?? primary;
   const rows = report.interfaces.filter(i => i.housing && (!interfaces || interfaces.includes(i.id)));
   for (const id of interfaces ?? []) if (!rows.some(r => r.id === id)) throw Error(LAYOUT.glb + ' has no built interface ' + id);
   const kinds = views ?? (interfaces ? [] : wholePartViews(job.part.kind));
   const meshes = geometry.nodes.filter(node => node.mesh !== null).map(node => ({node, triangles: mmTriangles(geometry.triangles(node))}));
   const triangles = meshes.flatMap(mesh => mesh.triangles);
-  if (kinds.length) for (const view of partViews({triangles, views: kinds, kind: job.part.kind, viewport: [1024, 1024], images})) files.push({file: viewFile(view.view, view.mode), png: view.png});
-  if (job.part.kind === 'cooler' && views === null && interfaces === null) {
-    const viewport = [1024, 1024];
-    const camera = framing(triangles.flatMap(t => t.vertices), [0, -1, 0], [0, 0, 1], viewport, 0.05);
-    files.push({file: viewFile('underside', 'beauty'), png: renderTriangles({triangles, camera, viewport, images}).png});
-  }
+  const frameBounds = job.part.kind === 'fan' ? (await json(path.join(root, LAYOUT.model))).bodyBoundsMm : undefined;
+  if (kinds.length) for (const view of partViews({triangles, views: kinds, kind: job.part.kind, viewport: [1024, 1024], images, frameBounds})) files.push({file: viewFile(view.view, view.mode), png: view.png});
   if (job.part.kind === 'case' && views === null && interfaces === null) {
-    const asset = await json(path.join(root, LAYOUT.asset));
     const hidden = new Set();
     for (const id of asset.caseAssembly?.removablePanels ?? []) {
       const panel = geometry.byName.get('instance:' + id);
@@ -298,10 +311,11 @@ export async function partRender(root, {interfaces = null, views = null}) {
   };
   const compare = interfaces ? [] : await comparisonSheets(root, job, geometry, triangles, images, registrations, photoOf);
   const details = interfaces ? [] : (report.visualDetails ?? []).filter(i => i.housing);
-  const close = closeups(geometry, [...rows, ...details], images), sheets = await contactSheets(geometry, rows, registrations, photoOf, images);
+  const close = closeups(objectFor, [...rows, ...details]), sheets = await contactSheets(objectFor, rows, registrations, photoOf);
   for (const {file, png} of [...files, ...compare, ...close, ...sheets]) await saveBytes(await confined(root, file, false), png);
   const index = {
     modelSha256: hash(glb), views: files.map(f => f.file), compare: compare.map(({file, sourceId, pass, layout}) => ({file, sourceId, pass, layout})),
+    ...(accessoryViews.length && {accessories: accessoryViews, accessoriesSha256: jsonDigest(asset.accessories)}),
     closeups: close.map(({file, component, instance}) => ({file, component, instance})), sheets: sheets.map(({file, instances}) => ({file, instances}))
   };
   await save(await confined(root, LAYOUT.renderIndex, false), index);
@@ -310,19 +324,37 @@ export async function partRender(root, {interfaces = null, views = null}) {
 
 // ---- part_review ----
 
+// A shipped product can be regenerated later. Preserve history and its absolute receipt numbers,
+// while applying the same revision budget to the newly requested release.
+function usedRounds(reviews, glb, assetSha256, hasAccessories) {
+  const previousRelease = reviews.findLastIndex(r => r.verdict === 'ship' && !reviewMatches(r, glb, assetSha256, hasAccessories));
+  return reviews.length - previousRelease - 1;
+}
+
+
 // The state the review and the status read: the report, whether it is current, and the model on disk.
 async function current(root) {
-  const [report, glb, assetSha256] = await Promise.all([
+  const [report, glb, assetBytes] = await Promise.all([
     json(path.join(root, LAYOUT.report)).catch(() => null),
     readFile(path.join(root, LAYOUT.glb)).then(hash, () => null),
-    readFile(path.join(root, LAYOUT.asset)).then(hash, () => null)
+    readFile(path.join(root, LAYOUT.asset)).catch(() => null)
   ]);
+  const assetSha256 = assetBytes && hash(assetBytes);
   const legacyManifest = report && !report.assetSha256 ? await json(path.join(root, LAYOUT.manifest)).catch(() => null) : null;
   const builtAsset = report?.assetSha256 ?? legacyManifest?.outputs?.[LAYOUT.asset];
-  const fresh = !!report && !!assetSha256 && builtAsset === assetSha256 &&
+  let fresh = !!report && !!assetSha256 && builtAsset === assetSha256 &&
     report.modelSha256 === glb && report.inputs === await buildInputs(root);
-  return {report, glb, assetSha256, fresh};
+  let accessoriesSha256;
+  if (fresh) try {
+    const asset = JSON.parse(assetBytes), files = await readAccessoryFiles(root, asset);
+    if (files.size) accessoriesSha256 = jsonDigest(asset.accessories);
+  } catch {
+    fresh = false;
+  }
+  return {report, glb, assetSha256, accessoriesSha256, fresh};
 }
+
+const rendersMatch = (index, glb, accessoriesSha256) => index?.modelSha256 === glb && index.accessoriesSha256 === accessoriesSha256;
 
 // part_review {by, verdict: ship | fix, issues, passes}: one review round by a reviewer who is not the job's author,
 // bound to the current model.glb and asset.json, after part_render. passes: a decision on each comparison sheet part_render made,
@@ -334,10 +366,10 @@ export async function partReview(root, {by, verdict, issues = [], passes = []}) 
   const job = await readJob(root);
   if (by === job.author) throw Error(by + ' is the author of this job; the reviewer is another agent');
   if (!['ship', 'fix'].includes(verdict)) throw Error('verdict must be ship or fix');
-  const {report, glb, assetSha256, fresh} = await current(root);
+  const {report, glb, assetSha256, accessoriesSha256, fresh} = await current(root);
   if (!fresh) throw Error('The build is missing or older than the job\'s files; the author runs part_build and part_render first');
   const rendered = await readJsonOr(path.join(root, LAYOUT.renderIndex), null);
-  if (rendered?.modelSha256 !== glb) throw Error('The renders are missing or show another model.glb; the author runs part_render first');
+  if (!rendersMatch(rendered, glb, accessoriesSha256)) throw Error('The renders are missing or show another model.glb or accessory set; the author runs part_render first');
   // An issue's instance is an instance or a look: a look's id or, in a batch, one of its numbered parts (report.json looks).
   const part = await json(path.join(root, LAYOUT.part)), ids = new Set([...(part.instances ?? []), ...(part.unplaced ?? []), ...(Array.isArray(part.looks) ? part.looks : []), ...(report.looks ?? [])].map(i => i?.id));
   for (const i of issues) if (!words(i?.issue) || !SEVERITIES.includes(i?.severity) || (i.instance !== undefined && !ids.has(i.instance)) || Object.keys(i).some(k => !['instance', 'issue', 'severity'].includes(k))) throw Error('issue ' + JSON.stringify(i) + ' needs issue, severity major|minor and, optionally, instance, an instance or look id of part.json');
@@ -348,11 +380,12 @@ export async function partReview(root, {by, verdict, issues = [], passes = []}) 
   if (undecided.length) throw Error('Record a decision on each comparison sheet in passes: ' + undecided.join(', ') + ' has none');
   return withFileLock(path.join(root, LAYOUT.lock), 'The job ' + root + ' is locked by another tool; retry', async () => {
     const reviews = await readReviews(root);
-    if (verdict === 'fix' && reviews.length >= ROUNDS) throw Error('The revision budget of ' + ROUNDS + ' rounds is spent: record ship, listing what remains as issues; they ship as known issues');
+    const used = usedRounds(reviews, glb, assetSha256, !!accessoriesSha256);
+    if (verdict === 'fix' && used >= ROUNDS) throw Error('The revision budget of ' + ROUNDS + ' rounds is spent: record ship, listing what remains as issues; they ship as known issues');
     const record = {round: reviews.length + 1, by, verdict, issues, ...(passes.length ? {passes} : {}), modelSha256: glb, assetSha256};
     await save(path.join(root, LAYOUT.review), {reviews: [...reviews, record]});
     await save(path.join(root, LAYOUT.report), {...report, knownIssues: knownIssues(report.checks, [...reviews, record], glb, assetSha256)});
-    return {round: record.round, verdict, issues: issues.length, bound: 'model.glb ' + glb.slice(0, 12), assetSha256, roundsLeft: Math.max(0, ROUNDS - record.round), done: verdict === 'ship'};
+    return {round: record.round, verdict, issues: issues.length, bound: 'model.glb ' + glb.slice(0, 12), assetSha256, roundsLeft: Math.max(0, ROUNDS - used - 1), done: verdict === 'ship'};
   });
 }
 
@@ -400,7 +433,7 @@ export async function partStatus(root, roots) {
   for (const source of job.sources) await sourceBytes(root, source).catch(e => sourceIssues.push(e.message));
   const photos = job.sources.filter(isPartPhoto), counts = {sources: job.sources.length, photos: photos.length};
   const documents = job.sources.some(s => DOCUMENTS.includes(s.kind));
-  if (!documents || !photos.length || sourceIssues.length) return {...result('sources'), counts, missing: list([...sourceIssues, ...(documents ? [] : ['the exact part\'s manual or drawing']), ...(photos.length ? [] : ['a photo of each whole-part view (' + wholePartViews(job.part.kind).join(', ') + ')'])]), next: 'source_add the missing sources'};
+  if (!documents || !photos.length || sourceIssues.length) return {...result('sources'), counts, missing: list([...sourceIssues, ...(documents ? [] : ['the exact part\'s manual or drawing']), ...(photos.length ? [] : ['manufacturer photos showing the whole part'])]), next: 'source_add the missing sources'};
   const part = await json(path.join(root, LAYOUT.part)).catch(() => null), knowledge = await json(path.join(root, LAYOUT.knowledge)).catch(() => null);
   const registrations = await readRegistrations(root), missing = [], INVENTORY = LAYOUT.part + ' inventory.complete is not true';
   if (!part) missing.push(LAYOUT.part + ' is missing or not JSON');
@@ -430,17 +463,18 @@ export async function partStatus(root, roots) {
     if (onlyInventory) return {...result('spec'), counts, missing, ...withNotes, next: 'only inventory.complete: false is left: set it to true in ' + LAYOUT.part + ' once every part the inventory sources list is an instance or in unplaced, then part_build'};
     return {...result('spec'), counts, missing: list(missing), ...withNotes, ...(points.length ? {registrationPoints: points} : {}), next: 'write ' + LAYOUT.part + ', ' + LAYOUT.knowledge + ' and the job models (a connector the library lacks goes in ' + LAYOUT.connectors + '/), photo_register the photos, and give each instance at and rotationDeg'};
   }
-  const {report, glb, assetSha256, fresh} = await current(root);
+  const {report, glb, assetSha256, accessoriesSha256, fresh} = await current(root);
   if (!fresh) return {...result('build'), counts, missing: [report ? LAYOUT.report + ' is older than the job\'s files' : 'no ' + LAYOUT.report], ...withNotes, next: 'part_build'};
   const failing = report.checks.filter(c => c.status === 'fail').flatMap(c => c.issues.map(i => c.id + ': ' + i)), latest = reviews.at(-1);
   const state = {counts, confidence: report.confidence.score, ...(failing.length ? {failing: list(failing)} : {}), knownIssues: report.knownIssues.length, ...withNotes};
-  const reviewed = reviewMatches(latest, glb, assetSha256);
+  const reviewed = reviewMatches(latest, glb, assetSha256, !!accessoriesSha256);
   if (latest?.verdict === 'ship' && reviewed) {
     const reviewIssues = Object.fromEntries(SEVERITIES.map(s => [s, latest.issues.filter(i => i.severity === s).length]));
     return {...result('done'), ...state, reviewIssues, unknowns: report.unknowns.length, next: 'commit the job: git commit -- ' + path.relative(roots.repoRoot, root) + '; the commit is the release'};
   }
-  const rendered = (await readJsonOr(path.join(root, LAYOUT.renderIndex), null))?.modelSha256 === glb;
-  const spent = reviews.length >= ROUNDS, round = reviews.length + 1;
+  const rendered = rendersMatch(await readJsonOr(path.join(root, LAYOUT.renderIndex), null), glb, accessoriesSha256);
+  const used = usedRounds(reviews, glb, assetSha256, !!accessoriesSha256);
+  const spent = used >= ROUNDS, round = used + 1;
   let next;
   if (latest?.verdict === 'fix' && reviewed && !spent) next = 'fix the reviewer\'s round ' + latest.round + ' issues, part_build and part_render, then the reviewer reviews round ' + round + ' of ' + ROUNDS;
   else if (!rendered) next = 'part_render, then dispatch the reviewer (agents/reviewer.md) for round ' + Math.min(round, ROUNDS) + ' of ' + ROUNDS;

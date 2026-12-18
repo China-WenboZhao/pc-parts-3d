@@ -8,6 +8,7 @@ import {THREE, material, box, cylinder, merge, mesh, group} from '#shapes/geomet
 import {rectangle, circle, roundedRect, extrude, roundedRing, block, squarePost, rod, hexMaterial, bake} from '#shapes/profile.mjs';
 import {exportGlb} from '../generators/shared/glb-export.mjs';
 import {IDENTITY, quatFromAxisAngle, quatMultiply, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance, readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb.mjs';
+import {physicalSize} from './physical-size.mjs';
 import {encodePng, renderTriangles, partViews, zlibDeflate, neutralToneMap} from './render.mjs';
 import {FINISHES} from '../generators/shared/finishes.mjs';
 import {deflateSync} from 'node:zlib';
@@ -349,6 +350,22 @@ await test('A dark metal stays dark at every angle: its edge reflection rises to
     const value = brightest(facing(normal, dark, values), studioCameras[name].camera);
     assert.ok(value < 32, finish + ' #111215 facing ' + normal.map(v => v.toFixed(2)) + ' from ' + name + ': brightest channel ' + value);
   }
+});
+
+await test('Rigid dimensions use exported vertices, separate a flexible lead and measure rotated source axes', async () => {
+  const radiator = group('instance:RAD', [mesh('shell', box([100, 10, 30]), black)]);
+  const cable = group('instance:WIRE', [mesh('lead', box([5, 4, 222]), black)]);
+  const geometry = readGeometry(await exportGlb(group('assembly', [radiator, cable])));
+  const body = {envelopeMm: {min: [0, 0, 0], max: [100, 10, 30], label: 'drawn', sources: ['manual'], locator: 'Housing drawing'}};
+  const fact = {id: 'radiator', value: [30, 101, 10], sourceIds: ['manual'], status: 'documented', locator: 'Dimensioned housing',
+    modelMeasurement: {members: ['RAD'], axes: ['z', 'x', 'y']}};
+  const measure = (facts, toleranceMm) => physicalSize({geometry, body, instances: [{id: 'WIRE', cable: 'Fixed lead outside dimensions'}], facts, toleranceMm});
+  const exact = measure([fact], 1.5);
+  assert.deepEqual(exact.issues, []);
+  assert.deepEqual(exact.measurements.map(row => row.measuredMm), [[100, 10, 30], [30, 100, 10]]);
+  assert.match(measure([fact], 0.1).issues.join(' '), /radiator on x: mesh measures 100 mm, source gives 101 mm/);
+  assert.match(measure([{...fact, modelMeasurement: {members: ['MISSING'], axes: ['z','x','y']}}], 1.5).issues.join(' '), /missing measured member MISSING/);
+  assert.equal(measure([{...fact, status: 'estimated'}], 1.5).measurements.length, 1);
 });
 
 await test('A textured face samples its image through its UVs; a photo-mapped camera draws through a registration', async () => {

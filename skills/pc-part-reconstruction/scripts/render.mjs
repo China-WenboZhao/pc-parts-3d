@@ -7,11 +7,29 @@
 
 // The modes of a whole-part view, and the whole-part views of a part kind.
 export const VIEW_MODES = ['beauty', 'geometry_only'];
-export const PART_VIEWS = ['front', 'side', 'rear_io'];
+export const PART_VIEWS = ['front', 'side', 'rear_io', 'underside_oblique', 'rear_stack', 'underside', 'grille'];
 // The depth step, in mm, a geometry-only render outlines: a part 0.5 mm proud of the board shows.
 export const EDGE_STEP_MM = 0.5;
-// A board part has a rear plate: a motherboard's I/O shield, a graphics card's bracket.
-export const wholePartViews = kind => (['motherboard', 'gpu', 'case', 'psu'].includes(kind) ? [...PART_VIEWS] : ['front', 'side']);
+
+// Directions in product coordinates, also used by the browser. A viewing face alone does not
+// establish airflow. The AC end of a PSU is -Z in its exported assembly frame.
+export function inspectionViews(kind) {
+  const upright = ['psu', 'case'].includes(kind), vertical = [0, 1, 0], topUp = [0, 0, -1];
+  const views = [];
+  const add = (id, label, direction, up) => views.push({id, label, direction, up});
+  const face = {gpu: 'Cooler face', motherboard: 'Board face', psu: 'DC panel', fan: 'Front face', case: 'Front panel'};
+  add('front', face[kind] ?? 'Top face', upright ? [0, 0, 1] : vertical, upright ? vertical : topUp);
+  add('side', 'Three-quarter', upright ? [-1, 0.45, 0.8] : [-0.6, 1, 0.15], upright ? vertical : topUp);
+  if (kind === 'gpu' || kind === 'fan')
+    add('underside_oblique', kind === 'gpu' ? 'Backplate three-quarter' : 'Underside three-quarter', [-0.36, -1, 0.42], [0, 0, 1]);
+  const rear = {gpu: 'I/O bracket', motherboard: 'Rear I/O', case: 'Rear panel', psu: 'AC panel'};
+  if (rear[kind]) add('rear_io', rear[kind], upright ? [0, 0, -1] : [-1, 0, 0], vertical);
+  if (kind === 'motherboard') add('rear_stack', 'Rear I/O from an angle', [-1, 0.22, 0.18], vertical);
+  if (kind === 'cooler') add('underside', 'Contact side', [0, -1, 0], [0, 0, 1]);
+  if (kind === 'psu') add('grille', 'Fan side', [0, 1, 0], topUp);
+  return views;
+}
+export const wholePartViews = kind => inspectionViews(kind).map(v => v.id);
 
 // A zlib stream (RFC 1950) of one fixed-Huffman deflate block (RFC 1951), by a greedy LZ77 whose candidates are the
 // previous pixel (distance 3), the pixel above (distance stride, when given) and the last place the next three bytes
@@ -149,15 +167,17 @@ const SRGB_TO_LINEAR = Float64Array.from({length: 256}, (_, i) => (i / 255 <= 0.
 // compressed as Khronos PBR Neutral does, and the output is sRGB. A 'geometry_only' pass keeps a flat Lambert in one
 // colour; 'unlit' draws the albedo as it is (img2threejs's albedo-unlit view). viewer/app.js lights its scene with the
 // same studio.
-export const STUDIO = Object.freeze({back: 0.3, gradient: 0.3, toward: normalize([-0.5, 0.6, 0])});
+export const STUDIO = Object.freeze({back: 0.3, gradient: 0.18, toward: normalize([-0.5, 0.6, 0])});
 const clamp01 = v => Math.min(1, Math.max(0, v));
 // The studio's radiance in direction d, for a camera looking back along view and the gradient along toward (unit
 // vectors in one space): the sharp reflection at roughness 0, the irradiance a diffuse face takes at roughness 1
 // (within 0.002 of the environment's).
 export function studioRadiance(d, view, toward, roughness) {
   const {back, gradient} = STUDIO, front = dot(d, view), across = dot(d, toward);
-  const sharp = back + (1 - back) * clamp01(0.5 + 4 * front) + gradient * across, diffuse = back + ((1 - back) * (1 + front)) / 2 + (2 / 3) * gradient * across;
-  return sharp + (diffuse - sharp) * roughness;
+  // A broad linear gradient has no sharp horizon to reflect across the blades. Its cosine-
+  // weighted irradiance scales the directional term by exactly 2/3.
+  const mid = (1 + back) / 2, directional = ((1 - back) / 2) * front + gradient * across;
+  return mid + directional * (1 - roughness / 3);
 }
 // The studio as an equirectangular radiance map in camera space (+z toward the camera, +y up), in three.js's layout
 // (u = atan2(z, x) / 2pi + 1/2, v = asin(y) / pi + 1/2, row 0 at v = 0), RGBA floats: viewer/app.js's environment.
@@ -188,7 +208,7 @@ function envBrdf(roughness, nDotV) {
 // pixel = albedo * scale + bias (linear). A metal's edge reflection rises to its brightest base-colour channel, not to
 // white, so a dark metal stays dark.
 function faceShade(normal, view, toward, {metalness: m = 0, roughness = 0.68}, color) {
-  const f90 = 1 - m * (1 - Math.max(...color));
+  const f90 = (1 - m) * (1 - 0.85 * roughness) + m * Math.max(...color);
   const shade = n => {
     const nDotV = Math.max(1e-4, dot(n, view)), [scaleA, biasB] = envBrdf(roughness, nDotV);
     const environment = studioRadiance(n.map((v, a) => 2 * nDotV * v - view[a]), view, toward, roughness);
@@ -324,7 +344,7 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
 // x = 0), set up like the usual product photos. 'front' looks straight down on the top face with the top edge at the
 // top of the image; 'side' is a perspective three-quarter view from above the rear edge; 'rear_io' looks at the rear
 // edge from outside. Each view has a 'beauty' pass in material colours and a colourless 'geometry_only' pass.
-export function partViews({triangles, views, kind, viewport = [1024, 1024], images = new Map()}) {
+export function partViews({triangles, views, kind, frameBounds, viewport = [1024, 1024], images = new Map()}) {
   if (!triangles.length) throw Error('Nothing to render');
   for (const view of views) if (!PART_VIEWS.includes(view)) throw Error('Unknown whole-part view ' + view + '; use ' + PART_VIEWS.join(', '));
   const points = triangles.flatMap(t => t.vertices);
@@ -339,18 +359,21 @@ export function partViews({triangles, views, kind, viewport = [1024, 1024], imag
     return Math.max(halfHeight, halfWidth / (viewport[0] / viewport[1])) * 1.05;
   };
   const at = (direction, distance) => center.map((c, a) => c + normalize(direction)[a] * distance);
-  const side = [-0.6, 1, 0.15];
-  const cameras = {
-    front: {projection: 'orthographic', position: at([0, 1, 0], radius * 4), target: center, up: [0, 0, -1], orthographicScale: fit([0, 1, 0], [0, 0, -1])},
-    side: {projection: 'perspective', position: at(side, (radius * 1.1) / Math.tan((30 * Math.PI) / 360)), target: center, up: [0, 0, -1], fov: 30},
-    rear_io: {projection: 'orthographic', position: at([-1, 0, 0], radius * 4), target: center, up: [0, 1, 0], orthographicScale: fit([-1, 0, 0], [0, 1, 0])}
-  };
-  if (kind === 'case' || kind === 'psu') {
-    const upright = [0, 1, 0];
-    for (const [name, direction] of [['front', [0,0,1]], ['rear_io', [0,0,-1]]]) {
-      cameras[name] = {projection: 'orthographic', position: at(direction, radius * 4), target: center, up: upright, orthographicScale: fit(direction, upright)};
+  // Explicit callers can request any standard view even without a category.
+  const definitions = new Map(['gpu', 'psu', 'cooler', 'motherboard', kind].flatMap(inspectionViews).map(v => [v.id, v]));
+  const cameras = {};
+  for (const view of views) {
+    const {direction, up} = definitions.get(view);
+    if (kind === 'fan' && frameBounds && view !== 'front') {
+      // Keep one whole view of the fixed wiring. Fit the inspection views to the housing.
+      const {min, max} = frameBounds, corners = [];
+      for (const x of [min[0], max[0]]) for (const y of [min[1], max[1]]) for (const z of [min[2], max[2]]) corners.push([x, y, z]);
+      cameras[view] = framing(corners, direction, up, viewport, 0.11);
+      continue;
     }
-    cameras.side = {...cameras.side, position: at([-1, 0.45, 0.8], (radius * 1.1) / Math.tan(Math.PI / 12)), up: upright};
+    cameras[view] = view === 'side'
+      ? {projection: 'perspective', position: at(direction, (radius * 1.1) / Math.tan(Math.PI / 12)), target: center, up, fov: 30}
+      : {projection: 'orthographic', position: at(direction, radius * 4), target: center, up, orthographicScale: fit(direction, up)};
   }
   return views.flatMap(view => VIEW_MODES.map(mode => {
     const image = renderTriangles({triangles, camera: cameras[view], viewport, images, uniformColor: mode === 'geometry_only' ? GEOMETRY_GREY : null, edges: EDGE_STEP_MM});

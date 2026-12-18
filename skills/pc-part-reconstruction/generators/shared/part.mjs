@@ -106,11 +106,13 @@ function bodyIssues(body, instances, cited, evidence) {
   if (envelope !== undefined) {
     if (!finite3(envelope?.min) || !finite3(envelope?.max) || envelope.min.some((v, k) => v >= envelope.max[k])) issues.push('body.envelopeMm needs min and max [x, y, z], min below max on each axis');
     if (!described(envelope?.locator)) issues.push('body.envelopeMm.locator must say where the size comes from');
+    if (envelope?.scope !== undefined && !['exterior', 'clearance'].includes(envelope.scope)) issues.push('body.envelopeMm.scope must be exterior or clearance');
     evidence(envelope, 'body.envelopeMm');
   }
   // pcb: false for a part with no printed circuit board (for example, a fan): nothing is drawn for the board, and the
   // outline is the part's footprint. It has no holes to drill.
   if (body?.pcb !== undefined && typeof body.pcb !== 'boolean') issues.push('body.pcb must be true or false');
+  if (body?.photoTop !== undefined && typeof body.photoTop !== 'boolean') issues.push('body.photoTop must be true or false');
   if (body?.pcb === false && body?.holes !== undefined) issues.push('body.holes needs a PCB; body.pcb is false');
   // holes: drilled at the (x, z) of named instances, inside the outline.
   const holes = body?.holes;

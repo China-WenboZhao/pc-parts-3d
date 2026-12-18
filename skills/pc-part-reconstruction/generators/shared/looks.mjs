@@ -80,7 +80,7 @@ export function assembleLooks(looks, photos = []) {
   for (const look of looks) {
     if (!LOOK_SHAPES.includes(look.shape)) throw Error('look ' + look.id + ': shape must be one of ' + LOOK_SHAPES.join(', '));
     const body = finishMaterial('body', {hex: look.finish.hex, finish: look.finish.finish, sampled: look.finish.sampled === true});
-    const built = pieces(look), node = group('look:' + look.id, built.map(([name, geometry]) => mesh(look.id + '/' + name, geometry, body)));
+    const built = pieces(look), node = group('look:' + look.id, built.map(([name, geometry]) => mesh(look.id + '/' + name, geometry, body, look.photoTargets ? {photoTargets: look.photoTargets} : {})));
     layer.add(node);
     layer.updateMatrixWorld(true);
     // A piece that takes no photo (a fan's blades) keeps its finish, but still covers what lies behind it.

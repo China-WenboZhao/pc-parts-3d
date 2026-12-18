@@ -40,7 +40,8 @@ function tagInstance(object, id, gender, inferredContacts) {
 // registration at each vertex's plane coordinates, after img2threejs bake_projected_texture.py (front projection; what
 // no photo sees keeps its finish, with the first photo's UVs). Pins and contacts keep their metal. photos:
 // [{material, uv, outward: [x, y, z], plane: point -> [a, b]}], the top first. A mesh keepFinish(mesh) names keeps its
-// finish too (a look fan's blades). Returns the indices of the photos used.
+// finish too. Moving blades keep their material. A mesh can nominate the registered targets that show its
+// own surface via userData.photoTargets, e.g. ['bottom'] on a rear label or [] on an unmarked strut.
 const KEEP_METAL = new Set(['pin', 'contact']);
 const worldCorners = node => {
   const position = (node.geometry.index ? node.geometry.toNonIndexed() : node.geometry).attributes.position;
@@ -60,14 +61,15 @@ export function projectPhotos(object, photos, keepFinish = () => false) {
     return occluders.some(([a, b, c]) => ray.intersectTriangle(a, b, c, false, hit) && hit.clone().sub(centre).dot(outward) > 1e-3);
   };
   for (const node of meshes) {
-    if (node.userData?.featureType === 'contact' || Array.isArray(node.material) || KEEP_METAL.has(roleOf(node.material)) || keepFinish(node)) continue;
+    const {featureType, photoTargets} = node.userData;
+    if (featureType === 'contact' || featureType === 'fanBlade' || photoTargets?.length === 0 || Array.isArray(node.material) || KEEP_METAL.has(roleOf(node.material)) || keepFinish(node)) continue;
     const geometry = node.geometry.index ? node.geometry.toNonIndexed() : node.geometry.clone(), corners = worldCorners(node), count = corners.length / 3;
     // Each face's photo: its index in photos, or photos.length where none sees it.
     const seen = [];
     for (let t = 0; t < count; t++) {
       const [a, b, c] = corners.slice(3 * t, 3 * t + 3);
       normal.subVectors(c, b).cross(a.clone().sub(b)).normalize();
-      const centre = a.clone().add(b).add(c).divideScalar(3), k = outwards.findIndex(outward => normal.dot(outward) > 0.7 && !covered(centre, outward));
+      const centre = a.clone().add(b).add(c).divideScalar(3), k = outwards.findIndex((outward, i) => (!photoTargets || photoTargets.includes(photos[i].target)) && normal.dot(outward) > 0.7 && !covered(centre, outward));
       seen.push(k < 0 ? photos.length : k);
     }
     if (seen.every(k => k === photos.length)) continue;

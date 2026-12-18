@@ -5,8 +5,8 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from './model-index.js';
-import {LAYOUT, exportsProductFacts} from '../skills/pc-part-reconstruction/scripts/paths.mjs';
-import {studioEquirect} from '../skills/pc-part-reconstruction/scripts/render.mjs';
+import {LAYOUT, exportsProductFacts, accessoryFile} from '../skills/pc-part-reconstruction/scripts/paths.mjs';
+import {studioEquirect, inspectionViews} from '../skills/pc-part-reconstruction/scripts/render.mjs';
 
 const $ = selector => document.querySelector(selector);
 const stage = $('#stage'), canvas = $('canvas'), status = $('#status');
@@ -17,11 +17,11 @@ const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: true})
 // white, so a dark metal stays dark.
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NeutralToneMapping;
-THREE.ShaderChunk.lights_physical_fragment = THREE.ShaderChunk.lights_physical_fragment.replaceAll('material.specularF90 = 1.0;', 'material.specularF90 = mix( 1.0, max( max( diffuseColor.r, diffuseColor.g ), diffuseColor.b ), metalnessFactor );');
+THREE.ShaderChunk.lights_physical_fragment = THREE.ShaderChunk.lights_physical_fragment.replaceAll('material.specularF90 = 1.0;', 'material.specularF90 = mix( 1.0 - 0.85 * roughnessFactor, max( max( diffuseColor.r, diffuseColor.g ), diffuseColor.b ), metalnessFactor );');
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(35, 1, 0.0005, 20);
-const controls = new OrbitControls(camera, canvas);
+let controls = new OrbitControls(camera, canvas);
 const studio = studioEquirect(), map = new THREE.DataTexture(studio.data, studio.width, studio.height, THREE.RGBAFormat, THREE.FloatType), pmrem = new THREE.PMREMGenerator(renderer);
 map.mapping = THREE.EquirectangularReflectionMapping;
 map.needsUpdate = true;
@@ -32,6 +32,16 @@ map.dispose();
 let model = null, interfaces = new Map(), selected = '', isolated = false, geometryOnly = false;
 let caseAssembly = null, panelsHidden = false;
 const interfaceContracts = new Map();
+let accessoryId = '', fixedBodyBounds = null;
+const accessoryOwners = new Map();
+function modelUrl(accessory, interfaceId = '') {
+  const url = new URL(location.href);
+  for (const [key, value] of [['accessory', accessory], ['interface', interfaceId]]) {
+    if (value) url.searchParams.set(key, value);
+    else url.searchParams.delete(key);
+  }
+  return url.href;
+}
 const cableParts = new Set();
 let cablesHidden = false, housingBounds = null;
 const originals = new Map();
@@ -55,10 +65,21 @@ function resize() {
 new ResizeObserver(resize).observe(stage);
 
 // Orbit around an object, far enough back to fit its bounding sphere. Models are in metres.
-function frame(object, direction = caseAssembly ? new THREE.Vector3(-1, 0.45, 0.8) : new THREE.Vector3(-0.6, 0.9, 0.7)) {
-  const box = object === model && cablesHidden && housingBounds ? housingBounds : new THREE.Box3().setFromObject(object);
+function frame(object, direction = caseAssembly ? new THREE.Vector3(-1, 0.45, 0.8) : new THREE.Vector3(-0.6, 0.9, 0.7), up, bounds) {
+  const box = bounds ?? (object === model && cablesHidden && housingBounds ? housingBounds : new THREE.Box3().setFromObject(object));
   const sphere = box.getBoundingSphere(new THREE.Sphere());
-  const distance = Math.max(sphere.radius, 0.002) / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.1;
+  const vertical = THREE.MathUtils.degToRad(camera.fov / 2);
+  const halfFov = Math.min(vertical, Math.atan(Math.tan(vertical) * camera.aspect));
+  const distance = Math.max(sphere.radius, 0.002) / Math.sin(halfFov) * 1.1;
+  const cameraUp = new THREE.Vector3(...(up ?? [0, 1, 0]));
+  if (!camera.up.equals(cameraUp)) {
+    // OrbitControls reads the up axis at construction. Recreate it when a face-on preset
+    // changes that axis so dragging starts from the displayed orientation.
+    controls.dispose();
+    camera.up.copy(cameraUp);
+    controls = new OrbitControls(camera, canvas);
+    controls.addEventListener('change', draw);
+  }
   controls.target.copy(sphere.center);
   camera.position.copy(sphere.center).addScaledVector(direction.normalize(), distance);
   camera.near = distance / 1000;
@@ -181,13 +202,17 @@ function showProduct(asset) {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = (end.side === 'psu' ? 'PSU' : end.side === 'wall' ? 'Wall' : 'Device') + ' · ' + end.interfaceId;
-      button.onclick = () => select(end.interfaceId);
+      button.onclick = () => {
+        const owner = accessoryOwners.get(end.interfaceId) ?? '';
+        if (owner !== accessoryId) location.assign(modelUrl(owner, end.interfaceId));
+        else select(end.interfaceId);
+      };
       entry.append(button);
     }
     cables.querySelector('div').append(entry);
   }
   cables.hidden = !cables.querySelector('div').childElementCount;
-  if (cables.hidden) return;
+  if (cables.hidden || asset.accessories?.length) return;
   for (const cable of asset.cableAssemblies) {
     const members = [...cable.ends.map(end => end.interfaceId), ...(cable.bodies ?? [])];
     for (const id of members) interfaces.get(id)?.instance.traverse(node => cableParts.add(node));
@@ -237,6 +262,7 @@ function showCase() {
 }
 
 function select(id) {
+  $('#view').value = '';
   selected = interfaces.has(id) ? id : '';
   if (panelsHidden && caseAssembly?.removablePanels?.includes(selected)) $('#panels').click();
   if (cablesHidden && cableParts.has(interfaces.get(selected)?.instance)) setCablesHidden(false);
@@ -270,22 +296,53 @@ async function start() {
   const descriptor = await response.json();
   // The layout is fixed: the GLB is always the job's LAYOUT.glb, which model.json names too.
   if (descriptor.glb !== LAYOUT.glb) throw Error(LAYOUT.model + ' must name ' + LAYOUT.glb + ' as its glb');
-  const glb = jobPath(job + '/' + LAYOUT.glb);
-  model = (await new GLTFLoader().loadAsync(href(glb))).scene;
+  const kind = descriptor.generator?.id;
+  const responseAsset = await fetch(href(job + '/' + LAYOUT.asset));
+  if (!responseAsset.ok && (responseAsset.status !== 404 || kind === 'case' || exportsProductFacts(kind)))
+    throw Error('Cannot read the asset contract (HTTP ' + responseAsset.status + ')');
+  const asset = responseAsset.ok ? await responseAsset.json() : {};
+  const entries = asset.accessories ?? [], selector = $('#model');
+  for (const item of entries) {
+    if (item.glb !== accessoryFile(item.id)) throw Error('Invalid accessory path for ' + item.id);
+    selector.add(new Option(item.label, item.id));
+    for (const member of item.members) accessoryOwners.set(member, item.id);
+  }
+  const requestedInterface = query.get('interface');
+  accessoryId = query.get('accessory') ?? accessoryOwners.get(requestedInterface) ?? '';
+  const accessory = entries.find(i => i.id === accessoryId);
+  if (accessoryId && !accessory) throw Error('Unknown accessory: ' + accessoryId);
+  selector.value = accessoryId;
+  selector.onchange = () => location.assign(modelUrl(selector.value));
+  $('#model-choice').hidden = !entries.length;
+  const file = accessory?.glb ?? descriptor.glb;
+  model = (await new GLTFLoader().loadAsync(href(job + '/' + file))).scene;
   scene.add(model);
   interfaces = indexInterfaces(model);
-  if (descriptor.generator?.id === 'case' || exportsProductFacts(descriptor.generator?.id)) {
-    const contract = await fetch(href(job + '/' + LAYOUT.asset));
-    if (!contract.ok) throw Error('Cannot read the asset contract (HTTP ' + contract.status + ')');
-    const asset = await contract.json();
-    caseAssembly = asset.caseAssembly ?? null;
-    showCase();
-    showProduct(asset);
-    for (const row of asset.interfaces) interfaceContracts.set(row.id, row);
-  }
+  const {manufacturer, model: product} = asset.identity ?? {};
+  if (product) $('#title').textContent = manufacturer && !product.toLowerCase().startsWith(manufacturer.toLowerCase()) ? manufacturer + ' ' + product : product;
+  caseAssembly = accessory ? null : asset.caseAssembly ?? null;
+  showCase();
+  showProduct(asset);
+  for (const row of asset.interfaces ?? []) interfaceContracts.set(row.id, row);
   model.traverse(o => {
-    if (o.isMesh) originals.set(o, o.material);
+    if (!o.isMesh) return;
+    originals.set(o, o.material);
+    if (o.material.map) o.material.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   });
+  const presetViews = inspectionViews(accessory ? undefined : kind);
+  const bounds = descriptor.bodyBoundsMm;
+  if (kind === 'fan' && !accessory && bounds) {
+    fixedBodyBounds = new THREE.Box3(new THREE.Vector3(...bounds.min).multiplyScalar(0.001), new THREE.Vector3(...bounds.max).multiplyScalar(0.001));
+  }
+  for (const view of presetViews) $('#view').add(new Option(view.label, view.id));
+  const showView = id => {
+    select('');
+    const preset = presetViews.find(v => v.id === id);
+    if (!preset) return;
+    $('#view').value = id;
+    frame(model, new THREE.Vector3(...preset.direction), preset.up, fixedBodyBounds);
+  };
+  $('#view').onchange = () => showView($('#view').value);
   for (const [id, {node, contacts}] of interfaces) {
     const label = [id, node.userData.component];
     if (contacts.length) {
@@ -310,8 +367,9 @@ async function start() {
     if (id) select(id);
   };
   resize();
-  select(query.get('interface') ?? '');
-  status.textContent = descriptor.glb + ' · ' + interfaces.size + ' interfaces · ' + (descriptor.units ?? 'unknown units');
+  if (requestedInterface || !fixedBodyBounds) select(requestedInterface ?? '');
+  else showView('side');
+  status.textContent = file + ' · ' + interfaces.size + ' interfaces · ' + (descriptor.units ?? 'unknown units');
 }
 
 start().catch(e => {

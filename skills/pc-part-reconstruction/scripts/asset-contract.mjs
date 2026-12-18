@@ -1,6 +1,7 @@
 // The asset contract part_build generates (generators/shared/contract.mjs) and the pair assessor mating_assess runs.
 import {caseAssemblyIssues} from '../generators/case/assembly.mjs';
 import {cableAssemblyIssues} from '../generators/psu/assembly.mjs';
+import {accessoryCatalog} from '../generators/shared/accessories.mjs';
 const states=new Set(['verified','nominal','estimated','unknown']);
 const domains=['mechanical','electrical','firmware','clearance'];
 export const genders=new Set(['male_pin','female_contact','edge_pad','spring_contact','unknown']);
@@ -11,6 +12,7 @@ const known=f=>f&&f.status==='verified'&&f.value!==null&&f.value!=='unknown';
 export function validateAsset(a){
  const errors=[],fail=m=>errors.push(m);
  if(!a||typeof a!=='object'||!Array.isArray(a.sources)||!Array.isArray(a.interfaces))return {valid:false,errors:['Asset object, sources and interfaces arrays required'],interfaceCount:0};
+ try { accessoryCatalog(a); } catch (error) { fail(error.message); }
  if(a.schemaVersion!=='1.0'||!a.assetId)fail('schemaVersion 1.0 and assetId required');
  if(a.coordinateFrame?.units!=='mm'||a.coordinateFrame?.handedness!=='right')fail('Explicit right-handed mm authoring frame required');
  if(!a.identity?.model)fail('Exact model or explicit unknown identity required');

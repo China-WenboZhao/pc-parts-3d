@@ -191,7 +191,7 @@ await test('part_status walks init, sources, spec, build, review and done, and s
   assert.equal((await status()).phase, 'init');
   await call(roots, 'part_init', {job, kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC test board', generator: 'motherboard', author: AUTHOR});
   const sources = await status();
-  assert.deepEqual([sources.phase, sources.missing], ['sources', ['the exact part\'s manual or drawing', 'a photo of each whole-part view (front, side, rear_io)']]);
+  assert.deepEqual([sources.phase, sources.missing], ['sources', ['the exact part\'s manual or drawing', 'manufacturer photos showing the whole part']]);
   await rm(job, {recursive: true});
   await createJob(world, 'loop-board');
   await editJson(path.join(job, LAYOUT.part), part => {
@@ -256,6 +256,12 @@ await test('part_status walks init, sources, spec, build, review and done, and s
   await call(roots, 'part_build', {job});
   const reopened = await status();
   assert.deepEqual([reopened.phase, reopened.latest.onCurrentModel], ['review', false]);
+  assert.match(reopened.next, /round 1 of 3/);
+  await call(roots, 'part_render', {job});
+  const newFix = await call(roots, 'part_review', {job, by: REVIEWER, verdict: 'fix',
+    issues: [{severity: 'minor', issue: 'SYNTHETIC: revise the new housing'}], passes: await passes(job)});
+  assert.equal(newFix.roundsLeft, 2);
+  assert.ok(newFix.round > 1, 'the earlier releases keep their historical round numbers');
 });
 
 await test('part_review: never the author, only on a current build and its renders, issues with a severity, and three rounds before a final ship', async () => {
@@ -269,7 +275,7 @@ await test('part_review: never the author, only on a current build and its rende
     part.looks = [{id: 'CAP', shape: 'cylinder', at: {view: 'front', boxes: [[px([140, 200]), px([148, 208])], [px([150, 200]), px([158, 208])]]}, height: {valueMm: 8, unknown: 'SYNTHETIC: no source gives the height'}, locator: 'SYNTHETIC front photo, two capacitors'}];
   });
   await call(roots, 'part_build', {job: fresh});
-  await assert.rejects(verdict(fresh, {}), /The renders are missing or show another model\.glb; the author runs part_render first/);
+  await assert.rejects(verdict(fresh, {}), /The renders are missing or show another model\.glb or accessory set; the author runs part_render first/);
   await call(roots, 'part_render', {job: fresh});
   // A decision on each comparison sheet, as img2threejs records one per pass.
   const sheets = await passes(fresh);
@@ -300,8 +306,8 @@ await test('part_review: never the author, only on a current build and its rende
 await test('part_render writes the whole-part views, a comparison sheet per registered photo and pass, a close-up per component and the contact sheets, indexed with the model', async () => {
   const {job, build} = await builtJob(world, 'render-board');
   const rendered = await call(roots, 'part_render', {job});
-  assert.deepEqual([rendered.views, rendered.compare, rendered.closeups, rendered.sheets, rendered.modelSha256], [6, 4, 6, 1, build.modelSha256]);
-  for (const file of ['work/renders/sheets/sheet-1.png', 'work/renders/views/front-beauty.png', 'work/renders/views/rear_io-geometry_only.png', 'work/renders/closeups/fan-4pin.png']) assert.ok(await exists(path.join(job, file)), file);
+  assert.deepEqual([rendered.views, rendered.compare, rendered.closeups, rendered.sheets, rendered.modelSha256], [8, 4, 6, 1, build.modelSha256]);
+  for (const file of ['work/renders/sheets/sheet-1.png', 'work/renders/views/front-beauty.png', 'work/renders/views/rear_io-geometry_only.png', 'work/renders/views/rear_stack-geometry_only.png', 'work/renders/closeups/fan-4pin.png']) assert.ok(await exists(path.join(job, file)), file);
   const index = await readJson(path.join(job, LAYOUT.renderIndex));
   assert.deepEqual(index.sheets, [{file: 'work/renders/sheets/sheet-1.png', instances: ['MH_A', 'MH_C', 'FAN1', 'JHDR1', 'TPM1', 'SOC1', 'REAR1']}]);
   // The comparison sheets, after img2threejs make_comparison_sheet.py: the photo left, the model drawn through the

@@ -14,6 +14,7 @@ import {validateAsset} from './asset-contract.mjs';
 import {FINISHES, NEUTRAL_HEX, CAVITY, resolveFinish} from '../generators/shared/finishes.mjs';
 import {holeCentres, registrationPoints, FORM_FACTORS} from '../generators/motherboard/kind-rules.mjs';
 import {PIN1_CUE} from './build.mjs';
+import {accessoryGroups} from '../generators/shared/accessories.mjs';
 
 // A SYNTHETIC expansion slot: two contacts in a 40 mm long housing along x, for the slot-pitch rule.
 const CARD_SLOT = {
@@ -51,6 +52,64 @@ const editInstance = (id, change) => job => editJson(path.join(job, LAYOUT.part)
   change(part.instances.find(i => i.id === id), part);
 });
 
+await test('Supplied items have independent GLBs with the same mating frames; rendering, review and status follow their bytes', async () => {
+  const {job, report: r} = await rebuilt('loose-kit', folder => editJson(path.join(folder, LAYOUT.part), p => {
+    p.instances.push({...p.instances.find(i => i.id === 'MH_A'), id: 'CAP', lookOnly: true});
+    p.accessories = [{id: 'header-kit', label: 'Header and cap', members: ['FAN1', 'CAP']}];
+  }));
+  const asset = await readJson(path.join(job, LAYOUT.asset)), [kit] = asset.accessories;
+  assert.deepEqual(kit.members, ['FAN1', 'CAP']);
+  const file = path.join(job, kit.glb), bytes = await readFile(file);
+  const primary = readGeometry(await readFile(path.join(job, LAYOUT.glb))), child = readGeometry(bytes);
+  assert.equal(kit.glb, 'output/accessories/header-kit.glb');
+  assert.equal(hash(bytes), kit.sha256);
+  assert.equal(primary.byName.has('instance:FAN1'), false);
+  assert.equal(primary.byName.has('instance:CAP'), false);
+  assert.equal(child.byName.has('instance:CAP'), true);
+  assert.equal(child.byName.has('body') || child.byName.has('instance:JHDR1'), false);
+  const frame = child.byName.get('interface:FAN1').world;
+  near(frame.slice(12, 15).map(v => v * 1000), asset.interfaces.find(i => i.id === 'FAN1').frame.positionMm, 0.0001);
+  assert.equal(child.nodes.filter(n => n.extras.featureType === 'contact').length, 4);
+  assert.equal(checkOf(r, 'format').status, 'pass');
+  assert.equal(checkOf(r, 'frames').status, 'pass');
+  await review(roots, job);
+  const renders = await readJson(path.join(job, LAYOUT.renderIndex));
+  assert.equal(renders.accessories[0].sha256, kit.sha256);
+  assert.ok((await readFile(path.join(job, renders.accessories[0].file))).length > 0);
+  const status = () => call(roots, 'part_status', {job});
+  assert.equal((await status()).phase, 'done');
+  for (const change of [() => writeFile(file, 'torn accessory'), () => rm(file)]) {
+    await change();
+    assert.equal((await status()).phase, 'build');
+    await assert.rejects(call(roots, 'part_review', {job, by: 'new-reviewer', verdict: 'ship'}), /part_build/);
+    await call(roots, 'part_build', {job});
+    assert.equal((await status()).phase, 'done');
+  }
+  await editJson(path.join(job, LAYOUT.part), p => {p.instances.find(i => i.id === 'FAN1').at.mm[0] += 2;});
+  await call(roots, 'part_build', {job});
+  assert.equal((await report(job)).modelSha256, r.modelSha256);
+  assert.match((await status()).next, /part_render/);
+  await assert.rejects(call(roots, 'part_review', {job, by: 'new-reviewer', verdict: 'ship'}), /renders are missing or show another/);
+  await editJson(path.join(job, LAYOUT.part), p => {delete p.accessories;});
+  await call(roots, 'part_build', {job});
+  await assert.rejects(readFile(file), {code: 'ENOENT'});
+});
+
+await test('Modular PSU cables, AC cords and single loose items split while attached cables stay installed', () => {
+  const ids = ['PLUG', 'END', 'LOOM', 'AC', 'WALL', 'FIXED', 'SHIELD'];
+  const cable = (id, members) => ({id, label: id, ends: members.map(([side, interfaceId]) => ({side, interfaceId}))});
+  const part = {identity: {kind: 'psu'}, instances: ids.map(id => ({id, ...(id === 'SHIELD' && {accessory: 'Supplied chassis plate'})})), cableAssemblies: [
+    {...cable('MOD_A', [['psu', 'PLUG'], ['device', 'END']]), bodies: ['LOOM']},
+    cable('AC', [['psu', 'AC'], ['wall', 'WALL']]), cable('FIXED', [['device', 'FIXED']])
+  ]};
+  assert.deepEqual(accessoryGroups(part).map(g => [g.id, g.members]), [['mod-a', ['PLUG', 'END', 'LOOM']], ['ac', ['AC', 'WALL']], ['shield', ['SHIELD']]]);
+  for (const bad of [
+    [{id: '../loose', label: 'Loose', members: ['END']}],
+    [{id: 'loose', label: 'Loose', members: ['MISSING']}],
+    [{id: 'loose', label: 'Loose', members: ['LOOM', 'FIXED']}]
+  ]) assert.throws(() => accessoryGroups({...part, accessories: bad}), /accessory/);
+});
+
 await test('A case exports elevated, rolled mounts and associates alternate layouts with the installed hardware', async () => {
   const job = await copyJob(base, 'case-mounts');
   await editJson(path.join(job, LAYOUT.job), spec => {
@@ -85,7 +144,9 @@ await test('A case exports elevated, rolled mounts and associates alternate layo
   near(header.frame.positionMm, at.xyzMm);
   near(header.insertion.outwardNormal, [-1,0,0]);
   const r = await report(job);
-  for (const id of ['contacts', 'frames', 'outline']) assert.equal(checkOf(r, id).status, 'pass', id);
+  for (const id of ['contacts', 'frames']) assert.equal(checkOf(r, id).status, 'pass', id);
+  // This fixture places two mounts inside a 180 mm case, without modeling the case walls.
+  assert.match(checkOf(r, 'outline').issues.join(' '), /Rigid exterior on x: mesh measures .* source gives 180 mm .*short/);
   assert.deepEqual(validateAsset(asset).errors, []);
   await editJson(path.join(job, LAYOUT.part), part => {
     part.instances[0].evidence.pin1 = {status: 'unknown', locator: 'Synthetic photo shows terminals but hides numbering.'};
@@ -182,7 +243,9 @@ await test('A PSU and a cooler export spatial mounts and retain the stated basis
       asset.cableAssemblies[0].bodies = ['MH_A'];
       assert.match(validateAsset(asset).errors.join(' '), /repeated member/);
     }
-    assert.equal(checkOf(await report(job), 'outline').status, 'pass');
+    const measured = await report(job);
+    if (kind === 'psu') assert.match(checkOf(measured, 'outline').issues.join(' '), /Rigid exterior.*short/);
+    else assert.equal(checkOf(measured, 'outline').status, 'pass');
   }
 });
 
@@ -570,7 +633,7 @@ await test('A relief: an outline traced on the registered photo, a height and fi
   const enveloped = async (slug, min, max) => {
     const copy = await copyJob(offEdge, slug);
     await editJson(path.join(copy, LAYOUT.part), part => {
-      part.body.envelopeMm = {min, max, sources: ['manual'], locator: 'SYNTHETIC manual p.1, the overall size'};
+      part.body.envelopeMm = {min, max, scope: 'clearance', sources: ['manual'], locator: 'SYNTHETIC manual p.1, maximum allowed space'};
     });
     await call(roots, 'part_build', {job: copy});
     return copy;

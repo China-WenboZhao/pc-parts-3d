@@ -20,6 +20,9 @@ import {projectPoint, onPlane, SIDE_TARGETS, TARGETS} from '../generators/shared
 import {lowestLabel, LABELS} from '../generators/shared/contract.mjs';
 import {citedSourceIds, LOOK_SHAPES} from '../generators/shared/part.mjs';
 import {contactCell} from '../generators/shared/layout.mjs';
+import {accessoryCatalog} from '../generators/shared/accessories.mjs';
+import {physicalSize} from './physical-size.mjs';
+import {pruneAccessoryFiles} from './accessory-files.mjs';
 
 export const MODEL_NAME = /^[a-z0-9][a-z0-9-]*$/;
 const NAME = /^[a-z][A-Za-z0-9]*$/, HEX = /^#[0-9a-fA-F]{6}$/;
@@ -602,6 +605,7 @@ async function resolveLooks(specs, {registrations, job, presets, taken, samplePh
       if (r.target !== 'top') throw Error('at is read on a top photo; ' + r.sourceId + ' is a ' + r.target + ' photo');
       const look = lookEvidence({height: spec.height, ...(spec.base !== undefined ? {base: spec.base} : {})}, job), f = spec.finish;
       if (f !== undefined && ((f.hex !== undefined && !HEX.test(f.hex)) || (f.finish !== undefined && !presets[f.finish]) || (f.hex === undefined && f.finish === undefined) || !job.sources.some(s => s.id === f.sourceId) || !words(f.locator))) look.issues.push('finish {hex?, finish?, sourceId, locator} gives a hex #rrggbb or a finish (' + Object.keys(presets).join(', ') + ') and cites the photo it was read from');
+      if (spec.photoTargets !== undefined && (!Array.isArray(spec.photoTargets) || spec.photoTargets.some(t => t !== 'top' && !SIDE_TARGETS.includes(t)))) look.issues.push('photoTargets must list projection targets for this surface');
       if (spec.photoTop !== undefined && typeof spec.photoTop !== 'boolean') look.issues.push('photoTop must be true or false');
       if (spec.overlaps !== undefined && !(Array.isArray(spec.overlaps) && spec.overlaps.every(words))) look.issues.push('overlaps must list the ids of the parts it sits over or under');
       if (spec.removable !== undefined && !words(spec.removable)) look.issues.push('removable must say what the part is and when it comes off');
@@ -619,7 +623,7 @@ async function resolveLooks(specs, {registrations, job, presets, taken, samplePh
         const found = f?.hex ? null : await samplePhoto(r.sourceId, [px0 + 0.15 * (px1 - px0), py0 + 0.15 * (py1 - py0), px1 - 0.15 * (px1 - px0), py1 - 0.15 * (py1 - py0)]);
         const finish = f?.hex ? {hex: f.hex.toLowerCase(), finish: f.finish ?? 'matte-plastic'} : found ? {hex: found.albedo, finish: f?.finish ?? found.finishHint, sampled: true} : {hex: NEUTRAL_LOOK_HEX, finish: f?.finish ?? 'matte-plastic'};
         if (!f?.hex && !found) unknowns.push(ids[n] + ': no photo colour inside its box, so it is grey');
-        looks.push({id: ids[n], shape: spec.shape, boxMm, baseMm, heightMm: spec.height.valueMm, finish, photoTop: spec.photoTop ?? true, ...(spec.axis !== undefined ? {axis: spec.axis} : {}), ...(spec.fins !== undefined ? {fins: spec.fins} : {}), ...(spec.blades !== undefined ? {blades: spec.blades} : {}), ...(spec.frame !== undefined ? {frame: spec.frame} : {}), ...(spec.mirror !== undefined ? {mirror: spec.mirror} : {}), ...(spec.overlaps ? {overlaps: spec.overlaps} : {}), ...(spec.removable ? {removable: spec.removable} : {})});
+        looks.push({id: ids[n], shape: spec.shape, boxMm, baseMm, heightMm: spec.height.valueMm, finish, photoTop: spec.photoTop ?? true, ...(spec.photoTargets ? {photoTargets: spec.photoTargets} : {}), ...(spec.axis !== undefined ? {axis: spec.axis} : {}), ...(spec.fins !== undefined ? {fins: spec.fins} : {}), ...(spec.blades !== undefined ? {blades: spec.blades} : {}), ...(spec.frame !== undefined ? {frame: spec.frame} : {}), ...(spec.mirror !== undefined ? {mirror: spec.mirror} : {}), ...(spec.overlaps ? {overlaps: spec.overlaps} : {}), ...(spec.removable ? {removable: spec.removable} : {})});
         rows.push({id: ids[n], shape: spec.shape, position: label, size: 'estimated', lookOnly: true, on: r.sourceId, boxMm, baseMm, heightMm: spec.height.valueMm, colour: f?.hex ? 'given' : found ? 'photo-sampled' : 'neutral', locator: spec.locator});
       }
     } catch (e) {
@@ -694,6 +698,8 @@ function clearanceIssues({instances, models, geometry, looks, placedRear, rearSh
   const outsideX = triangles.reduce((x, c) => Math.min(x, c.min[0]), 0) - 1;
   const apertures = new Map((rearShield?.apertures ?? []).map(a => [a.id, a.outlineMm]));
   for (const instance of instances) {
+    // A fitted carrier can obstruct another port, but exposes no mating face of its own.
+    if (instance.lookOnly) continue;
     const resolved = models.get(variantKey(instance)), face = resolved?.iface.matingFace, node = geometry.byName.get('instance:' + instance.id);
     const aperture = apertures.get(instance.id);
     if (node && (aperture || placedRear.has(instance.id))) {
@@ -802,12 +808,12 @@ async function kindRuleIssues({generator, part, instances, models, geometry, job
 }
 
 // Older reviews were bound only to the GLB. New reviews also identify the assembly contract they inspected.
-export function reviewMatches(review, modelSha256, assetSha256) {
-  return !!review && review.modelSha256 === modelSha256 && (review.assetSha256 === undefined || review.assetSha256 === assetSha256);
+export function reviewMatches(review, modelSha256, assetSha256, hasAccessories = false) {
+  return !!review && review.modelSha256 === modelSha256 && ((!hasAccessories && review.assetSha256 === undefined) || review.assetSha256 === assetSha256);
 }
 
-export function knownIssues(checks, reviews, modelSha256, assetSha256) {
-  const latest = reviews.at(-1), review = reviewMatches(latest, modelSha256, assetSha256) ? latest : null;
+export function knownIssues(checks, reviews, modelSha256, assetSha256, hasAccessories = false) {
+  const latest = reviews.at(-1), review = reviewMatches(latest, modelSha256, assetSha256, hasAccessories) ? latest : null;
   return [...checks.filter(c => c.status === 'fail').flatMap(c => c.issues.map(issue => ({check: c.id, issue}))), ...(review?.issues ?? []).map(i => ({review: review.round, ...i}))];
 }
 
@@ -984,11 +990,25 @@ export async function partBuild(root, roots) {
   // The library sources part.json cites (a form factor's holes, a rear shield), for asset.json and the library digest.
   const {entries: cited} = await librarySources(roots.libraryRoot, [...citedSourceIds(buildPart)].filter(id => id?.startsWith('lib:')));
   const files = await generator.generate({part: buildPart, partSha256: hash(await readFile(path.join(root, LAYOUT.part))), sources: job.sources, components: models, images, libraries: [...cited.values()], layout: LAYOUT});
-  if (JSON.stringify(Object.keys(files).sort()) !== JSON.stringify([...BUILD_OUTPUTS].sort())) throw Error('Generator ' + job.generator + ' must return exactly ' + BUILD_OUTPUTS.join(', '));
-  const glb = files[LAYOUT.glb], geometry = readGeometry(glb), asset = JSON.parse(files[LAYOUT.asset].toString('utf8'));
+  const glb = files[LAYOUT.glb], asset = JSON.parse(files[LAYOUT.asset]), accessories = accessoryCatalog(asset);
+  const outputs = [...accessories.map(a => a.glb), ...BUILD_OUTPUTS];
+  if (JSON.stringify(Object.keys(files).sort()) !== JSON.stringify([...outputs].sort())) throw Error('Generator ' + job.generator + ' must return exactly ' + outputs.join(', '));
+  const loose = new Set(accessories.flatMap(a => a.members));
+  const objects = [{file: LAYOUT.glb, owns: id => !loose.has(id)}, ...accessories.map(a => {
+    if (hash(files[a.glb]) !== a.sha256) throw Error(a.glb + ' differs from its assembly contract');
+    const members = new Set(a.members);
+    return {file: a.glb, owns: id => members.has(id)};
+  })].map(({file, owns}) => ({file, geometry: readGeometry(files[file]), instances: built.filter(i => owns(i.id)), looks: looked.looks.filter(i => owns(i.id))}));
+  const primary = objects[0];
+  for (const object of objects) {
+    const members = new Set([...object.instances, ...object.looks].map(i => i.id));
+    for (const node of object.geometry.nodes) if (/^(look|instance):/.test(node.name ?? '') && !members.delete(node.name.slice(node.name.indexOf(':') + 1)))
+      throw Error(object.file + ' has an undeclared or repeated member ' + node.name);
+    if (members.size) throw Error(object.file + ' lacks ' + [...members].join(', '));
+  }
   // The roles the job left without a colour (grey) or a finish (assumed), read back from the model's material names.
   const {FINISH_NAME} = await import('../generators/shared/finishes.mjs'), unset = new Map();
-  for (const node of geometry.nodes) for (const name of geometry.materialNames(node)) {
+  for (const {geometry} of objects) for (const node of geometry.nodes) for (const name of geometry.materialNames(node)) {
     const found = FINISH_NAME.exec(name), instance = node.name?.split('/')[0];
     if (!found || (found[2] && found[4] !== 'finish assumed')) continue;
     const component = built.find(i => i.id === instance)?.component ?? null, key = component + ' ' + found[1];
@@ -999,12 +1019,25 @@ export async function partBuild(root, roots) {
 
   // The checks.
   const matingInstances = built.filter(i => !i.lookOnly);
-  const measured = measureInstances({instances: matingInstances, models, geometry, asset}), manual = manualIssues({instances: matingInstances, models, geometry});
-  const mating = [];
-  if (typeof generator.facingIssue === 'function') for (const instance of matingInstances) {
-    const node = geometry.byName.get('interface:' + instance.id), resolved = models.get(variantKey(instance));
-    const issue = node && generator.facingIssue({rear: placedRear.has(instance.id), insertionAxis: resolved.connector.standard.insertionAxis, side: instance.placement.side, normal: transformDirection(node.world, [0, 0, 1])});
-    if (issue) mating.push(instance.id + ': ' + issue);
+  const measured = {contacts: [], frames: []}, manual = {issues: [], reasons: []}, mating = [], clearance = [];
+  const prints = new Map();
+  for (const object of objects) {
+    const {geometry, instances, looks} = object, matingHere = instances.filter(i => !i.lookOnly);
+    const measurements = measureInstances({instances: matingHere, models, geometry, asset}), readings = manualIssues({instances: matingHere, models, geometry});
+    measured.contacts.push(...measurements.contacts);
+    measured.frames.push(...measurements.frames);
+    manual.issues.push(...readings.issues);
+    manual.reasons.push(...readings.reasons);
+    clearance.push(...clearanceIssues({instances, models, geometry, looks, placedRear, rearShield: object === primary ? body.rearShield : null}));
+    for (const instance of instances) {
+      const footprintMm = footprint(geometry, instance.id);
+      if (footprintMm) prints.set(instance.id, footprintMm);
+    }
+    if (typeof generator.facingIssue === 'function') for (const instance of matingHere) {
+      const node = geometry.byName.get('interface:' + instance.id), resolved = models.get(variantKey(instance));
+      const issue = node && generator.facingIssue({rear: placedRear.has(instance.id), insertionAxis: resolved.connector.standard.insertionAxis, side: instance.placement.side, normal: transformDirection(node.world, [0, 0, 1])});
+      if (issue) mating.push(instance.id + ': ' + issue);
+    }
   }
   const registration = [], registrationNa = [];
   for (const r of Object.values(registrations)) {
@@ -1015,17 +1048,22 @@ export async function partBuild(root, roots) {
   for (const c of connectors.values()) connectorIssues.push(...c.schemaIssues.map(i => c.ref + ': ' + i));
   let format;
   try {
-    const report = await validateGlb(glb);
-    format = check('format', report.errors || report.warnings ? [report.errors + ' errors, ' + report.warnings + ' warnings: ' + report.messages.join('; ')] : []);
+    const issues = [];
+    for (const {file} of objects) {
+      const report = await validateGlb(files[file]);
+      if (report.errors || report.warnings) issues.push(file + ': ' + report.errors + ' errors, ' + report.warnings + ' warnings: ' + report.messages.join('; '));
+    }
+    format = check('format', issues);
   } catch (e) {
     format = {id: 'format', status: 'not_assessable', reasons: ['the Khronos glTF Validator cannot run (' + e.message + '); run npm ci']};
   }
-  const prints = new Map(built.map(i => [i.id, footprint(geometry, i.id)]).filter(([, f]) => f));
+  const {geometry, instances: attached, looks: attachedLooks} = primary;
+  const size = physicalSize({geometry, instances: attached, body, facts: buildPart.facts, toleranceMm: BOX_TOLERANCE_MM});
   const reliefs = new Set(built.filter(i => models.get(variantKey(i))?.relief).map(i => i.id));
   const checks = [
-    check('sources', [...new Set(sourceIssues)]), inventoryCheck(part.inventory, interfaces, geometry, unavailableSources, generator.assemblyIssues?.(asset)), check('connectors', connectorIssues), check('conformance', conform), check('contacts', measured.contacts), check('frames', measured.frames),
-    check('manual', [...manualSchema, ...manual.issues], manual.reasons), check('mating', mating), check('outline', [...placeIssues, ...outlineIssues({instances: built, geometry, body, placedRear, prints, reliefs, models, kind: job.part.kind}), ...envelopeIssues({instances: built, geometry, envelope: body.envelopeMm}), ...boxIssues({instances: built, prints, boxed}), ...lookIssues({looks: looked.looks, instances: built, prints, body})]),
-    check('clearance', clearanceIssues({instances: built, models, geometry, looks: looked.looks, placedRear, rearShield: body.rearShield})), check('registration', registration, registrationNa), check('kind-rules', await kindRuleIssues({generator, part: buildPart, instances: matingInstances, models, geometry, job, roots, prints})), format
+    check('sources', [...new Set(sourceIssues)]), inventoryCheck(part.inventory, interfaces, {nodes: objects.flatMap(o => o.geometry.nodes)}, unavailableSources, generator.assemblyIssues?.(asset)), check('connectors', connectorIssues), check('conformance', conform), check('contacts', measured.contacts), check('frames', measured.frames),
+    check('manual', [...manualSchema, ...manual.issues], manual.reasons), check('mating', mating), check('outline', [...placeIssues, ...size.issues, ...outlineIssues({instances: attached, geometry, body, placedRear, prints, reliefs, models, kind: job.part.kind}), ...envelopeIssues({instances: attached, geometry, envelope: body.envelopeMm}), ...boxIssues({instances: built, prints, boxed}), ...lookIssues({looks: attachedLooks, instances: attached, prints, body})]),
+    check('clearance', clearance), check('registration', registration, registrationNa), check('kind-rules', await kindRuleIssues({generator, part: buildPart, instances: attached.filter(i => !i.lookOnly), models, geometry, job, roots, prints})), format
   ];
   const count = (key, label) => interfaces.filter(i => i[key] === label).length;
   const confidence = {
@@ -1046,9 +1084,10 @@ export async function partBuild(root, roots) {
   const reviews = (await readJsonOr(path.join(root, LAYOUT.review), {reviews: []})).reviews;
   const report = {
     job: path.basename(root), modelSha256, assetSha256, inputs: await buildInputs(root), library: {digest: jsonDigest(libraryFiles), files: Object.fromEntries(Object.entries(libraryFiles).sort())},
-    confidence, checks, interfaces, ...(visualDetails.length && {visualDetails}), jobConnectors, ...(overrides.length ? {overrides} : {}), ...(appearance.length ? {appearance} : {}), ...(looked.rows.length ? {looks: looked.rows} : {}), unsetFinishes, photoEvidence, unknowns, knownIssues: knownIssues(checks, reviews, modelSha256, assetSha256)
+    confidence, checks, ...(size.measurements.length && {sizeMeasurements: size.measurements}), interfaces, ...(visualDetails.length && {visualDetails}), jobConnectors, ...(overrides.length ? {overrides} : {}), ...(appearance.length ? {appearance} : {}), ...(looked.rows.length ? {looks: looked.rows} : {}), unsetFinishes, photoEvidence, unknowns, knownIssues: knownIssues(checks, reviews, modelSha256, assetSha256, !!accessories.length)
   };
-  for (const name of BUILD_OUTPUTS) await saveBytes(await confined(root, name, false), files[name]);
+  for (const name of outputs) await saveBytes(await confined(root, name, false), files[name]);
+  await pruneAccessoryFiles(root, new Set(accessories.map(a => a.glb)));
   await save(await confined(root, LAYOUT.report, false), report);
   const failing = checks.filter(c => c.status === 'fail');
   // The outline's issues are listed in full, so every overlap can be fixed in one pass; the others' first three.

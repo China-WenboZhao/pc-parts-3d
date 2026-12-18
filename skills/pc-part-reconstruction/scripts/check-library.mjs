@@ -17,6 +17,8 @@ import {exportGlb} from '../generators/shared/glb-export.mjs';
 import {applyFinishes, ROLE_PREVIEW} from '../generators/shared/finishes.mjs';
 import {closeupSheet} from './review.mjs';
 import {box, material, role, mesh, group} from '#shapes/geometry.mjs';
+import {pitchedBlade} from '#shapes/blade.mjs';
+import {projectPhotos} from '../generators/shared/assemble.mjs';
 import {createLibrary, createJob, builtJob, register, review, writeStandard, writeConnector, addJobConnector, writeJobModel, tempRoot, STANDARDS, JOB_CONNECTOR, call, editJson, readJson} from './test-fixture.mjs';
 
 // --only <id@version>[,<id@version>]: only the repository library test, on those connectors (a porting loop).
@@ -107,9 +109,33 @@ await test('Malformed standard.json files are refused with what to fix; a job co
   assert.deepEqual(frameQuaternion([0, 0, -1]), [0, 1, 0, 0]);
 });
 
+await test('Pitched blades have outward faces on both sweeps and a rear label takes only its own photograph', () => {
+  const plastic = role('body');
+  for (const sign of [-1, 1]) {
+    const points = [1, 2, 4].map(r => ({
+      leading: [r, 2, 0], trailing: [r * Math.cos(0.4), 1, sign * r * Math.sin(0.4)]
+    }));
+    const shell = pitchedBlade(points, {thickness: 0.1, camber: 0.15, subdivisions: 6});
+    const normal = shell.attributes.normal, position = shell.attributes.position;
+    assert.ok(normal.getY(3) > 0 && normal.getY(24) < 0);
+    assert.ok(position.getY(0) - position.getY(6) > 0.9);
+    assert.ok(Math.abs(position.getY(3) - 1.65) < 1e-5);
+    const blade = mesh('blade', shell, plastic, {featureType: 'fanBlade'});
+    const label = mesh('label', box([1, 1, 1], [6, 0, 0]), plastic, {photoTargets: ['bottom']});
+    const object = group('rotor', [blade, label]);
+    object.updateMatrixWorld(true);
+    const photos = ['top', 'bottom'].map((target, i) => ({
+      target, outward: [0, i ? -1 : 1, 0], material: role(target), uv: () => [0, 0], plane: () => [0, 0]
+    }));
+    assert.deepEqual([...projectPhotos(object, photos)], [1]);
+    assert.equal(blade.material, plastic);
+    assert.deepEqual(label.material, [photos[1].material, plastic]);
+  }
+});
+
 await test('core.mjs and model.mjs may import only the shapes/ files, must be pure, and may write only the literals 0, 1, 2 and 0.5', async () => {
   assert.deepEqual(forbiddenImports("import {box} from '#shapes/geometry.mjs';\nimport {hexMaterial} from '#shapes/profile.mjs';", 'core.mjs'), []);
-  assert.deepEqual(forbiddenImports("import fs from 'node:fs';\nimport * as THREE from 'three';", 'model.mjs'), ["model.mjs imports 'node:fs'; it may import only #shapes/geometry.mjs and #shapes/profile.mjs", "model.mjs imports 'three'; it may import only #shapes/geometry.mjs and #shapes/profile.mjs"]);
+  assert.deepEqual(forbiddenImports("import fs from 'node:fs';\nimport * as THREE from 'three';", 'model.mjs'), ["model.mjs imports 'node:fs'; it may import only #shapes/geometry.mjs and #shapes/profile.mjs and #shapes/blade.mjs", "model.mjs imports 'three'; it may import only #shapes/geometry.mjs and #shapes/profile.mjs and #shapes/blade.mjs"]);
   assert.deepEqual(purityIssues('const t = Date.now() + Math.random(); process.exit();', 'core.mjs').length, 3);
   const core = {file: 'core.mjs', table: 'standard.json dimensions'}, model = {file: 'model.mjs', table: 'component.json look'};
   assert.deepEqual(literalIssues('// 2.54 in a comment\nconst a = -1 * 2 + 0.5 * x / 2;', core), []);

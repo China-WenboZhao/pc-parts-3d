@@ -42,9 +42,13 @@ function joinGlb(gltf, bin) {
 // textures: [{material, mimeType, bytes}], one entry per material name. Materials that share identical image bytes
 // share one image and one texture. Throws for an unknown, repeated or already textured material, for a material
 // that no primitive uses or whose primitives have no TEXCOORD_0, and for anything but PNG or JPEG bytes.
-export function embedImages(glbBytes, textures) {
+export function embedImages(glbBytes, textures, {onlyUsed = false} = {}) {
   const {gltf, bin} = splitGlb(glbBytes);
   const materials = gltf.materials ?? [];
+  if (onlyUsed) {
+    textures = textures.filter(t => materials.some(m => m.name === t.material));
+    if (!textures.length) return glbBytes;
+  }
   const seen = new Set(), byBytes = new Map();
   let data = pad(bin, 0);
   gltf.images = gltf.images ?? [];

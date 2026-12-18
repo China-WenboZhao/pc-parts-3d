@@ -13,7 +13,7 @@ import {hash, save} from './files.mjs';
 import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from '../../../viewer/model-index.js';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-import {createLibrary, createJob, register, call} from './test-fixture.mjs';
+import {createLibrary, createJob, register, call, editJson, copyJob} from './test-fixture.mjs';
 import {readGeometry, contactCentres} from './glb.mjs';
 import {LAYOUT} from './paths.mjs';
 import {STUDIO, studioEquirect, studioRadiance} from './render.mjs';
@@ -114,6 +114,57 @@ await test('A static preview repairs missing bundle files, including in an exist
   await writeFile(path.join(job, LAYOUT.asset), '{}');
   await assert.rejects(stageModel(root, site, JOB), /different contract/);
   assert.deepEqual(await readFile(path.join(preview, LAYOUT.asset)), asset);
+});
+
+await test('Static accessory bundles verify every signed file before switching and remove outdated downloads', async () => {
+  const fixture = await copyJob(built, 'shipped-kit'), id = 'jobs/motherboard/shipped-kit';
+  const repository = path.resolve(fixture, '../../..'), site = path.join(base, 'kit-preview'), target = path.join(site, id);
+  await editJson(path.join(fixture, LAYOUT.part), p => {p.accessories = [{id: 'fan-kit', label: 'Fan kit', members: ['FAN1']}];});
+  await call(roots.roots, 'part_build', {job: fixture});
+  const contractFile = path.join(fixture, LAYOUT.asset), reviewFile = path.join(fixture, LAYOUT.review);
+  const asset = await readFile(contractFile), glb = await readFile(path.join(fixture, LAYOUT.glb)), [kit] = JSON.parse(asset).accessories;
+  const childFile = path.join(fixture, kit.glb), child = await readFile(childFile);
+  const review = {verdict: 'ship', modelSha256: hash(glb)};
+  const sign = bytes => save(reviewFile, {reviews: [{...review, assetSha256: hash(bytes)}]});
+  const stage = () => stageModel(repository, site, id);
+  await save(reviewFile, {reviews: [review]});
+  await assert.rejects(stage(), /shipped review of its accessory contract/);
+  await sign(asset);
+  await stage();
+  await withViewer({root: site}, async port => {
+    const response = await request(port, '/' + id + '/' + kit.glb);
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, child);
+    assert.match(response.headers['content-type'], /model\/gltf-binary/);
+    assert.ok(readGeometry(response.body).byName.has('interface:FAN1'));
+    assert.equal(readGeometry((await request(port, '/' + id + '/' + LAYOUT.glb)).body).byName.has('interface:FAN1'), false);
+  });
+  const stagedChild = path.join(target, kit.glb);
+  await rm(stagedChild);
+  await stage();
+  assert.deepEqual(await readFile(stagedChild), child);
+  await writeFile(childFile, Buffer.from('unreviewed'));
+  await assert.rejects(stage(), /differs from its assembly contract/);
+  await rm(childFile);
+  await assert.rejects(stage(), {code: 'ENOENT'});
+  assert.deepEqual(await readFile(stagedChild), child);
+  await writeFile(childFile, child);
+  const tampered = JSON.parse(asset);
+  tampered.accessories[0].glb = 'output/../job.json';
+  await save(contractFile, tampered);
+  await sign(await readFile(contractFile));
+  await assert.rejects(stage(), /invalid accessory GLB path/);
+  assert.deepEqual(await readFile(path.join(target, LAYOUT.asset)), asset);
+  await writeFile(contractFile, asset);
+  await sign(asset);
+  await editJson(path.join(fixture, LAYOUT.part), p => {delete p.accessories;});
+  await assert.rejects(stage(), /current build/);
+  await call(roots.roots, 'part_build', {job: fixture});
+  await save(reviewFile, {reviews: [{verdict: 'ship', modelSha256: hash(await readFile(path.join(fixture, LAYOUT.glb))), assetSha256: hash(await readFile(contractFile))}]});
+  await stage();
+  await withViewer({root: site}, async port => {
+    assert.equal((await request(port, '/' + id + '/' + kit.glb)).status, 404);
+  });
 });
 
 await test('The viewer listens on 127.0.0.1 only, ignores a host option and has no wildcard bind in its source', async () => {

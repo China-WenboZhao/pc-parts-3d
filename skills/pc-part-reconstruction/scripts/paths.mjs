@@ -31,6 +31,7 @@ export const LAYOUT = Object.freeze({
   compare: 'work/renders/compare',
   closeups: 'work/renders/closeups',
   output: 'output',
+  accessories: 'output/accessories',
   glb: 'output/model.glb',
   model: 'output/model.json',
   asset: 'output/asset.json',
@@ -44,6 +45,12 @@ export const exportsProductFacts = kind => ['cooler', 'psu', 'memory', 'storage'
 
 // The files the generator returns, by job-relative path.
 export const BUILD_OUTPUTS = Object.freeze([LAYOUT.glb, LAYOUT.asset, LAYOUT.inventory, LAYOUT.model, LAYOUT.manifest]);
+
+// The descriptor, the CLI and the viewer resolve this same job-relative path.
+export function accessoryFile(id) {
+  if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(id)) throw Error('Invalid accessory id: ' + id);
+  return LAYOUT.accessories + '/' + id + '.glb';
+}
 
 export const cropFile = (sourceId, boxPx) => LAYOUT.crops + '/' + sourceId + '-' + boxPx.join('-') + '.png';
 export const sheetFile = n => LAYOUT.sheets + '/sheet-' + n + '.png';
