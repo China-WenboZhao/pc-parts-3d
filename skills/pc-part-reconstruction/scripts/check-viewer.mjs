@@ -8,6 +8,8 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {HOST, DEFAULT_PORT, startViewer} from '../../../viewer/serve.mjs';
+import {stageModel} from '../../../viewer/stage-models.mjs';
+import {hash, save} from './files.mjs';
 import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from '../../../viewer/model-index.js';
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -93,6 +95,26 @@ await symlink(path.join(modules, 'other'), path.join(modules, 'three', 'other-di
 await symlink(path.join(modules, 'other', 'index.js'), path.join(root, 'package-link.js'));
 
 try {
+await test('A static preview repairs missing bundle files, including in an existing job directory', async () => {
+  const site = path.join(base, 'preview');
+  const preview = path.join(site, JOB);
+  const asset = await readFile(path.join(built, LAYOUT.asset));
+  await writeFile(path.join(job, LAYOUT.asset), asset);
+  const review = {verdict: 'ship', modelSha256: hash(files[LAYOUT.glb])};
+  await save(path.join(job, LAYOUT.review), {reviews: [review]});
+  await mkdir(path.join(preview, LAYOUT.output), {recursive: true});
+  await writeFile(path.join(preview, LAYOUT.glb), files[LAYOUT.glb]);
+  await stageModel(root, site, JOB);
+  assert.deepEqual(await readFile(path.join(preview, LAYOUT.model)), files[LAYOUT.model]);
+  assert.deepEqual(await readFile(path.join(preview, LAYOUT.asset)), asset);
+  await save(path.join(job, LAYOUT.review), {reviews: [{...review, assetSha256: hash(asset)}]});
+  await writeFile(path.join(preview, LAYOUT.asset), '{}');
+  await stageModel(root, site, JOB);
+  assert.deepEqual(await readFile(path.join(preview, LAYOUT.asset)), asset);
+  await writeFile(path.join(job, LAYOUT.asset), '{}');
+  await assert.rejects(stageModel(root, site, JOB), /different contract/);
+  assert.deepEqual(await readFile(path.join(preview, LAYOUT.asset)), asset);
+});
 
 await test('The viewer listens on 127.0.0.1 only, ignores a host option and has no wildcard bind in its source', async () => {
   assert.equal(HOST, '127.0.0.1');

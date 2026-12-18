@@ -31,4 +31,6 @@ Run `node viewer/serve.mjs 5181`, then open `http://127.0.0.1:5181/viewer/?job=<
 - serves repository files read-only;
 - serves from node_modules/ only node_modules/three/, for the page's import map.
 
+For an existing private static viewer, stage the reviewed bundle before creating its gallery link. Run `node viewer/stage-models.mjs <site-directory> jobs/<kind>/<slug>`. You can pass several jobs or rerun the command to restore missing files.
+
 The synthetic fixtures of the checks test software decisions; they do not certify real hardware.
