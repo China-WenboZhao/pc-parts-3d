@@ -4,7 +4,7 @@
 // not_assessable, the unknowns and the known issues. Missing evidence lowers a label and is listed; a failing check
 // is a known issue for the reviewer, never a block. No three.js at import: the generator, the connectors and the
 // job models load it when part_build runs.
-import {isPartPhoto} from '../generators/shared/source-kinds.mjs';
+import {isPartPhoto, samePhotoIds} from '../generators/shared/source-kinds.mjs';
 import {readFile, readdir} from 'node:fs/promises';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -934,7 +934,11 @@ export async function partBuild(root, roots) {
     }
   }
   // With no top view, the board top takes the registered top photo (the front view first), as photoTop parts do.
-  const isPhoto = id => isPartPhoto(job.sources.find(s => s.id === id));
+  // Keep the GPU's independent camera reference out of implicit texture and finish selection.
+  // An author can explicitly project it. The renderer then reports that it also supplied a texture.
+  const reviewId = job.part.kind === 'gpu' && part.appearance?.reviewPhoto?.source;
+  const reserved = reviewId ? samePhotoIds(reviewId, job.sources) : new Set();
+  const isPhoto = id => !reserved.has(id) && isPartPhoto(job.sources.find(s => s.id === id));
   const photoRegistrations = target => Object.values(registrations).filter(r => r.target === target && isPhoto(r.sourceId)).sort((a, b) => (job.sources.find(s => s.id === b.sourceId)?.view === 'front') - (job.sources.find(s => s.id === a.sourceId)?.view === 'front'));
   if (!views.some(v => v.target === 'top') && photoRegistrations('top').length) {
     const r = photoRegistrations('top')[0], boardMm = r.points.slice(0, 4).map(p => p.boardMm);

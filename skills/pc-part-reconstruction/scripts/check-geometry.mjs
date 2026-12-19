@@ -8,6 +8,7 @@ import {THREE, material, box, cylinder, merge, mesh, group} from '#shapes/geomet
 import {rectangle, circle, roundedRect, extrude, roundedRing, block, squarePost, rod, hexMaterial, bake} from '#shapes/profile.mjs';
 import {exportGlb} from '../generators/shared/glb-export.mjs';
 import {IDENTITY, quatFromAxisAngle, quatMultiply, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance, readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb.mjs';
+import {gpuReviewPhoto} from '../generators/gpu/review.mjs';
 import {physicalSize} from './physical-size.mjs';
 import {encodePng, renderTriangles, partViews, zlibDeflate, neutralToneMap} from './render.mjs';
 import {FINISHES} from '../generators/shared/finishes.mjs';
@@ -36,6 +37,42 @@ function syntheticHeader() {
   header.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
   return group('board', [header]);
 }
+
+await test('a separate GPU photo camera projects unused features at the correct depth and rejects reused texture evidence', () => {
+  const width = 1080, height = 720, offset = 32;
+  const original = new THREE.PerspectiveCamera(36, width / height, 0.01, 3000);
+  original.position.set(-180, 255, 380);
+  original.lookAt(97, 12, 55);
+  original.updateMatrixWorld();
+  const pixel = (camera, point) => {
+    const p = new THREE.Vector3(...point).project(camera);
+    return [(p.x + 1) * width / 2, (1 - p.y) * height / 2];
+  };
+  const corners = [[0, 0], [194, 0], [194, 95], [0, 95]];
+  const points = corners.map(([x, z]) => ({boardMm: [x, z], imagePx: pixel(original, [x, offset, z])}));
+  const registrations = {angle: {target: 'top', points, image: {width, height}, homography: fitHomography(corners, points.map(p => p.imagePx))}};
+  const photo = (id, parent) => ({id, sha256: 'hash-' + id, kind: 'manufacturer_photo', derivedFrom: {id: parent}});
+  const sources = [{id: 'archive', kind: 'manufacturer_gallery_archive'}, photo('front', 'archive'), photo('frontDetail', 'front'), photo('angle', 'archive')];
+  const appearance = {views: [{source: 'frontDetail'}], reviewPhoto: {source: 'angle', planeOffsetMm: offset, locator: 'SYNTHETIC cooler face'}};
+  const fitted = gpuReviewPhoto(appearance, sources, registrations);
+  assert.equal(fitted.status, 'estimated');
+  assert.ok(fitted.fitRmsPx < 0.001);
+  const camera = new THREE.PerspectiveCamera(fitted.camera.fov, width / height, 0.01, 3000);
+  camera.position.fromArray(fitted.camera.position);
+  camera.up.fromArray(fitted.camera.up);
+  camera.lookAt(...fitted.camera.target);
+  camera.updateMatrixWorld();
+  for (const point of [[0, -4, 117], [156, 8, 0]]) near(pixel(camera, point), pixel(original, point), 0.001);
+  appearance.reviewPhoto.source = 'front';
+  assert.match(gpuReviewPhoto(appearance, sources, registrations).reason, /supplies a surface texture/);
+  appearance.reviewPhoto.source = 'angle';
+  registrations.angle.sourceSha256 = 'earlier-photo-bytes';
+  assert.match(gpuReviewPhoto(appearance, sources, registrations).reason, /different photo revision/);
+  registrations.angle.sourceSha256 = 'hash-angle';
+  registrations.angle.homography = [2, 0, 5, 0, 2, 8, 0, 0, 1];
+  assert.equal(gpuReviewPhoto(appearance, sources, registrations).status, 'unassessable');
+  assert.equal(gpuReviewPhoto({}, sources, {}).status, 'unassessable');
+});
 
 await test('three.js 0.180.0 from npm and its addons load through the package, pinned exactly by package.json and its lockfile', async () => {
   assert.equal(THREE.REVISION, '180');

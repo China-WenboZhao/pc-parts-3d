@@ -339,6 +339,51 @@ await test('part_render writes the whole-part views, a comparison sheet per regi
   await assert.rejects(call(roots, 'part_render', {job, interfaces: ['M2_1']}), /has no built interface M2_1/);
 });
 
+await test('GPU structural comparison keeps the whole source when the model is registered only on the chip clamp', async () => {
+  const job = path.join(world.jobsRoot, 'gpu', 'synthetic-cropped-card');
+  await call(roots, 'part_init', {job, kind: 'gpu', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC card', generator: 'gpu', author: AUTHOR});
+  const file = path.join(await tempRoot(), 'card.png');
+  const card = [32, 48, 60], clamp = [110, 110, 110];
+  await writeFile(file, drawnPng(400, 200, [{box: [40, 40, 360, 160], color: card}, {box: [155, 85, 205, 115], color: clamp}]));
+  await call(roots, 'source_add', {job, id: 'back', file, kind: 'manufacturer_photo', license: 'redistributable', view: 'bottom', locator: 'SYNTHETIC full-card photo'});
+  await saveJson(path.join(job, componentFile('pad', 'component')), {implements: 'mount-pad@1'});
+  const spec = {schemaVersion: '1.0', identity: {kind: 'gpu', manufacturer: 'SYNTHETIC', model: 'SYNTHETIC card', revision: null},
+    extends: null, body: {outlineMm: {width: 100, depth: 60, sources: ['back'], locator: 'SYNTHETIC perimeter'}},
+    instances: [{id: 'PAD1', component: 'pad', at: {mm: [50, 30], source: 'back', locator: 'SYNTHETIC middle pad'},
+      rotationDeg: 0, evidence: {identity: {sources: ['back'], locator: 'SYNTHETIC pad'}}}], inventory: {complete: true, sources: ['back']}};
+  await saveJson(path.join(job, LAYOUT.part), spec);
+  const points = [[0, -60], [100, -60], [100, 0], [0, 0]].map(([x, z], i) => ({
+    name: 'corner ' + i, imagePx: [155 + 0.5 * x, 115 + 0.5 * z], boardMm: [x, z], sourceId: 'back', locator: 'SYNTHETIC erroneous clamp-only registration'
+  }));
+  await call(roots, 'photo_register', {job, sourceId: 'back', target: 'bottom', points});
+  await call(roots, 'part_build', {job});
+  await call(roots, 'part_render', {job});
+  const index = await readJson(path.join(job, LAYOUT.renderIndex));
+  assert.equal(index.compare.length, 2);
+  assert.equal(index.reviewPhoto.status, 'unassessable');
+  const sheet = decodePng(await readFile(path.join(job, index.compare.find(c => c.pass === 'structural-pass').file)));
+  const x0 = 24, y0 = 52, width = (sheet.width - 3 * x0) / 2;
+  const pixel = (x, y) => [...sheet.rgb.subarray(3 * (y * sheet.width + x), 3 * (y * sheet.width + x) + 3)];
+  const point = (u, v) => [x0 + Math.floor(u * width / 400), y0 + Math.floor(v * width / 400)];
+  assert.deepEqual(pixel(...point(70, 80)), card);
+  assert.deepEqual(pixel(...point(180, 100)), clamp);
+  const outlineX = new Set();
+  for (let y = y0; y < y0 + width / 2; y++) for (let x = x0; x < x0 + width; x++) {
+    const i = 3 * (y * sheet.width + x);
+    if (sheet.rgb[i] === 0 && sheet.rgb[i + 1] === 192 && sheet.rgb[i + 2] === 215) outlineX.add(x);
+  }
+  assert.ok(outlineX.size > 60);
+  assert.ok(Math.min(...outlineX) >= point(154, 0)[0] && Math.max(...outlineX) <= point(206, 0)[0]);
+  // A registered edge/bottom photo textures faces by default. Reserving it for review excludes it on the next build.
+  assert.ok((await readJson(path.join(job, LAYOUT.report))).appearance.some(view => view.default && view.source === 'back'));
+  spec.appearance = {views: [], reviewPhoto: {source: 'back', planeOffsetMm: 0, locator: 'SYNTHETIC clamp'}};
+  await saveJson(path.join(job, LAYOUT.part), spec);
+  await call(roots, 'part_render', {job});
+  assert.match((await readJson(path.join(job, LAYOUT.renderIndex))).reviewPhoto.reason, /supplies a surface texture/);
+  await call(roots, 'part_build', {job});
+  assert.equal(((await readJson(path.join(job, LAYOUT.report))).appearance ?? []).length, 0);
+});
+
 await test('An edge photo registers on its edge plane and gets its comparison sheets, is never placed from, and compares the parts facing it; part_status notes a whole-part photo no plane registers', async () => {
   const {job} = await builtJob(world, 'edge-board');
   // The +z edge seen from outside: edge-plane (x, -y) mm at [20 + 2x, 60 + 2(-y)] px, the board's edge a strip.

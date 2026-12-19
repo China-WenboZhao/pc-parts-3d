@@ -227,7 +227,7 @@ function faceShade(normal, view, toward, {metalness: m = 0, roughness = 0.68}, c
 // geometry-only pass with no perspective: the depth step, in the triangles' units, past which the nearer surface's
 // border is drawn dark, so a part shows on the board in an orthographic top or edge view, where their faces are lit alike.
 // Returns {png, width, height, foreground: {pixels, minX, minY, maxX, maxY} | null}.
-export function renderTriangles({triangles, camera, viewport, background = [1, 1, 1], uniformColor = null, shading = 'studio', images = new Map(), edges = 0}) {
+export function renderTriangles({triangles, camera, viewport, background = [1, 1, 1], uniformColor = null, shading = 'studio', images = new Map(), edges = 0, captureMask = false}) {
   const [width, height] = viewport;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) throw Error('Viewport must be two positive integers');
   const mapped = camera.projection === 'mapped';
@@ -329,15 +329,17 @@ export function renderTriangles({triangles, camera, viewport, background = [1, 1
     }
     for (const i of border) for (let c = 0; c < 3; c++) rgb[i * 3 + c] = Math.round(rgb[i * 3 + c] * 0.35);
   }
+  const mask = captureMask ? new Uint8Array(width * height) : null;
   let pixels = 0, fMinX = width, fMinY = height, fMaxX = -1, fMaxY = -1;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     if (displayedDepth[y * width + x] === -Infinity) continue;
+    if (mask) mask[y * width + x] = 1;
     pixels++;
     fMinX = Math.min(fMinX, x); fMaxX = Math.max(fMaxX, x);
     fMinY = Math.min(fMinY, y); fMaxY = Math.max(fMaxY, y);
   }
   const foreground = pixels ? {pixels, minX: fMinX, minY: fMinY, maxX: fMaxX, maxY: fMaxY} : null;
-  return {png: encodePng(width, height, rgb), rgb, width, height, foreground};
+  return {png: encodePng(width, height, rgb), rgb, width, height, foreground, ...(mask && {mask})};
 }
 
 // Whole-part comparison views in the board frame (+Y the top-face normal, the top edge at z = 0, the rear edge at

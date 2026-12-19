@@ -160,25 +160,50 @@ const stack = rows => {
 // The comparison passes, after img2threejs's one sheet per pass: the structure in one grey, then the materials.
 export const COMPARE_PASSES = ['structural-pass', 'material-pass'];
 const PANEL_W = 720, PANEL_MAX_H = 1080;
-// One sheet per registered whole-part photo and pass: the photo, cropped to the model with a margin, beside the model
-// drawn through the photo's registration at the same scale and crop (orthographic top for the front photo, the rear
-// for the rear photo, the edge for an edge photo). Left the reference, right the render.
-async function comparisonSheets(root, job, geometry, triangles, images, registrations, photoOf) {
-  const sheets = [], {min: lo, max: hi} = bounds(triangles.flatMap(t => t.vertices));
+// Draw just the exported mesh's visible silhouette and through-holes over the original image.
+// Coverage comes from the depth buffer, so black paint, white paint and the studio are treated alike.
+function outlineOnPhoto(rgb, mask, width, height) {
+  const turquoise = [0, 192, 215];
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = y * width + x;
+    if (mask[i] && (x === 0 || y === 0 || x + 1 === width || y + 1 === height ||
+      !mask[i - 1] || !mask[i + 1] || !mask[i - width] || !mask[i + width])) rgb.set(turquoise, i * 3);
+  }
+}
+
+// Keep nearby details large in the material pass. The whole GPU structural reference exposes
+// registrations which accidentally cover a clamp, screw or background instead of the card.
+async function comparisonSheets(job, triangles, images, registrations, photoOf, reviewPhoto) {
+  const sheets = [], gpu = job.part.kind === 'gpu', {min: lo, max: hi} = bounds(triangles.flatMap(t => t.vertices));
   for (const r of Object.values(registrations)) {
     if (!isPartPhoto(job.sources.find(s => s.id === r.sourceId))) continue;
     const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(k => projectPoint(r.homography, onPlane(r.target, [k & 1 ? hi[0] : lo[0], k & 2 ? hi[1] : lo[1], k & 4 ? hi[2] : lo[2]])));
-    // The model's extent on the photo, within the photo (a rear photo shows the I/O end only), with a margin.
-    const photo = await photoOf(r), size = [photo.width, photo.height];
-    const box0 = [0, 1].map(k => Math.max(0, Math.min(...corners.map(c => c[k])))), box1 = [0, 1].map(k => Math.min(size[k], Math.max(...corners.map(c => c[k]))));
-    if (!(box1[0] > box0[0] && box1[1] > box0[1])) continue;
-    const margin = 0.04 * Math.max(box1[0] - box0[0], box1[1] - box0[1]), box = [box0[0] - margin, box0[1] - margin, box1[0] + margin, box1[1] + margin], aspect = (box[3] - box[1]) / (box[2] - box[0]);
-    const panelW = Math.round(Math.min(PANEL_W, PANEL_MAX_H / aspect)), panelH = Math.round(panelW * aspect);
-    const reference = {title: 'reference ' + r.sourceId, width: panelW, height: panelH, rgb: photoCrop(photo, box, panelW, panelH)};
+    const photo = await photoOf(r), size = [photo.width, photo.height], full = [0, 0, ...size];
+    const box0 = [0, 1].map(k => Math.max(0, Math.min(...corners.map(c => c[k]))));
+    const box1 = [0, 1].map(k => Math.min(size[k], Math.max(...corners.map(c => c[k]))));
+    const inside = box1[0] > box0[0] && box1[1] > box0[1];
+    if (!inside && !gpu) continue;
+    const margin = 0.04 * Math.max(box1[0] - box0[0], box1[1] - box0[1]);
+    const detail = inside ? [box0[0] - margin, box0[1] - margin, box1[0] + margin, box1[1] + margin] : full;
+    const perspective = reviewPhoto?.sourceId === r.sourceId && reviewPhoto.camera;
     for (const pass of COMPARE_PASSES) {
-      const render = renderTriangles({triangles, camera: photoCamera(r, box, [panelW, panelH]), viewport: [panelW, panelH], images, background: PANEL.map(v => v / 255), uniformColor: pass === 'structural-pass' ? GEOMETRY_GREY : null, edges: EDGE_STEP_MM});
-      const image = panelRow([reference, {title: 'render ' + pass + ' - ' + (r.target === 'top' ? 'orthographic top' : r.target), width: panelW, height: panelH, rgb: render.rgb}]);
-      sheets.push({file: compareFile(r.sourceId, pass), png: encodePng(image.width, image.height, image.rgb), sourceId: r.sourceId, pass, layout: 'left=reference,right=render'});
+      const structure = pass === 'structural-pass', overlay = gpu && structure;
+      const box = overlay || perspective ? full : detail;
+      const aspect = (box[3] - box[1]) / (box[2] - box[0]);
+      const width = Math.max(1, Math.round(Math.min(PANEL_W, PANEL_MAX_H / aspect)));
+      const height = Math.max(1, Math.round(width * aspect)), viewport = [width, height];
+      const camera = perspective || photoCamera(r, box, viewport);
+      const render = renderTriangles({triangles, camera, viewport, images, background: PANEL.map(v => v / 255),
+        uniformColor: structure ? GEOMETRY_GREY : null, edges: EDGE_STEP_MM, captureMask: overlay});
+      const rgb = photoCrop(photo, box, width, height);
+      if (overlay) outlineOnPhoto(rgb, render.mask, width, height);
+      const label = perspective ? 'estimated photo camera' : gpu ? r.target + ' plane projection' : r.target === 'top' ? 'orthographic top' : r.target;
+      const image = panelRow([
+        {title: (overlay ? 'full reference + GLB outline ' : 'reference ') + r.sourceId, width, height, rgb},
+        {title: 'render ' + pass + ' - ' + label, width, height, rgb: render.rgb}
+      ]);
+      sheets.push({file: compareFile(r.sourceId, pass), png: encodePng(image.width, image.height, image.rgb), sourceId: r.sourceId,
+        pass, layout: overlay ? 'left=full reference + GLB outline,right=render' : 'left=reference,right=render'});
     }
   }
   return sheets;
@@ -309,12 +334,15 @@ export async function partRender(root, {interfaces = null, views = null}) {
     if (!photos.has(r.sourceId)) photos.set(r.sourceId, decodePng(await sourceBytes(root, job.sources.find(s => s.id === r.sourceId))));
     return photos.get(r.sourceId);
   };
-  const compare = interfaces ? [] : await comparisonSheets(root, job, geometry, triangles, images, registrations, photoOf);
+  const reviewPhoto = job.part.kind === 'gpu' && !interfaces
+    ? (await import('../generators/gpu/review.mjs')).gpuReviewPhoto((await json(path.join(root, LAYOUT.part))).appearance, job.sources, registrations, report.appearance) : null;
+  const compare = interfaces ? [] : await comparisonSheets(job, triangles, images, registrations, photoOf, reviewPhoto);
   const details = interfaces ? [] : (report.visualDetails ?? []).filter(i => i.housing);
   const close = closeups(objectFor, [...rows, ...details]), sheets = await contactSheets(objectFor, rows, registrations, photoOf);
   for (const {file, png} of [...files, ...compare, ...close, ...sheets]) await saveBytes(await confined(root, file, false), png);
   const index = {
     modelSha256: hash(glb), views: files.map(f => f.file), compare: compare.map(({file, sourceId, pass, layout}) => ({file, sourceId, pass, layout})),
+    ...(reviewPhoto && {reviewPhoto}),
     ...(accessoryViews.length && {accessories: accessoryViews, accessoriesSha256: jsonDigest(asset.accessories)}),
     closeups: close.map(({file, component, instance}) => ({file, component, instance})), sheets: sheets.map(({file, instances}) => ({file, instances}))
   };
