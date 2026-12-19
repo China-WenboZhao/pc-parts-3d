@@ -113,16 +113,21 @@ function dimensionOverrides(model, connector, params, job) {
 }
 
 // finishes {<role>: {hex, finish, sourceId, locator}}: each surface role's colour, sampled from the board's photo,
-// and finish preset (generators/shared/finishes.mjs). A metal finish alone takes the metal's own colour. The earlier
+// and finish preset (generators/shared/finishes.mjs). A metal finish alone can cite the manufacturer's material
+// specification and take the metal's own colour. The earlier
 // colors {<role>: {hex, sourceId, locator}} are read as finishes with the hex only.
 function modelSchemaIssues(model, job, presets) {
   const issues = Object.keys(model).filter(key => !MODEL_KEYS.includes(key)).map(key => 'component.json key ' + key + ' is not one of ' + MODEL_KEYS.join(', '));
-  const photo = (c, what) => {
-    if (!isPartPhoto(job.sources.find(s => s.id === c?.sourceId)) || !words(c?.locator)) issues.push(what + ' needs sourceId, the photo it was read from, and a locator');
+  const checkSource = (entry, what, allowDocument = false) => {
+    const source = job.sources.find(s => s.id === entry?.sourceId);
+    const documented = allowDocument && ['manufacturer_specification', 'manufacturer_spec', 'manufacturer_datasheet', 'manufacturer_product_page', 'manufacturer_manual', 'manufacturer_drawing', 'manufacturer_cad'].includes(source?.kind);
+    if ((!isPartPhoto(source) && !documented) || !words(entry?.locator)) {
+      issues.push(what + ' needs sourceId, ' + (allowDocument ? 'a product photo or manufacturer document identifying the metal' : 'the photo it was read from') + ', and a locator');
+    }
   };
   for (const [name, c] of entries(model.colors)) {
     if (!NAME.test(name) || !HEX.test(c?.hex ?? '')) issues.push('colour ' + name + ' needs a camelCase name and hex #rrggbb');
-    photo(c, 'colour ' + name);
+    checkSource(c, 'colour ' + name);
   }
   for (const [name, f] of entries(model.finishes)) {
     const where = 'finish ' + name;
@@ -130,7 +135,7 @@ function modelSchemaIssues(model, job, presets) {
     if (f?.hex !== undefined && !HEX.test(f.hex)) issues.push(where + ' hex must be #rrggbb');
     if (f?.finish !== undefined && !presets[f.finish]) issues.push(where + ' finish must be one of ' + Object.keys(presets).join(', '));
     if (f?.hex === undefined && !presets[f?.finish]?.f0) issues.push(where + ' needs a hex sampled from the photo (only a metal finish takes its own colour)');
-    photo(f, where);
+    checkSource(f, where, f?.hex === undefined && Boolean(presets[f?.finish]?.f0));
   }
   return issues;
 }

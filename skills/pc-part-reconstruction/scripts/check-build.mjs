@@ -304,8 +304,13 @@ await test('Surface finishes: the job gives each role its colour and finish, the
   const sourced = what => ({sourceId: 'front', locator: 'SYNTHETIC front photo, ' + what});
   const {job, report: r} = await rebuilt('finish-board', job => editJson(path.join(job, componentFile('pin-header-2x5', 'component')), c => {
     delete c.colors;
-    c.finishes = {housing: {hex: '#20242a', finish: 'gloss-plastic', ...sourced('JHDR1 housing')}, contact: {finish: 'gold', ...sourced('JHDR1 pins')}};
+    c.finishes = {housing: {hex: '#20242a', finish: 'gloss-plastic', ...sourced('JHDR1 housing')}, contact: {finish: 'gold', sourceId: 'manual', locator: 'SYNTHETIC contact plating table, JHDR1'}};
   }));
+  assert.equal(checkOf(r, 'conformance').status, 'pass');
+  const {report: unpictured} = await rebuilt('finish-hex-without-photo', job => editJson(path.join(job, componentFile('pin-header-2x5', 'component')), c => {
+    c.finishes = {contact: {hex: '#b3ad98', finish: 'gold', sourceId: 'manual', locator: 'SYNTHETIC plating table without a photo'}};
+  }));
+  assert.ok(checkOf(unpictured, 'conformance').issues.some(i => i.includes('finish contact') && i.includes('photo')));
   const geometry = readGeometry(await readFile(path.join(job, LAYOUT.glb))), material = name => geometry.triangles(geometry.byName.get(name))[0].material;
   const housing = material('JHDR1/mating-face'), gold = material('JHDR1/pin1');
   assert.equal(housing.name, 'role:housing gloss-plastic #20242a');

@@ -13,6 +13,7 @@ export const FINISHES = Object.freeze({
   nickel: {profile: 'metal.steel-polished (the registry has no nickel)', metalness: 1, roughness: 0.12, f0: [0.66, 0.609, 0.526]},
   aluminium: {profile: 'metal.aluminum', metalness: 1, roughness: 0.3, f0: [0.913, 0.922, 0.924]},
   copper: {profile: 'metal.copper', metalness: 1, roughness: 0.28, f0: [0.955, 0.638, 0.538]},
+  'satin-coating': {profile: 'opaque satin surface, visual approximation', metalness: 0, roughness: 0.5},
   'matte-plastic': {profile: 'plastic.matte', metalness: 0, roughness: 0.68},
   'gloss-plastic': {profile: 'plastic.glossy', metalness: 0, roughness: 0.28},
   glass: {profile: 'tinted glass, visual approximation', metalness: 0, roughness: 0.12, opacity: 0.20},
