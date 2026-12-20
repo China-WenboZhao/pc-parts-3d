@@ -70,12 +70,25 @@ export const boardGenerator = ({kind, generator, assetFields}) => async function
   const features = part.body.features ?? [];
   if (features.length) nodes.push(featureGroup(features, SIDE_MATERIALS, boardTop && {...boardTop, material: featurePhoto}));
   if (part.body.rearShield) nodes.push(rearShield(part.body.rearShield, SIDE_MATERIALS.nickel, rear));
-  // The photos on the instances: the top first, then the bottom and the edges, each seen from outside along its target.
+  // A pierced motherboard housing can carry its own rear artwork and keep its plated or plastic finish.
+  // Only a mesh naming the rear target opts in. A loose I/O shield has independent ownership.
+  const rearFinishes = new Map();
+  function rearMaterialFor(base) {
+    if (!rearFinishes.has(base)) {
+      const face = base.clone();
+      face.name = 'part-rear-photo-' + (rearFinishes.size + 1) + ' ' + base.name;
+      face.color.setRGB(1, 1, 1);
+      rearFinishes.set(base, face);
+    }
+    return rearFinishes.get(base);
+  }
+  // The top, bottom and edge photos retain their existing order.
   const outward = target => TARGETS[target].direction.map(v => -v);
   const partPhotos = [top && {...top, material: partTopPhoto, target: 'top'}, ...SIDE_TARGETS.map(t => {
     const view = photo(t, sidePhotos[t]);
     return view && {...view, target: t};
-  })].filter(Boolean).map(p => ({...p, outward: outward(p.target), plane: point => onPlane(p.target, point)}));
+  }), kind === 'motherboard' && rear && {...rear, target: 'rear', explicitTarget: true, materialFor: rearMaterialFor}]
+    .filter(Boolean).map(p => ({...p, outward: outward(p.target), plane: point => onPlane(p.target, point)}));
   const {layer, details, instances, photosUsed} = assembleInstances({part, components, photos: partPhotos});
   if (details.children.length) nodes.push(details);
   // The look parts, after the instances, with the same photos: a part without looks has no 'looks' layer.
@@ -86,8 +99,12 @@ export const boardGenerator = ({kind, generator, assetFields}) => async function
   const texture = (photoMaterial, image) => textures.push({material: photoMaterial.name, mimeType: image.mimeType, bytes: image.bytes});
   if (boardTop && pcb) texture(topPhoto, boardTop.image);
   if (boardTop && features.length) texture(featurePhoto, boardTop.image);
-  for (const k of [...photosUsed].sort((a, b) => a - b)) texture(partPhotos[k].material, partPhotos[k].image);
-  if (rear) texture(rearPhoto, rear.image);
+  for (const k of [...photosUsed].sort((a, b) => a - b)) {
+    const view = partPhotos[k];
+    if (!view.materialFor) texture(view.material, view.image);
+  }
+  for (const finish of rearFinishes.values()) texture(finish, rear.image);
+  if (rear && part.body.rearShield) texture(rearPhoto, rear.image);
   const groups = accessoryGroups(part), files = {}, accessories = [];
   const exportObject = async object => {
     const glb = await exportGlb(object);

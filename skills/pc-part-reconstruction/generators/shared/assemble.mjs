@@ -63,13 +63,16 @@ export function projectPhotos(object, photos, keepFinish = () => false) {
   for (const node of meshes) {
     const {featureType, photoTargets} = node.userData;
     if (featureType === 'contact' || featureType === 'fanBlade' || photoTargets?.length === 0 || Array.isArray(node.material) || KEEP_METAL.has(roleOf(node.material)) || keepFinish(node)) continue;
+    const allowed = photos.map(p => (photoTargets?.includes(p.target) ?? !p.explicitTarget) &&
+      (p.target !== 'rear' || roleOf(node.material) !== 'cavity'));
+    if (!allowed.includes(true)) continue;
     const geometry = node.geometry.index ? node.geometry.toNonIndexed() : node.geometry.clone(), corners = worldCorners(node), count = corners.length / 3;
     // Each face's photo: its index in photos, or photos.length where none sees it.
     const seen = [];
     for (let t = 0; t < count; t++) {
       const [a, b, c] = corners.slice(3 * t, 3 * t + 3);
       normal.subVectors(c, b).cross(a.clone().sub(b)).normalize();
-      const centre = a.clone().add(b).add(c).divideScalar(3), k = outwards.findIndex((outward, i) => (!photoTargets || photoTargets.includes(photos[i].target)) && normal.dot(outward) > 0.7 && !covered(centre, outward));
+      const centre = a.clone().add(b).add(c).divideScalar(3), k = outwards.findIndex((outward, i) => allowed[i] && normal.dot(outward) > 0.7 && !covered(centre, outward));
       seen.push(k < 0 ? photos.length : k);
     }
     if (seen.every(k => k === photos.length)) continue;
@@ -95,7 +98,8 @@ export function projectPhotos(object, photos, keepFinish = () => false) {
       const faces = seen.filter(s => s === k).length;
       if (!faces) continue;
       projected.addGroup(3 * start, 3 * faces, materials.length);
-      materials.push(k < photos.length ? photos[k].material : node.material);
+      const photo = photos[k];
+      materials.push(photo?.materialFor?.(node.material) ?? photo?.material ?? node.material);
       if (k < photos.length) used.add(k);
       start += faces;
     }

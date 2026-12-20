@@ -6,6 +6,7 @@ import path from 'node:path';
 import {repoRoot, imageInfo, hash} from './files.mjs';
 import {THREE, material, box, cylinder, merge, mesh, group} from '#shapes/geometry.mjs';
 import {rectangle, circle, roundedRect, extrude, roundedRing, block, squarePost, rod, hexMaterial, bake} from '#shapes/profile.mjs';
+import {pitchedBlade} from '#shapes/blade.mjs';
 import {exportGlb} from '../generators/shared/glb-export.mjs';
 import {IDENTITY, quatFromAxisAngle, quatMultiply, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance, readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb.mjs';
 import {gpuReviewPhoto} from '../generators/gpu/review.mjs';
@@ -28,6 +29,50 @@ const near = (actual, expected, tolerance = 1e-6) => {
 };
 const gold = material('synthetic-gold', [0.8, 0.6, 0.2], 1, 0.3);
 const black = material('synthetic-black', [0.05, 0.05, 0.05]);
+
+await test('A traced blade retains its stations, closes at the tip and refines both sweep directions', () => {
+  const polar = (r, deg, h) => [r * Math.cos(deg * Math.PI / 180), h, r * Math.sin(deg * Math.PI / 180)];
+  const stations = [
+    {leading: polar(10, 168, 1), trailing: polar(10, 184, 0)},
+    {leading: polar(25, 177, 2), trailing: polar(25, 201, 0)},
+    {leading: polar(39, 188, 2.5), trailing: polar(39, 200, 1), corner: true},
+    {leading: polar(40, 194, 1.7), trailing: polar(40, 194, 1.7)}
+  ];
+  const options = {thickness: 0.7, camber: 0.8, subdivisions: 2};
+  const legacy = pitchedBlade(stations.slice(0, 3), options);
+  assert.equal(legacy.index.count / 3, 32);
+  assert.equal(legacy.attributes.position.count, 50);
+  assert.throws(() => pitchedBlade(stations, {...options, edgeToleranceMm: 0}), /positive and finite/);
+  assert.throws(() => pitchedBlade(stations.toReversed(), {...options, edgeToleranceMm: 0.1}), /increasing radius/);
+  const mirror = ([x, y, z]) => [x, y, -z];
+  for (const outline of [stations, stations.map(s => ({...s, leading: mirror(s.leading), trailing: mirror(s.trailing)}))]) {
+    const coarse = pitchedBlade(outline, {...options, edgeToleranceMm: 0.5});
+    const blade = pitchedBlade(outline, {...options, edgeToleranceMm: 0.04});
+    assert.ok(blade.index.count > coarse.index.count);
+    const {position, normal} = blade.attributes;
+    const vertices = Array.from({length: position.count}, (_, i) => new THREE.Vector3().fromBufferAttribute(position, i));
+    for (const {leading, trailing} of outline) for (const p of [leading, trailing]) {
+      assert.ok(vertices.some(v => v.distanceTo(new THREE.Vector3(...p)) < 1e-5));
+    }
+    for (let i = 0; i < normal.count; i++) near([new THREE.Vector3().fromBufferAttribute(normal, i).length()], [1]);
+    // Every physical edge, including the separately shaded rim, belongs to two triangles.
+    const welded = vertices.map(v => v.toArray().map(x => Math.round(x * 1e5)).join(','));
+    const incidence = new Map();
+    let volume = 0;
+    for (let i = 0; i < blade.index.count; i += 3) {
+      const ids = Array.from(blade.index.array.subarray(i, i + 3));
+      const [a, b, c] = ids.map(id => vertices[id]);
+      assert.ok(b.clone().sub(a).cross(c.clone().sub(a)).lengthSq() > 1e-14, 'finite-area face at tip');
+      volume += a.dot(b.clone().cross(c)) / 6;
+      for (let k = 0; k < 3; k++) {
+        const edge = [welded[ids[k]], welded[ids[(k + 1) % 3]]].sort().join('/');
+        incidence.set(edge, (incidence.get(edge) ?? 0) + 1);
+      }
+    }
+    assert.ok(volume > 0, 'outward winding');
+    assert.deepEqual([...new Set(incidence.values())], [2]);
+  }
+});
 
 // A SYNTHETIC 1x2 header: a housing and two tagged pins, nested under an offset group.
 function syntheticHeader() {

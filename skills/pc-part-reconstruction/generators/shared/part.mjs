@@ -21,7 +21,7 @@ const described = v => typeof v === 'string' && v.trim() !== '';
 
 // appearance.views: [{id, source, target, registration: {imagePx: 4 x [x, y], boardMm: 4 x [x, z]}, method}].
 // Each view projects one photo receipt onto one target surface; method says how the points were measured.
-function appearanceIssues(appearance, sources, body) {
+function appearanceIssues(appearance, sources, body, kind) {
   if (appearance === undefined) return [];
   if (!Array.isArray(appearance?.views)) return ['appearance.views must be a list'];
   const issues = [], ids = new Set(), targets = new Set();
@@ -32,7 +32,7 @@ function appearanceIssues(appearance, sources, body) {
     ids.add(view?.id);
     if (!APPEARANCE_TARGETS.includes(view?.target)) issues.push(where + ': target must be one of ' + APPEARANCE_TARGETS.join(', '));
     else if (targets.has(view.target)) issues.push(where + ': only one view may project onto ' + view.target);
-    else if (view.target === 'rear' && body?.rearShield === undefined) issues.push(where + ': target rear needs body.rearShield');
+    else if (view.target === 'rear' && kind !== 'motherboard' && body?.rearShield === undefined) issues.push(where + ': target rear needs body.rearShield');
     targets.add(view?.target);
     const receipt = sources.find(s => s.id === view?.source);
     if (!receipt) issues.push(where + ': cites unknown source receipt ' + view?.source);
@@ -219,7 +219,7 @@ export function validatePart(part, {kind, sources, components}) {
     cited(row.sources, selector + ' expected count');
   }
   issues.push(...bodyIssues(part.body, part.instances, cited, evidence));
-  issues.push(...appearanceIssues(part.appearance, sources, part.body));
+  issues.push(...appearanceIssues(part.appearance, sources, part.body, kind));
   if (!Array.isArray(part.instances) || !part.instances.length) return [...issues, 'instances must list at least one placed job model'];
   const ids = new Set();
   for (const [index, instance] of part.instances.entries()) {

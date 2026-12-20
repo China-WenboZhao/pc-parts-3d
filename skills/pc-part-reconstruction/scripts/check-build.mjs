@@ -8,7 +8,7 @@ import {readGeometry, bounds} from './glb.mjs';
 import {LAYOUT, componentFile, jobConnectorDir, viewFile} from './paths.mjs';
 import {hash} from './files.mjs';
 import {hexMaterial} from '#shapes/profile.mjs';
-import {createLibrary, createJob, register, builtJob, copyJob, call, readJson, editJson, review, writeStandard, writeConnector, writeJobModel, addJobConnector, px, rearPx, syntheticPart, HOLES, PLACED, STANDARDS, REGISTRATION_POINTS, JOB_CONNECTOR, PHOTO, ATX_SOURCE, drawnPng, tempRoot} from './test-fixture.mjs';
+import {createLibrary, createJob, register, builtJob, copyJob, call, readJson, editJson, review, writeStandard, writeConnector, writeJobModel, addJobConnector, px, rearPx, syntheticPart, HOLES, PLACED, STANDARDS, REGISTRATION_POINTS, JOB_CONNECTOR, PHOTO, REAR_PHOTO, ATX_SOURCE, drawnPng, tempRoot} from './test-fixture.mjs';
 import {validatePart} from '../generators/shared/part.mjs';
 import {validateAsset} from './asset-contract.mjs';
 import {FINISHES, NEUTRAL_HEX, CAVITY, resolveFinish} from '../generators/shared/finishes.mjs';
@@ -354,6 +354,49 @@ await test('photoTop: the faces the top photo sees take it through the board reg
     i.photoTop = 'yes';
   }));
   assert.match(row(bad, 'JHDR1').notBuilt, /photoTop must be true or false/);
+});
+
+await test('An exposed motherboard port uses the rear image on its pierced shell and preserves its finish and socket', async () => {
+  const {job, report: r} = await rebuilt('exposed-rear-port', async job => {
+    await editInstance('REAR1', (port, part) => {
+      port.photoTop = true;
+      part.appearance.views.push({id: 'rear-shell', target: 'rear', source: 'rear', method: 'SYNTHETIC registered rear port face'});
+    })(job);
+    const plated = {hex: '#aaaaaa', finish: 'nickel', sourceId: 'rear', locator: 'SYNTHETIC rear port flange'};
+    await editJson(path.join(job, componentFile('side-port', 'component')), c => { c.finishes = {shell: plated}; });
+    await writeFile(path.join(job, componentFile('side-port', 'model')), `import {group, mesh, box, role} from '#shapes/geometry.mjs';
+import {rectangle, extrude} from '#shapes/profile.mjs';
+export function build({dims, core}) {
+  const flange = extrude(rectangle(0,0,12,6), [rectangle(0,0,9,4)], 4.5, 0.5).rotateX(Math.PI / 2);
+  return group('port', [
+    mesh('flange', flange, role('shell'), {photoTargets: ['rear']}),
+    mesh('recess', box([9,4,0.5], [0,0,-4.75]), role('cavity'), {photoTargets: ['rear']}),
+    mesh('insert', box([6,0.5,5], [0,0,-1.75]), role('insert')),
+    core.buildCore(dims)
+  ]);
+}`);
+  });
+  assert.equal(checkOf(r, 'format').status, 'pass');
+  const geometry = readGeometry(await readFile(path.join(job, LAYOUT.glb)));
+  // Multi-material exports can put the primitives below the owning node.
+  const faces = name => geometry.subtree(geometry.byName.get('REAR1/' + name)).flatMap(n => geometry.triangles(n));
+  const flange = faces('flange'), projected = flange.filter(t => t.material.image !== null);
+  assert.ok(projected.length >= 4 && projected.length < flange.length);
+  let projectedArea = 0;
+  for (const t of projected) {
+    const [a,b,c] = t.vertices;
+    projectedArea += Math.abs((b[1]-a[1])*(c[2]-a[2]) - (b[2]-a[2])*(c[1]-a[1])) * 0.5e6;
+    near([t.material.metalness, t.material.roughness], [1, 0.12]);
+    t.vertices.forEach(([x,y,z], k) => {
+      near([x], [0]);
+      const [u,v] = rearPx([1000*z, -1000*y]);
+      near(t.uvs[k], [u / REAR_PHOTO.width, v / REAR_PHOTO.height], 1e-5);
+    });
+  }
+  near([projectedArea], [12*6 - 9*4], 1e-4);
+  for (const name of ['recess','pin1']) assert.ok(faces(name).every(t => t.material.image === null), name);
+  assert.ok(faces('insert').every(t => !t.material.name.startsWith('part-rear-photo')));
+  assert.equal(geometry.byName.has('rear-shield'), false);
 });
 
 await test('photoTop: a registered edge photo textures the faces toward its edge, through the edge registration; the top photo keeps the tops', async () => {
