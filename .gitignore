@@ -5,6 +5,8 @@ node_modules/
 # work/ by photo_crop and part_render, output/ by part_build, which also recreates the recorded crops
 jobs/**/work/
 jobs/**/output/
+# Local batch worklists, captures and review logs
+/work/regeneration/
 # The library connectors' close-up sheets, written by check-library
 library/renders/
 
