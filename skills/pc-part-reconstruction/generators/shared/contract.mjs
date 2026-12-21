@@ -166,8 +166,13 @@ export function inventoryJson(part) {
 
 // appearance: the names of the appearance-layer nodes, the board body first. layout: the job layout (paths.mjs
 // LAYOUT), which places the GLB and part_build's report.
-export function modelJson({generator, layout, appearance = ['body'], envelope}) {
+export function modelJson({generator, layout, appearance = ['body'], envelope, instances = []}) {
   const finitePoint = p => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
   const bounds = finitePoint(envelope?.min) && finitePoint(envelope?.max) ? {min: envelope.min, max: envelope.max} : null;
-  return {glb: layout.glb, units: 'metres', layers: {appearance, interfaces: ['interfaces']}, report: layout.report, generator, ...(bounds && {bodyBoundsMm: bounds})};
+  const cables = instances.filter(i => i.cable && !i.lookOnly);
+  return {
+    glb: layout.glb, units: 'metres', layers: {appearance, interfaces: ['interfaces']}, report: layout.report, generator,
+    ...(bounds && {bodyBoundsMm: bounds}),
+    ...(cables.length && {cableNotes: Object.fromEntries(cables.map(i => [i.id, i.cable]))})
+  };
 }

@@ -32,6 +32,7 @@ map.dispose();
 let model = null, interfaces = new Map(), selected = '', isolated = false, geometryOnly = false;
 let caseAssembly = null, panelsHidden = false;
 const interfaceContracts = new Map();
+let cableNotes = {};
 let accessoryId = '', fixedBodyBounds = null;
 const accessoryOwners = new Map();
 function modelUrl(accessory, interfaceId = '') {
@@ -124,6 +125,8 @@ function show(description) {
   const info = $('#info');
   info.replaceChildren();
   const fields = [['Interface', description.id], ['Component', description.component]];
+  const note = cableNotes[description.id];
+  if (typeof note === 'string') fields.push(['Cable connection', note]);
   const contract = interfaceContracts.get(description.id);
   const housing = description.housing;
   if (housing) {
@@ -294,6 +297,7 @@ async function start() {
   const response = await fetch(href(job + '/' + LAYOUT.model));
   if (!response.ok) throw Error('Cannot read ' + job + '/' + LAYOUT.model + ' (HTTP ' + response.status + ')');
   const descriptor = await response.json();
+  cableNotes = descriptor.cableNotes ?? {};
   // The layout is fixed: the GLB is always the job's LAYOUT.glb, which model.json names too.
   if (descriptor.glb !== LAYOUT.glb) throw Error(LAYOUT.model + ' must name ' + LAYOUT.glb + ' as its glb');
   const kind = descriptor.generator?.id;

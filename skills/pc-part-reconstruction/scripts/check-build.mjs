@@ -53,11 +53,15 @@ const editInstance = (id, change) => job => editJson(path.join(job, LAYOUT.part)
 });
 
 await test('Supplied items have independent GLBs with the same mating frames; rendering, review and status follow their bytes', async () => {
+  const cable = 'Fan kit lead to the board fan header. Unplugged pose estimated.';
   const {job, report: r} = await rebuilt('loose-kit', folder => editJson(path.join(folder, LAYOUT.part), p => {
+    p.instances.find(i => i.id === 'FAN1').cable = cable;
     p.instances.push({...p.instances.find(i => i.id === 'MH_A'), id: 'CAP', lookOnly: true});
     p.accessories = [{id: 'header-kit', label: 'Header and cap', members: ['FAN1', 'CAP']}];
   }));
   const asset = await readJson(path.join(job, LAYOUT.asset)), [kit] = asset.accessories;
+  assert.deepEqual((await readJson(path.join(job, LAYOUT.model))).cableNotes, {FAN1: cable});
+  assert.equal((await readJson(path.join(base, LAYOUT.model))).cableNotes, undefined);
   assert.deepEqual(kit.members, ['FAN1', 'CAP']);
   const file = path.join(job, kit.glb), bytes = await readFile(file);
   const primary = readGeometry(await readFile(path.join(job, LAYOUT.glb))), child = readGeometry(bytes);

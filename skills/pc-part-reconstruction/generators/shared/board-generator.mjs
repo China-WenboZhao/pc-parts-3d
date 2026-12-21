@@ -126,7 +126,7 @@ export const boardGenerator = ({kind, generator, assetFields}) => async function
     [layout.glb]: await exportObject(scene),
     [layout.asset]: jsonBytes({...assetJson({part, sources, instances, libraries}), ...assetFields?.({part}), ...(accessories.length && {accessories})}),
     [layout.inventory]: jsonBytes(inventoryJson(part)),
-    [layout.model]: jsonBytes(modelJson({generator, layout, appearance: nodes.map(node => node.name), envelope: part.body.envelopeMm}))
+    [layout.model]: jsonBytes(modelJson({generator, layout, appearance: nodes.map(node => node.name), envelope: part.body.envelopeMm, instances: part.instances}))
   });
   files[layout.manifest] = jsonBytes(buildManifest({generator, partSha256, part, sources, components, files, registrations, layout}));
   return files;
