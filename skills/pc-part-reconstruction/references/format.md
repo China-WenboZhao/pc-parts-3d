@@ -4,7 +4,7 @@ scripts/paths.mjs defines every path below; no other module names one. Paths ins
 ## A job: jobs/<kind>/<slug>/
 ~~~text
 job.json                         part_init, source_add: the part, the generator, the author id, the sources
-resources/<id>.<ext>             source_add: the source bytes (git LFS; the hook blocks direct writes)
+resources/<id>.<ext>             source_add: protected manufacturer bytes in the local job repository
 spec/                            the author writes these
   part.json                      the inventory, the instances, where each sits
   knowledge.json                 sourced facts

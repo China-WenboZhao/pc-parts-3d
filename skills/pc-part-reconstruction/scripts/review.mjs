@@ -503,7 +503,7 @@ export async function partStatus(root, roots) {
   const reviewed = reviewMatches(latest, glb, assetSha256, !!accessoriesSha256);
   if (latest?.verdict === 'ship' && reviewed) {
     const reviewIssues = Object.fromEntries(SEVERITIES.map(s => [s, latest.issues.filter(i => i.severity === s).length]));
-    return {...result('done'), ...state, reviewIssues, unknowns: report.unknowns.length, next: 'commit the job: git commit -- ' + path.relative(roots.repoRoot, root) + '; the commit is the release'};
+    return {...result('done'), ...state, reviewIssues, unknowns: report.unknowns.length, next: 'Commit ' + path.relative(roots.repoRoot, root) + ' in the local job repository using AGENTS.md'};
   }
   const rendered = rendersMatch(await readJsonOr(path.join(root, LAYOUT.renderIndex), null), glb, accessoriesSha256);
   const {round, limit} = reviewCycle(reviews, glb, assetSha256, !!accessoriesSha256);

@@ -228,7 +228,7 @@ await test('part_status walks init, sources, spec, build, review and done, and s
   const done = await status();
   assert.deepEqual(done.reviewIssues, {major: 0, minor: 0});
   assert.deepEqual([done.phase, done.done, done.counts.rounds, done.confidence, done.unknowns, done.knownIssues], ['done', true, 2, 0.563, 3, 0]);
-  assert.match(done.next, /^commit the job: git commit -- .*loop-board; the commit is the release$/);
+  assert.match(done.next, /^Commit .*loop-board in the local job repository using AGENTS\.md$/);
   // A change in pin-numbering evidence changes only the contract. Keep the GLB renders for its review.
   const shipped = (await readJson(path.join(job, LAYOUT.review))).reviews.at(-1);
   assert.equal(shipped.assetSha256, (await readJson(path.join(job, LAYOUT.manifest))).outputs[LAYOUT.asset]);

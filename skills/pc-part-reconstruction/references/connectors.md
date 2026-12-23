@@ -36,8 +36,8 @@ Visible contacts: a connector with housing() and contacts fails when its build h
 
 ## Porting a library connector
 Make housing() and buildCore() the real shape, with fan-header-4p@1 as the worked example (a base, the friction-lock wall, square posts with swaged tips).
-- Start from the original hand-built model's technique, `git show c1afc65:poc/ASUS_B650E_Max_Gaming_Wifi_W/model/build.js`: `fan()` for fan headers, `header()` for pin headers and internal USB headers, `power()` for Mini-Fit Jr, `dimm()`, `pcie()`, `socket()` and `bracket()` for the CPU socket, `sata()`, `misc()` for M.2, standoffs, holes and the battery holder, and `rearPort()` with `faceShape()` for rear I/O (USB, HDMI, DisplayPort, RJ45, audio, antenna).
-- The numbers come from standard.json, never from the original: it shows how to model, not what size. A size the drawing does not give stays out, or goes in the dimension table with a source.
+- Use the core modules in library/standards/ as examples of detailed housings and contacts. The shape helpers in shapes/ provide outlines, ribs, recesses and contact meshes.
+- Use the dimensions in standard.json. Record additional dimensions with their sources in the dimension table.
 - Name each mesh's role (above). A variant the drawing allows (shroud or none, a latch, LEDs, a length within its range) is a param with a default, so existing job models keep building. The interface (contacts, pitch, keying) stays fixed by standard.json; a job's `dimensions` overrides change the look only.
 - Run `node skills/pc-part-reconstruction/scripts/check-library.mjs --only <id>@<version>`: the self-test with the visible-contact check, and a close-up sheet in library/renders/<id>@<version>.png (the mating face, the studio from three sides, a grazing view, the unlit albedo and the geometry, in preview finishes). Look at the sheet before you finish.
 

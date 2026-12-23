@@ -18,8 +18,18 @@ After tool, library, shapes or generator changes, run the six checks:
 
 Where the host runs project hooks, the hook in .claude/settings.json (.claude/hooks/protect-evidence.mjs) blocks direct writes to the fetched manufacturer files: a job's resources/ (jobs/**/resources/**) and library/sources/. It reads the Edit and Write tools' paths and the shell's write commands, redirects and copy destinations, and blocks only writes: a command that reads a protected file passes, even when it writes elsewhere. Only source_add writes those folders, recording each file's sha256; a refusal says so. The hook is a guard rail, not tamper-proofing: it reads shell text, so it does not follow cd, variables or what a script writes, and part_build's sources check still compares every file with its sha256. Everything else, evidence/ included, is written by the tools and checked by part_build and part_status.
 
-Push only when the user asks.
-1. Before pushing, confirm that the remote repository is private. jobs/**/resources/ and library/sources/ hold restricted manufacturer bytes.
-2. Those bytes are git LFS objects, and no LFS pre-push hook is installed. So after `git push`, run `git lfs push origin main`.
+Push only when the user asks. Confirm that the workflow remote is private because library/sources/ holds restricted manufacturer bytes. After a push to origin main, run git lfs push origin main for the shared library sources.
 
-A job's work/ and output/ folders are git-ignored: photo_crop and part_render write work/, and part_build writes output/ and recreates every crop evidence/crops.json records. Everything a done job rests on is committed: job.json, resources/, spec/ and evidence/. The commit is the release. Jobs run in parallel: each writes only its own folder and commits with `git commit -- <job path>`. The library (library/standards/, library/sources/) is read-only during jobs; library_promote changes it between batches, by one agent.
+Job files live at jobs/<kind>/<slug> and the workflow repository ignores the entire jobs/ directory. Keep job release history in a local Git repository rooted at jobs/. Set it up once in a fresh checkout.
+
+    git init jobs
+    printf '%s\n' '**/work/' '**/output/' > jobs/.gitignore
+    git -C jobs add -- .gitignore
+    git -C jobs commit -m "Initialize local job releases"
+
+Keep the job repository local. Commit the reviewed job's job.json, resources/, spec/ and evidence/ there.
+
+    git -C jobs add -- <kind>/<slug>
+    git -C jobs commit -- <kind>/<slug>
+
+The local commit is the release. Jobs run in parallel and each writes only its own folder. The library is read-only during jobs. Use library_promote between batches, with one agent.

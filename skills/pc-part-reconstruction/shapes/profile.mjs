@@ -1,5 +1,5 @@
 // Outline and extrusion helpers for standards' core.mjs and job models' model.mjs, in millimetres. The "build.js"
-// names are the builders of the earlier hand-built model (e48523c, poc/ASUS_B650E_Max_Gaming_Wifi_W/model/build.js)
+// names are used by the connector and component models.
 // they were ported from. Outlines are [x, z] point lists in the XZ plane; extrusions rise along +Y from `base`.
 // Standards and job models import it as '#shapes/profile.mjs'. A standard release records the hash of every shapes/
 // file, so editing this file makes every released standard fail verification until it is released again as a new
