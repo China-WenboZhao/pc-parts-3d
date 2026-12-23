@@ -212,13 +212,13 @@ await test('part_status walks init, sources, spec, build, review and done, and s
   assert.deepEqual([(await status()).phase, (await status()).missing], ['build', ['no output/report.json']]);
   assert.equal((await call(roots, 'part_build', {job})).passed, true);
   const unrendered = await status();
-  assert.deepEqual([unrendered.phase, unrendered.next], ['review', 'part_render, then dispatch the reviewer (agents/reviewer.md) for round 1 of 3']);
+  assert.deepEqual([unrendered.phase, unrendered.next], ['review', 'part_render, then dispatch the reviewer (agents/reviewer.md) for round 1 of 2']);
   await call(roots, 'part_render', {job});
-  assert.match((await status()).next, /^dispatch the reviewer \(agents\/reviewer\.md\) for round 1 of 3/);
+  assert.match((await status()).next, /^dispatch the reviewer \(agents\/reviewer\.md\) for round 1 of 2/);
   await call(roots, 'part_review', {job, by: REVIEWER, verdict: 'fix', issues: [{instance: 'FAN1', issue: 'SYNTHETIC: one pin is off', severity: 'major'}], passes: await passes(job, 'refine')});
   const fix = await status();
   assert.deepEqual([fix.phase, fix.latest, fix.knownIssues], ['review', {round: 1, verdict: 'fix', issues: 1, onCurrentModel: true}, 1]);
-  assert.match(fix.next, /^fix the reviewer's round 1 issues, part_build and part_render, then the reviewer reviews round 2 of 3/);
+  assert.match(fix.next, /^fix the reviewer's round 1 issues, part_build and part_render, then the reviewer reviews round 2 of 2/);
   await editJson(path.join(job, LAYOUT.part), part => {
     part.instances.find(i => i.id === 'FAN1').at.mm = [101, 220];
   });
@@ -256,15 +256,15 @@ await test('part_status walks init, sources, spec, build, review and done, and s
   await call(roots, 'part_build', {job});
   const reopened = await status();
   assert.deepEqual([reopened.phase, reopened.latest.onCurrentModel], ['review', false]);
-  assert.match(reopened.next, /round 1 of 3/);
+  assert.match(reopened.next, /round 1 of 2/);
   await call(roots, 'part_render', {job});
   const newFix = await call(roots, 'part_review', {job, by: REVIEWER, verdict: 'fix',
     issues: [{severity: 'minor', issue: 'SYNTHETIC: revise the new housing'}], passes: await passes(job)});
-  assert.equal(newFix.roundsLeft, 2);
+  assert.equal(newFix.roundsLeft, 1);
   assert.ok(newFix.round > 1, 'the earlier releases keep their historical round numbers');
 });
 
-await test('part_review: never the author, only on a current build and its renders, issues with a severity, and three rounds before a final ship', async () => {
+await test('part_review: never the author, only on a current build and its renders, issues with a severity, and a final ship by round two', async () => {
   const fresh = await createJob(world, 'review-early');
   const verdict = async (job, input) => call(roots, 'part_review', {job, by: REVIEWER, verdict: 'ship', passes: await passes(job).catch(() => []), ...input});
   await assert.rejects(verdict(fresh, {by: AUTHOR}), /is the author of this job/);
@@ -287,20 +287,34 @@ await test('part_review: never the author, only on a current build and its rende
   await assert.rejects(verdict(fresh, {verdict: 'fix', issues: [{instance: 'NOPE', issue: 'x', severity: 'minor'}]}), /an instance or look id of part\.json/);
   const issue = {instance: 'TPM1', issue: 'SYNTHETIC: the housing reads taller in the photo', severity: 'minor'};
   const outputs = (await readJson(path.join(fresh, LAYOUT.manifest))).outputs;
-  for (const round of [1, 2, 3]) {
-    assert.deepEqual(await verdict(fresh, {verdict: 'fix', issues: [issue]}), {round, verdict: 'fix', issues: 1,
-      bound: 'model.glb ' + outputs[LAYOUT.glb].slice(0, 12), assetSha256: outputs[LAYOUT.asset], roundsLeft: 3 - round, done: false});
-  }
-  await assert.rejects(verdict(fresh, {verdict: 'fix', issues: [issue]}), /The revision budget of 3 rounds is spent: record ship/);
-  const spent = await call(roots, 'part_status', {job: fresh});
-  assert.match(spent.next, /^the revision budget of 3 rounds is spent/);
+  assert.deepEqual(await verdict(fresh, {verdict: 'fix', issues: [issue]}), {round: 1, verdict: 'fix', issues: 1,
+    bound: 'model.glb ' + outputs[LAYOUT.glb].slice(0, 12), assetSha256: outputs[LAYOUT.asset], roundsLeft: 1, done: false});
+  await assert.rejects(verdict(fresh, {verdict: 'fix', issues: [issue]}), /Round 2 of 2 is final\. Record ship/);
+  const final = await call(roots, 'part_status', {job: fresh});
+  assert.match(final.next, /round 2 of 2\. This is the final round/);
   // An issue may name a look, by its id or a batch's numbered part.
   const shipped = await verdict(fresh, {issues: [issue, {instance: 'CAP.2', issue: 'SYNTHETIC: the can reads 1 mm wider', severity: 'minor'}, {instance: 'CAP', issue: 'SYNTHETIC: the cans read 1 mm taller', severity: 'minor'}]});
-  assert.deepEqual([shipped.round, shipped.done], [4, true]);
+  assert.deepEqual([shipped.round, shipped.done], [2, true]);
+  await assert.rejects(verdict(fresh, {}), /This export already has a ship review/);
   const status = await call(roots, 'part_status', {job: fresh});
   assert.deepEqual([status.phase, status.knownIssues], ['done', 3]);
   const reviews = (await readJson(path.join(fresh, LAYOUT.review))).reviews;
-  assert.deepEqual(reviews.map(r => [r.round, r.by, r.verdict, r.passes.length]), [[1, REVIEWER, 'fix', 4], [2, REVIEWER, 'fix', 4], [3, REVIEWER, 'fix', 4], [4, REVIEWER, 'ship', 4]]);
+  assert.deepEqual(reviews.map(r => [r.round, r.by, r.verdict, r.passes.length]), [[1, REVIEWER, 'fix', 4], [2, REVIEWER, 'ship', 4]]);
+});
+
+await test('part_review keeps the previous limit for a release already in review', async () => {
+  const {job} = await builtJob(world, 'legacy-review-limit');
+  await call(roots, 'part_render', {job});
+  const issues = [{severity: 'major', issue: 'SYNTHETIC: the mating face is obscured'}];
+  const input = {job, by: REVIEWER, verdict: 'fix', issues, passes: await passes(job, 'refine')};
+  await call(roots, 'part_review', input);
+  await editJson(path.join(job, LAYOUT.review), r => { delete r.reviews[0].roundLimit; });
+  const second = await call(roots, 'part_review', input);
+  assert.deepEqual([second.round, second.roundsLeft], [2, 1]);
+  assert.match((await call(roots, 'part_status', {job})).next, /round 3 of 3\. This is the final round/);
+  await assert.rejects(call(roots, 'part_review', input), /Round 3 of 3 is final/);
+  const shipped = await call(roots, 'part_review', {...input, verdict: 'ship'});
+  assert.deepEqual([shipped.round, shipped.roundsLeft, shipped.done], [3, 0, true]);
 });
 
 await test('part_render writes the whole-part views, a comparison sheet per registered photo and pass, a close-up per component and the contact sheets, indexed with the model', async () => {

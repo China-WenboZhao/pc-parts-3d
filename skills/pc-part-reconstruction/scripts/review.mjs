@@ -16,7 +16,8 @@ import {LAYOUT, componentFile, sheetFile, viewFile, compareFile, closeupFile} fr
 import {onPlane, projectPoint, TARGETS, SIDE_TARGETS, REGISTRATION_TARGETS} from '../generators/shared/appearance.mjs';
 import {variantKey} from '../generators/shared/variants.mjs';
 
-export const ROUNDS = 3, SEVERITIES = ['major', 'minor'];
+export const ROUNDS = 2, SEVERITIES = ['major', 'minor'];
+const PREVIOUS_ROUNDS = 3;
 const SHOWN = 8;
 const list = items => items.slice(0, SHOWN).concat(items.length > SHOWN ? ['and ' + (items.length - SHOWN) + ' more'] : []);
 export const readReviews = async root => (await readJsonOr(path.join(root, LAYOUT.review), {reviews: []})).reviews;
@@ -352,11 +353,12 @@ export async function partRender(root, {interfaces = null, views = null}) {
 
 // ---- part_review ----
 
-// A shipped product can be regenerated later. Preserve history and its absolute receipt numbers,
-// while applying the same revision budget to the newly requested release.
-function usedRounds(reviews, glb, assetSha256, hasAccessories) {
+// A regenerated release starts a new budget and keeps its historical receipt numbers.
+// A release already in review uses its recorded limit or the previous workflow's limit.
+function reviewCycle(reviews, glb, assetSha256, hasAccessories) {
   const previousRelease = reviews.findLastIndex(r => r.verdict === 'ship' && !reviewMatches(r, glb, assetSha256, hasAccessories));
-  return reviews.length - previousRelease - 1;
+  const used = reviews.length - previousRelease - 1;
+  return {round: used + 1, limit: used ? (reviews.at(-1).roundLimit ?? PREVIOUS_ROUNDS) : ROUNDS};
 }
 
 
@@ -386,8 +388,8 @@ const rendersMatch = (index, glb, accessoriesSha256) => index?.modelSha256 === g
 
 // part_review {by, verdict: ship | fix, issues, passes}: one review round by a reviewer who is not the job's author,
 // bound to the current model.glb and asset.json, after part_render. passes: a decision on each comparison sheet part_render made,
-// as img2threejs append_review.py records one per pass: [{sheet, decision: continue | refine, notes}]. After ROUNDS
-// rounds the reviewer records a final ship with what remains as known issues. The round's issues join report.json's
+// as img2threejs append_review.py records one per pass: [{sheet, decision: continue | refine, notes}]. On the final
+// round the reviewer records ship with any remaining findings. The round's issues join report.json's
 // knownIssues.
 export const PASS_DECISIONS = ['continue', 'refine'];
 export async function partReview(root, {by, verdict, issues = [], passes = []}) {
@@ -407,13 +409,16 @@ export async function partReview(root, {by, verdict, issues = [], passes = []}) 
   const undecided = sheets.filter(s => !passes.some(p => p.sheet === s));
   if (undecided.length) throw Error('Record a decision on each comparison sheet in passes: ' + undecided.join(', ') + ' has none');
   return withFileLock(path.join(root, LAYOUT.lock), 'The job ' + root + ' is locked by another tool; retry', async () => {
-    const reviews = await readReviews(root);
-    const used = usedRounds(reviews, glb, assetSha256, !!accessoriesSha256);
-    if (verdict === 'fix' && used >= ROUNDS) throw Error('The revision budget of ' + ROUNDS + ' rounds is spent: record ship, listing what remains as issues; they ship as known issues');
-    const record = {round: reviews.length + 1, by, verdict, issues, ...(passes.length ? {passes} : {}), modelSha256: glb, assetSha256};
+    const reviews = await readReviews(root), latest = reviews.at(-1);
+    if (latest?.verdict === 'ship' && reviewMatches(latest, glb, assetSha256, !!accessoriesSha256)) {
+      throw Error('This export already has a ship review.');
+    }
+    const {round, limit} = reviewCycle(reviews, glb, assetSha256, !!accessoriesSha256);
+    if (verdict === 'fix' && round >= limit) throw Error('Round ' + limit + ' of ' + limit + ' is final. Record ship with any remaining issues.');
+    const record = {round: reviews.length + 1, roundLimit: limit, by, verdict, issues, ...(passes.length ? {passes} : {}), modelSha256: glb, assetSha256};
     await save(path.join(root, LAYOUT.review), {reviews: [...reviews, record]});
     await save(path.join(root, LAYOUT.report), {...report, knownIssues: knownIssues(report.checks, [...reviews, record], glb, assetSha256)});
-    return {round: record.round, verdict, issues: issues.length, bound: 'model.glb ' + glb.slice(0, 12), assetSha256, roundsLeft: Math.max(0, ROUNDS - used - 1), done: verdict === 'ship'};
+    return {round: record.round, verdict, issues: issues.length, bound: 'model.glb ' + glb.slice(0, 12), assetSha256, roundsLeft: Math.max(0, limit - round), done: verdict === 'ship'};
   });
 }
 
@@ -501,13 +506,14 @@ export async function partStatus(root, roots) {
     return {...result('done'), ...state, reviewIssues, unknowns: report.unknowns.length, next: 'commit the job: git commit -- ' + path.relative(roots.repoRoot, root) + '; the commit is the release'};
   }
   const rendered = rendersMatch(await readJsonOr(path.join(root, LAYOUT.renderIndex), null), glb, accessoriesSha256);
-  const used = usedRounds(reviews, glb, assetSha256, !!accessoriesSha256);
-  const spent = used >= ROUNDS, round = used + 1;
+  const {round, limit} = reviewCycle(reviews, glb, assetSha256, !!accessoriesSha256);
+  const spent = round > limit;
   let next;
-  if (latest?.verdict === 'fix' && reviewed && !spent) next = 'fix the reviewer\'s round ' + latest.round + ' issues, part_build and part_render, then the reviewer reviews round ' + round + ' of ' + ROUNDS;
-  else if (!rendered) next = 'part_render, then dispatch the reviewer (agents/reviewer.md) for round ' + Math.min(round, ROUNDS) + ' of ' + ROUNDS;
-  else if (spent) next = 'the revision budget of ' + ROUNDS + ' rounds is spent: the reviewer records a final ship with the remaining issues, which ship as known issues';
-  else if (latest?.modelSha256 === glb && !reviewed) next = 'review the updated asset.json with the existing renders, then part_review for round ' + round + ' of ' + ROUNDS;
-  else next = 'dispatch the reviewer (agents/reviewer.md) for round ' + round + ' of ' + ROUNDS + ': part_review {job, by, verdict, issues, passes}';
+  if (latest?.verdict === 'fix' && reviewed && !spent) next = 'fix the reviewer\'s round ' + latest.round + ' issues, part_build and part_render, then the reviewer reviews round ' + round + ' of ' + limit;
+  else if (!rendered) next = 'part_render, then dispatch the reviewer (agents/reviewer.md) for round ' + Math.min(round, limit) + ' of ' + limit;
+  else if (spent) next = 'the reviewer records a final ship with the remaining known issues';
+  else if (latest?.modelSha256 === glb && !reviewed) next = 'review the updated asset.json with the existing renders, then part_review for round ' + round + ' of ' + limit;
+  else next = 'dispatch the reviewer (agents/reviewer.md) for round ' + round + ' of ' + limit + ': part_review {job, by, verdict, issues, passes}';
+  if (round === limit) next += '. This is the final round. Record ship with any remaining issues.';
   return {...result('review'), ...state, ...(latest ? {latest: {round: latest.round, verdict: latest.verdict, issues: latest.issues.length, onCurrentModel: latest.modelSha256 === glb}} : {}), next};
 }

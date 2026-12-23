@@ -1,5 +1,5 @@
 # PC-part reconstruction workflow
-Given a part's full name, the host agent drives the [skill](skills/pc-part-reconstruction/SKILL.md)'s tools: part_status names the job's phase (init, sources, spec, build, review, done) and what to do next. The author is the controlling agent. The reviewer, a separate subagent briefed by [agents/reviewer.md](skills/pc-part-reconstruction/agents/reviewer.md), reviews the built model once per round, up to three rounds.
+Given a part's full name, the host agent drives the [skill](skills/pc-part-reconstruction/SKILL.md)'s tools: part_status names the job's phase (init, sources, spec, build, review, done) and what to do next. The author is the controlling agent. The reviewer, a separate subagent briefed by [agents/reviewer.md](skills/pc-part-reconstruction/agents/reviewer.md), reviews the built model in up to two rounds per new release. The first round covers the whole export. When it requests fixes, the second round verifies them and records any remaining issues.
 
 Where to read on:
 - [SKILL.md](skills/pc-part-reconstruction/SKILL.md): the tools, the loop, the labels and the hard rules; [PRINCIPLES.md](skills/pc-part-reconstruction/PRINCIPLES.md): the workflow principles.
