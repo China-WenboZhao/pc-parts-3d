@@ -8,6 +8,10 @@ Where to read on:
 
 The agents do the research, the modelling and the judging. The scripts check the sources' bytes, each model against its connector, the contacts against the manual, the facing, footprints and overlaps, the registrations' held-out residuals and the file format. They do not authenticate reviewers or simulate collisions.
 
+## Clone the workflow
+
+Run `npm ci` from the checkout. If cloning stops because a library LFS object is unavailable, start with `GIT_LFS_SKIP_SMUDGE=1 git clone <workflow-url>`. Run `git lfs pull` when the library objects are available. The source checks report any unavailable evidence.
+
 ## What a result means
 Every interface carries a position label and a shape label: measured, drawn, estimated or unknown. Missing evidence lowers them and is listed in output/report.json; failing checks and the reviewer's remaining issues ship as known issues, never blocking. Keep four questions separate:
 - Is the file valid?
@@ -34,3 +38,9 @@ Run `node viewer/serve.mjs 5181`, then open `http://127.0.0.1:5181/viewer/?job=<
 For an existing private static viewer, stage the reviewed bundle before creating its gallery link. Run `node viewer/stage-models.mjs <site-directory> jobs/<kind>/<slug>`. You can pass several jobs or rerun the command to restore missing files.
 
 The synthetic fixtures of the checks test software decisions; they do not certify real hardware.
+
+## Stage the GitHub Pages demo
+
+From the workflow checkout, run `node viewer/stage-demo.mjs <new-demo-directory>` after building and rendering the reviewed selections in [demo-parts.json](viewer/demo-parts.json). The export includes the viewer, the three-quarter thumbnails, the review status, and the selected bundles under `models/`. Viewer links use the same job identifiers as the local viewer.
+
+Use the export as the root of a separate GitHub Pages repository. Select **Deploy from a branch** in **Settings → Pages**, then choose `main` and `/(root)`. Publish model exports cleared for public sharing, including their embedded images.

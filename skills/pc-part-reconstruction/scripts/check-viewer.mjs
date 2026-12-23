@@ -108,6 +108,10 @@ await test('A static preview repairs missing bundle files, including in an exist
   assert.deepEqual(await readFile(path.join(preview, LAYOUT.model)), files[LAYOUT.model]);
   assert.deepEqual(await readFile(path.join(preview, LAYOUT.asset)), asset);
   await save(path.join(job, LAYOUT.review), {reviews: [{...review, assetSha256: hash(asset)}]});
+  const demo = path.join(base, 'models-preview');
+  await stageModel(root, demo, JOB, {namespace: 'models'});
+  assert.equal(await exists(path.join(demo, 'jobs')), false);
+  assert.deepEqual(await readFile(path.join(demo, JOB.replace('jobs/', 'models/'), LAYOUT.glb)), files[LAYOUT.glb]);
   await writeFile(path.join(preview, LAYOUT.asset), '{}');
   await stageModel(root, site, JOB);
   assert.deepEqual(await readFile(path.join(preview, LAYOUT.asset)), asset);
@@ -303,7 +307,12 @@ await test('Only GET and HEAD are allowed, and a foreign Host header is refused'
 
 await test('The import map resolves every module the page loads to a file under node_modules/three or the repository, with one three.js instance', async () => {
   const page = await readFile(viewerFile('index.html'), 'utf8');
-  const imports = JSON.parse(page.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
+  const importMap = JSON.parse(page.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
+  const imports = Object.fromEntries(Object.entries(importMap).map(([name, url]) =>
+    [name, new URL(url, 'http://viewer.test/viewer/index.html').pathname]));
+  for (const url of Object.values(importMap)) {
+    assert.ok(new URL(url, 'http://viewer.test/demo/viewer/index.html').pathname.startsWith('/demo/node_modules/three/'));
+  }
   assert.deepEqual(imports, {three: '/node_modules/three/build/three.module.js', 'three/addons/': '/node_modules/three/examples/jsm/'});
   // The URLs are the files the package's exports map gives Node for 'three' and 'three/addons/...'.
   assert.equal(fileURLToPath(import.meta.resolve('three')), path.join(repository, imports.three));
@@ -374,6 +383,8 @@ await test('Viewer job paths are repository-relative, and their URLs are percent
   assert.equal(jobPath(JOB + '/'), JOB);
   for (const value of ['', ' ', '/etc/passwd', '../secret', 'jobs/../secret', 'jobs/./x', 'jobs/.git', 'jobs//x', 'C:\\jobs', 'http://example.com/x', 'a\\b', null, 42]) assert.equal(jobPath(value), null, String(value));
   assert.equal(href('jobs/a b/model#1.glb'), '/jobs/a%20b/model%231.glb');
+  assert.equal(new URL(href('models/fan/demo/output/model.glb').slice(1), 'https://viewer.test/demo/').pathname,
+    '/demo/models/fan/demo/output/model.glb');
 });
 
 console.log(passed + ' viewer tests passed; every model is generated from synthetic standards and job models.');

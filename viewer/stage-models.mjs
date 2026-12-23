@@ -33,10 +33,12 @@ async function matches(root, files, directory = LAYOUT.output) {
   return true;
 }
 
-export async function stageModel(repository, site, job) {
+export async function stageModel(repository, site, job, {namespace = 'jobs'} = {}) {
   if (!/^jobs\/[a-z0-9-]+\/[a-z0-9-]+$/.test(job)) throw Error('Expected jobs/KIND/SLUG, received ' + job);
   const source = await confined(repository, job);
-  const target = path.join(site, job);
+  if (namespace !== 'jobs' && namespace !== 'models') throw Error('Expected jobs or models as the bundle directory');
+  const prefix = namespace + job.slice('jobs'.length);
+  const target = path.join(site, prefix);
   if (path.resolve(target) === path.resolve(source)) throw Error('Choose a separate preview directory');
   const [glb, asset, descriptor, history] = await Promise.all(
     [...bundle, LAYOUT.review].map(async file => readFile(await confined(source, file)))
@@ -57,7 +59,7 @@ export async function stageModel(repository, site, job) {
   }
   const files = new Map([...accessories, [LAYOUT.glb, glb], [LAYOUT.asset, asset], [LAYOUT.model, descriptor]]);
   await mkdir(site, {recursive: true});
-  await mkdir(await confined(site, job, false), {recursive: true});
+  await mkdir(await confined(site, prefix, false), {recursive: true});
   if (await realpath(source) === await realpath(target)) throw Error('Choose a separate preview directory');
   const output = await confined(target, LAYOUT.output, false);
   if (await matches(target, files)) return;

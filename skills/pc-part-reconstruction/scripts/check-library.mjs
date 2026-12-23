@@ -50,7 +50,7 @@ await test('source_add library writes library/sources/<id>.<ext> once and indexe
   assert.deepEqual((await librarySources(scratch.libraryRoot, ['lib:synthetic-drawing', 'lib:atx-specification-2-2'])).issues, ['library source lib:synthetic-drawing does not match its sha256', 'library source lib:atx-specification-2-2 has no file atx-specification-2-2.txt']);
 });
 
-await test('The roots, the resolve hook for code outside the repository, git LFS for source bytes, and the ignored regenerable folders', async () => {
+await test('The roots, module resolution, and Git rules for local jobs and shared sources', async () => {
   assert.deepEqual(resolveRoots(), {repoRoot, libraryRoot: path.join(repoRoot, 'library'), jobsRoot: path.join(repoRoot, 'jobs'), generatorsRoot: path.join(repoRoot, 'skills', 'pc-part-reconstruction', 'generators'), shapesDir: shapesDir()});
   assert.equal(resolveRoots({libraryRoot: '/tmp/elsewhere'}).libraryRoot, path.resolve('/tmp/elsewhere'));
   const dir = await tempRoot(), probe = path.join(dir, 'probe.mjs');
@@ -60,7 +60,7 @@ await test('The roots, the resolve hook for code outside the repository, git LFS
   assert.equal(loaded.THREE.Object3D, (await import('three')).Object3D);
   assert.equal(loaded.geometry, await import('#shapes/geometry.mjs'));
   const attributes = file => execFileSync('git', ['check-attr', 'filter', '--', file], {cwd: repoRoot, encoding: 'utf8'});
-  for (const file of ['jobs/motherboard/x/resources/front.png', 'jobs/motherboard/x/resources/manual.pdf', 'library/sources/x.pdf']) assert.match(attributes(file), /filter: lfs/, file);
+  assert.match(attributes('library/sources/x.pdf'), /filter: lfs/);
   for (const file of ['library/sources/index.json', 'library/standards/x/1/standard.json', 'jobs/motherboard/x/job.json', 'jobs/motherboard/x/evidence/registrations.json', 'jobs/motherboard/x/spec/connectors/x/1/core.mjs']) assert.doesNotMatch(attributes(file), /lfs/, file);
   const ignored = file => {
     try {
@@ -70,8 +70,12 @@ await test('The roots, the resolve hook for code outside the repository, git LFS
       return false;
     }
   };
-  for (const file of ['jobs/motherboard/x/work/crops/front-0-0-10-10.png', 'jobs/motherboard/x/work/renders/sheets/sheet-1.png', 'jobs/motherboard/x/output/model.glb', 'library/renders/x@1.png']) assert.equal(ignored(file), true, file);
-  for (const file of ['jobs/motherboard/x/job.json', 'jobs/motherboard/x/evidence/review.json', 'jobs/motherboard/x/spec/connectors/x/1/standard.json', 'library/standards/x/1/core.mjs']) assert.equal(ignored(file), false, file);
+  for (const file of ['job.json', 'resources/front.png', 'evidence/review.json', 'spec/part.json', 'work/crops/front.png', 'output/model.glb']) {
+    assert.equal(ignored('jobs/motherboard/x/' + file), true, file);
+  }
+  assert.equal(ignored('library/renders/x@1.png'), true);
+  assert.equal(ignored('library/standards/x/1/core.mjs'), false);
+  assert.equal(ignored('library/sources/x.pdf'), false);
 });
 
 await test('Malformed standard.json files are refused with what to fix; a job connector may cite the job\'s sources', async () => {

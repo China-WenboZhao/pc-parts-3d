@@ -8,6 +8,8 @@ import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from './
 import {LAYOUT, exportsProductFacts, accessoryFile} from '../skills/pc-part-reconstruction/scripts/paths.mjs';
 import {studioEquirect, inspectionViews} from '../skills/pc-part-reconstruction/scripts/render.mjs';
 
+const siteRoot = new URL('../', import.meta.url);
+const assetUrl = relative => new URL(href(relative).slice(1), siteRoot).href;
 const $ = selector => document.querySelector(selector);
 const stage = $('#stage'), canvas = $('canvas'), status = $('#status');
 
@@ -294,14 +296,26 @@ async function start() {
   const query = new URLSearchParams(location.search), job = jobPath(query.get('job'));
   if (!job) throw Error('Open /viewer/?job=<repository-relative job path>, for example jobs/motherboard/<part slug>');
   $('#title').textContent = job;
-  const response = await fetch(href(job + '/' + LAYOUT.model));
+  let bundle = job;
+  const catalog = document.documentElement.dataset.catalog;
+  if (catalog) {
+    const source = await fetch(assetUrl(catalog));
+    if (!source.ok) throw Error('Cannot read the model catalog (HTTP ' + source.status + ')');
+    const entry = (await source.json())[job];
+    bundle = jobPath(entry?.prefix);
+    if (!bundle) throw Error('This job is outside the published catalog.');
+    const review = document.createElement('p');
+    review.textContent = entry.state + (entry.major ? ' · ' + entry.major + ' open fit or interface finding' + (entry.major === 1 ? '' : 's') : '');
+    $('#title').after(review);
+  }
+  const response = await fetch(assetUrl(bundle + '/' + LAYOUT.model));
   if (!response.ok) throw Error('Cannot read ' + job + '/' + LAYOUT.model + ' (HTTP ' + response.status + ')');
   const descriptor = await response.json();
   cableNotes = descriptor.cableNotes ?? {};
   // The layout is fixed: the GLB is always the job's LAYOUT.glb, which model.json names too.
   if (descriptor.glb !== LAYOUT.glb) throw Error(LAYOUT.model + ' must name ' + LAYOUT.glb + ' as its glb');
   const kind = descriptor.generator?.id;
-  const responseAsset = await fetch(href(job + '/' + LAYOUT.asset));
+  const responseAsset = await fetch(assetUrl(bundle + '/' + LAYOUT.asset));
   if (!responseAsset.ok && (responseAsset.status !== 404 || kind === 'case' || exportsProductFacts(kind)))
     throw Error('Cannot read the asset contract (HTTP ' + responseAsset.status + ')');
   const asset = responseAsset.ok ? await responseAsset.json() : {};
@@ -319,7 +333,7 @@ async function start() {
   selector.onchange = () => location.assign(modelUrl(selector.value));
   $('#model-choice').hidden = !entries.length;
   const file = accessory?.glb ?? descriptor.glb;
-  model = (await new GLTFLoader().loadAsync(href(job + '/' + file))).scene;
+  model = (await new GLTFLoader().loadAsync(assetUrl(bundle + '/' + file))).scene;
   scene.add(model);
   interfaces = indexInterfaces(model);
   const {manufacturer, model: product} = asset.identity ?? {};

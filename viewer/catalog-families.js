@@ -2,9 +2,10 @@
 // continues to select the exact job, so the same family can contain different hardware.
 export function groupCatalogFamilies(document, families) {
   const cards = new Map();
+  const viewerPage = new URL('viewer/index.html', document.baseURI).pathname;
   for (const card of document.querySelectorAll('.cards > a.card[href]')) {
     const url = new URL(card.href);
-    if (url.origin === document.location.origin && url.pathname === '/viewer/index.html') {
+    if (url.origin === document.location.origin && url.pathname === viewerPage) {
       cards.set(url.searchParams.get('job'), card);
     }
   }
