@@ -40,9 +40,8 @@ function joinGlb(gltf, bin) {
   return Buffer.concat([header, chunk(json.length, JSON_CHUNK), json, chunk(data.length, BIN_CHUNK), data]);
 }
 
-// Public gallery copies keep the authored geometry and material factors. Remove the actual
-// image payload appended by embedImages as well as its references in the glTF document.
-export function withoutPhotoTextures(bytes) {
+// Rebuild the image block written by embedImages using only bytes identified by public source receipts.
+export function publicModel(bytes, redistributableHashes = new Set()) {
   const {gltf, bin} = splitGlb(bytes);
   if (gltf.buffers?.length !== 1 || gltf.buffers[0].uri) throw Error('Expected a self-contained model');
   if (!gltf.images?.length) return bytes;
@@ -57,12 +56,36 @@ export function withoutPhotoTextures(bytes) {
   if (!Number.isInteger(end) || end > bin.length || views.slice(0, first).some(v => (v.byteOffset ?? 0) + v.byteLength > end)) {
     throw Error('Geometry and photo storage overlap');
   }
+  const bufferViews = views.slice(0, first), chunks = [bin.subarray(0, end)];
+  const images = [], imageIndices = new Map();
+  let length = end;
+  for (const [index, image] of gltf.images.entries()) {
+    const view = views[image.bufferView];
+    if (image.uri || !MIME_TYPES.includes(image.mimeType) || view.byteOffset < end ||
+        !Number.isSafeInteger(view.byteLength) || view.byteLength <= 0 || view.byteOffset + view.byteLength > bin.length) {
+      throw Error('Invalid embedded image');
+    }
+    const data = bin.subarray(view.byteOffset, view.byteOffset + view.byteLength);
+    if (!redistributableHashes.has(createHash('sha256').update(data).digest('hex'))) continue;
+    const bufferView = bufferViews.push({...view, byteOffset: length}) - 1;
+    imageIndices.set(index, images.push({...image, bufferView}) - 1);
+    const chunk = pad(data, 0);
+    chunks.push(chunk);
+    length += chunk.length;
+  }
+  const textures = [], textureIndices = new Map();
+  for (const [index, texture] of gltf.textures.entries()) {
+    if (imageIndices.has(texture.source)) {
+      textureIndices.set(index, textures.push({...texture, source: imageIndices.get(texture.source)}) - 1);
+    }
+  }
   // Projection splits a single-material mesh into photographed and unphotographed faces.
   // The photo materials use white to multiply the texture. Recover the authored finish
   // per mesh, as different physical parts can share the same projection material.
   const materials = gltf.materials ?? [];
   const projected = new Set(materials.flatMap((m, i) =>
-    m.pbrMetallicRoughness?.baseColorTexture && /^(board-top|rear-shield|feature-top|part-[\w-]+)-photo\b/.test(m.name) ? [i] : []));
+    m.pbrMetallicRoughness?.baseColorTexture && !textureIndices.has(m.pbrMetallicRoughness.baseColorTexture.index) &&
+    /^(board-top|rear-shield|feature-top|part-[\w-]+)-photo\b/.test(m.name) ? [i] : []));
   const finishes = new Map(materials.flatMap((m, i) => m.name && !m.pbrMetallicRoughness?.baseColorTexture ? [[m.name, i]] : []));
   const sampleColor = surfaceColorSampler(gltf, bin);
   const sampledMaterials = new Map();
@@ -90,15 +113,26 @@ export function withoutPhotoTextures(bytes) {
     }
   }
   for (const material of gltf.materials ?? []) {
-    if (material.pbrMetallicRoughness) delete material.pbrMetallicRoughness.baseColorTexture;
+    const pbr = material.pbrMetallicRoughness, texture = pbr?.baseColorTexture;
+    if (texture) delete pbr.baseColorTexture;
     if (/"[^"]*Texture"\s*:/.test(JSON.stringify(material))) throw Error('Unexpected texture usage in ' + material.name);
+    if (texture && textureIndices.has(texture.index)) pbr.baseColorTexture = {...texture, index: textureIndices.get(texture.index)};
   }
-  delete gltf.images;
-  delete gltf.textures;
-  delete gltf.samplers;
-  gltf.bufferViews = views.slice(0, first);
-  gltf.buffers[0].byteLength = end;
-  return joinGlb(gltf, bin.subarray(0, end));
+  if (images.length) {
+    gltf.images = images;
+    gltf.textures = textures;
+  } else {
+    delete gltf.images;
+    delete gltf.textures;
+    delete gltf.samplers;
+  }
+  gltf.bufferViews = bufferViews;
+  gltf.buffers[0].byteLength = length;
+  return joinGlb(gltf, Buffer.concat(chunks, length));
+}
+
+export function withoutPhotoTextures(bytes) {
+  return publicModel(bytes);
 }
 
 // textures: [{material, mimeType, bytes}], one entry per material name. Materials that share identical image bytes

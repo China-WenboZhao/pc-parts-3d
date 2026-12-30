@@ -8,7 +8,6 @@ import {exportsProductFacts} from '../../scripts/paths.mjs';
 import {citedSourceIds} from './part.mjs';
 import {statedKeying} from './keying.mjs';
 import {contactCell, contactTotal} from './layout.mjs';
-const licenseOf = source => (source?.license === 'redistributable' ? 'redistributable' : 'restricted');
 export const LABELS = ['drawn', 'measured', 'estimated', 'unknown'];
 // The lower of labels, in the order drawn > measured > estimated > unknown.
 export const lowestLabel = labels => LABELS[Math.max(0, ...labels.map(l => LABELS.indexOf(l ?? 'unknown')).map(i => (i < 0 ? 3 : i)))];
@@ -21,7 +20,7 @@ export function assetId(part) {
 
 // lib: sources become contract sources with url 'lib:<id>', marked generic so they never count as exact-part evidence.
 function librarySource(entry) {
-  return {id: entry.id, kind: entry.kind, title: entry.title, locator: entry.locator, url: entry.id, scope: 'generic_candidate', sha256: entry.sha256, license: entry.license};
+  return {id: entry.id, kind: entry.kind, title: entry.title, locator: entry.locator, url: entry.id, scope: 'generic_candidate', sha256: entry.sha256, license: entry.license ?? 'unknown'};
 }
 
 // The positions a pinout covers: the populated contact positions, or for an outline-only standard, which models no
@@ -114,11 +113,11 @@ function interfaceContract(placed, availableSources) {
   };
 }
 
-// A job source names its job file, resources/<id>.<ext>. A missing license is restricted.
+// Keep the source hash in the standalone contract so publication can identify the exact embedded bytes.
 function jobSource(s) {
   return {
     id: s.id, kind: s.kind, ...(s.title ? {title: s.title} : {}), ...(s.file ? {file: s.file} : {}), locator: s.locator,
-    ...(s.url ? {url: s.url} : {}), ...(s.view ? {view: s.view} : {}), license: licenseOf(s)
+    ...(s.url ? {url: s.url} : {}), ...(s.view ? {view: s.view} : {}), sha256: s.sha256, license: s.license ?? 'unknown'
   };
 }
 

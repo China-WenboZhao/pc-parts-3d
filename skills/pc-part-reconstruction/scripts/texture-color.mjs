@@ -1,10 +1,29 @@
-// A plain material for a projected face whose original finish is absent from an older GLB.
-// Read only the UV footprint of that primitive. The public file retains one RGB value.
+// Decode an embedded photo for rendering or for sampling a projected face's plain finish.
 import jpeg from 'jpeg-js';
 import {decodePng, colorClusters} from './photo.mjs';
 import {readAccessor} from './glb.mjs';
 
 const linear = byte => byte <= 10 ? byte / (255 * 12.92) : ((byte / 255 + 0.055) / 1.055) ** 2.4;
+
+function decodeTexture(bytes, mimeType) {
+  if (mimeType === 'image/jpeg') {
+    const {width, height, data} = jpeg.decode(bytes, {useTArray: true, formatAsRGBA: false});
+    return {width, height, rgb: data};
+  }
+  return decodePng(bytes);
+}
+
+export function modelImages(geometry) {
+  const images = new Map();
+  for (const [index, image] of (geometry.gltf.images ?? []).entries()) {
+    try {
+      images.set(index, decodeTexture(geometry.imageBytes(index), image.mimeType));
+    } catch {
+      // The software renderer uses the material color for an unsupported image encoding.
+    }
+  }
+  return images;
+}
 
 export function surfaceColorSampler(gltf, bin) {
   const images = new Map();
@@ -13,12 +32,7 @@ export function surfaceColorSampler(gltf, bin) {
     if (!images.has(index)) {
       const {byteOffset = 0, byteLength} = gltf.bufferViews[image.bufferView];
       const bytes = bin.subarray(byteOffset, byteOffset + byteLength);
-      if (image.mimeType === 'image/jpeg') {
-        const {width, height, data} = jpeg.decode(bytes, {useTArray: true, formatAsRGBA: false});
-        images.set(index, {width, height, rgb: data});
-      } else {
-        images.set(index, decodePng(bytes));
-      }
+      images.set(index, decodeTexture(bytes, image.mimeType));
     }
     return images.get(index);
   }

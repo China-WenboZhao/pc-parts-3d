@@ -10,7 +10,7 @@ The agents do the research, the modelling and the judging. The scripts check the
 
 ## Clone the workflow
 
-Run `npm ci` from the checkout. Shared connector drawings are cited in `library/sources/index.json`. To restore a missing drawing, call `source_add` with `library: true` and the receipt’s ID, title, locator, kind, license and URL, or supply an exact local copy with `file`. The tool restores the file only when its bytes match the recorded hash. Run `library_sources` to see which references are available.
+Run `npm ci` from the checkout. Shared connector drawings are cited in `library/sources/index.json`. To restore a missing drawing, call `source_add` with `library: true` and the receipt’s ID, title, locator, kind and URL, or supply an exact local copy with `file`. The tool restores the file only when its bytes match the recorded hash. Run `library_sources` to see which references are available.
 
 ## What a result means
 Every interface carries a position label and a shape label: measured, drawn, estimated or unknown. Missing evidence lowers them and is listed in output/report.json; failing checks and the reviewer's remaining issues ship as known issues, never blocking. Keep four questions separate:
@@ -54,6 +54,6 @@ node viewer/stage-demo.mjs <new-site-directory> \
 
 Omit `--catalog` to read the selected reviewed jobs directly from the checkout. Without `--selection`, the command uses the starter list in `viewer/demo-parts.json`. A source catalog supplies model files for selected IDs. The gallery catalog, README, category cards, family links, thumbnails and accessories all follow the selection. The site URL points each README preview to its hosted model.
 
-The export contains standalone models compressed with gzip. The public copies use authored material colors. When a photographed face has no surviving base finish, the exporter samples its registered surface and records one representative color. Printed details that exist only in a manufacturer photo are omitted. Local reconstruction outputs retain their full textures. **Download GLB** in the viewer saves a standalone file for Blender.
+Local builds use their registered textures even when you omit `license` at import. The public exporter keeps each embedded image whose bytes match a source recorded as `redistributable`. This applies to the main model, its preview and each downloadable accessory. For older exports that lack a source hash, staging can read the matching receipt from the local job. Other surfaces use their authored finish or a color sampled from the registered face, so photo-only lettering on those surfaces can appear plain. The site serves gzip-compressed models. **Download GLB** saves a standalone file for Blender with its public textures embedded.
 
 Replace the gallery’s generated files with the staged site, including `.nojekyll` and the bundled Three.js runtime. Remove generated files for any choices you retired. Commit and push to the gallery’s `main` branch to deploy GitHub Pages.

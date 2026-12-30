@@ -43,12 +43,12 @@ await test('The CLI lists the tools, prints {ok, tool, result}, runs a JSON arra
   // A batch runs in order and stops at the first failure, which it names by index.
   const manual = path.join(scratch, 'manual.pdf');
   await writeFile(manual, 'SYNTHETIC manual\n');
-  const source = id => ({job, id, file: manual, kind: 'manufacturer_manual', license: 'restricted'});
+  const source = id => ({job, id, file: manual, kind: 'manufacturer_manual'});
   await saveJson(input, [source('manual'), {...source('b'), license: 'public'}, source('c')]);
   const batch = run('call', 'source_add', '--input', input);
   assert.deepEqual([batch.status, batch.out.ok, batch.out.index, batch.out.completed], [1, false, 1, 1]);
-  assert.match(batch.out.error, /license must be restricted or redistributable/);
-  assert.deepEqual((await readJson(path.join(job, LAYOUT.job))).sources.map(s => s.id), ['manual']);
+  assert.match(batch.out.error, /license must be restricted, redistributable or unknown/);
+  assert.deepEqual((await readJson(path.join(job, LAYOUT.job))).sources.map(s => [s.id, s.license]), [['manual', 'unknown']]);
   const unknown = run('call', 'no_such_tool', '--job', job);
   assert.deepEqual([unknown.status, unknown.out.ok, unknown.out.error], [1, false, 'Unknown tool: no_such_tool']);
   assert.equal(run('call', 'part_status').status, 1);
@@ -100,7 +100,7 @@ await test('source_add imports a file or fetches HTTPS through redirects, record
   const record = fetched.results[0].source;
   assert.deepEqual([record.file, record.url, record.bytes, record.license], ['resources/manual.pdf', 'https://example.invalid/m', bytes.length, 'restricted']);
   assert.ok((await readFile(path.join(job, record.file))).equals(bytes));
-  const add = (input, context = {roots, fetch}) => executeBatch('source_add', [{job, kind: 'manufacturer_manual', license: 'restricted', ...input}], context).then(r => (r.error ? Promise.reject(Error(r.error)) : r.results[0]));
+  const add = (input, context = {roots, fetch}) => executeBatch('source_add', [{job, kind: 'manufacturer_manual', ...input}], context).then(r => (r.error ? Promise.reject(Error(r.error)) : r.results[0]));
   await assert.rejects(add({id: 'http', url: 'http://example.invalid/manual'}), /not HTTPS/);
   await assert.rejects(add({id: 'gone', url: 'https://example.invalid/gone'}), /HTTP 404/);
   await assert.rejects(add({id: 'manual', url: 'https://example.invalid/manual'}), /already exists/);
@@ -118,10 +118,15 @@ await test('source_add imports a file or fetches HTTPS through redirects, record
   await assert.rejects(add({id: 'p2', file: page, derivedFrom: 'nope'}), /derivedFrom must name/);
   const derived = await add({id: 'p2', file: page, derivedFrom: 'manual', locator: 'SYNTHETIC manual p.2 as PNG'});
   assert.deepEqual(derived.source.derivedFrom, {id: 'manual', sha256: record.sha256});
+  assert.equal(derived.source.license, 'restricted');
+  const undocumented = await add({id: 'undocumented', url: 'https://example.invalid/m'});
+  assert.deepEqual([undocumented.source.license, undocumented.source.sha256], ['unknown', record.sha256]);
+  await assert.rejects(add({id: 'p3', file: page, derivedFrom: 'undocumented', license: 'redistributable'}), /undocumented/);
+  assert.equal((await add({id: 'p3', file: page, derivedFrom: 'undocumented'})).source.license, 'unknown');
   // A library source needs a title and a locator, and is cited as lib:<id>.
   await assert.rejects(call(roots, 'source_add', {library: true, id: 'loose', file: page, kind: 'standard', license: 'redistributable'}), /needs a title and a locator/);
-  const library = await call(roots, 'source_add', {library: true, id: 'synthetic-page', file: page, kind: 'standard', license: 'redistributable', title: 'SYNTHETIC page', locator: 'SYNTHETIC p.1'});
-  assert.deepEqual([library.source.id, library.source.file], ['lib:synthetic-page', 'synthetic-page.png']);
+  const library = await call(roots, 'source_add', {library: true, id: 'synthetic-page', file: page, kind: 'standard', title: 'SYNTHETIC page', locator: 'SYNTHETIC p.1'});
+  assert.deepEqual([library.source.id, library.source.file, library.source.license], ['lib:synthetic-page', 'synthetic-page.png', 'unknown']);
   await assert.rejects(call(roots, 'source_add', {job, library: true, id: 'both', file: page, kind: 'standard', license: 'redistributable'}), /Give job, a job directory, or library: true/);
 });
 
