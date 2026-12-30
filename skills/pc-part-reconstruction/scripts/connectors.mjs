@@ -593,7 +593,7 @@ export async function libraryPromote(roots, {job: jobDir, connector, as}) {
     const same = index.find(e => e.sha256 === source.sha256);
     if (same) citations[id] = 'lib:' + same.id;
     else {
-      const added = await sourceAdd({library: true, id: (slug + '-' + id).toLowerCase(), file: path.join(root, source.file), ...(source.url ? {url: source.url} : {}), kind: source.kind, license: source.license, title: source.title ?? job.part.manufacturer + ' ' + job.part.model + ', ' + id, locator: source.locator ?? 'the whole document', sha256: source.sha256}, roots);
+      const added = await sourceAdd({library: true, id: (slug + '-' + id).toLowerCase(), file: path.join(root, source.file), ...(source.url ? {url: source.url} : {}), kind: source.kind, title: source.title ?? job.part.manufacturer + ' ' + job.part.model + ', ' + id, locator: source.locator ?? 'the whole document', sha256: source.sha256}, roots);
       citations[id] = added.source.id;
       imported.push(added.source.id);
     }

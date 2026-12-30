@@ -43,15 +43,15 @@ await test('source_add library writes library/sources/<id>.<ext> once and indexe
   assert.deepEqual([[...found.entries.keys()], found.issues], [['lib:synthetic-drawing'], ['library source lib:nope is not in library/sources/index.json', 'library source synthetic-drawing is not in library/sources/index.json']]);
   const file = path.join(await tempRoot(), 'again.txt');
   await writeFile(file, 'SYNTHETIC other bytes\n');
-  await assert.rejects(call(roots, 'source_add', {library: true, id: 'synthetic-drawing', file, kind: 'standard', license: 'redistributable', title: 'T', locator: 'L'}), /already exists; library sources are permanent/);
+  await assert.rejects(call(roots, 'source_add', {library: true, id: 'synthetic-drawing', file, kind: 'standard', title: 'T', locator: 'L'}), /already exists; library sources are permanent/);
   const scratch = await createLibrary();
   await writeFile(path.join(scratch.libraryRoot, 'sources', 'synthetic-drawing.txt'), 'SYNTHETIC changed\n');
   await rm(path.join(scratch.libraryRoot, 'sources', 'atx-specification-2-2.txt'));
   assert.deepEqual((await librarySources(scratch.libraryRoot, ['lib:synthetic-drawing', 'lib:atx-specification-2-2'])).issues, ['library source lib:synthetic-drawing does not match its sha256', 'library source lib:atx-specification-2-2 has no file atx-specification-2-2.txt']);
   const originalIndex = await readFile(path.join(scratch.libraryRoot, 'sources', 'index.json'));
   const original = index.find(source => source.id === 'atx-specification-2-2');
-  const {id, title, kind, locator, license} = original;
-  const input = {id, title, kind, locator, license, library: true, file: path.join(libraryRoot, 'sources', original.file)};
+  const {id, title, kind, locator} = original;
+  const input = {id, title, kind, locator, library: true, file: path.join(libraryRoot, 'sources', original.file)};
   await call(scratch.roots, 'source_add', input);
   assert.deepEqual((await librarySources(scratch.libraryRoot, ['lib:' + original.id])).issues, []);
   assert.deepEqual(await readFile(path.join(scratch.libraryRoot, 'sources', 'index.json')), originalIndex);

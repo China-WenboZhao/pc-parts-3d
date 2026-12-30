@@ -44,11 +44,12 @@ await test('The CLI lists the tools, prints {ok, tool, result}, runs a JSON arra
   const manual = path.join(scratch, 'manual.pdf');
   await writeFile(manual, 'SYNTHETIC manual\n');
   const source = id => ({job, id, file: manual, kind: 'manufacturer_manual'});
-  await saveJson(input, [source('manual'), {...source('b'), license: 'public'}, source('c')]);
+  await saveJson(input, [source('manual'), {...source('b'), sha256: '0'.repeat(64)}, source('c')]);
   const batch = run('call', 'source_add', '--input', input);
   assert.deepEqual([batch.status, batch.out.ok, batch.out.index, batch.out.completed], [1, false, 1, 1]);
-  assert.match(batch.out.error, /license must be restricted, redistributable or unknown/);
-  assert.deepEqual((await readJson(path.join(job, LAYOUT.job))).sources.map(s => [s.id, s.license]), [['manual', 'unknown']]);
+  assert.match(batch.out.error, /not the expected/);
+  assert.deepEqual((await readJson(path.join(job, LAYOUT.job))).sources.map(s => s.id), ['manual']);
+  assert.ok(!Object.hasOwn(toolDefinitions.find(t => t.name === 'source_add').inputSchema.properties, 'license'));
   const unknown = run('call', 'no_such_tool', '--job', job);
   assert.deepEqual([unknown.status, unknown.out.ok, unknown.out.error], [1, false, 'Unknown tool: no_such_tool']);
   assert.equal(run('call', 'part_status').status, 1);
@@ -57,7 +58,7 @@ await test('The CLI lists the tools, prints {ok, tool, result}, runs a JSON arra
     const file = path.join(scratch, 'photo.png');
     await writeFile(file, drawnPng(64, 64));
     return file;
-  })(), kind: 'manufacturer_photo', license: 'restricted', view: 'front'}]);
+  })(), kind: 'manufacturer_photo', view: 'front'}]);
   await writeConnector(path.join(job, jobConnectorDir('debug-led', '1')), JOB_CONNECTOR);
   await saveJson(path.join(job, componentFile('led', 'component')), {implements: 'debug-led@1'});
   await saveJson(path.join(job, LAYOUT.part), {schemaVersion: '1.0', identity: {kind: 'motherboard', manufacturer: 'SYNTHETIC', model: 'SYNTHETIC CLI board'}, extends: null, body: {outlineMm: {width: 100, depth: 100}}, inventory: {complete: true, sources: ['manual']}, instances: [{id: 'LED1', component: 'led', at: {mm: [10, 10], source: 'manual', locator: 'SYNTHETIC p.1'}, rotationDeg: 0, evidence: {identity: {sources: ['manual'], locator: 'SYNTHETIC p.1'}}}]});
@@ -87,7 +88,7 @@ console.log(JSON.stringify({hooks: typeof m.registerHooks === 'function', tools,
   assert.ok(control.includes('three'), JSON.stringify(control));
 });
 
-await test('source_add imports a file or fetches HTTPS through redirects, records url, kind, license and sha256, and refuses what it cannot trust', async () => {
+await test('source_add imports a file or fetches HTTPS through redirects, records source provenance and sha256, and refuses what it cannot trust', async () => {
   const scratch = await tempRoot(), job = path.join(world.jobsRoot, 'motherboard', 'sources-board');
   await call(roots, 'part_init', {job, kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'SYNTHETIC sources board', generator: 'motherboard', author: AUTHOR});
   await assert.rejects(call(roots, 'part_init', {job, kind: 'motherboard', manufacturer: 'SYNTHETIC', name: 'again', generator: 'motherboard', author: AUTHOR}), /already exists/);
@@ -98,7 +99,8 @@ await test('source_add imports a file or fetches HTTPS through redirects, record
   const fetched = await executeBatch('source_add', [{job, id: 'manual', url: 'https://example.invalid/m', kind: 'manufacturer_manual', license: 'restricted', locator: 'SYNTHETIC manual'}], {roots, fetch});
   assert.equal(fetched.error, undefined);
   const record = fetched.results[0].source;
-  assert.deepEqual([record.file, record.url, record.bytes, record.license], ['resources/manual.pdf', 'https://example.invalid/m', bytes.length, 'restricted']);
+  assert.deepEqual([record.file, record.url, record.bytes], ['resources/manual.pdf', 'https://example.invalid/m', bytes.length]);
+  assert.ok(!Object.hasOwn(record, 'license'));
   assert.ok((await readFile(path.join(job, record.file))).equals(bytes));
   const add = (input, context = {roots, fetch}) => executeBatch('source_add', [{job, kind: 'manufacturer_manual', ...input}], context).then(r => (r.error ? Promise.reject(Error(r.error)) : r.results[0]));
   await assert.rejects(add({id: 'http', url: 'http://example.invalid/manual'}), /not HTTPS/);
@@ -113,21 +115,17 @@ await test('source_add imports a file or fetches HTTPS through redirects, record
   await mkdir(path.join(scratch, '.hidden'));
   await writeFile(path.join(scratch, '.hidden', 'x.pdf'), 'SYNTHETIC');
   await assert.rejects(add({id: 'hidden', file: path.join(scratch, '.hidden', 'x.pdf')}), /hidden folder/);
-  // A page rendered from the manual is a layout drawing; it is restricted like its parent.
-  await assert.rejects(add({id: 'p2', file: page, license: 'redistributable', derivedFrom: 'manual'}), /restricted too/);
+  // A rendered page records the original document and its digest.
   await assert.rejects(add({id: 'p2', file: page, derivedFrom: 'nope'}), /derivedFrom must name/);
   const derived = await add({id: 'p2', file: page, derivedFrom: 'manual', locator: 'SYNTHETIC manual p.2 as PNG'});
   assert.deepEqual(derived.source.derivedFrom, {id: 'manual', sha256: record.sha256});
-  assert.equal(derived.source.license, 'restricted');
-  const undocumented = await add({id: 'undocumented', url: 'https://example.invalid/m'});
-  assert.deepEqual([undocumented.source.license, undocumented.source.sha256], ['unknown', record.sha256]);
-  await assert.rejects(add({id: 'p3', file: page, derivedFrom: 'undocumented', license: 'redistributable'}), /undocumented/);
-  assert.equal((await add({id: 'p3', file: page, derivedFrom: 'undocumented'})).source.license, 'unknown');
+  assert.ok(!Object.hasOwn(derived.source, 'license'));
   // A library source needs a title and a locator, and is cited as lib:<id>.
-  await assert.rejects(call(roots, 'source_add', {library: true, id: 'loose', file: page, kind: 'standard', license: 'redistributable'}), /needs a title and a locator/);
+  await assert.rejects(call(roots, 'source_add', {library: true, id: 'loose', file: page, kind: 'standard'}), /needs a title and a locator/);
   const library = await call(roots, 'source_add', {library: true, id: 'synthetic-page', file: page, kind: 'standard', title: 'SYNTHETIC page', locator: 'SYNTHETIC p.1'});
-  assert.deepEqual([library.source.id, library.source.file, library.source.license], ['lib:synthetic-page', 'synthetic-page.png', 'unknown']);
-  await assert.rejects(call(roots, 'source_add', {job, library: true, id: 'both', file: page, kind: 'standard', license: 'redistributable'}), /Give job, a job directory, or library: true/);
+  assert.deepEqual([library.source.id, library.source.file], ['lib:synthetic-page', 'synthetic-page.png']);
+  assert.ok(!Object.hasOwn(library.source, 'license'));
+  await assert.rejects(call(roots, 'source_add', {job, library: true, id: 'both', file: page, kind: 'standard'}), /Give job, a job directory, or library: true/);
 });
 
 const {LABEL_MARGIN: {left: LABEL_LEFT, top: LABEL_TOP}} = await import('./photo.mjs');
@@ -144,7 +142,7 @@ await test('photo_crop writes ruled crops, records them, and refuses boxes off t
   // An editorial or field photo retains its provenance when it is used for the same measurements.
   for (const kind of ['editorial_photo', 'field_photo']) {
     const id = kind.replace('_', '-');
-    const receipt = await call(roots, 'source_add', {job, id, kind, license: 'restricted', file: path.join(job, 'resources/front.png')});
+    const receipt = await call(roots, 'source_add', {job, id, kind, file: path.join(job, 'resources/front.png')});
     assert.equal(receipt.source?.kind ?? receipt.kind, kind);
     const result = await call(roots, 'photo_register', {job, sourceId: id, target: 'top', points: REGISTRATION_POINTS});
     assert.equal(result.basis, 'checked');
@@ -185,7 +183,7 @@ await test('photo_register is checked by leave-one-out over five points or by ch
   await assert.rejects(call(roots, 'photo_register', {job, sourceId: 'front', target: 'top', points: REGISTRATION_POINTS.slice(0, 3)}), /at least four points/);
   const page = path.join(await tempRoot(), 'layout.png');
   await writeFile(page, drawnPng(PHOTO.width, PHOTO.height));
-  await call(roots, 'source_add', {job, id: 'layout', file: page, kind: 'manufacturer_manual', license: 'redistributable', derivedFrom: 'manual', locator: 'SYNTHETIC manual p.2'});
+  await call(roots, 'source_add', {job, id: 'layout', file: page, kind: 'manufacturer_manual', derivedFrom: 'manual', locator: 'SYNTHETIC manual p.2'});
   await assert.rejects(call(roots, 'photo_register', {job, sourceId: 'layout', target: 'rear', points: REGISTRATION_POINTS}), /register it with target top/);
   assert.equal((await call(roots, 'photo_register', {job, sourceId: 'layout', target: 'top', points: REGISTRATION_POINTS})).basis, 'layout_drawing');
 });
@@ -364,7 +362,7 @@ await test('GPU structural comparison keeps the whole source when the model is r
   const file = path.join(await tempRoot(), 'card.png');
   const card = [32, 48, 60], clamp = [110, 110, 110];
   await writeFile(file, drawnPng(400, 200, [{box: [40, 40, 360, 160], color: card}, {box: [155, 85, 205, 115], color: clamp}]));
-  await call(roots, 'source_add', {job, id: 'back', file, kind: 'manufacturer_photo', license: 'redistributable', view: 'bottom', locator: 'SYNTHETIC full-card photo'});
+  await call(roots, 'source_add', {job, id: 'back', file, kind: 'manufacturer_photo', view: 'bottom', locator: 'SYNTHETIC full-card photo'});
   await saveJson(path.join(job, componentFile('pad', 'component')), {implements: 'mount-pad@1'});
   const spec = {schemaVersion: '1.0', identity: {kind: 'gpu', manufacturer: 'SYNTHETIC', model: 'SYNTHETIC card', revision: null},
     extends: null, body: {outlineMm: {width: 100, depth: 60, sources: ['back'], locator: 'SYNTHETIC perimeter'}},
@@ -409,8 +407,8 @@ await test('An edge photo registers on its edge plane and gets its comparison sh
   const edgePx = ([x, ny]) => [20 + 2 * x, 60 + 2 * ny], scratch = await tempRoot();
   await writeFile(path.join(scratch, 'edge.png'), drawnPng(528, 100, [{box: [...edgePx([0, 0]), ...edgePx([BOARD.width, 1.6])].map(Math.round), color: [20, 90, 50]}]));
   await writeFile(path.join(scratch, 'angled.png'), drawnPng(64, 64));
-  await call(roots, 'source_add', {job, id: 'edge', file: path.join(scratch, 'edge.png'), kind: 'manufacturer_photo', license: 'redistributable', locator: 'SYNTHETIC gallery image 3', view: 'side'});
-  await call(roots, 'source_add', {job, id: 'angled', file: path.join(scratch, 'angled.png'), kind: 'manufacturer_photo', license: 'redistributable', locator: 'SYNTHETIC gallery image 4', view: 'angled'});
+  await call(roots, 'source_add', {job, id: 'edge', file: path.join(scratch, 'edge.png'), kind: 'manufacturer_photo', locator: 'SYNTHETIC gallery image 3', view: 'side'});
+  await call(roots, 'source_add', {job, id: 'angled', file: path.join(scratch, 'angled.png'), kind: 'manufacturer_photo', locator: 'SYNTHETIC gallery image 4', view: 'angled'});
   // A whole-part photo no plane registers is noted; an angled one is not.
   const NOTE = 'edge (view side) is registered on no plane, so no sheet compares it: photo_register it with target top, rear, bottom, edge-z, edge+z or edge+x';
   assert.ok((await call(roots, 'part_status', {job})).notes.includes(NOTE));

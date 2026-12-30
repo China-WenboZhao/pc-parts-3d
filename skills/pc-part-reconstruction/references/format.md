@@ -21,7 +21,7 @@ output/                          git-ignored; part_build: model.glb, asset.json,
 ~~~
 
 ## job.json
-`{schemaVersion: "lite-1", part: {kind, manufacturer, model, revision}, generator, author, sources: [...]}`. Each source is `{id, kind, title?, url, locator, view?, license, sha256, bytes, derivedFrom?: {id, sha256}, file}`; `file` is resources/<id>.<ext>. A source never changes; every reader checks its bytes against `sha256`. Kinds: manufacturer_manual, manufacturer_drawing, manufacturer_cad, manufacturer_photo (PNG or JPEG; the photo tools read PNG), standard, and any other kind that says what the source is. A manual or drawing PNG with `derivedFrom` is a layout drawing. Supply `license` on import only when the redistribution terms are known. An omitted value records `unknown` for an original and inherits the parent’s terms for a derived page. Use `redistributable` when the image can be shared in the public GLB and `restricted` for a known restriction. All three values support local reconstruction.
+`{schemaVersion: "lite-1", part: {kind, manufacturer, model, revision}, generator, author, sources: [...]}`. Each source is `{id, kind, title?, url, locator, view?, sha256, bytes, derivedFrom?: {id, sha256}, file}`; `file` is resources/<id>.<ext>. A source never changes; every reader checks its bytes against `sha256`. Kinds: manufacturer_manual, manufacturer_drawing, manufacturer_cad, manufacturer_photo (PNG or JPEG; the photo tools read PNG), standard, and any other kind that says what the source is. A manual or drawing PNG with `derivedFrom` is a layout drawing.
 
 A desktop motherboard job includes its RTC battery assembly as shipped. For a horizontal CR2032 holder, use the shared holder with `cell: "fitted"` or `"empty"` from the board evidence. Its named cell mesh can move independently of the holder. A board with a wired battery pack uses the pack and plug shown for that board.
 
@@ -120,7 +120,7 @@ Each check is pass, fail or not_assessable, with its issues or reasons. None blo
 | format | the Khronos glTF Validator finds no error or warning |
 
 ## library/
-- sources/index.json `{sources: [{id, kind, title, url, locator, license, sha256, bytes, file}]}` and locally restored sources/<file>, cited as `lib:<id>`.
+- sources/index.json `{sources: [{id, kind, title, url, locator, sha256, bytes, file}]}` and locally restored sources/<file>, cited as `lib:<id>`.
 - standards/<id>/<version>/: standard.json and core.mjs ([connectors.md](connectors.md)). Read-only during jobs; library_promote adds a version between batches.
 - The form factors' standards: lib:atx-specification-2-2, lib:microatx-specification-1-2, lib:mini-itx-addendum-2-0 and lib:ssi-eeb-2011-1-0-1 (E-ATX); generators/motherboard/kind-rules.mjs cites each number.
 

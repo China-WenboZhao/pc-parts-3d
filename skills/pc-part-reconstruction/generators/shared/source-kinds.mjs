@@ -16,3 +16,10 @@ export function samePhotoIds(sourceId, sources) {
   const reference = photoHashes(byId.get(sourceId));
   return new Set(sources.filter(source => [...photoHashes(source)].some(hash => reference.has(hash))).map(source => source.id));
 }
+
+// Older receipts used these three values as exporter controls. Preserve other source metadata.
+export function sourceReceipt(source) {
+  if (!['restricted', 'redistributable', 'unknown'].includes(source.license)) return source;
+  const {license, ...receipt} = source;
+  return receipt;
+}

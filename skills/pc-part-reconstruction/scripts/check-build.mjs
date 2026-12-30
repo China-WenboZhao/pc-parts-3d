@@ -412,7 +412,7 @@ await test('photoTop: a registered edge photo textures the faces toward its edge
     })(job);
     const scratch = await tempRoot();
     await writeFile(path.join(scratch, 'edge.png'), drawnPng(528, 100));
-    await call(roots, 'source_add', {job, id: 'edge', file: path.join(scratch, 'edge.png'), kind: 'manufacturer_photo', license: 'redistributable', locator: 'SYNTHETIC gallery image 3', view: 'side'});
+    await call(roots, 'source_add', {job, id: 'edge', file: path.join(scratch, 'edge.png'), kind: 'manufacturer_photo', locator: 'SYNTHETIC gallery image 3', view: 'side'});
     const points = [[0, 0], [200, 0], [200, -20], [0, -20], [60, -15]].map((boardMm, i) => ({name: 'edge datum ' + (i + 1), imagePx: edgePx(boardMm), boardMm, sourceId: 'manual', locator: 'SYNTHETIC manual p.2, edge datum ' + (i + 1)}));
     await call(roots, 'photo_register', {job, sourceId: 'edge', target: 'edge+z', points});
   });

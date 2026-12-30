@@ -122,23 +122,24 @@ await test('Only explicitly selected jobs reach the public bundles, catalog, web
   const contract = JSON.parse(asset);
   const frontReceipt = contract.sources.find(s => s.id === 'front');
   assert.equal(frontReceipt.sha256, hash(front));
-  assert.equal(contract.sources.find(s => s.id === 'rear').license, 'unknown');
+  assert.ok(contract.sources.every(s => !Object.hasOwn(s, 'license')));
+  assert.deepEqual(await download(site), files[LAYOUT.glb]);
   assert.ok((await download(site)).includes(front));
   assert.equal(await exists(path.join(site, 'models/motherboard/local-only')), false);
 
-  // A portable legacy catalog has the terms but no hash. It can also be staged beside its original job.
+  // Archived photo receipts must produce the same gallery model and preview as a current build.
   delete frontReceipt.sha256;
+  frontReceipt.license = 'restricted';
   await save(path.join(source, LAYOUT.asset), contract);
   entry.asset = hash(await readFile(path.join(source, LAYOUT.asset)));
   await save(path.join(input, 'current-rebuilds.json'), {[JOB]: entry});
-  const legacy = path.join(base, 'legacy-catalog'), withJob = path.join(base, 'legacy-with-job');
+  const legacy = path.join(base, 'legacy-catalog');
   await stageDemo(root, legacy, options);
-  assert.ok(!(await download(legacy)).includes(front));
-  await stageDemo(path.resolve(built, '../../..'), withJob, options);
-  assert.ok((await download(withJob)).includes(front));
+  assert.deepEqual(await download(legacy), files[LAYOUT.glb]);
+  const legacyAsset = JSON.parse(await readFile(path.join(legacy, prefix, LAYOUT.asset)));
+  assert.ok(legacyAsset.sources.every(s => !Object.hasOwn(s, 'license')));
   const preview = 'previews/motherboard--synthetic-board.png';
-  assert.deepEqual(await readFile(path.join(site, preview)), await readFile(path.join(withJob, preview)));
-  assert.notDeepEqual(await readFile(path.join(site, preview)), await readFile(path.join(legacy, preview)));
+  assert.deepEqual(await readFile(path.join(site, preview)), await readFile(path.join(legacy, preview)));
 });
 await test('A static preview repairs missing bundle files, including in an existing job directory', async () => {
   const site = path.join(base, 'preview');
@@ -190,6 +191,7 @@ await test('Static accessory bundles verify every signed file before switching a
   const publicChild = gunzipSync(await readFile(path.join(publicRoot, kit.glb + '.gz')));
   const publicAsset = JSON.parse(await readFile(path.join(publicRoot, LAYOUT.asset)));
   assert.equal(publicAsset.accessories[0].sha256, hash(publicChild));
+  assert.deepEqual(publicChild, child);
   assert.ok(publicChild.includes(await readFile(path.join(fixture, 'resources/front.png'))));
   await withViewer({root: site}, async port => {
     const response = await request(port, '/' + id + '/' + kit.glb);

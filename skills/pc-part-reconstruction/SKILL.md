@@ -16,7 +16,7 @@ The output is `{ok, tool, result}`. Exit 0 is success, 1 an error, 2 a tool that
 | Tool | What it does |
 |---|---|
 | `part_init {job, kind, manufacturer, name, revision?, generator, author}` | writes job.json; the author id is yours |
-| `source_add {job or library, id, url or file, kind, license?, locator?, title?, view?, derivedFrom?, sha256?}` | records the source and its hash. Omit `license` when redistribution terms are undocumented. A rendered page inherits its document’s terms through `derivedFrom` |
+| `source_add {job or library, id, url or file, kind, locator?, title?, view?, derivedFrom?, sha256?}` | records the source and its hash. Use `derivedFrom` to identify the original document for a rendered page |
 | `photo_crop {job, sourceId, boxPx: [x0, y0, x1, y1], scale?}` | a gridded crop into work/crops/ to read full-image pixel coordinates off its rulers, each label centred on its line. The box's longer side is about 40 to 1500 px (8 to 30 grid lines every 5, 10, 20 or 50 px); `scale` is a whole number, at least ceil(480 / longer side), the default. It returns `fullPx`, how a pixel (u, v) of the crop file maps to the full image |
 | `photo_register {job, sourceId, target, points, checkPoints?}` | the homography of a photo onto the top, rear or an edge plane (edge-z, edge+z, edge+x), from points a cited source places; checked automatically by leave-one-out over five or more points, or by the checkPoints. It always saves the fit: within the limit it is checked (measured), beyond it unchecked (estimated), with the residual stated; a strong perspective is reported, never refused |
 | `part_build {job}` | builds output/ and runs every check into output/report.json |

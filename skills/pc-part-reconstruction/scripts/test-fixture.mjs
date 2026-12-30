@@ -169,7 +169,7 @@ export async function createLibrary(standards = STANDARDS) {
   for (const [id, kind, text] of [['synthetic-drawing', 'manufacturer_drawing', 'SYNTHETIC drawing sheet 1'], ['atx-specification-2-2', 'standard', 'SYNTHETIC stand-in for the ATX specification'], ['mini-itx-addendum-2-0', 'standard', 'SYNTHETIC stand-in for the Mini-ITX addendum']]) {
     const file = path.join(root, id + '.txt');
     await writeFile(file, text + ', for software tests; not real hardware\n');
-    await executeTool('source_add', {library: true, id, file, kind, license: 'redistributable', title: 'SYNTHETIC ' + id, locator: 'SYNTHETIC sheet 1'}, {roots});
+    await executeTool('source_add', {library: true, id, file, kind, title: 'SYNTHETIC ' + id, locator: 'SYNTHETIC sheet 1'}, {roots});
   }
   for (const [ref, definition] of Object.entries(standards)) await writeStandard(libraryRoot, ref, structuredClone(definition));
   return {root, libraryRoot, jobsRoot, roots};
@@ -273,8 +273,8 @@ export async function createJob({roots, jobsRoot}, slug = 'synthetic-board') {
   await writeFile(path.join(scratch, 'manual.pdf'), 'SYNTHETIC manual for software tests; not real hardware\n');
   await writeFile(path.join(scratch, 'front.png'), frontPhoto());
   await writeFile(path.join(scratch, 'rear.png'), rearPhoto());
-  await call(roots, 'source_add', {job, id: 'manual', file: path.join(scratch, 'manual.pdf'), kind: 'manufacturer_manual', license: 'redistributable', locator: 'SYNTHETIC manual'});
-  await call(roots, 'source_add', {job, id: 'front', file: path.join(scratch, 'front.png'), kind: 'manufacturer_photo', license: 'redistributable', locator: 'SYNTHETIC gallery image 1', view: 'front'});
+  await call(roots, 'source_add', {job, id: 'manual', file: path.join(scratch, 'manual.pdf'), kind: 'manufacturer_manual', locator: 'SYNTHETIC manual'});
+  await call(roots, 'source_add', {job, id: 'front', file: path.join(scratch, 'front.png'), kind: 'manufacturer_photo', locator: 'SYNTHETIC gallery image 1', view: 'front'});
   await call(roots, 'source_add', {job, id: 'rear', file: path.join(scratch, 'rear.png'), kind: 'manufacturer_photo', locator: 'SYNTHETIC gallery image 2', view: 'rear_io'});
   await saveJson(path.join(job, LAYOUT.part), syntheticPart());
   await saveJson(path.join(job, LAYOUT.knowledge), {facts: [{id: 'fan1-pwm', claim: 'FAN1 is a 4-pin PWM fan header', sources: ['manual'], locator: 'SYNTHETIC manual p.3'}]});

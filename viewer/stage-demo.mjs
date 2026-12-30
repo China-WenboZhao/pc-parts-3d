@@ -5,11 +5,11 @@ import path from 'node:path';
 import {gzipSync} from 'node:zlib';
 import {parseArgs} from 'node:util';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {confined, hash, json, readJsonOr, save, saveBytes} from '../skills/pc-part-reconstruction/scripts/files.mjs';
+import {confined, hash, json, save, saveBytes} from '../skills/pc-part-reconstruction/scripts/files.mjs';
 import {LAYOUT} from '../skills/pc-part-reconstruction/scripts/paths.mjs';
 import {stageModel} from './stage-models.mjs';
 import {readAccessoryFiles} from '../skills/pc-part-reconstruction/scripts/accessory-files.mjs';
-import {publicModel} from '../skills/pc-part-reconstruction/generators/shared/glb-images.mjs';
+import {sourceReceipt} from '../skills/pc-part-reconstruction/generators/shared/source-kinds.mjs';
 import {readGeometry} from '../skills/pc-part-reconstruction/scripts/glb.mjs';
 import {modelImages} from '../skills/pc-part-reconstruction/scripts/texture-color.mjs';
 import {framing, inspectionViews, renderTriangles} from '../skills/pc-part-reconstruction/scripts/render.mjs';
@@ -61,7 +61,7 @@ function renderReadme(cards, siteUrl) {
   const lines = ['# PC Parts 3D Gallery', '',
     cards.length + ' products across ' + categoryCount + ' categories, with ' + loose + ' separately downloadable accessories.', ''];
   if (siteUrl) lines.push('Select a preview to open that product in the interactive viewer. [Open the gallery](' + siteUrl.href + ')', '');
-  lines.push('The viewer loads models on demand. Choose **Download GLB** to save the part or an accessory for Blender. Models include textures with documented redistribution permission. Other surfaces use material colors, so some printed markings can appear plain.', '');
+  lines.push('The viewer loads models on demand. Choose **Download GLB** to save the part or an accessory for Blender. The downloads include the same materials and embedded textures you see in the viewer.', '');
   for (const [kind, label] of Object.entries(categories)) {
     const rows = cards.filter(card => card.kind === kind);
     if (!rows.length) continue;
@@ -104,28 +104,6 @@ function thumbnail(bytes, kind, descriptor) {
   return renderTriangles({triangles, camera, viewport, images: modelImages(geometry)}).png;
 }
 
-async function publicTextureHashes(repository, job, sources = []) {
-  const allowed = new Set(), restricted = new Set();
-  if (!sources.some(s => s.license === 'redistributable')) return allowed;
-  // Older contracts list the job file and terms but omit its hash. Resolve those entries
-  // only when the matching source receipt is available in the local workflow checkout.
-  const receipts = new Map();
-  if (sources.some(s => s.file && !s.sha256)) {
-    const file = await confined(repository, job + '/' + LAYOUT.job, false);
-    const local = await readJsonOr(file, null);
-    for (const s of local?.sources ?? []) receipts.set(s.id, s);
-  }
-  for (const s of sources) {
-    const receipt = receipts.get(s.id);
-    const sha256 = s.sha256 ?? (receipt?.file === s.file && receipt?.license === s.license ? receipt?.sha256 : null);
-    if (!sha256) continue;
-    if (s.license === 'redistributable') allowed.add(sha256);
-    if (s.license === 'restricted') restricted.add(sha256);
-  }
-  for (const digest of restricted) allowed.delete(digest);
-  return allowed;
-}
-
 async function stageCard(repository, site, job, catalogRoot, receipt) {
   if (!/^jobs\/[a-z0-9-]+\/[a-z0-9-]+$/.test(job)) throw Error('Invalid job path ' + job);
   const [, kind, slug] = job.split('/');
@@ -151,21 +129,16 @@ async function stageCard(repository, site, job, catalogRoot, receipt) {
   const asset = JSON.parse(assetBytes), descriptor = JSON.parse(modelBytes);
   if (descriptor.glb !== LAYOUT.glb || descriptor.generator?.id !== kind || !Array.isArray(asset.interfaces)) throw Error('Invalid bundle for ' + job);
   const accessories = await readAccessoryFiles(source, asset);
-  const allowed = await publicTextureHashes(repository, job, asset.sources);
-  const main = publicModel(glb, allowed);
-  const modelHash = hash(main);
+  const modelHash = hash(glb);
   const imagePath = 'previews/' + kind + '--' + slug + '.png';
-  await saveBytes(path.join(site, imagePath), thumbnail(main, kind, descriptor));
+  await saveBytes(path.join(site, imagePath), thumbnail(glb, kind, descriptor));
   async function pack(file, bytes) {
     await saveBytes(path.join(target, file + '.gz'), gzipSync(bytes, {level: 6}));
     if (source === target) await rm(path.join(target, file));
   }
-  await pack(LAYOUT.glb, main);
-  for (const entry of asset.accessories ?? []) {
-    const bytes = publicModel(accessories.get(entry.glb), allowed);
-    entry.sha256 = hash(bytes);
-    await pack(entry.glb, bytes);
-  }
+  await pack(LAYOUT.glb, glb);
+  for (const [file, bytes] of accessories) await pack(file, bytes);
+  if (asset.sources) asset.sources = asset.sources.map(sourceReceipt);
   await save(path.join(target, LAYOUT.model), {...descriptor, encoding: 'gzip'});
   const contract = JSON.stringify(asset, null, 2) + '\n';
   await saveBytes(path.join(target, LAYOUT.asset), contract);
