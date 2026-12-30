@@ -71,13 +71,11 @@ Once the model is built, start the local viewer.
 node viewer/serve.mjs 5181
 ```
 
-With the ASUS job above in your checkout, open this address on your computer.
+Open the following address on your computer, replacing `<kind>` and `<slug>` with your local job’s folder names. Add `&interface=<id>` to select an interface when the viewer opens.
 
 ```text
-http://127.0.0.1:5181/viewer/?job=jobs/motherboard/asus-b650e-max-gaming-wifi-w
+http://127.0.0.1:5181/viewer/?job=jobs/<kind>/<slug>
 ```
-
-Add `&interface=<id>` to open a specific interface. The hosted example is available to everyone. [Open the ASUS B650E MAX GAMING WIFI W](https://china-wenbozhao.github.io/pc-parts-3d-gallery/viewer/index.html?job=jobs/motherboard/asus-b650e-max-gaming-wifi-w)
 
 ## Job outputs
 
