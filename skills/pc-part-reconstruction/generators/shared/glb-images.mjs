@@ -56,6 +56,23 @@ export function withoutPhotoTextures(bytes) {
   if (!Number.isInteger(end) || end > bin.length || views.slice(0, first).some(v => (v.byteOffset ?? 0) + v.byteLength > end)) {
     throw Error('Geometry and photo storage overlap');
   }
+  // Projection splits a single-material mesh into photographed and unphotographed faces.
+  // The photo materials use white to multiply the texture. Recover the authored finish
+  // per mesh, as different physical parts can share the same projection material.
+  const materials = gltf.materials ?? [];
+  const projected = new Set(materials.flatMap((m, i) =>
+    m.pbrMetallicRoughness?.baseColorTexture && /^(board-top|rear-shield|feature-top|part-[\w-]+)-photo\b/.test(m.name) ? [i] : []));
+  const finishes = new Map(materials.flatMap((m, i) => m.name && !m.pbrMetallicRoughness?.baseColorTexture ? [[m.name, i]] : []));
+  for (const {primitives} of gltf.meshes ?? []) {
+    const original = new Set(primitives.map(p => p.material).filter(i => materials[i] && !materials[i].pbrMetallicRoughness?.baseColorTexture));
+    for (const primitive of primitives) {
+      if (!projected.has(primitive.material)) continue;
+      const name = materials[primitive.material].name;
+      const named = finishes.get(name.slice(name.indexOf(' ') + 1));
+      if (named !== undefined) primitive.material = named;
+      else if (original.size === 1) primitive.material = original.values().next().value;
+    }
+  }
   for (const material of gltf.materials ?? []) {
     if (material.pbrMetallicRoughness) delete material.pbrMetallicRoughness.baseColorTexture;
     if (/"[^"]*Texture"\s*:/.test(JSON.stringify(material))) throw Error('Unexpected texture usage in ' + material.name);

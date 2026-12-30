@@ -227,6 +227,16 @@ await test('Public copies remove the embedded PNG bytes and retain geometry, nod
   assert.ok(!published.includes(png));
   assert.deepEqual(readGlb(published), readGlb(original));
   assert.equal(withoutPhotoTextures(original), original);
+  // Two parts share a photo projection but have different authored surface finishes.
+  const sharedPhoto = rewriteJson(textured, g => {
+    const photo = g.materials[0];
+    photo.name = 'part-top-photo';
+    g.materials.push({name: 'dark solder mask'}, {name: 'brushed aluminum'});
+    const face = g.meshes[0].primitives[0];
+    g.meshes = [1, 2].map(material => ({primitives: [{...face, material}, {...face, material: 0}]}));
+  });
+  const {gltf} = readGlb(withoutPhotoTextures(sharedPhoto));
+  assert.deepEqual(gltf.meshes.map(m => m.primitives.map(p => p.material)), [[1, 1], [2, 2]]);
 });
 
 // Rebuild a GLB with an edited JSON chunk and the original BIN chunk.

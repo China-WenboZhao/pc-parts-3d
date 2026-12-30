@@ -103,7 +103,7 @@ async function stageCard(repository, site, job, catalogRoot, receipt) {
   const accessories = await readAccessoryFiles(source, asset);
   const main = withoutPhotoTextures(glb);
   const modelHash = hash(main);
-  const imagePath = 'previews/' + kind + '--' + slug + '-' + modelHash.slice(0, 9) + '.png';
+  const imagePath = 'previews/' + kind + '--' + slug + '.png';
   await saveBytes(path.join(site, imagePath), thumbnail(main, kind, descriptor));
   async function pack(file, bytes) {
     await saveBytes(path.join(target, file + '.gz'), gzipSync(bytes, {level: 6}));
