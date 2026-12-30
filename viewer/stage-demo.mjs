@@ -54,6 +54,33 @@ function renderGallery(template, cards) {
   return template.replace('<!--filters-->', filters.join('\n')).replace('<!--categories-->', sections.join('\n'));
 }
 
+function renderReadme(cards, siteUrl) {
+  const loose = cards.reduce((sum, card) => sum + card.accessories, 0);
+  const categoryCount = new Set(cards.map(card => card.kind)).size;
+  const lines = ['# PC Parts 3D Gallery', '',
+    cards.length + ' products across ' + categoryCount + ' categories, with ' + loose + ' separately downloadable accessories.', ''];
+  if (siteUrl) lines.push('Select a preview to open that product in the interactive viewer. [Open the gallery](' + siteUrl.href + ')', '');
+  lines.push('The viewer loads models on demand. Choose **Download GLB** to save the part or an accessory for Blender. Public models use material colors. Photo-only labels and fine markings can appear plain.', '');
+  for (const [kind, label] of Object.entries(categories)) {
+    const rows = cards.filter(card => card.kind === kind);
+    if (!rows.length) continue;
+    lines.push('## ' + label, '', '<table>');
+    for (let i = 0; i < rows.length; i += 3) {
+      lines.push('<tr>');
+      for (const {title, job, entry} of rows.slice(i, i + 3)) {
+        const url = siteUrl ? new URL('viewer/index.html?job=' + job, siteUrl).href : entry.thumbnail;
+        lines.push('<td><a href="' + html(url) + '"><img src="' + entry.thumbnail + '" width="210" alt=""><br>' + html(title) + '</a></td>');
+      }
+      lines.push('</tr>');
+    }
+    lines.push('</table>', '');
+  }
+  lines.push('## Run the interactive viewer locally', '', 'From the gallery repository’s root, start a local server.', '',
+    '```sh', 'python3 -m http.server 8000 --bind 127.0.0.1', '```', '', 'Open the gallery at `http://127.0.0.1:8000/`.', '',
+    '## Update the gallery', '', 'The product IDs in `selection.json` determine which models appear here. Stage the site and this README together from the selection, then push the result to the gallery’s `main` branch. [Publishing instructions](https://github.com/China-WenboZhao/pc-parts-3d/blob/main/PC_ASSET_WORKFLOW.md#stage-the-github-pages-demo)', '');
+  return lines.join('\n');
+}
+
 function thumbnail(bytes, kind, descriptor) {
   const geometry = readGeometry(bytes), triangles = [];
   for (const node of geometry.nodes) {
@@ -120,7 +147,7 @@ async function stageCard(repository, site, job, catalogRoot, receipt) {
   await saveBytes(path.join(target, LAYOUT.asset), contract);
   const {manufacturer, model} = asset.identity;
   const title = model.toLowerCase().startsWith(manufacturer.toLowerCase()) ? model : manufacturer + ' ' + model;
-  return {job, title, kind, entry: {prefix, model: modelHash, asset: hash(contract),
+  return {job, title, kind, accessories: asset.accessories?.length ?? 0, entry: {prefix, model: modelHash, asset: hash(contract),
     state: state === 'Reviewed' ? 'Preview of reviewed model' : state, major, thumbnail: imagePath}};
 }
 
@@ -133,7 +160,7 @@ async function directoryBytes(root) {
   return bytes;
 }
 
-export async function stageDemo(repository, directory, {catalogDirectory, onProgress} = {}) {
+export async function stageDemo(repository, directory, {catalogDirectory, selectionFile, siteUrl, onProgress} = {}) {
   const target = path.resolve(directory);
   const root = await realpath(repository);
   if (target === root || target.startsWith(root + path.sep)) {
@@ -146,8 +173,19 @@ export async function stageDemo(repository, directory, {catalogDirectory, onProg
 
   const catalogRoot = catalogDirectory && await realpath(catalogDirectory);
   const catalog = catalogRoot && await json(await confined(catalogRoot, 'current-rebuilds.json'));
-  const jobs = catalog ? Object.keys(catalog).sort() : await json(path.join(workflow, 'viewer/demo-parts.json'));
-  if (!jobs.length || jobs.length !== new Set(jobs).size) throw Error('Select distinct demo jobs');
+  const jobs = await json(selectionFile ?? path.join(workflow, 'viewer/demo-parts.json'));
+  if (!Array.isArray(jobs) || !jobs.length || jobs.some(job => typeof job !== 'string' || !/^jobs\/[a-z0-9-]+\/[a-z0-9-]+$/.test(job)) ||
+      jobs.length !== new Set(jobs).size) throw Error('The gallery selection must list distinct jobs/KIND/SLUG identifiers');
+  if (catalog) for (const job of jobs) {
+    if (!Object.hasOwn(catalog, job)) throw Error('Selected model is missing from the source catalog: ' + job);
+  }
+  const publicUrl = siteUrl && new URL(siteUrl);
+  if (publicUrl) {
+    if (publicUrl.protocol !== 'https:' || publicUrl.search || publicUrl.hash || publicUrl.username || publicUrl.password) {
+      throw Error('Use the public HTTPS gallery root for --site-url');
+    }
+    if (!publicUrl.pathname.endsWith('/')) publicUrl.pathname += '/';
+  }
   await mkdir(path.dirname(target), {recursive: true});
   const site = await mkdtemp(path.join(path.dirname(target), '.stage-demo-'));
   try {
@@ -167,8 +205,10 @@ export async function stageDemo(repository, directory, {catalogDirectory, onProg
       .map(family => ({...family, variants: family.variants.filter(variant => published.has(variant.job))}))
       .filter(family => family.variants.length > 1));
     await save(path.join(site, 'current-rebuilds.json'), Object.fromEntries(cards.map(card => [card.job, card.entry])));
+    await save(path.join(site, 'selection.json'), jobs);
     const template = await readFile(path.join(workflow, 'viewer/demo-index.html'), 'utf8');
     await saveBytes(path.join(site, 'index.html'), renderGallery(template, cards));
+    await saveBytes(path.join(site, 'README.md'), renderReadme(cards, publicUrl));
     await saveBytes(path.join(site, '.nojekyll'), '');
     const bytes = await directoryBytes(site);
     if (bytes > 1_000_000_000) throw Error('Staged demo exceeds the 1 GB GitHub Pages size limit');
@@ -180,10 +220,10 @@ export async function stageDemo(repository, directory, {catalogDirectory, onProg
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const {positionals, values} = parseArgs({allowPositionals: true, options: {catalog: {type: 'string'}}});
-  if (positionals.length !== 1) throw Error('Usage: node viewer/stage-demo.mjs SITE [--catalog EXISTING_SITE]');
+  const {positionals, values} = parseArgs({allowPositionals: true, options: {catalog: {type: 'string'}, selection: {type: 'string'}, 'site-url': {type: 'string'}}});
+  if (positionals.length !== 1) throw Error('Usage: node viewer/stage-demo.mjs SITE [--catalog EXISTING_SITE] [--selection SELECTION.json] [--site-url HTTPS_URL]');
   const [directory] = positionals;
-  const {models, bytes} = await stageDemo(process.cwd(), directory, {catalogDirectory: values.catalog,
+  const {models, bytes} = await stageDemo(process.cwd(), directory, {catalogDirectory: values.catalog, selectionFile: values.selection, siteUrl: values['site-url'],
     onProgress: (n, total, job) => console.log(n + '/' + total + ' ' + job)});
   console.log('Staged ' + models + ' models (' + (bytes / 1_000_000).toFixed(1) + ' MB) in ' + path.resolve(directory));
 }

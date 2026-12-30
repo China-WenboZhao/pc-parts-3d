@@ -41,8 +41,19 @@ The synthetic fixtures of the checks test software decisions; they do not certif
 
 ## Stage the GitHub Pages demo
 
-From the workflow checkout, run `node viewer/stage-demo.mjs <new-demo-directory>` to publish the reviewed jobs selected in `viewer/demo-parts.json`. To export an existing catalog with model and asset checksums, add `--catalog <local-gallery-directory>`. Review status and outstanding findings follow the source model.
+The public gallery repository keeps its chosen job IDs in `selection.json`. Add a job there when you want to share it, or replace a selection to keep the gallery small. Local jobs stay available in the local viewer independently.
 
-The export contains the viewer, assembly metadata, complete main and accessory models compressed with gzip, and a fresh three-quarter thumbnail for each product. Gallery copies use the authored material colors and omit embedded product photos. Local reconstruction outputs retain their full textures. **Download GLB** in the viewer saves a standalone file for Blender.
+From the workflow checkout, stage a new site using the gallery’s list. Supply a local catalog when publishing its verified exports.
 
-Copy the generated site into the gallery repository, including `.nojekyll` and the bundled Three.js runtime. Commit and push it to `main`. GitHub Pages deploys the gallery repository’s root on each push. Changes to the workflow or local job become visible after you stage and push the updated gallery.
+```sh
+node viewer/stage-demo.mjs <new-site-directory> \
+  --selection <gallery-checkout>/selection.json \
+  --catalog <local-catalog-directory> \
+  --site-url https://china-wenbozhao.github.io/pc-parts-3d-gallery/
+```
+
+Omit `--catalog` to read the selected reviewed jobs directly from the checkout. Without `--selection`, the command uses the starter list in `viewer/demo-parts.json`. A source catalog supplies model files for selected IDs. The gallery catalog, README, category cards, family links, thumbnails and accessories all follow the selection. The site URL points each README preview to its hosted model.
+
+The export contains standalone models compressed with gzip. The public copies use authored material colors. When a photographed face has no surviving base finish, the exporter samples its registered surface and records one representative color. Printed details that exist only in a manufacturer photo are omitted. Local reconstruction outputs retain their full textures. **Download GLB** in the viewer saves a standalone file for Blender.
+
+Replace the gallery’s generated files with the staged site, including `.nojekyll` and the bundled Three.js runtime. Remove generated files for any choices you retired. Commit and push to the gallery’s `main` branch to deploy GitHub Pages.

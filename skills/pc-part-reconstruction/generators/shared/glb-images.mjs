@@ -2,6 +2,7 @@
 // images, one sampler and the textures, and points each named material's baseColorTexture at its image.
 // The bytes are embedded unchanged (no decoding or re-encoding), and the same inputs give the same output bytes.
 import {createHash} from 'node:crypto';
+import {surfaceColorSampler} from '../../scripts/texture-color.mjs';
 
 const GLB_MAGIC = 0x46546c67, JSON_CHUNK = 0x4e4f534a, BIN_CHUNK = 0x004e4942;
 const MIME_TYPES = ['image/png', 'image/jpeg'];
@@ -63,6 +64,8 @@ export function withoutPhotoTextures(bytes) {
   const projected = new Set(materials.flatMap((m, i) =>
     m.pbrMetallicRoughness?.baseColorTexture && /^(board-top|rear-shield|feature-top|part-[\w-]+)-photo\b/.test(m.name) ? [i] : []));
   const finishes = new Map(materials.flatMap((m, i) => m.name && !m.pbrMetallicRoughness?.baseColorTexture ? [[m.name, i]] : []));
+  const sampleColor = surfaceColorSampler(gltf, bin);
+  const sampledMaterials = new Map();
   for (const {primitives} of gltf.meshes ?? []) {
     const original = new Set(primitives.map(p => p.material).filter(i => materials[i] && !materials[i].pbrMetallicRoughness?.baseColorTexture));
     for (const primitive of primitives) {
@@ -71,6 +74,19 @@ export function withoutPhotoTextures(bytes) {
       const named = finishes.get(name.slice(name.indexOf(' ') + 1));
       if (named !== undefined) primitive.material = named;
       else if (original.size === 1) primitive.material = original.values().next().value;
+      else {
+        const source = materials[primitive.material], pbr = source.pbrMetallicRoughness;
+        const color = sampleColor(primitive, pbr.baseColorTexture);
+        const key = [primitive.material, ...color].join(',');
+        if (!sampledMaterials.has(key)) {
+          const factor = pbr.baseColorFactor ?? [1, 1, 1, 1];
+          const baseColorFactor = [...color.map((value, i) => value * factor[i]), factor[3]];
+          const material = {...source, pbrMetallicRoughness: {...pbr, baseColorFactor},
+            extras: {...source.extras, colorSource: 'Dominant color of this surface in its registered photo'}};
+          sampledMaterials.set(key, materials.push(material) - 1);
+        }
+        primitive.material = sampledMaterials.get(key);
+      }
     }
   }
   for (const material of gltf.materials ?? []) {

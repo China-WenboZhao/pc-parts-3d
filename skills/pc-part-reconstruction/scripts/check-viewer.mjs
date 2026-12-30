@@ -9,6 +9,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {HOST, DEFAULT_PORT, startViewer} from '../../../viewer/serve.mjs';
 import {stageModel} from '../../../viewer/stage-models.mjs';
+import {stageDemo} from '../../../viewer/stage-demo.mjs';
 import {hash, save} from './files.mjs';
 import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from '../../../viewer/model-index.js';
 import * as THREE from 'three';
@@ -95,6 +96,29 @@ await symlink(path.join(modules, 'other'), path.join(modules, 'three', 'other-di
 await symlink(path.join(modules, 'other', 'index.js'), path.join(root, 'package-link.js'));
 
 try {
+await test('Only explicitly selected jobs reach the public bundles, catalog, website and README', async () => {
+  const input = path.join(base, 'catalog'), site = path.join(base, 'public-site');
+  const prefix = JOB.replace('jobs/', 'models/'), source = path.join(input, prefix);
+  await mkdir(path.join(source, LAYOUT.output), {recursive: true});
+  const asset = await readFile(path.join(built, LAYOUT.asset));
+  for (const [file, data] of Object.entries({...files, [LAYOUT.asset]: asset})) await writeFile(path.join(source, file), data);
+  const entry = {prefix, model: hash(files[LAYOUT.glb]), asset: hash(asset), state: 'Preview', major: 0};
+  const other = 'jobs/motherboard/local-only';
+  await save(path.join(input, 'current-rebuilds.json'), {[JOB]: entry, [other]: {...entry, prefix: 'absent'}});
+  const selectionFile = path.join(base, 'selection.json');
+  await save(selectionFile, [JOB]);
+  const options = {catalogDirectory: input, selectionFile, siteUrl: 'https://example.org/gallery'};
+  const result = await stageDemo(repository, site, options);
+  assert.equal(result.models, 1);
+  assert.deepEqual(JSON.parse(await readFile(path.join(site, 'selection.json'))), [JOB]);
+  assert.deepEqual(Object.keys(JSON.parse(await readFile(path.join(site, 'current-rebuilds.json')))), [JOB]);
+  const readme = await readFile(path.join(site, 'README.md'), 'utf8'), page = await readFile(path.join(site, 'index.html'), 'utf8');
+  assert.ok(readme.includes('https://example.org/gallery/viewer/index.html?job=' + JOB));
+  assert.ok(page.includes('viewer/index.html?job=' + JOB));
+  assert.ok(!readme.includes(other) && !page.includes(other));
+  assert.ok(await exists(path.join(site, prefix, LAYOUT.glb + '.gz')));
+  assert.equal(await exists(path.join(site, 'models/motherboard/local-only')), false);
+});
 await test('A static preview repairs missing bundle files, including in an existing job directory', async () => {
   const site = path.join(base, 'preview');
   const preview = path.join(site, JOB);

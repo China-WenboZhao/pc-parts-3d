@@ -6,7 +6,7 @@ Give a coding agent the exact product name. The workflow builds the part in Thre
 
 **[Open the live 3D gallery](https://china-wenbozhao.github.io/pc-parts-3d-gallery/)** · [Quick start](#quick-start) · [Hardware validation](#hardware-validation)
 
-The gallery currently includes 143 products across nine categories and 409 separate accessories. Open a part to inspect its interfaces or download a standalone GLB for Blender. GitHub Pages publishes updates from the gallery repository’s `main` branch. [Gallery repository](https://github.com/China-WenboZhao/pc-parts-3d-gallery)
+The public gallery features five hand-picked products in each of nine categories. Each local checkout can hold its own collection. Open a part to inspect its interfaces or download a standalone GLB for Blender. GitHub Pages publishes updates from the gallery repository’s `main` branch. [Gallery repository](https://github.com/China-WenboZhao/pc-parts-3d-gallery)
 
 PC Parts 3D uses JavaScript adaptations of img2threejs material presets, photo analysis, texture projection, and render comparisons. The third-party notices list the upstream revision and the methods adapted from it. [img2threejs](https://github.com/img2threejs/img2threejs) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {inflateSync} from 'node:zlib';
+import jpeg from 'jpeg-js';
 import path from 'node:path';
 import {repoRoot, imageInfo, hash} from './files.mjs';
 import {THREE, material, box, cylinder, merge, mesh, group} from '#shapes/geometry.mjs';
@@ -127,7 +128,8 @@ await test('three.js 0.180.0 from npm and its addons load through the package, p
   }
   const read = async file => JSON.parse(await readFile(path.join(repoRoot, file), 'utf8'));
   const manifest = await read('package.json'), lock = await read('package-lock.json'), installed = await read('node_modules/three/package.json');
-  assert.deepEqual(manifest.dependencies, {three: '0.180.0'});
+  assert.equal(manifest.dependencies.three, '0.180.0');
+  assert.equal(lock.packages['node_modules/jpeg-js'].version, manifest.dependencies['jpeg-js']);
   assert.equal(manifest.type, 'module');
   assert.deepEqual(manifest.imports, {'#shapes/*': './skills/pc-part-reconstruction/shapes/*'});
   assert.equal(lock.packages['node_modules/three'].version, '0.180.0');
@@ -237,6 +239,33 @@ await test('Public copies remove the embedded PNG bytes and retain geometry, nod
   });
   const {gltf} = readGlb(withoutPhotoTextures(sharedPhoto));
   assert.deepEqual(gltf.meshes.map(m => m.primitives.map(p => p.material)), [[1, 1], [2, 2]]);
+});
+
+await test('Fully photographed faces sharing a texture retain the color of their own UV region, including white', async () => {
+  const photo = material('part-top-photo', [1, 1, 1]), width = 48, height = 16;
+  const nodes = ['red', 'blue', 'white'].map((name, i) => {
+    const geometry = box([2, 1, 3]), uv = geometry.getAttribute('uv');
+    for (let j = 0; j < uv.count; j++) uv.setXY(j, (i + 0.2 + 0.6 * uv.getX(j)) / 3, 0.2 + 0.6 * uv.getY(j));
+    return mesh(name, geometry, photo);
+  });
+  const original = await exportGlb(group('panels', nodes)), rgb = Buffer.alloc(width * height * 3), rgba = Buffer.alloc(width * height * 4, 255);
+  const colors = [[255, 0, 0], [0, 0, 255], [255, 255, 255]];
+  for (let p = 0; p < width * height; p++) {
+    const color = colors[Math.floor((p % width) / 16)];
+    rgb.set(color, 3 * p);
+    rgba.set(color, 4 * p);
+  }
+  for (const [mimeType, bytes] of [['image/png', encodePng(width, height, rgb)], ['image/jpeg', jpeg.encode({width, height, data: rgba}, 100).data]]) {
+    const projected = embedImages(original, [{material: photo.name, mimeType, bytes}]);
+    const result = withoutPhotoTextures(projected), {gltf} = readGlb(result);
+    assert.ok(!result.includes(bytes));
+    for (const [i, node] of nodes.entries()) {
+      const face = gltf.meshes[gltf.nodes.find(n => n.name === node.name).mesh].primitives[0];
+      const finish = gltf.materials[face.material];
+      near(finish.pbrMetallicRoughness.baseColorFactor, [...colors[i].map(x => x / 255), 1], 0.03);
+      assert.ok(finish.extras.colorSource.includes('registered photo'));
+    }
+  }
 });
 
 // Rebuild a GLB with an edited JSON chunk and the original BIN chunk.
