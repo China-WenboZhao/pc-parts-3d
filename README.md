@@ -4,7 +4,7 @@
 
 Give a coding agent the exact product name. The workflow builds the part in Three.js and exports a real-scale GLB with named interfaces and source-backed data for inspection and assembly planning.
 
-[Open the interactive 3D gallery](https://china-wenbozhao.github.io/pc-parts-3d-gallery/) · [Quick start](#quick-start) · [Hardware validation](#hardware-validation)
+**[Open the live 3D gallery](https://china-wenbozhao.github.io/pc-parts-3d-gallery/)** · [Quick start](#quick-start) · [Hardware validation](#hardware-validation)
 
 The gallery currently includes 143 products across nine categories and 409 separate accessories. Open a part to inspect its interfaces or download a standalone GLB for Blender. GitHub Pages publishes updates from the gallery repository’s `main` branch. [Gallery repository](https://github.com/China-WenboZhao/pc-parts-3d-gallery)
 
@@ -71,7 +71,7 @@ Once the model is built, start the local viewer.
 node viewer/serve.mjs 5181
 ```
 
-The viewer opens by job path. Add `&interface=<id>` to open on a specific interface. [Open the ASUS example](http://127.0.0.1:5181/viewer/?job=jobs/motherboard/asus-b650e-max-gaming-wifi-w)
+For your own build, open `/viewer/?job=jobs/<kind>/<slug>` on the local server. Add `&interface=<id>` to open a specific interface. To explore the finished ASUS example in your browser, use the hosted viewer. [Open the ASUS B650E MAX GAMING WIFI W](https://china-wenbozhao.github.io/pc-parts-3d-gallery/viewer/index.html?job=jobs/motherboard/asus-b650e-max-gaming-wifi-w)
 
 ## Job outputs
 
