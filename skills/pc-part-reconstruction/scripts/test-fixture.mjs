@@ -275,7 +275,7 @@ export async function createJob({roots, jobsRoot}, slug = 'synthetic-board') {
   await writeFile(path.join(scratch, 'rear.png'), rearPhoto());
   await call(roots, 'source_add', {job, id: 'manual', file: path.join(scratch, 'manual.pdf'), kind: 'manufacturer_manual', license: 'redistributable', locator: 'SYNTHETIC manual'});
   await call(roots, 'source_add', {job, id: 'front', file: path.join(scratch, 'front.png'), kind: 'manufacturer_photo', license: 'redistributable', locator: 'SYNTHETIC gallery image 1', view: 'front'});
-  await call(roots, 'source_add', {job, id: 'rear', file: path.join(scratch, 'rear.png'), kind: 'manufacturer_photo', license: 'redistributable', locator: 'SYNTHETIC gallery image 2', view: 'rear_io'});
+  await call(roots, 'source_add', {job, id: 'rear', file: path.join(scratch, 'rear.png'), kind: 'manufacturer_photo', locator: 'SYNTHETIC gallery image 2', view: 'rear_io'});
   await saveJson(path.join(job, LAYOUT.part), syntheticPart());
   await saveJson(path.join(job, LAYOUT.knowledge), {facts: [{id: 'fan1-pwm', claim: 'FAN1 is a 4-pin PWM fan header', sources: ['manual'], locator: 'SYNTHETIC manual p.3'}]});
   for (const [name, definition] of Object.entries(MODELS)) await writeJobModel(job, name, definition);

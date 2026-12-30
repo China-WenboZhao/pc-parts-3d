@@ -1,2 +1,0 @@
-library/sources/** filter=lfs diff=lfs merge=lfs -text
-library/sources/index.json !filter !diff !merge !text

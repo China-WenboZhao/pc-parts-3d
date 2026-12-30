@@ -4,11 +4,13 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {mkdtemp, mkdir, writeFile, readFile, symlink, access, rm} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
+import {gunzipSync} from 'node:zlib';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {HOST, DEFAULT_PORT, startViewer} from '../../../viewer/serve.mjs';
 import {stageModel} from '../../../viewer/stage-models.mjs';
+import {stageDemo} from '../../../viewer/stage-demo.mjs';
 import {hash, save} from './files.mjs';
 import {jobPath, href, indexInterfaces, interfaceAt, describeInterface} from '../../../viewer/model-index.js';
 import * as THREE from 'three';
@@ -95,6 +97,49 @@ await symlink(path.join(modules, 'other'), path.join(modules, 'three', 'other-di
 await symlink(path.join(modules, 'other', 'index.js'), path.join(root, 'package-link.js'));
 
 try {
+await test('Only explicitly selected jobs reach the public bundles, catalog, website and README', async () => {
+  const input = path.join(base, 'catalog'), site = path.join(base, 'public-site');
+  const prefix = JOB.replace('jobs/', 'models/'), source = path.join(input, prefix);
+  await mkdir(path.join(source, LAYOUT.output), {recursive: true});
+  const asset = await readFile(path.join(built, LAYOUT.asset));
+  for (const [file, data] of Object.entries({...files, [LAYOUT.asset]: asset})) await writeFile(path.join(source, file), data);
+  const entry = {prefix, model: hash(files[LAYOUT.glb]), asset: hash(asset), state: 'Preview', major: 0};
+  const other = 'jobs/motherboard/local-only';
+  await save(path.join(input, 'current-rebuilds.json'), {[JOB]: entry, [other]: {...entry, prefix: 'absent'}});
+  const selectionFile = path.join(base, 'selection.json');
+  await save(selectionFile, [JOB]);
+  const options = {catalogDirectory: input, selectionFile, siteUrl: 'https://example.org/gallery'};
+  const result = await stageDemo(repository, site, options);
+  assert.equal(result.models, 1);
+  assert.deepEqual(JSON.parse(await readFile(path.join(site, 'selection.json'))), [JOB]);
+  assert.deepEqual(Object.keys(JSON.parse(await readFile(path.join(site, 'current-rebuilds.json')))), [JOB]);
+  const readme = await readFile(path.join(site, 'README.md'), 'utf8'), page = await readFile(path.join(site, 'index.html'), 'utf8');
+  assert.ok(readme.includes('https://example.org/gallery/viewer/index.html?job=' + JOB));
+  assert.ok(page.includes('viewer/index.html?job=' + JOB));
+  assert.ok(!readme.includes(other) && !page.includes(other));
+  const front = await readFile(path.join(built, 'resources/front.png'));
+  const download = directory => readFile(path.join(directory, prefix, LAYOUT.glb + '.gz')).then(gunzipSync);
+  const contract = JSON.parse(asset);
+  const frontReceipt = contract.sources.find(s => s.id === 'front');
+  assert.equal(frontReceipt.sha256, hash(front));
+  assert.equal(contract.sources.find(s => s.id === 'rear').license, 'unknown');
+  assert.ok((await download(site)).includes(front));
+  assert.equal(await exists(path.join(site, 'models/motherboard/local-only')), false);
+
+  // A portable legacy catalog has the terms but no hash. It can also be staged beside its original job.
+  delete frontReceipt.sha256;
+  await save(path.join(source, LAYOUT.asset), contract);
+  entry.asset = hash(await readFile(path.join(source, LAYOUT.asset)));
+  await save(path.join(input, 'current-rebuilds.json'), {[JOB]: entry});
+  const legacy = path.join(base, 'legacy-catalog'), withJob = path.join(base, 'legacy-with-job');
+  await stageDemo(root, legacy, options);
+  assert.ok(!(await download(legacy)).includes(front));
+  await stageDemo(path.resolve(built, '../../..'), withJob, options);
+  assert.ok((await download(withJob)).includes(front));
+  const preview = 'previews/motherboard--synthetic-board.png';
+  assert.deepEqual(await readFile(path.join(site, preview)), await readFile(path.join(withJob, preview)));
+  assert.notDeepEqual(await readFile(path.join(site, preview)), await readFile(path.join(legacy, preview)));
+});
 await test('A static preview repairs missing bundle files, including in an existing job directory', async () => {
   const site = path.join(base, 'preview');
   const preview = path.join(site, JOB);
@@ -123,18 +168,29 @@ await test('A static preview repairs missing bundle files, including in an exist
 await test('Static accessory bundles verify every signed file before switching and remove outdated downloads', async () => {
   const fixture = await copyJob(built, 'shipped-kit'), id = 'jobs/motherboard/shipped-kit';
   const repository = path.resolve(fixture, '../../..'), site = path.join(base, 'kit-preview'), target = path.join(site, id);
-  await editJson(path.join(fixture, LAYOUT.part), p => {p.accessories = [{id: 'fan-kit', label: 'Fan kit', members: ['FAN1']}];});
+  await editJson(path.join(fixture, LAYOUT.part), p => {
+    p.instances.find(i => i.id === 'FAN1').photoTop = true;
+    p.accessories = [{id: 'fan-kit', label: 'Fan kit', members: ['FAN1']}];
+  });
   await call(roots.roots, 'part_build', {job: fixture});
   const contractFile = path.join(fixture, LAYOUT.asset), reviewFile = path.join(fixture, LAYOUT.review);
   const asset = await readFile(contractFile), glb = await readFile(path.join(fixture, LAYOUT.glb)), [kit] = JSON.parse(asset).accessories;
   const childFile = path.join(fixture, kit.glb), child = await readFile(childFile);
-  const review = {verdict: 'ship', modelSha256: hash(glb)};
+  const review = {verdict: 'ship', modelSha256: hash(glb), issues: []};
   const sign = bytes => save(reviewFile, {reviews: [{...review, assetSha256: hash(bytes)}]});
   const stage = () => stageModel(repository, site, id);
   await save(reviewFile, {reviews: [review]});
   await assert.rejects(stage(), /shipped review of its accessory contract/);
   await sign(asset);
   await stage();
+  const publicSite = path.join(base, 'public-kit'), selectionFile = path.join(base, 'kit-selection.json');
+  await save(selectionFile, [id]);
+  await stageDemo(repository, publicSite, {selectionFile});
+  const publicRoot = path.join(publicSite, id.replace('jobs/', 'models/'));
+  const publicChild = gunzipSync(await readFile(path.join(publicRoot, kit.glb + '.gz')));
+  const publicAsset = JSON.parse(await readFile(path.join(publicRoot, LAYOUT.asset)));
+  assert.equal(publicAsset.accessories[0].sha256, hash(publicChild));
+  assert.ok(publicChild.includes(await readFile(path.join(fixture, 'resources/front.png'))));
   await withViewer({root: site}, async port => {
     const response = await request(port, '/' + id + '/' + kit.glb);
     assert.equal(response.status, 200);

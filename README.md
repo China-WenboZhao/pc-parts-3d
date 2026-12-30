@@ -4,7 +4,9 @@
 
 Give a coding agent the exact product name. The workflow builds the part in Three.js and exports a real-scale GLB with named interfaces and source-backed data for inspection and assembly planning.
 
-[Browse the 27-model gallery](https://github.com/China-WenboZhao/pc-parts-3d-gallery#readme) · [Quick start](#quick-start) · [Hardware validation](#hardware-validation)
+**[Open the live 3D gallery](https://china-wenbozhao.github.io/pc-parts-3d-gallery/)** · [Quick start](#quick-start) · [Hardware validation](#hardware-validation)
+
+The public gallery features five hand-picked products in each of nine categories. Each local checkout can hold its own collection. Open a part to inspect its interfaces or download a standalone GLB for Blender. GitHub Pages publishes updates from the gallery repository’s `main` branch. [Gallery repository](https://github.com/China-WenboZhao/pc-parts-3d-gallery)
 
 PC Parts 3D uses JavaScript adaptations of img2threejs material presets, photo analysis, texture projection, and render comparisons. The third-party notices list the upstream revision and the methods adapted from it. [img2threejs](https://github.com/img2threejs/img2threejs) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
@@ -44,7 +46,7 @@ A reviewer separate from the author checks shape and finish against registered p
 
 ## Quick start
 
-Use Node.js 20.6 or later and Git LFS for the shared source drawings. Run commands from the repository root.
+Use Node.js 20.6 or later. The source index records the URLs and checksums of shared reference drawings. Run commands from the repository root.
 
 ```sh
 git clone https://github.com/China-WenboZhao/pc-parts-3d.git
@@ -69,7 +71,11 @@ Once the model is built, start the local viewer.
 node viewer/serve.mjs 5181
 ```
 
-The viewer opens by job path. Add `&interface=<id>` to open on a specific interface. [Open the ASUS example](http://127.0.0.1:5181/viewer/?job=jobs/motherboard/asus-b650e-max-gaming-wifi-w)
+Open the following address on your computer, replacing `<kind>` and `<slug>` with your local job’s folder names. Add `&interface=<id>` to select an interface when the viewer opens.
+
+```text
+http://127.0.0.1:5181/viewer/?job=jobs/<kind>/<slug>
+```
 
 ## Job outputs
 

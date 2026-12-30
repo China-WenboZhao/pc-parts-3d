@@ -3,6 +3,10 @@ node_modules/
 
 # Local jobs and their generated bundles
 /jobs/
+
+# Downloaded reference files stay local. Share their citation and checksum index.
+/library/sources/*
+!/library/sources/index.json
 # The library connectors' close-up sheets, written by check-library
 library/renders/
 

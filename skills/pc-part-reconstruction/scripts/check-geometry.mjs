@@ -2,13 +2,16 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {inflateSync} from 'node:zlib';
+import jpeg from 'jpeg-js';
 import path from 'node:path';
 import {repoRoot, imageInfo, hash} from './files.mjs';
 import {THREE, material, box, cylinder, merge, mesh, group} from '#shapes/geometry.mjs';
 import {rectangle, circle, roundedRect, extrude, roundedRing, block, squarePost, rod, hexMaterial, bake} from '#shapes/profile.mjs';
 import {pitchedBlade} from '#shapes/blade.mjs';
 import {exportGlb} from '../generators/shared/glb-export.mjs';
-import {IDENTITY, quatFromAxisAngle, quatMultiply, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance, readGlb, readAccessor, readGeometry, bounds, contactCentres} from './glb.mjs';
+import {embedImages, publicModel, withoutPhotoTextures} from '../generators/shared/glb-images.mjs';
+import {IDENTITY, quatFromAxisAngle, quatMultiply, fromTRS, multiply, invertRigid, transformPoint, transformDirection, scaleMatrix, distance, readGlb, readAccessor, readGeometry, validateGlb, bounds, contactCentres} from './glb.mjs';
+import {modelImages} from './texture-color.mjs';
 import {gpuReviewPhoto} from '../generators/gpu/review.mjs';
 import {physicalSize} from './physical-size.mjs';
 import {encodePng, renderTriangles, partViews, zlibDeflate, neutralToneMap} from './render.mjs';
@@ -126,7 +129,8 @@ await test('three.js 0.180.0 from npm and its addons load through the package, p
   }
   const read = async file => JSON.parse(await readFile(path.join(repoRoot, file), 'utf8'));
   const manifest = await read('package.json'), lock = await read('package-lock.json'), installed = await read('node_modules/three/package.json');
-  assert.deepEqual(manifest.dependencies, {three: '0.180.0'});
+  assert.equal(manifest.dependencies.three, '0.180.0');
+  assert.equal(lock.packages['node_modules/jpeg-js'].version, manifest.dependencies['jpeg-js']);
   assert.equal(manifest.type, 'module');
   assert.deepEqual(manifest.imports, {'#shapes/*': './skills/pc-part-reconstruction/shapes/*'});
   assert.equal(lock.packages['node_modules/three'].version, '0.180.0');
@@ -187,10 +191,104 @@ await test('Exporting the same model twice gives identical bytes and leaves the 
   near(model.children[0].position.toArray(), [10, 1.6, 20]);
 });
 
+await test('Identical static parts share a mesh and retain independent transforms, identities and surface variants', async () => {
+  const shape = () => box([2, 4, 6]);
+  const first = mesh('blade-one', shape(), gold, {bladeNumber: 1});
+  const second = mesh('blade-two', shape(), gold, {bladeNumber: 2});
+  second.position.x = 10;
+  second.rotation.y = Math.PI / 2;
+  const uv = shape(), normal = shape(), indices = shape(), marked = shape();
+  uv.attributes.uv.setX(0, 0.25);
+  normal.attributes.normal.setXYZ(0, 0, 1, 0);
+  indices.index.setX(0, indices.index.getX(1));
+  marked.userData.finishSource = 'engraved face';
+  const models = [first, second, mesh('different-uv', uv, gold), mesh('different-normal', normal, gold),
+    mesh('different-index', indices, gold), mesh('marked', marked, gold), mesh('different-finish', shape(), black)];
+  const {gltf} = readGlb(await exportGlb(group('assembly', models)));
+  const nodes = models.map(m => gltf.nodes.find(n => n.name === m.name));
+  assert.equal(nodes[0].mesh, nodes[1].mesh);
+  assert.equal(new Set(nodes.map(n => n.mesh)).size, models.length - 1);
+  assert.deepEqual(nodes.slice(0, 2).map(n => n.extras.bladeNumber), [1, 2]);
+  near(nodes[1].translation, [0.01, 0, 0]);
+  near(nodes[1].rotation, [0, Math.SQRT1_2, 0, Math.SQRT1_2]);
+  const finish = n => gltf.meshes[n.mesh].primitives[0].material;
+  assert.notEqual(finish(nodes[0]), finish(nodes.at(-1)));
+});
+
 await test('Node scale is refused so every exported transform stays rigid', async () => {
   const model = syntheticHeader();
   model.children[0].scale.set(2, 2, 2);
   await assert.rejects(exportGlb(model), /non-unit scale/);
+});
+
+await test('Public copies remove the embedded PNG bytes and retain geometry, node extras and material factors', async () => {
+  const original = await exportGlb(group('board', [mesh('surface', box([2, 1, 3]), gold, {part: 'board'})]));
+  const png = encodePng(1, 1, Buffer.from([32, 90, 140]));
+  const textured = embedImages(original, [{material: gold.name, mimeType: 'image/png', bytes: png}]);
+  assert.ok(textured.includes(png));
+  const published = withoutPhotoTextures(textured);
+  assert.ok(!published.includes(png));
+  assert.deepEqual(readGlb(published), readGlb(original));
+  assert.equal(withoutPhotoTextures(original), original);
+  // Two parts share a photo projection but have different authored surface finishes.
+  const sharedPhoto = rewriteJson(textured, g => {
+    const photo = g.materials[0];
+    photo.name = 'part-top-photo';
+    g.materials.push({name: 'dark solder mask'}, {name: 'brushed aluminum'});
+    const face = g.meshes[0].primitives[0];
+    g.meshes = [1, 2].map(material => ({primitives: [{...face, material}, {...face, material: 0}]}));
+  });
+  const {gltf} = readGlb(withoutPhotoTextures(sharedPhoto));
+  assert.deepEqual(gltf.meshes.map(m => m.primitives.map(p => p.material)), [[1, 1], [2, 2]]);
+});
+
+await test('A mixed-source GLB keeps the approved JPEG on both materials and removes the other image bytes', async () => {
+  const names = ['part-top-photo', 'part-bottom-photo', 'part-side-photo'];
+  const nodes = names.map(name => mesh(name, box([2, 1, 3]), material(name, [1, 1, 1])));
+  const png = encodePng(1, 1, Buffer.from([30, 60, 90]));
+  const approved = Buffer.from(jpeg.encode({width: 1, height: 1, data: Buffer.from([255, 30, 0, 255])}, 100).data);
+  const local = embedImages(await exportGlb(group('panels', nodes)), [
+    {material: names[0], mimeType: 'image/png', bytes: png},
+    ...names.slice(1).map(name => ({material: name, mimeType: 'image/jpeg', bytes: approved}))
+  ]);
+  const published = publicModel(local, new Set([hash(approved)]));
+  const geometry = readGeometry(published);
+  assert.equal(geometry.gltf.images.length, 1);
+  assert.deepEqual(geometry.imageBytes(0), approved);
+  assert.ok(!published.includes(png));
+  for (const [i, name] of names.entries()) {
+    const triangle = geometry.triangles(geometry.byName.get(name))[0];
+    assert.equal(triangle.material.image, i === 0 ? null : 0);
+  }
+  assert.ok(modelImages(geometry).get(0).rgb[0] > 240);
+  assert.equal((await validateGlb(published)).errors, 0);
+});
+
+await test('Fully photographed faces sharing a texture retain the color of their own UV region, including white', async () => {
+  const photo = material('part-top-photo', [1, 1, 1]), width = 48, height = 16;
+  const nodes = ['red', 'blue', 'white'].map((name, i) => {
+    const geometry = box([2, 1, 3]), uv = geometry.getAttribute('uv');
+    for (let j = 0; j < uv.count; j++) uv.setXY(j, (i + 0.2 + 0.6 * uv.getX(j)) / 3, 0.2 + 0.6 * uv.getY(j));
+    return mesh(name, geometry, photo);
+  });
+  const original = await exportGlb(group('panels', nodes)), rgb = Buffer.alloc(width * height * 3), rgba = Buffer.alloc(width * height * 4, 255);
+  const colors = [[255, 0, 0], [0, 0, 255], [255, 255, 255]];
+  for (let p = 0; p < width * height; p++) {
+    const color = colors[Math.floor((p % width) / 16)];
+    rgb.set(color, 3 * p);
+    rgba.set(color, 4 * p);
+  }
+  for (const [mimeType, bytes] of [['image/png', encodePng(width, height, rgb)], ['image/jpeg', jpeg.encode({width, height, data: rgba}, 100).data]]) {
+    const projected = embedImages(original, [{material: photo.name, mimeType, bytes}]);
+    const result = withoutPhotoTextures(projected), {gltf} = readGlb(result);
+    assert.ok(!result.includes(bytes));
+    for (const [i, node] of nodes.entries()) {
+      const face = gltf.meshes[gltf.nodes.find(n => n.name === node.name).mesh].primitives[0];
+      const finish = gltf.materials[face.material];
+      near(finish.pbrMetallicRoughness.baseColorFactor, [...colors[i].map(x => x / 255), 1], 0.03);
+      assert.ok(finish.extras.colorSource.includes('registered photo'));
+    }
+  }
 });
 
 // Rebuild a GLB with an edited JSON chunk and the original BIN chunk.

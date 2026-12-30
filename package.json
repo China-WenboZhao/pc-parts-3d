@@ -9,6 +9,7 @@
     "#shapes/*": "./skills/pc-part-reconstruction/shapes/*"
   },
   "dependencies": {
+    "jpeg-js": "0.4.4",
     "three": "0.180.0"
   },
   "devDependencies": {

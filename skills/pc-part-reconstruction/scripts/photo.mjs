@@ -75,7 +75,7 @@ export function decodePng(bytes) {
 const luma = (r, g, b) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 const hexOf = rgb => '#' + rgb.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
 const percentile = (values, f) => [...values].sort((a, b) => a - b)[Math.round(f * (values.length - 1))];
-function kmeans(samples, k) {
+export function colorClusters(samples, k) {
   const ordered = [...samples].sort((a, b) => luma(...a) - luma(...b) || a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
   let centres = Array.from({length: k}, (_, i) => ordered[Math.floor(((i + 0.5) * (ordered.length - 1)) / k)]), groups = [];
   for (let round = 0; round < 8; round++) {
@@ -102,7 +102,7 @@ export function regionEvidence(photo, box, maxSamples = 2500) {
     samples.push(at(x, y));
     gradients.push(Math.abs(luma(...at(x + 1, y)) - luma(...at(x - 1, y))) + Math.abs(luma(...at(x, y + 1)) - luma(...at(x, y - 1))));
   }
-  const palette = kmeans(samples, 3), lumas = samples.map(s => luma(...s)), p95 = percentile(lumas, 0.95);
+  const palette = colorClusters(samples, 3), lumas = samples.map(s => luma(...s)), p95 = percentile(lumas, 0.95);
   const rough = samples.map((s, i) => Math.min(1, Math.max(0, 0.68 + Math.min(0.22, gradients[i] * 2.6) - (Math.max(0, lumas[i] - p95) / Math.max(0.02, 1 - p95)) * 0.22)));
   const roughnessHint = Math.round(percentile(rough, 0.5) * 1000) / 1000, saturation = samples.reduce((sum, s) => sum + (Math.max(...s) ? (Math.max(...s) - Math.min(...s)) / Math.max(...s) : 0), 0) / samples.length;
   return {

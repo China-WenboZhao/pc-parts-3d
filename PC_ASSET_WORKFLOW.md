@@ -10,7 +10,7 @@ The agents do the research, the modelling and the judging. The scripts check the
 
 ## Clone the workflow
 
-Run `npm ci` from the checkout. If cloning stops because a library LFS object is unavailable, start with `GIT_LFS_SKIP_SMUDGE=1 git clone <workflow-url>`. Run `git lfs pull` when the library objects are available. The source checks report any unavailable evidence.
+Run `npm ci` from the checkout. Shared connector drawings are cited in `library/sources/index.json`. To restore a missing drawing, call `source_add` with `library: true` and the receipt’s ID, title, locator, kind and URL, or supply an exact local copy with `file`. The tool restores the file only when its bytes match the recorded hash. Run `library_sources` to see which references are available.
 
 ## What a result means
 Every interface carries a position label and a shape label: measured, drawn, estimated or unknown. Missing evidence lowers them and is listed in output/report.json; failing checks and the reviewer's remaining issues ship as known issues, never blocking. Keep four questions separate:
@@ -41,6 +41,19 @@ The synthetic fixtures of the checks test software decisions; they do not certif
 
 ## Stage the GitHub Pages demo
 
-From the workflow checkout, run `node viewer/stage-demo.mjs <new-demo-directory>` after building and rendering the reviewed selections in [demo-parts.json](viewer/demo-parts.json). The export includes the viewer, the three-quarter thumbnails, the review status, and the selected bundles under `models/`. Viewer links use the same job identifiers as the local viewer.
+The public gallery repository keeps its chosen job IDs in `selection.json`. Add a job there when you want to share it, or replace a selection to keep the gallery small. Local jobs stay available in the local viewer independently.
 
-Use the export as the root of a separate GitHub Pages repository. Select **Deploy from a branch** in **Settings → Pages**, then choose `main` and `/(root)`. Publish model exports cleared for public sharing, including their embedded images.
+From the workflow checkout, stage a new site using the gallery’s list. Supply a local catalog when publishing its verified exports.
+
+```sh
+node viewer/stage-demo.mjs <new-site-directory> \
+  --selection <gallery-checkout>/selection.json \
+  --catalog <local-catalog-directory> \
+  --site-url https://china-wenbozhao.github.io/pc-parts-3d-gallery/
+```
+
+Omit `--catalog` to read the selected reviewed jobs directly from the checkout. Without `--selection`, the command uses the starter list in `viewer/demo-parts.json`. A source catalog supplies model files for selected IDs. The gallery catalog, README, category cards, family links, thumbnails and accessories all follow the selection. The site URL points each README preview to its hosted model.
+
+Local builds use their registered textures even when you omit `license` at import. The public exporter keeps each embedded image whose bytes match a source recorded as `redistributable`. This applies to the main model, its preview and each downloadable accessory. For older exports that lack a source hash, staging can read the matching receipt from the local job. Other surfaces use their authored finish or a color sampled from the registered face, so photo-only lettering on those surfaces can appear plain. The site serves gzip-compressed models. **Download GLB** saves a standalone file for Blender with its public textures embedded.
+
+Replace the gallery’s generated files with the staged site, including `.nojekyll` and the bundled Three.js runtime. Remove generated files for any choices you retired. Commit and push to the gallery’s `main` branch to deploy GitHub Pages.

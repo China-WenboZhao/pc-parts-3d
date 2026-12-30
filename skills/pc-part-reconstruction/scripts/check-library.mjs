@@ -48,6 +48,13 @@ await test('source_add library writes library/sources/<id>.<ext> once and indexe
   await writeFile(path.join(scratch.libraryRoot, 'sources', 'synthetic-drawing.txt'), 'SYNTHETIC changed\n');
   await rm(path.join(scratch.libraryRoot, 'sources', 'atx-specification-2-2.txt'));
   assert.deepEqual((await librarySources(scratch.libraryRoot, ['lib:synthetic-drawing', 'lib:atx-specification-2-2'])).issues, ['library source lib:synthetic-drawing does not match its sha256', 'library source lib:atx-specification-2-2 has no file atx-specification-2-2.txt']);
+  const originalIndex = await readFile(path.join(scratch.libraryRoot, 'sources', 'index.json'));
+  const original = index.find(source => source.id === 'atx-specification-2-2');
+  const {id, title, kind, locator, license} = original;
+  const input = {id, title, kind, locator, license, library: true, file: path.join(libraryRoot, 'sources', original.file)};
+  await call(scratch.roots, 'source_add', input);
+  assert.deepEqual((await librarySources(scratch.libraryRoot, ['lib:' + original.id])).issues, []);
+  assert.deepEqual(await readFile(path.join(scratch.libraryRoot, 'sources', 'index.json')), originalIndex);
 });
 
 await test('The roots, module resolution, and Git rules for local jobs and shared sources', async () => {
@@ -60,7 +67,7 @@ await test('The roots, module resolution, and Git rules for local jobs and share
   assert.equal(loaded.THREE.Object3D, (await import('three')).Object3D);
   assert.equal(loaded.geometry, await import('#shapes/geometry.mjs'));
   const attributes = file => execFileSync('git', ['check-attr', 'filter', '--', file], {cwd: repoRoot, encoding: 'utf8'});
-  assert.match(attributes('library/sources/x.pdf'), /filter: lfs/);
+  assert.doesNotMatch(attributes('library/sources/x.pdf'), /lfs/);
   for (const file of ['library/sources/index.json', 'library/standards/x/1/standard.json', 'jobs/motherboard/x/job.json', 'jobs/motherboard/x/evidence/registrations.json', 'jobs/motherboard/x/spec/connectors/x/1/core.mjs']) assert.doesNotMatch(attributes(file), /lfs/, file);
   const ignored = file => {
     try {
@@ -75,7 +82,8 @@ await test('The roots, module resolution, and Git rules for local jobs and share
   }
   assert.equal(ignored('library/renders/x@1.png'), true);
   assert.equal(ignored('library/standards/x/1/core.mjs'), false);
-  assert.equal(ignored('library/sources/x.pdf'), false);
+  assert.equal(ignored('library/sources/x.pdf'), true);
+  assert.equal(ignored('library/sources/index.json'), false);
 });
 
 await test('Malformed standard.json files are refused with what to fix; a job connector may cite the job\'s sources', async () => {

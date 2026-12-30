@@ -9,6 +9,7 @@ import {readAccessoryFiles} from './accessory-files.mjs';
 import {readJob, sourceBytes} from './sources.mjs';
 import {readRegistrations, decodePng, drawText, ADVANCE, GLYPH_HEIGHT} from './photo.mjs';
 import {readGeometry, bounds, transformPoint, transformDirection, invertRigid} from './glb.mjs';
+import {modelImages} from './texture-color.mjs';
 import {partViews, wholePartViews, renderTriangles, encodePng, framing, GEOMETRY_GREY, EDGE_STEP_MM} from './render.mjs';
 import {resolveConnector, connectorInterface, libraryVersions, parseRef} from './connectors.mjs';
 import {effectiveParams, buildInputs, loadGenerator, knownIssues, reviewMatches, MODEL_NAME} from './build.mjs';
@@ -272,19 +273,6 @@ async function contactSheets(objectFor, rows, registrations, photoOf) {
     sheets.push({file: sheetFile(sheets.length + 1), png: encodePng(image.width, image.height, image.rgb), instances: batch.map(r => r.id)});
   }
   return sheets;
-}
-
-// The model's embedded PNG textures, decoded for the renderer; a texture it cannot decode draws in its base colour.
-function modelImages(geometry) {
-  const images = new Map();
-  for (const [index] of (geometry.gltf.images ?? []).entries()) {
-    try {
-      images.set(index, decodePng(geometry.imageBytes(index)));
-    } catch {
-      // not a PNG
-    }
-  }
-  return images;
 }
 
 // part_render: the whole-part views (or those given), one comparison sheet per registered whole-part photo and pass,

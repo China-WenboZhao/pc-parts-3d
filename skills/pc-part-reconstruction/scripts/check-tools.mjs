@@ -7,11 +7,11 @@ import {writeFile, readFile, rm, mkdir, access} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {toolDefinitions, executeBatch} from './agent-tools.mjs';
-import {LAYOUT, componentFile} from './paths.mjs';
+import {LAYOUT, componentFile, jobConnectorDir} from './paths.mjs';
 import {repoRoot} from './files.mjs';
 import {decodePng} from './photo.mjs';
 import {comparedOn} from './review.mjs';
-import {createLibrary, createJob, register, review, passes, builtJob, copyJob, call, tempRoot, saveJson, readJson, editJson, drawnPng, px, PHOTO, AUTHOR, REVIEWER, REGISTRATION_POINTS, REAR_POINTS, BOARD} from './test-fixture.mjs';
+import {createLibrary, createJob, writeConnector, JOB_CONNECTOR, register, review, passes, builtJob, copyJob, call, tempRoot, saveJson, readJson, editJson, drawnPng, px, PHOTO, AUTHOR, REVIEWER, REGISTRATION_POINTS, REAR_POINTS, BOARD} from './test-fixture.mjs';
 
 let passed = 0;
 async function test(name, fn) {
@@ -43,30 +43,30 @@ await test('The CLI lists the tools, prints {ok, tool, result}, runs a JSON arra
   // A batch runs in order and stops at the first failure, which it names by index.
   const manual = path.join(scratch, 'manual.pdf');
   await writeFile(manual, 'SYNTHETIC manual\n');
-  const source = id => ({job, id, file: manual, kind: 'manufacturer_manual', license: 'restricted'});
-  await saveJson(input, [source('a'), {...source('b'), license: 'public'}, source('c')]);
+  const source = id => ({job, id, file: manual, kind: 'manufacturer_manual'});
+  await saveJson(input, [source('manual'), {...source('b'), license: 'public'}, source('c')]);
   const batch = run('call', 'source_add', '--input', input);
   assert.deepEqual([batch.status, batch.out.ok, batch.out.index, batch.out.completed], [1, false, 1, 1]);
-  assert.match(batch.out.error, /license must be restricted or redistributable/);
-  assert.deepEqual((await readJson(path.join(job, LAYOUT.job))).sources.map(s => s.id), ['a']);
+  assert.match(batch.out.error, /license must be restricted, redistributable or unknown/);
+  assert.deepEqual((await readJson(path.join(job, LAYOUT.job))).sources.map(s => [s.id, s.license]), [['manual', 'unknown']]);
   const unknown = run('call', 'no_such_tool', '--job', job);
   assert.deepEqual([unknown.status, unknown.out.ok, unknown.out.error], [1, false, 'Unknown tool: no_such_tool']);
   assert.equal(run('call', 'part_status').status, 1);
-  // Exit 2: the tool ran and its result did not pass. A pad of the repository's atx-mounting-hole@1 placed from
-  // the manual, then the manual's bytes changed, fails part_build's sources check.
+  // The CLI uses a job-local test connector, so the result is independent of the user's downloaded references.
   await executeBatch('source_add', [{job, id: 'photo', file: await (async () => {
     const file = path.join(scratch, 'photo.png');
     await writeFile(file, drawnPng(64, 64));
     return file;
   })(), kind: 'manufacturer_photo', license: 'restricted', view: 'front'}]);
-  await saveJson(path.join(job, componentFile('hole', 'component')), {implements: 'atx-mounting-hole@1'});
-  await saveJson(path.join(job, LAYOUT.part), {schemaVersion: '1.0', identity: {kind: 'motherboard', manufacturer: 'SYNTHETIC', model: 'SYNTHETIC CLI board'}, extends: null, body: {outlineMm: {width: 100, depth: 100}}, inventory: {complete: true, sources: ['a']}, instances: [{id: 'MH1', component: 'hole', at: {mm: [10, 10], source: 'a', locator: 'SYNTHETIC p.1'}, rotationDeg: 0, evidence: {identity: {sources: ['a'], locator: 'SYNTHETIC p.1'}}}]});
+  await writeConnector(path.join(job, jobConnectorDir('debug-led', '1')), JOB_CONNECTOR);
+  await saveJson(path.join(job, componentFile('led', 'component')), {implements: 'debug-led@1'});
+  await saveJson(path.join(job, LAYOUT.part), {schemaVersion: '1.0', identity: {kind: 'motherboard', manufacturer: 'SYNTHETIC', model: 'SYNTHETIC CLI board'}, extends: null, body: {outlineMm: {width: 100, depth: 100}}, inventory: {complete: true, sources: ['manual']}, instances: [{id: 'LED1', component: 'led', at: {mm: [10, 10], source: 'manual', locator: 'SYNTHETIC p.1'}, rotationDeg: 0, evidence: {identity: {sources: ['manual'], locator: 'SYNTHETIC p.1'}}}]});
   const built = run('call', 'part_build', '--job', job);
   assert.deepEqual([built.status, built.out.result.passed, built.out.result.checks.sources], [0, true, 'pass']);
-  await writeFile(path.join(job, 'resources', 'a.pdf'), 'SYNTHETIC other bytes\n');
+  await writeFile(path.join(job, 'resources', 'manual.pdf'), 'SYNTHETIC other bytes\n');
   const failed = run('call', 'part_build', '--job', job);
   assert.deepEqual([failed.status, failed.out.ok, failed.out.result.passed, failed.out.result.checks.sources], [2, true, false, 'fail']);
-  assert.match(failed.out.result.failing[0], /^sources: Source a changed/);
+  assert.match(failed.out.result.failing[0], /^sources: Source manual changed/);
 });
 
 await test('No tool module loads three.js or shapes/ on import', async () => {
@@ -100,7 +100,7 @@ await test('source_add imports a file or fetches HTTPS through redirects, record
   const record = fetched.results[0].source;
   assert.deepEqual([record.file, record.url, record.bytes, record.license], ['resources/manual.pdf', 'https://example.invalid/m', bytes.length, 'restricted']);
   assert.ok((await readFile(path.join(job, record.file))).equals(bytes));
-  const add = (input, context = {roots, fetch}) => executeBatch('source_add', [{job, kind: 'manufacturer_manual', license: 'restricted', ...input}], context).then(r => (r.error ? Promise.reject(Error(r.error)) : r.results[0]));
+  const add = (input, context = {roots, fetch}) => executeBatch('source_add', [{job, kind: 'manufacturer_manual', ...input}], context).then(r => (r.error ? Promise.reject(Error(r.error)) : r.results[0]));
   await assert.rejects(add({id: 'http', url: 'http://example.invalid/manual'}), /not HTTPS/);
   await assert.rejects(add({id: 'gone', url: 'https://example.invalid/gone'}), /HTTP 404/);
   await assert.rejects(add({id: 'manual', url: 'https://example.invalid/manual'}), /already exists/);
@@ -118,10 +118,15 @@ await test('source_add imports a file or fetches HTTPS through redirects, record
   await assert.rejects(add({id: 'p2', file: page, derivedFrom: 'nope'}), /derivedFrom must name/);
   const derived = await add({id: 'p2', file: page, derivedFrom: 'manual', locator: 'SYNTHETIC manual p.2 as PNG'});
   assert.deepEqual(derived.source.derivedFrom, {id: 'manual', sha256: record.sha256});
+  assert.equal(derived.source.license, 'restricted');
+  const undocumented = await add({id: 'undocumented', url: 'https://example.invalid/m'});
+  assert.deepEqual([undocumented.source.license, undocumented.source.sha256], ['unknown', record.sha256]);
+  await assert.rejects(add({id: 'p3', file: page, derivedFrom: 'undocumented', license: 'redistributable'}), /undocumented/);
+  assert.equal((await add({id: 'p3', file: page, derivedFrom: 'undocumented'})).source.license, 'unknown');
   // A library source needs a title and a locator, and is cited as lib:<id>.
   await assert.rejects(call(roots, 'source_add', {library: true, id: 'loose', file: page, kind: 'standard', license: 'redistributable'}), /needs a title and a locator/);
-  const library = await call(roots, 'source_add', {library: true, id: 'synthetic-page', file: page, kind: 'standard', license: 'redistributable', title: 'SYNTHETIC page', locator: 'SYNTHETIC p.1'});
-  assert.deepEqual([library.source.id, library.source.file], ['lib:synthetic-page', 'synthetic-page.png']);
+  const library = await call(roots, 'source_add', {library: true, id: 'synthetic-page', file: page, kind: 'standard', title: 'SYNTHETIC page', locator: 'SYNTHETIC p.1'});
+  assert.deepEqual([library.source.id, library.source.file, library.source.license], ['lib:synthetic-page', 'synthetic-page.png', 'unknown']);
   await assert.rejects(call(roots, 'source_add', {job, library: true, id: 'both', file: page, kind: 'standard', license: 'redistributable'}), /Give job, a job directory, or library: true/);
 });
 

@@ -8,7 +8,7 @@ import {hash, json, save, withFileLock, confined, imageInfo, words} from './file
 import {LAYOUT, LIBRARY_LAYOUT, resourceFile, libraryPaths} from './paths.mjs';
 
 export const JOB_SCHEMA = 'lite-1';
-export const LICENSES = ['restricted', 'redistributable'];
+export const LICENSES = ['restricted', 'redistributable', 'unknown'];
 export const SOURCE_ID = /^[a-z0-9][a-z0-9_-]*$/i;
 // The kinds whose numbers count as drawn: a maker's drawing, CAD or a published standard.
 export const DRAWING_KINDS = ['manufacturer_drawing', 'manufacturer_cad', 'standard'];
@@ -111,14 +111,15 @@ async function writeOnce(file, bytes) {
 
 // ---- source_add ----
 
-// {job or library, id, url or file, kind, license, locator?, title?, view?, derivedFrom?, sha256?}. With file, the file
+// {job or library, id, url or file, kind, license?, locator?, title?, view?, derivedFrom?, sha256?}. With file, the file
 // is imported (a path inside the job, such as a rendered page in work/, is attached the same way; the job's own
 // resources/<id>.<ext> is recorded in place) and url, when given, is recorded as where it came from. With url alone,
 // it is fetched. sha256, when given, must match.
 export async function sourceAdd(input, {libraryRoot}, fetchImpl = fetch) {
   if ((input.job === undefined) === (input.library !== true)) throw Error('Give job, a job directory, or library: true for library/sources/');
   if (!SOURCE_ID.test(input.id)) throw Error('id must be letters, digits, dashes and underscores: ' + input.id);
-  if (!LICENSES.includes(input.license)) throw Error('license must be restricted or redistributable');
+  const {license = 'unknown'} = input;
+  if (!LICENSES.includes(license)) throw Error('license must be restricted, redistributable or unknown');
   if (input.file === undefined && input.url === undefined) throw Error('Give file, a local file, or url, an HTTPS URL to fetch');
   const root = input.job === undefined ? null : path.resolve(input.job);
   const got = input.file !== undefined ? await localBytes(root && !path.isAbsolute(input.file) && await exists(path.join(root, input.file)) ? path.join(root, input.file) : input.file) : await fetchBytes(input.url, fetchImpl);
@@ -126,14 +127,17 @@ export async function sourceAdd(input, {libraryRoot}, fetchImpl = fetch) {
   if (input.sha256 !== undefined && input.sha256 !== sha256) throw Error('The bytes hash ' + sha256 + ', not the expected ' + input.sha256);
   if (isPartPhoto(input) && !imageInfo(bytes)) throw Error(input.kind + ' must be PNG or JPEG bytes');
   const extension = sourceExtension(got.name, got.contentType, bytes);
-  const record = {id: input.id, kind: input.kind, ...(input.title ? {title: input.title} : {}), url: input.url ?? null, locator: input.locator ?? null, ...(input.view ? {view: input.view} : {}), license: input.license, sha256, bytes: bytes.length};
+  const record = {id: input.id, kind: input.kind, ...(input.title ? {title: input.title} : {}), url: input.url ?? null, locator: input.locator ?? null, ...(input.view ? {view: input.view} : {}), license, sha256, bytes: bytes.length};
   if (root === null) return addLibrarySource(libraryRoot, record, bytes, extension);
   return updateJob(root, async job => {
     if (job.sources.some(s => s.id === input.id)) throw Error('Source ' + input.id + ' already exists; sources are never replaced, so use a new id');
     if (input.derivedFrom !== undefined) {
       const parent = job.sources.find(s => s.id === input.derivedFrom);
       if (!parent || parent.derivedFrom) throw Error('derivedFrom must name the original document this file was made from, a source of this job');
-      if (parent.license === 'restricted' && input.license !== 'restricted') throw Error('A file made from ' + parent.id + ', which is restricted, is restricted too');
+      const parentLicense = parent.license ?? 'unknown';
+      record.license = input.license ?? parentLicense;
+      if (parentLicense === 'restricted' && record.license !== 'restricted') throw Error('A file made from ' + parent.id + ', which is restricted, is restricted too');
+      if (record.license === 'redistributable' && parentLicense !== 'redistributable') throw Error('Redistribution is undocumented for the original source ' + parent.id);
       record.derivedFrom = {id: parent.id, sha256: parent.sha256};
     }
     record.file = resourceFile(input.id, extension);
@@ -148,7 +152,16 @@ async function addLibrarySource(libraryRoot, record, bytes, extension) {
   const library = libraryPaths(libraryRoot);
   return withFileLock(library.sourceIndex + '.lock', 'The library source index is locked; retry', async () => {
     const sources = await librarySourceEntries(libraryRoot);
-    if (sources.some(s => s.id === record.id)) throw Error('Library source lib:' + record.id + ' already exists; library sources are permanent');
+    const existing = sources.find(s => s.id === record.id);
+    if (existing) {
+      const file = library.sourceFile(existing.file);
+      if (existing.sha256 !== record.sha256 || await exists(file)) {
+        throw Error('Library source lib:' + record.id + ' already exists; library sources are permanent');
+      }
+      // A public checkout includes source receipts. Restore only the bytes the original receipt identifies.
+      await writeOnce(file, bytes);
+      return {library: library.root, source: {...existing, id: 'lib:' + existing.id}};
+    }
     const entry = {...record, file: record.id + extension};
     await writeOnce(library.sourceFile(entry.file), bytes);
     await save(library.sourceIndex, {sources: [...sources, entry]});
