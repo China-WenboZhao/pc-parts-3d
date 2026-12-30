@@ -1,0 +1,98 @@
+{
+  "id": "fan-header-3p",
+  "version": "1",
+  "title": "3-pin fan header, 2.54 mm pitch, vertical, with friction-lock wall and ramp (Molex KK 254 22-27-2031, SDAE-6410-N)",
+  "family": "fan-header-3p",
+  "matingRole": "board_header",
+  "gender": "male_pin",
+  "pinoutRequired": false,
+  "pinout": [
+    {"pos": 1, "function": "GND", "direction": "reference"},
+    {"pos": 2, "function": "+12V", "direction": "output"},
+    {"pos": 3, "function": "Rotation (tachometer)", "direction": "input"}
+  ],
+  "keying": "friction-lock wall with a ramp on one long side, behind all three posts (one ramp on a 2 to 6 circuit wafer)",
+  "orientation": {"text": "the friction-lock wall is on the +z side, behind the three posts; pin 1 is the -x end, on the right seen from the open side with the wall behind the posts, as on fan-header-4p@1, so a 3-pin plug's ramp fits either. On a photo read which side the wall's top strip is on; seen from above with the wall at the top, pin 1 is on the right. Not the post row's offset in the housing, which a tall post's parallax flips", "keySide": "+z"},
+  "sources": ["lib:molex-sdae-6410-n", "lib:asus-m5a97-asus-manual-e6441"],
+  "dimensions": {
+    "pitch": {
+      "valueMm": 2.54,
+      "toleranceMm": 0.05,
+      "source": "lib:molex-sdae-6410-n",
+      "locator": "Molex SDAE-6410-N rev BC1, sheet 1 of 4: front view [2.54] basic between posts; recommended PCB hole dimensions 2.54 +/-0.05 TYP non-accumulative",
+      "tier": "T2"
+    },
+    "housingLength": {
+      "valueMm": 7.62,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sdae-6410-n",
+      "locator": "Molex SDAE-6410-N sheet 1 of 4, table: 3 circuits DIMN. A (7.62) REF, the wafer length, the end posts [1.27] in from each end (front view); two-place general tolerance +/-0.25",
+      "tier": "T2"
+    },
+    "housingDepth": {
+      "valueMm": 5.8,
+      "toleranceMm": 0.35,
+      "source": "lib:molex-sdae-6410-n",
+      "locator": "Molex SDAE-6410-N sheet 1 of 4, side view: [5.8] the wafer depth, its back face flush with the outer face of the friction-lock wall; one-place general tolerance +/-0.35",
+      "tier": "T2"
+    },
+    "pinLength": {
+      "valueMm": 14.22,
+      "toleranceMm": 0.38,
+      "source": "lib:molex-sdae-6410-n",
+      "locator": "Molex SDAE-6410-N sheet 2 of 4, AE-6410-NA (222) column (22-27-2031 is its 3-circuit part): DIMN. C (14.22), the whole pin from tail tip to post tip; side view C +/-0.38",
+      "tier": "T2"
+    },
+    "postAboveHousing": {
+      "valueMm": 7.5,
+      "toleranceMm": 0.51,
+      "source": "lib:molex-sdae-6410-n",
+      "locator": "Molex SDAE-6410-N sheet 2 of 4, AE-6410-NA (222): DIMN. D (7.50), from datum E (the wafer top) to the post tip; side view D +/-0.51",
+      "tier": "T2"
+    },
+    "tailLength": {
+      "valueMm": 3.56,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sdae-6410-n",
+      "locator": "Molex SDAE-6410-N sheet 2 of 4, AE-6410-NA (222): DIMN. F (3.56) REF, the tail below the wafer; the wafer height C - D - F = 3.16 matches the front view's [3.17] REF",
+      "tier": "T2"
+    },
+    "wallHeight": {
+      "valueMm": 11.7,
+      "toleranceMm": 0.35,
+      "source": "lib:molex-sdae-6410-n",
+      "locator": "Molex SDAE-6410-N sheet 1 of 4, front view: [11.7] from the wafer bottom to the top of the friction-lock wall, above the post tips; one-place general tolerance +/-0.35",
+      "tier": "T2"
+    },
+    "rowToWallFace": {
+      "valueMm": 1.88,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sdae-6410-n",
+      "locator": "Molex SDAE-6410-N sheet 1 of 4, side view: [1.88] from the post centreline to the inner face of the friction-lock wall; two-place general tolerance +/-0.25",
+      "tier": "T2"
+    },
+    "wallThickness": {
+      "valueMm": 1.0,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sdae-6410-n",
+      "locator": "Molex SDAE-6410-N sheet 1 of 4, side view: [1.00] the wall's thickness above the ramp; two-place general tolerance +/-0.25",
+      "tier": "T2"
+    },
+    "rampDepth": {
+      "valueMm": 0.53,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sdae-6410-n",
+      "locator": "Molex SDAE-6410-N sheet 1 of 4, side view: [0.53] how far the friction-lock ramp stands out of the wall's inner face towards the posts; two-place general tolerance +/-0.25",
+      "tier": "T2"
+    },
+    "postWidth": {
+      "valueMm": 0.64,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sdae-6410-n",
+      "locator": "Molex SDAE-6410-N sheet 1 of 4, front view: (0.64)/.025 SQ. PIN brass, a reference size; two-place general tolerance +/-0.25 taken",
+      "tier": "T2"
+    }
+  },
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.25
+}

@@ -1,0 +1,141 @@
+{
+  "id": "usb-c-receptacle",
+  "version": "1",
+  "title": "USB Type-C receptacle interface, 24 contacts (A1-A12, B1-B12) on the two sides of the tongue, full-featured pin assignment (USB Type-C Cable and Connector Specification Release 2.0)",
+  "family": "usb-c-receptacle",
+  "matingRole": "receptacle",
+  "gender": "female_contact",
+  "pinoutRequired": true,
+  "pinout": [
+    {"pos": 1, "function": "A1 GND", "direction": "reference"},
+    {"pos": 2, "function": "A2 TXp1", "direction": "output"},
+    {"pos": 3, "function": "A3 TXn1", "direction": "output"},
+    {"pos": 4, "function": "A4 VBUS", "direction": "output"},
+    {"pos": 5, "function": "A5 CC1", "direction": "bidirectional"},
+    {"pos": 6, "function": "A6 Dp1", "direction": "bidirectional"},
+    {"pos": 7, "function": "A7 Dn1", "direction": "bidirectional"},
+    {"pos": 8, "function": "A8 SBU1", "direction": "bidirectional"},
+    {"pos": 9, "function": "A9 VBUS", "direction": "output"},
+    {"pos": 10, "function": "A10 RXn2", "direction": "input"},
+    {"pos": 11, "function": "A11 RXp2", "direction": "input"},
+    {"pos": 12, "function": "A12 GND", "direction": "reference"},
+    {"pos": 13, "function": "B1 GND", "direction": "reference"},
+    {"pos": 14, "function": "B2 TXp2", "direction": "output"},
+    {"pos": 15, "function": "B3 TXn2", "direction": "output"},
+    {"pos": 16, "function": "B4 VBUS", "direction": "output"},
+    {"pos": 17, "function": "B5 CC2", "direction": "bidirectional"},
+    {"pos": 18, "function": "B6 Dp2", "direction": "bidirectional"},
+    {"pos": 19, "function": "B7 Dn2", "direction": "bidirectional"},
+    {"pos": 20, "function": "B8 SBU2", "direction": "bidirectional"},
+    {"pos": 21, "function": "B9 VBUS", "direction": "output"},
+    {"pos": 22, "function": "B10 RXn1", "direction": "input"},
+    {"pos": 23, "function": "B11 RXp1", "direction": "input"},
+    {"pos": 24, "function": "B12 GND", "direction": "reference"}
+  ],
+  "keying": null,
+  "orientation": {"text": "reversible, with no key: A1-A12 run left to right on the +y face looking into the opening, B1-B12 right to left on the -y face"},
+  "sources": ["lib:usb-type-c-spec-r2-0", "lib:gct-usb4085"],
+  "dimensions": {
+    "shellWidth": {
+      "valueMm": 8.34,
+      "toleranceMm": 0.06,
+      "source": "lib:usb-type-c-spec-r2-0",
+      "locator": "Figure 3-1 USB Type-C Receptacle Interface Dimensions, p. 42, front view: 8.34 +0.06/-0.02 (SHELL OPENING), the inside width of the shell; the larger side, 0.06, recorded",
+      "tier": "T2"
+    },
+    "shellHeight": {
+      "valueMm": 2.56,
+      "toleranceMm": 0.04,
+      "source": "lib:usb-type-c-spec-r2-0",
+      "locator": "Figure 3-1 (cont.), Section C-C, p. 44: 2.56 ±0.04 (SHELL), the inside height of the shell, positioned to A B C",
+      "tier": "T2"
+    },
+    "shellLength": {
+      "valueMm": 6.2,
+      "toleranceMm": 0.2,
+      "source": "lib:usb-type-c-spec-r2-0",
+      "locator": "Figure 3-1, Section A-A, p. 42: (6.20) REFERENCE LENGTH - SEE NOTE 7, from datum A at the back of the cavity to the front of the shell; section 3.2.1 note 7, p. 40: shell length 6.20 ± 0.20 mm",
+      "tier": "T2"
+    },
+    "tongueWidth": {
+      "valueMm": 6.69,
+      "toleranceMm": 0.055,
+      "source": "lib:usb-type-c-spec-r2-0",
+      "locator": "Figure 3-1, Section A-A, p. 42: 6.690 +0.045/-0.055, the width of the tongue (datum C its centre line); the larger side, 0.055, recorded",
+      "tier": "T2"
+    },
+    "tongueLength": {
+      "valueMm": 4.45,
+      "toleranceMm": 0.1,
+      "source": "lib:usb-type-c-spec-r2-0",
+      "locator": "Figure 3-1, Section A-A, p. 42: 4.45 ±0.10 from datum A to the tip of the tongue",
+      "tier": "T2"
+    },
+    "tongueRootLength": {
+      "valueMm": 1.62,
+      "toleranceMm": 0.1,
+      "source": "lib:usb-type-c-spec-r2-0",
+      "locator": "Figure 3-1 (cont.), Section C-C, p. 44: 2X 1.62 +0.05/-0.10 from datum A to the end of the step from the thick root of the tongue to its contact section (2X 1.37 +0.05/-0.10 to the start of the step); the larger side, 0.10, recorded",
+      "tier": "T2"
+    },
+    "tongueRootThickness": {
+      "valueMm": 1.2,
+      "toleranceMm": 0.05,
+      "source": "lib:usb-type-c-spec-r2-0",
+      "locator": "Figure 3-1 (cont.), Section C-C, p. 44: 1.20 ±0.05, the thickness of the root of the tongue, positioned to A B C",
+      "tier": "T2"
+    },
+    "contactSpan": {
+      "valueMm": 0.7,
+      "toleranceMm": 0.05,
+      "source": "lib:usb-type-c-spec-r2-0",
+      "locator": "Figure 3-1 (cont.), Detail D, p. 44: 12X 0.70 ±0.05 (SIGNAL CONTACTS), across the tongue from the A-side contact surface to the B-side one; the contacts are proud of the plastic by 24X 0.05 ±0.03 over a (0.60) tongue",
+      "tier": "T2"
+    },
+    "contactPitch": {
+      "valueMm": 0.5,
+      "toleranceMm": 0.04,
+      "source": "lib:usb-type-c-spec-r2-0",
+      "locator": "Figure 3-1, Section A-A, p. 42: basic 0.5 (SIGNAL CONTACT PITCH); the contacts' position tolerance is ⌖ 0.08 A B C (BOTH SIDES), so ±0.04 about the basic position",
+      "tier": "T2"
+    },
+    "contactOffset": {
+      "valueMm": 1.75,
+      "toleranceMm": 0.04,
+      "source": "lib:usb-type-c-spec-r2-0",
+      "locator": "Figure 3-1, Section A-A, p. 42: basic 1.75 from datum C, the tongue centre line, to the third contact of the row; position tolerance ⌖ 0.08 A B C (BOTH SIDES), ±0.04",
+      "tier": "T2"
+    },
+    "contactWidth": {
+      "valueMm": 0.25,
+      "toleranceMm": 0.04,
+      "source": "lib:usb-type-c-spec-r2-0",
+      "locator": "Figure 3-1, Section A-A, p. 42: 24X 0.25 ±0.04 (SIGNAL CONTACTS), the width of every contact",
+      "tier": "T2"
+    },
+    "signalContactLength": {
+      "valueMm": 3.5,
+      "toleranceMm": 0.15,
+      "source": "lib:usb-type-c-spec-r2-0",
+      "locator": "Figure 3-1, Section A-A, p. 42: 16X 3.50 ±0.15 from datum A to the front end of the 16 signal contacts",
+      "tier": "T2"
+    },
+    "powerContactExtension": {
+      "valueMm": 0.5,
+      "toleranceMm": 0.2,
+      "source": "lib:usb-type-c-spec-r2-0",
+      "locator": "Figure 3-1, Section A-A, p. 42: 8X 0.50 ±0.20, how much further the 8 GND and VBUS contacts (A1, A4, A9, A12, B1, B4, B9, B12) reach towards the tip than the signal contacts",
+      "tier": "T2"
+    },
+    "shellOuterWidth": {"valueMm": 8.94, "toleranceMm": 0.2, "source": "lib:gct-usb4085", "locator": "GCT USB4085 rev B, sheet 1, top view: 8.94 across the outside of the shell (the 8.34 opening plus the T=0.30 shell each side); the shell of this 16-contact part is the one the 24-contact interface uses", "tier": "T2"},
+    "shellOuterHeight": {"valueMm": 3.16, "toleranceMm": 0.2, "source": "lib:gct-usb4085", "locator": "GCT USB4085 rev B, sheet 1, side view: 3.16 over the outside of the shell (the 2.56 opening plus the T=0.30 shell above and below)", "tier": "T2"},
+    "bodyDepth": {"valueMm": 9.17, "toleranceMm": 0.3, "source": "lib:gct-usb4085", "locator": "GCT USB4085 rev B, sheet 1, top view: 9.17±0.30 from the front of the shell to its back (section A-A draws the shell over the same length)", "tier": "T2"},
+    "tongueThickness": {"valueMm": 0.6, "toleranceMm": 0.05, "source": "lib:usb-type-c-spec-r2-0", "locator": "Figure 3-1 (cont.), Detail D, p. 44: (0.60) reference, the plastic of the tongue's contact section, the contacts 0.05 proud of it each side", "tier": "T2"},
+    "contactProud": {"valueMm": 0.05, "toleranceMm": 0.03, "source": "lib:usb-type-c-spec-r2-0", "locator": "Figure 3-1 (cont.), Detail D, p. 44: 24X 0.05 ±0.03, CONTACTS TO BE PROUD OF PLASTIC", "tier": "T2"},
+    "tongueStepStart": {"valueMm": 1.37, "toleranceMm": 0.1, "source": "lib:usb-type-c-spec-r2-0", "locator": "Figure 3-1 (cont.), Section C-C, p. 44: 2X 1.37 +0.05/-0.10 from datum A to the start of the step from the tongue's thick root to its contact section; the larger side, 0.10, recorded", "tier": "T2"},
+    "tongueTipChamferWidth": {"valueMm": 0.3, "toleranceMm": 0.05, "source": "lib:usb-type-c-spec-r2-0", "locator": "Figure 3-1, Section A-A, p. 42: 2X C 0.30 ±0.05 X 0.75 ±0.05, the chamfers on the tongue tip's corners, 0.30 across the tongue", "tier": "T2"},
+    "tongueTipChamferLength": {"valueMm": 0.75, "toleranceMm": 0.05, "source": "lib:usb-type-c-spec-r2-0", "locator": "Figure 3-1, Section A-A, p. 42: 2X C 0.30 ±0.05 X 0.75 ±0.05, the chamfers on the tongue tip's corners, 0.75 along it", "tier": "T2"}
+  },
+  "insertionAxis": [0, 0, 1],
+  "toleranceMm": 0.05
+}

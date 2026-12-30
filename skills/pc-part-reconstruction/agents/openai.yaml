@@ -1,0 +1,4 @@
+interface:
+  display_name: "PC Part Reconstruction"
+  short_description: "Sourced PC part assets with labelled confidence, automatic checks and one review"
+  default_prompt: "Use $pc-part-reconstruction. Given a PC part's full name, run its job from part_status: act on its phase and next, dispatch the reviewer as a separate subagent with agents/reviewer.md, and call part_status again after each action until it reports done. Keep every number sourced or labelled unknown, and stop to ask only where SKILL.md says to."

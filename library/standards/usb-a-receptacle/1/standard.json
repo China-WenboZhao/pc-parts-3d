@@ -1,0 +1,119 @@
+{
+  "id": "usb-a-receptacle",
+  "version": "1",
+  "title": "USB Standard-A receptacle interface, one port: 4 contacts (USB 2.0 Series A) or 9 contacts (USB 3.x SuperSpeed Standard-A)",
+  "family": "usb-a-receptacle",
+  "matingRole": "receptacle",
+  "gender": "female_contact",
+  "pinoutRequired": false,
+  "keying": "tongue-offset",
+  "orientation": {"text": "the tongue fills the half of the opening away from the board (+y), its contact face on the centre line; that offset is the key"},
+  "sources": ["lib:usb-2-0-specification", "lib:molex-sd-48406-001"],
+  "dimensions": {
+    "openingWidth": {
+      "valueMm": 12.5,
+      "toleranceMm": 0.1,
+      "source": "lib:usb-2-0-specification",
+      "locator": "USB 2.0 Figure 6-7 USB Series \"A\" Receptacle Interface and Mating Drawing, PDF p. 123 (printed p. 95), front view: 12.50 ± 0.10, the inside width of the shell opening (SD-48406-001 front view repeats 12.50±0.1)",
+      "tier": "T2"
+    },
+    "openingHeight": {
+      "valueMm": 5.12,
+      "toleranceMm": 0.1,
+      "source": "lib:usb-2-0-specification",
+      "locator": "USB 2.0 Figure 6-7, PDF p. 123 (printed p. 95), front view: 5.12 ± 0.10, the inside height of the shell opening (SD-48406-001 front view repeats 5.12±0.10)",
+      "tier": "T2"
+    },
+    "tongueWidth": {
+      "valueMm": 11.1,
+      "toleranceMm": 0.1,
+      "source": "lib:usb-2-0-specification",
+      "locator": "USB 2.0 Figure 6-7, PDF p. 123 (printed p. 95), front view: 11.10 ± 0.10, the width of the contact tongue (datum C)",
+      "tier": "T2"
+    },
+    "tongueThickness": {
+      "valueMm": 1.84,
+      "toleranceMm": 0.05,
+      "source": "lib:usb-2-0-specification",
+      "locator": "USB 2.0 Figure 6-7, PDF p. 123 (printed p. 95), front view: 1.84 ± 0.05, the tongue thickness (datum B, its centre line); in the side view the tongue's contact face lies on the Center Line of 5.12 (SD-48406-001 front view repeats 1.84±0.05)",
+      "tier": "T2"
+    },
+    "cavityDepth": {
+      "valueMm": 8.88,
+      "toleranceMm": 0.2,
+      "source": "lib:usb-2-0-specification",
+      "locator": "USB 2.0 Figure 6-7, PDF p. 123 (printed p. 95), side view: 8.88 ± 0.20 from the back of the cavity to the receptacle face, datum A",
+      "tier": "T2"
+    },
+    "tongueLength": {
+      "valueMm": 8.38,
+      "toleranceMm": 0.08,
+      "source": "lib:usb-2-0-specification",
+      "locator": "USB 2.0 Figure 6-7, PDF p. 123 (printed p. 95), side view: 8.38 ± 0.08 from the back of the cavity to the tip of the tongue",
+      "tier": "T2"
+    },
+    "contactDepth": {
+      "valueMm": 4.98,
+      "toleranceMm": 0.25,
+      "source": "lib:usb-2-0-specification",
+      "locator": "USB 2.0 Figure 6-7, PDF p. 123 (printed p. 95), side view: 4.98 ± 0.25 from the back of the cavity to the Receptacle Contact Contact Point",
+      "tier": "T2"
+    },
+    "outerContactOffset": {
+      "valueMm": 3.5,
+      "toleranceMm": 0.05,
+      "source": "lib:usb-2-0-specification",
+      "locator": "USB 2.0 Figure 6-7, PDF p. 123 (printed p. 95), front view: 3.50 ± 0.05 (2), contacts 1 and 4 from the C Center Line",
+      "tier": "T2"
+    },
+    "innerContactOffset": {
+      "valueMm": 1.0,
+      "toleranceMm": 0.05,
+      "source": "lib:usb-2-0-specification",
+      "locator": "USB 2.0 Figure 6-7, PDF p. 123 (printed p. 95), front view: 1.00 ± 0.05 (2), contacts 2 and 3 from the C Center Line",
+      "tier": "T2"
+    },
+    "contactWidth": {
+      "valueMm": 1.0,
+      "toleranceMm": 0.05,
+      "source": "lib:usb-2-0-specification",
+      "locator": "USB 2.0 Figure 6-7, PDF p. 123 (printed p. 95), front view: 1.00 ± 0.05 (4), the width of each of contacts 1-4",
+      "tier": "T2"
+    },
+    "superSpeedOuterSpan": {
+      "valueMm": 8.0,
+      "toleranceMm": 0.2,
+      "source": "lib:molex-sd-48406-001",
+      "locator": "Molex SD-48406-001 rev B1, front view: 8.00 between the tails under contacts 9 and 5 (14 and 18 in the upper port), each contact drawn over its tail; general tolerance 2 PLACES ± 0.2",
+      "tier": "T2"
+    },
+    "superSpeedInnerSpan": {
+      "valueMm": 4.0,
+      "toleranceMm": 0.2,
+      "source": "lib:molex-sd-48406-001",
+      "locator": "Molex SD-48406-001 rev B1, front view: 4.00 between the tails under contacts 8 and 6, symmetric about the centre line through contact 7, each contact drawn over its tail; general tolerance 2 PLACES ± 0.2",
+      "tier": "T2"
+    },
+    "shellWidth": {"valueMm": 13.8, "toleranceMm": 0.2, "source": "lib:molex-sd-48406-001", "locator": "Molex SD-48406-001 rev B1, top view: 13.80±0.20 across the shell behind the face lip; a stack's shell is one port wide", "tier": "T2"},
+    "flangeWidth": {"valueMm": 14.5, "toleranceMm": 0.25, "source": "lib:molex-sd-48406-001", "locator": "Molex SD-48406-001 rev B1, top view: 14.50±0.25 across the face lip at the receptacle face", "tier": "T2"},
+    "bodyDepth": {"valueMm": 17.46, "toleranceMm": 0.25, "source": "lib:molex-sd-48406-001", "locator": "Molex SD-48406-001 rev B1, top and side views: 17.46±0.25 from the receptacle face to the back of the shell", "tier": "T2"},
+    "flangeDepth": {"valueMm": 0.5, "toleranceMm": 0.1, "source": "lib:usb-2-0-specification", "locator": "USB 2.0 Figure 6-7, PDF p. 123, bottom view of the shell: 0.50 ± 0.10 (2), how far the receptacle flange flares out at each side; drawn as the lip's depth along the axis too", "unknown": "the lip's depth along the insertion axis is not dimensioned; drawn as deep as its flare", "tier": "T4"},
+    "openingCornerRadius": {"valueMm": 0.64, "toleranceMm": 0.13, "source": "lib:usb-2-0-specification", "locator": "USB 2.0 Figure 6-7, PDF p. 123, front view: R 0.64 ± 0.13 (Typical) at the corners of the opening", "tier": "T2"},
+    "latchSpringDepth": {"valueMm": 0.64, "toleranceMm": 0.13, "source": "lib:usb-2-0-specification", "locator": "USB 2.0 Figure 6-7, PDF p. 123, front view: 0.64 ± 0.13 (8), how far the shell's retention springs reach into the opening from the top and bottom walls", "tier": "T2"},
+    "latchSpringWidth": {"valueMm": 1.2, "toleranceMm": 0.3, "source": "lib:usb-2-0-specification", "locator": "USB 2.0 Figure 6-7, PDF p. 123, front view, scaled against the 12.50 opening: each retention spring about 1.2 wide", "unknown": "not dimensioned", "tier": "T4"},
+    "latchSpringLength": {"valueMm": 1.7, "toleranceMm": 0.5, "source": "lib:usb-2-0-specification", "locator": "USB 2.0 Figure 6-7, PDF p. 123, side view, scaled against the 8.88 cavity depth: each retention spring's dimple about 1.7 long, on the contact point's line", "unknown": "not dimensioned", "tier": "T4"},
+    "tongueTopChamfer": {"valueMm": 0.5, "toleranceMm": 0.1, "source": "lib:usb-2-0-specification", "locator": "USB 2.0 Figure 6-7, PDF p. 123, side view: 0.50 ± 0.10 at 30° ± 2°, the chamfer on the tongue tip's face away from the contacts", "tier": "T2"},
+    "tongueTopChamferRun": {"valueMm": 0.87, "toleranceMm": 0.2, "source": "lib:usb-2-0-specification", "locator": "USB 2.0 Figure 6-7, PDF p. 123, side view: the 0.50 chamfer at 30° to the tongue face runs 0.50 / tan 30° = 0.87 along it", "tier": "T2"},
+    "tongueContactChamfer": {"valueMm": 0.38, "toleranceMm": 0.13, "source": "lib:usb-2-0-specification", "locator": "USB 2.0 Figure 6-7, PDF p. 123, side view: 0.38 ± 0.13 at 30° ± 2°, the chamfer on the tongue tip's contact face", "tier": "T2"},
+    "tongueContactChamferRun": {"valueMm": 0.66, "toleranceMm": 0.2, "source": "lib:usb-2-0-specification", "locator": "USB 2.0 Figure 6-7, PDF p. 123, side view: the 0.38 chamfer at 30° to the tongue face runs 0.38 / tan 30° = 0.66 along it", "tier": "T2"},
+    "springBow": {"valueMm": 0.75, "toleranceMm": 0.2, "source": "lib:usb-2-0-specification", "locator": "USB 2.0 Figure 6-7, PDF p. 123, front view, scaled against the 12.50 opening: contacts 1-4 drawn about 0.75 below the tongue face; core.mjs draws each spring that tall, centred on the contact face, and slots the tongue as deep", "unknown": "not dimensioned", "tier": "T4"},
+    "springHalfLength": {"valueMm": 2.28, "toleranceMm": 0.5, "source": "lib:usb-2-0-specification", "locator": "USB 2.0 Figure 6-7, PDF p. 123, side view, scaled against the 8.88 cavity depth: the receptacle contact leaves the tongue face about 2.7 from the back of the cavity, 2.28 behind the 4.98 contact point; drawn symmetric about the contact point", "unknown": "not dimensioned", "tier": "T4"},
+    "contactThickness": {"valueMm": 0.3, "toleranceMm": 0.1, "source": "lib:molex-sd-48406-001", "locator": "Molex SD-48406-001 rev B1: the contact stock thickness, an estimate for drawing the springs and pads", "unknown": "not dimensioned in SD-48406-001 or USB 2.0 Figure 6-7", "tier": "T4"},
+    "superSpeedContactDepth": {"valueMm": 1.35, "toleranceMm": 0.5, "source": "lib:molex-sd-48406-001", "locator": "Molex SD-48406-001 rev B1: contacts 5-9 are flat pads on the tongue's root, behind the USB 2.0 springs; drawn half way from the back of the cavity to where contacts 1-4 leave the tongue (2.7)", "unknown": "SD-48406-001 does not dimension where contacts 5-9 meet the plug", "tier": "T4"},
+    "superSpeedContactLength": {"valueMm": 2.0, "toleranceMm": 0.5, "source": "lib:molex-sd-48406-001", "locator": "Molex SD-48406-001 rev B1: the length of each pad 5-9, an estimate that keeps it clear of the USB 2.0 springs", "unknown": "not dimensioned", "tier": "T4"},
+    "superSpeedContactWidth": {"valueMm": 0.5, "toleranceMm": 0.1, "source": "lib:molex-sd-48406-001", "locator": "Molex SD-48406-001 rev B1, front view: 18-0.50, the width of each contact tail, drawn as the width of pads 5-9", "unknown": "the pad width is not dimensioned; the tail width stands in", "tier": "T4"}
+  },
+  "params": {"contacts": {"enum": [4, 9]}},
+  "insertionAxis": [0, 0, 1],
+  "toleranceMm": 0.05
+}

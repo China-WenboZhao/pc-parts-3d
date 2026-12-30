@@ -1,0 +1,134 @@
+{
+  "id": "minifit-jr-header-2x2",
+  "version": "2",
+  "title": "Mini-Fit Jr. vertical header, 4.20 mm pitch, 4 circuits (2 x 2), the family's housing (Molex SDA-44206-001) extrapolated to 4 circuits: no public drawing of the 4-circuit header (Molex 39-29-9042); numbering and pinout per SSI EEB 2011 Figure 8",
+  "family": "minifit-jr",
+  "matingRole": "board_header",
+  "gender": "male_pin",
+  "pinoutRequired": true,
+  "pinout": [
+    {"pos": 1, "function": "COM (GND)", "direction": "reference"},
+    {"pos": 2, "function": "COM (GND)", "direction": "reference"},
+    {"pos": 3, "function": "+12V", "direction": "input"},
+    {"pos": 4, "function": "+12V", "direction": "input"}
+  ],
+  "keying": "latch on the latch-side face; the 4-circuit cavity polarization is drawn by no source",
+  "orientation": {"text": "the latch is on the +z side, beside positions 3 and 4; pin 1 is the -x end of the row away from the latch (-z), the corner the family drawing's rib marks", "keySide": "+z"},
+  "sources": ["lib:molex-sda-44206-001", "lib:ssi-eeb-2011-1-0-1", "lib:asus-manual-e25799"],
+  "dimensions": {
+    "pitch": {
+      "valueMm": 4.2,
+      "toleranceMm": 0.13,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view: 4.20 [.165] between the two rows and between adjacent circuits (recommended hole layout: 4.20+/-.10 non-accumulative), the Mini-Fit Jr. pitch of every size the drawing tables (8 to 24 circuits), taken for the 4-circuit header of the same series; two-place general tolerance +/-0.13",
+      "tier": "T2"
+    },
+    "housingLengthOverSpan": {
+      "valueMm": 5.4,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, circuit-size table: dim B (housing length) minus dim A (REF, the outer circuit span) is 5.4 for every size from 8 to 24 circuits (8: B 18.0, A 12.6; 24: B 51.6, A 46.2); extrapolated to 4 circuits, a 9.6 body over the 4.2 span",
+      "unknown": "the drawing tables no 4-circuit size; the family's length over the span is assumed"
+    },
+    "housingDepth": {
+      "valueMm": 9.6,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, profile beside the top view: housing depth 9.6 [.38] across the two rows, the body without the latch, the same for every size; taken for the 4-circuit header; one-place general tolerance +/-0.25",
+      "tier": "T2"
+    },
+    "housingHeight": {
+      "valueMm": 12.8,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, end view: 12.8 [.50] from the board-side face to the mating face, the same for every size; taken for the 4-circuit header; one-place general tolerance +/-0.25",
+      "tier": "T2"
+    },
+    "latchFaceToRow": {
+      "valueMm": 2.5,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view: 2.5 [.10] from the latch-side housing face to the centre of the latch-side row; taken for the 4-circuit header; one-place general tolerance +/-0.25",
+      "tier": "T2"
+    },
+    "latchWidth": {
+      "valueMm": 4.2,
+      "toleranceMm": 1,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view: the 8- to 24-circuit latch is 11.90 [.469] wide, centred on the length, wider than a 9.6 mm 4-circuit body; the 4-circuit latch is drawn one pitch wide, centred, an estimate",
+      "unknown": "no source draws the 4-circuit header's latch"
+    },
+    "cavityWidth": {
+      "valueMm": 3.6,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view: each cavity's inner outline is drawn about 3.6 mm square (340 px against the 397 px of the 4.20 pitch at 1200 dpi), centred on its circuit; the drawing is NTS and does not dimension it",
+      "unknown": "the drawing does not dimension the cavities"
+    },
+    "leadInWidth": {
+      "valueMm": 4.0,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view: each cavity's outer outline, where its lead-in chamfer meets the top face, is drawn about 4.0 mm square (380 px against the 397 px pitch at 1200 dpi), leaving about 0.2 mm of top face between neighbouring cavities; not dimensioned",
+      "unknown": "the drawing does not dimension the lead-in"
+    },
+    "cavityChamferLeg": {
+      "valueMm": 0.95,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view: the polarized (chamfered) cavities have their two corners on the side away from the latch cut at 45 degrees, the cut drawn about 0.95 mm along each side of the inner outline (about 1.07 on the outer one); not dimensioned",
+      "unknown": "the drawing does not dimension the cavity chamfer"
+    },
+    "pinWidth": {
+      "valueMm": 1.0,
+      "toleranceMm": 0.1,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view: each pin's tip is drawn as a crossed square about 1.0 mm across (92 to 100 px against the 397 px pitch at 1200 dpi); the recommended hole layout gives 1.40+/-0.05 holes; not dimensioned",
+      "unknown": "the drawing does not dimension the pin"
+    },
+    "pinTipBelowRim": {
+      "valueMm": 3.2,
+      "toleranceMm": 1,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1: no view sections a cavity, so neither the pin's height nor the cavity floor is drawn; the pin's tip is put a quarter of the 12.8 housing height under the mating face, which, with the pin centred on its contact at half the height (core.mjs), puts the floor a quarter of the height above the board",
+      "unknown": "no view of the drawing shows the pins inside the cavities"
+    },
+    "bodyCornerRadius": {
+      "valueMm": 0.42,
+      "toleranceMm": 0.2,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view: the body's corners are drawn rounded about 0.42 mm (40 px against the 397 px pitch at 1200 dpi); not dimensioned",
+      "unknown": "the drawing does not dimension the corner radius"
+    },
+    "latchLength": {
+      "valueMm": 3.05,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, end view (drawn lying down, the mating face at the left): the latch ramp rises from the mating face to its catch face, drawn about 3.05 mm below the face (72 px against the 302 px of the 12.8 height at 300 dpi); not dimensioned",
+      "unknown": "the drawing does not dimension the latch ramp"
+    },
+    "latchProtrusion": {
+      "valueMm": 1.4,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view and end view: the latch is drawn about 1.4 mm proud of the latch-side face (33 px against the 227 px of the 9.6 depth at 300 dpi); not dimensioned; drawn at full size, and the envelope (the outer extent, centred on the origin) includes it",
+      "unknown": "the drawing does not dimension the latch's protrusion"
+    },
+    "ribRadius": {
+      "valueMm": 0.42,
+      "toleranceMm": 0.2,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view, RIB INDICATES CIRCUIT #1: a half-round on the end face at circuit 1's end, drawn about 0.42 mm in radius and as far proud (80 px across against the 397 px pitch at 1200 dpi); the front view draws it the full height; not dimensioned, and taken for the 4-circuit header; drawn at full size, and the envelope (the outer extent, centred on the origin) includes it",
+      "unknown": "the drawing does not dimension the rib, and no source draws the 4-circuit header's"
+    },
+    "ribToFace": {
+      "valueMm": 1.38,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sda-44206-001",
+      "locator": "Molex SDA-44206-001 rev C3, sheet 1 of 1, top view, RIB INDICATES CIRCUIT #1: the rib's centre is drawn about 1.38 mm from the housing face away from the latch (130 px against the 397 px pitch at 1200 dpi), beyond circuit 1's row; not dimensioned",
+      "unknown": "the drawing does not dimension the rib's place"
+    }
+  },
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.25
+}

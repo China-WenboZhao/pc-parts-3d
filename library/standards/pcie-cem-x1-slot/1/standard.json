@@ -1,0 +1,139 @@
+{
+  "id": "pcie-cem-x1-slot",
+  "version": "1",
+  "title": "PCI Express x1 edge-card connector, 36 positions at 1.00 mm, through hole, vertical (Molex SD-87715-901, X1)",
+  "family": "pcie-cem",
+  "matingRole": "edge_card_receptacle",
+  "gender": "spring_contact",
+  "pinoutRequired": false,
+  "keying": "pcie-cem-key",
+  "orientation": {"text": "the PIN #A1 identifier end is -x, and the key sits after the 11th contact of each row from that end, so the short segment is at -x; the A row is at -z, the stepped tabs on the +z face", "keySide": "-x"},
+  "sources": [
+    "lib:molex-sd-87715-901"
+  ],
+  "dimensions": {
+    "contactPitch": {
+      "valueMm": 1,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1 of 4, top view: 1.00 TYP. between adjacent contacts (general tolerance, 2 places, +/-0.25)"
+    },
+    "preKeySpan": {
+      "valueMm": 10,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, top view: 10 SPACES AT 1.00 REF, from the first contact at the PIN #A1 IDENTIFIER end to the last contact before the key (11 contacts per side; REF, general tolerance +/-0.25)"
+    },
+    "postKeySpan": {
+      "valueMm": 6,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, top view: \"N\" SPACES AT 1.00 REF after the key, N = 6 for link width X1 in the sheet 1 table (# POS 36; 7 contacts per side after the key; REF, general tolerance +/-0.25)"
+    },
+    "housingLength": {
+      "valueMm": 25,
+      "toleranceMm": 0.23,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, top view: DIM \"B\" 0.23. SEE TABLE, table X1 DIM \"B\" 25.00 (+/-0.23)"
+    },
+    "keyCentreFromEnd": {
+      "valueMm": 14.5,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, top view: 14.50 REF from the housing end at the PIN #A1 IDENTIFIER to the key centreline (REF, general tolerance +/-0.25; not a table dimension, so the same for X1)"
+    },
+    "keyToNextContact": {
+      "valueMm": 1.5,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, top view: 1.50 REF from the key centreline to the first contact after the key (REF, general tolerance +/-0.25)"
+    },
+    "pegToTailShort": {
+      "valueMm": 1.35,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, front view: 1.35REF from PEG 1 (under the key) to the solder tail on one side of the key (REF, general tolerance +/-0.25)"
+    },
+    "pegToTailLong": {
+      "valueMm": 1.65,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, front view: 1.65REF from PEG 1 to the solder tail on the other side of the key (REF, general tolerance +/-0.25)"
+    },
+    "upperFaceOffset": {
+      "valueMm": 3.75,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, side view: 3.75MAX from the slot centreline to the housing face (MAX, general tolerance +/-0.25)"
+    },
+    "tabFaceOffset": {
+      "valueMm": 5.1,
+      "toleranceMm": 0.15,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, side view: 5.10+/-0.15 from the slot centreline to the outer face of the stepped tabs on one side"
+    },
+    "housingHeight": {
+      "valueMm": 11.25,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, front view: 11.25 MAX. from the seating plane to the housing top (MAX, general tolerance +/-0.25)"
+    },
+    "slotBottomHeight": {
+      "valueMm": 3.4,
+      "toleranceMm": 0.15,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, SECTION A-A: 3.40+/-0.15 from the seating plane to the slot bottom (the card stop)"
+    },
+    "slotDepth": {
+      "valueMm": 7.8,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, SECTION A-A: 7.80 from the slot bottom to the housing top (general tolerance +/-0.25)"
+    },
+    "contactHeight": {
+      "valueMm": 4.4,
+      "toleranceMm": 0.2,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, SECTION A-A: 4.4+/-0.20 from the slot bottom to the contact point"
+    },
+    "contactGap": {
+      "valueMm": 0.9,
+      "toleranceMm": 0.2,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, SECTION A-A: 0.90+/-0.20 between the two unmated contact points across the slot"
+    },
+    "slotWidth": {
+      "valueMm": 1.8,
+      "toleranceMm": 0.15,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, top view: 1.80 +0.15/-0.08 slot width (the larger tolerance taken)"
+    },
+    "keyWidth": {
+      "valueMm": 1.73,
+      "toleranceMm": 0.08,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, front view: 1.73+/-0.08 key width"
+    },
+    "shortSlotLength": {
+      "valueMm": 11.65,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, front view: 11.65 REF from the slot end to the key, on the PIN #A1 IDENTIFIER side (REF, general tolerance +/-0.25)"
+    },
+    "longSlotLength": {
+      "valueMm": 7.65,
+      "toleranceMm": 0.25,
+      "source": "lib:molex-sd-87715-901",
+      "locator": "SD-87715-901 sheet 1, front view: DIM \"A\" REF from the key to the far slot end, table X1 DIM \"A\" 7.65 (REF, general tolerance +/-0.25)"
+    },
+    "tabHeight": {"valueMm": 3.75, "toleranceMm": 0.25, "source": "lib:molex-sd-87715-901", "locator": "SD-87715-901 sheet 1, side view: the vertical 3.75 from the housing top down to the underside of the stepped tabs (general tolerance +/-0.25); section A-A puts that underside 4.05+/-0.15 above the slot bottom, 7.45 mm up, the same 3.75 mm below the 11.20 mm top"},
+    "tabFlat": {"valueMm": 0.8, "toleranceMm": 0.15, "source": "lib:molex-sd-87715-901", "locator": "SD-87715-901 sheet 1, side view: 0.80+/-0.15, the vertical flat of each tab at its outer face (tabFaceOffset); above it the tab slopes back to the housing face at the top"},
+    "tabGap": {"valueMm": 1.5, "toleranceMm": 0.25, "source": "lib:molex-sd-87715-901", "locator": "SD-87715-901 sheet 1, bottom view: 1.50 MAX, the gap between two stepped tabs; the X1 front and bottom views draw five equal tabs over DIM \"B\" with four gaps (measured off the drawing: 3.8 mm tabs, 1.5 mm gaps)"}
+  },
+  "insertionAxis": [
+    0,
+    1,
+    0
+  ],
+  "toleranceMm": 0.05
+}

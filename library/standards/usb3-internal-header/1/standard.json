@@ -1,0 +1,113 @@
+{
+  "id": "usb3-internal-header",
+  "version": "1",
+  "title": "USB 3.0 internal connector board header, 20 positions (19 pins, position 20 removed), 2.00 mm pitch, shrouded and keyed (Intel USB 3.0 Internal Connector and Cable Specification Rev 1.0)",
+  "family": "usb3-internal-header",
+  "matingRole": "board_header",
+  "gender": "male_pin",
+  "pinoutRequired": true,
+  "keying": "shroud-key-slot",
+  "orientation": {"text": "the shroud's key slot is in the -z wall, on the side of pins 1-10; pin 1 is the -x end of that row, and the removed position 20 sits beside it in the +z row", "keySide": "-z"},
+  "sources": ["lib:intel-usb3-internal-connector-1-0"],
+  "dimensions": {
+    "pitch": {
+      "valueMm": 2.0,
+      "toleranceMm": 0.05,
+      "source": "lib:intel-usb3-internal-connector-1-0",
+      "locator": "Figure 3-1 Header interface dimensions, p. 17: 2.00 TYP. between the pins of a row (front and plan views) and between the two rows (side view); the recommended P.C.B. layout repeats 2.00 TYP. both ways under the note TOLERANCE IS ±0.05",
+      "tier": "T2"
+    },
+    "pinSpan": {
+      "valueMm": 18.0,
+      "toleranceMm": 0.05,
+      "source": "lib:intel-usb3-internal-connector-1-0",
+      "locator": "Figure 3-1, p. 17: 18.00 from pin 1 to pin 10, the end pins of a row (front view, plan view and the recommended P.C.B. layout, TOLERANCE IS ±0.05)",
+      "tier": "T2"
+    },
+    "housingLength": {
+      "valueMm": 22.65,
+      "toleranceMm": 0.05,
+      "source": "lib:intel-usb3-internal-connector-1-0",
+      "locator": "Figure 3-1, p. 17: 22.65 overall housing length (plan view; the housing external form of the recommended P.C.B. layout, TOLERANCE IS ±0.05)",
+      "tier": "T2"
+    },
+    "housingWidth": {
+      "valueMm": 7.0,
+      "toleranceMm": 0.05,
+      "source": "lib:intel-usb3-internal-connector-1-0",
+      "locator": "Figure 3-1, p. 17: 7.00 overall housing width (plan view; the housing external form of the recommended P.C.B. layout, TOLERANCE IS ±0.05)",
+      "tier": "T2"
+    },
+    "cavityLength": {
+      "valueMm": 20.85,
+      "toleranceMm": 0.01,
+      "source": "lib:intel-usb3-internal-connector-1-0",
+      "locator": "Figure 3-1, p. 17: 20.85 inside length of the shroud (plan view); no tolerance stated, 0.01 mm taken as the reading resolution",
+      "tier": "T2"
+    },
+    "cavityWidth": {
+      "valueMm": 5.4,
+      "toleranceMm": 0.01,
+      "source": "lib:intel-usb3-internal-connector-1-0",
+      "locator": "Figure 3-1, p. 17: 5.40 inside width of the shroud (plan view, beside 7.00); no tolerance stated, 0.01 mm taken as the reading resolution",
+      "tier": "T2"
+    },
+    "housingHeight": {
+      "valueMm": 8.3,
+      "toleranceMm": 0.01,
+      "source": "lib:intel-usb3-internal-connector-1-0",
+      "locator": "Figure 3-1, p. 17: 8.30Max, the housing height from the standoffs on the board to the mating face (front view); a maximum, no tolerance stated, 0.01 mm taken as the reading resolution",
+      "tier": "T2"
+    },
+    "cavityDepth": {
+      "valueMm": 4.3,
+      "toleranceMm": 0.01,
+      "source": "lib:intel-usb3-internal-connector-1-0",
+      "locator": "Figure 3-1 (continued), Section D-D, p. 18: 4.30 from the floor of the shroud to its mating face; no tolerance stated, 0.01 mm taken as the reading resolution",
+      "tier": "T2"
+    },
+    "pinLength": {
+      "valueMm": 4.0,
+      "toleranceMm": 0.01,
+      "source": "lib:intel-usb3-internal-connector-1-0",
+      "locator": "Figure 3-1 (continued), Section D-D, p. 18: 4.00 from the floor of the shroud to the pin tips; no tolerance stated, 0.01 mm taken as the reading resolution",
+      "tier": "T2"
+    },
+    "pinWidth": {
+      "valueMm": 0.4,
+      "toleranceMm": 0.05,
+      "source": "lib:intel-usb3-internal-connector-1-0",
+      "locator": "Figure 3-1 (continued), Section D-D, p. 18: 0.40±0.05 TYP., the pin thickness",
+      "tier": "T2"
+    },
+    "keyWidth": {
+      "valueMm": 2.4,
+      "toleranceMm": 0.01,
+      "source": "lib:intel-usb3-internal-connector-1-0",
+      "locator": "Figure 3-1, p. 17: 2.40, the key slot on the centre line in the wall on the pin 1-10 side (front view of that wall; the slot shows in the plan view as the gap in that wall); no tolerance stated, 0.01 mm taken as the reading resolution",
+      "tier": "T2"
+    },
+    "standoffHeight": {
+      "valueMm": 0.5,
+      "toleranceMm": 0.2,
+      "source": "lib:intel-usb3-internal-connector-1-0",
+      "locator": "Figure 3-1, p. 17, side view: 0.5Min, the standoff between the board and the housing's underside (the front view draws the standoffs between the tails); a minimum, taken as the value"
+    },
+    "standoffDepth": {
+      "valueMm": 3.9,
+      "toleranceMm": 0.5,
+      "source": "lib:intel-usb3-internal-connector-1-0",
+      "locator": "Figure 3-1, p. 17, side view: the standoff is drawn about 3.9 mm across the 7.00 housing width, centred on the two rows, not dimensioned",
+      "unknown": "the figure does not dimension the standoffs across the rows"
+    },
+    "standoffWidth": {
+      "valueMm": 0.8,
+      "toleranceMm": 0.3,
+      "source": "lib:intel-usb3-internal-connector-1-0",
+      "locator": "Figure 3-1, p. 17, front view: a standoff between each pair of tails and one beyond each end pin, drawn about 0.8 mm wide along the row (28 px against the 2.00 pitch's 71 px), not dimensioned",
+      "unknown": "the figure does not dimension the standoffs along the row"
+    }
+  },
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.05
+}

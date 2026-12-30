@@ -1,0 +1,22 @@
+# Dependencies (npm ci restores them from package-lock.json)
+node_modules/
+
+# Local jobs and their generated bundles
+/jobs/
+
+# Downloaded reference files stay local. Share their citation and checksum index.
+/library/sources/*
+!/library/sources/index.json
+# The library connectors' close-up sheets, written by check-library
+library/renders/
+
+# Scratch: agent workspaces. Tests write their temporary roots to the OS temp folder, never into the repository.
+.superpowers/
+
+# Local and editor files
+.claude/settings.local.json
+.DS_Store
+*.log
+npm-debug.log*
+.env
+.env.*

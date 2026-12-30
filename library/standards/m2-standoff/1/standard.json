@@ -1,0 +1,21 @@
+{
+  "id": "m2-standoff",
+  "version": "1",
+  "title": "M.2 module screw standoff on the board, outline only: part not identified, no drawing",
+  "family": "m2-standoff",
+  "matingRole": "mount",
+  "gender": "unknown",
+  "pinoutRequired": false,
+  "keying": null,
+  "sources": [],
+  "outlineOnly": {
+    "drawingSearch": [
+      {"maker": "any (DuckDuckGo web search)", "partNumber": null, "query": "M.2 standoff motherboard screw drawing pdf", "url": "https://html.duckduckgo.com/html/?q=M.2+standoff+motherboard+screw+drawing+pdf", "failed": "HTTP 202, a bot-challenge page with no results"},
+      {"maker": "any (Bing web search)", "partNumber": null, "query": "M.2 standoff motherboard screw drawing pdf", "url": "https://www.bing.com/search?q=M.2+standoff+motherboard+screw+drawing+pdf", "failed": "results for the letter M only (encyclopedia and alphabet pages), no drawing"},
+      {"maker": "TE Connectivity", "partNumber": "2199230", "url": "https://www.te.com/commerce/DocumentDelivery/DDEController?Action=srchrtrv&DocNm=2199230&DocType=Customer+Drawing&DocLang=English", "failed": "the M.2 socket drawing (lib:te-2199230) gives the socket only, not the module's screw standoff"},
+      {"maker": "ASUS (the board's maker)", "partNumber": null, "url": "https://dlcdnets.asus.com/pub/ASUS/mb/SocketAM5/B650E_MAX_GAMING_WIFI_W/E25799_B650E_MAX_GAMING_WIFI_W_EM_WEB.pdf", "failed": "manual E25799 marks the 2242, 2260, 2280 and 22110 positions on its layout and gives no standoff part or drawing"}
+    ]
+  },
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.1
+}

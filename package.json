@@ -1,0 +1,17 @@
+{
+  "name": "mega-pc-assistant",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.6"
+  },
+  "imports": {
+    "#shapes/*": "./skills/pc-part-reconstruction/shapes/*"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "gltf-validator": "2.0.0-dev.3.10"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "id": "cr2032-holder",
+  "version": "1",
+  "title": "CR2032 coin cell holder, horizontal, board mounted, outline only: part not identified, no drawing",
+  "family": "coin-cell-holder",
+  "matingRole": "mount",
+  "gender": "unknown",
+  "pinoutRequired": false,
+  "keying": null,
+  "sources": [],
+  "outlineOnly": {
+    "drawingSearch": [
+      {"maker": "Keystone Electronics", "partNumber": "M65 catalogue p. 9", "url": "https://www.keyelco.com/userAssets/file/M65p9.pdf", "failed": "a catalogue page of Keystone's metal coin cell retainers, not the board's black plastic ring holder with a side clip; the board's holder is not identified"},
+      {"maker": "Memory Protection Devices", "partNumber": "BU2032SM-HD-G", "url": "https://www.memoryprotectiondevices.com/datasheets/BU2032SM-HD-G-datasheet.pdf", "failed": "404"},
+      {"maker": "Linx Technologies", "partNumber": "BAT-HLD-001", "url": "https://linxtechnologies.com/wp/wp-content/uploads/bat-hld-001.pdf", "failed": "an HTML page about Linx joining TE Connectivity, no drawing"},
+      {"maker": "any (DuckDuckGo web search)", "partNumber": null, "query": "CR2032 horizontal battery holder SMT drawing pdf", "url": "https://html.duckduckgo.com/html/?q=CR2032+horizontal+battery+holder+SMT+drawing+pdf", "failed": "HTTP 202, a bot-challenge page with no results"},
+      {"maker": "any (Bing web search)", "partNumber": null, "query": "CR2032 horizontal battery holder SMT drawing pdf", "url": "https://www.bing.com/search?q=CR2032+horizontal+battery+holder+SMT+drawing+pdf", "failed": "shop pages for CR2032 cells only, no holder drawing"}
+    ]
+  },
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.1
+}

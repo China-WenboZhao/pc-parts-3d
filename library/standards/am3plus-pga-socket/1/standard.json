@@ -1,0 +1,41 @@
+{
+  "id": "am3plus-pga-socket",
+  "version": "1",
+  "title": "AMD Socket AM3+ PGA ZIF CPU socket with lever, outline only: 942 contacts (the secondary source Wikipedia) but no public drawing of the socket or its contact map, so the contacts are not modelled and the shape (base, sliding top plate with its hole field, cam box and lever) is estimated",
+  "family": "amd-am3plus-pga",
+  "matingRole": "cpu_socket",
+  "gender": "female_contact",
+  "pinoutRequired": false,
+  "keying": "pin-1 triangle corner and missing-pin pattern (manual p. 2-22 figure: the CPU's gold triangle aligned with the socket's triangle); the pattern itself is not drawn",
+  "orientation": {"text": "the cam box is at the +x end and the lever lies along the +z side, pivoting in the cam box; the pin-1 triangle and the missing-pin pattern are not drawn (no source gives them)"},
+  "sources": ["lib:asus-m5a97-asus-manual-e6441", "lib:asus-m5a97-wikipedia-socket-am3plus"],
+  "outlineOnly": {
+    "contactCount": 942,
+    "source": "lib:asus-m5a97-wikipedia-socket-am3plus",
+    "locator": "Wikipedia, Socket AM3+, infobox 'Contacts 942 (Socket)' and Technical specifications 'The 942 pin count for the AM3+'; a secondary source, the ASUS manual gives no count (pp. x, 2-4, 2-22 name the AM3+ socket and show the lever)",
+    "drawingSearch": [
+      {"maker": "ASUS", "partNumber": "M5A97 manual E6441", "url": "https://dlcdnets.asus.com/pub/ASUS/mb/SocketAM3+/M5A97/E6441_M5A97.zip", "failed": "the manual shows the socket only as layout and installation figures (pp. 2-2, 2-4, 2-22), with no dimensions or contact layout"},
+      {"maker": "AMD", "partNumber": "23794 (thermal, mechanical and chassis cooling design guide)", "url": "http://web.archive.org/web/20120617140738/http://support.amd.com:80/us/Processor_TechDocs/23794.pdf", "failed": "the archived copy answered HTTP 429 (rate limited) by Node fetch, repeatedly, and WebFetch cannot fetch web.archive.org; support.amd.com no longer serves it"},
+      {"maker": "AMD", "partNumber": "23794, 40778, 31117, 42681, 43375", "url": "https://www.amd.com/content/dam/amd/en/documents/archived-tech-docs/datasheets/23794.pdf", "failed": "404 under archived-tech-docs/ datasheets, design-guides, specifications, programmer-references, reference-guides, tech-docs, application-notes, user-guides and white-papers; only datasheets/43374.pdf answered, a power and thermal data sheet with no mechanical drawing"},
+      {"maker": "AMD", "partNumber": "Socket AM3+ design specification", "query": "AMD Socket AM3+ 942 socket mechanical drawing pdf", "url": "https://html.duckduckgo.com/html/?q=AMD+Socket+AM3%2B+942+socket+mechanical+drawing+pdf", "failed": "HTTP 202, a bot-challenge page with no results"},
+      {"maker": "any (Bing web search)", "partNumber": null, "query": "\"Socket AM3\" functional data sheet pdf amd package dimensions 1.27", "url": "https://www.bing.com/search?q=%22Socket+AM3%22+functional+data+sheet+pdf+amd+package+dimensions+1.27", "failed": "results unrelated to the socket (WebFetch)"}
+    ]
+  },
+  "dimensions": {
+    "seatWidth": {"valueMm": 40.0, "toleranceMm": 0.5, "source": "lib:asus-m5a97-wikipedia-socket-am3plus", "locator": "a secondary source: Wikipedia, Socket AM3+, infobox 'Processor dimensions 40 mm x 40 mm': the processor's seat on the socket's top plate"},
+    "holeDiameter": {"valueMm": 0.51, "toleranceMm": 0.05, "source": "lib:asus-m5a97-wikipedia-socket-am3plus", "locator": "a secondary source: Wikipedia, Socket AM3+, Technical specifications: 'larger pin socket diameter of 0.51 mm compared to 0.45 mm with the AM3 Socket'"},
+    "holePitch": {"valueMm": 1.27, "toleranceMm": 0.1, "source": "lib:asus-m5a97-wikipedia-socket-am3plus", "unknown": "no source used gives the pitch: the 1.27 mm (0.050 in) of a PGA, estimated; the hole field is drawn as a look, not as the contact map: the largest square grid at this pitch inside the 40 mm seat (31 x 31, 961 places for the 942 contacts), the missing positions not drawn", "locator": "not given; estimated"},
+    "bodyLength": {"valueMm": 47.0, "toleranceMm": 2.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the socket base and top plate along x, without the cam box, estimated (photos of the M5A97 measure about 58.3 with the cam box)", "locator": "manual E6441 pp. 2-4, 2-22 figures; not dimensioned"},
+    "bodyDepth": {"valueMm": 45.0, "toleranceMm": 2.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the base and top plate along z, without the lever, estimated (the M5A97 photos measure about 48.9 with the lever)", "locator": "manual E6441 pp. 2-4, 2-22; not dimensioned"},
+    "baseHeight": {"valueMm": 3.0, "toleranceMm": 1.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the base from the board to the sliding top plate, estimated", "locator": "not dimensioned"},
+    "plateThickness": {"valueMm": 3.0, "toleranceMm": 1.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the sliding top plate, estimated", "locator": "not dimensioned"},
+    "camBoxLength": {"valueMm": 10.0, "toleranceMm": 2.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the raised cam box at the lever's pivot end, along x, estimated", "locator": "manual E6441 p. 2-22, the lever figure; not dimensioned"},
+    "camBoxHeight": {"valueMm": 8.0, "toleranceMm": 1.5, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the cam box from the board up, estimated", "locator": "not dimensioned"},
+    "leverRadius": {"valueMm": 1.5, "toleranceMm": 0.5, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the lever's round bar, estimated", "locator": "manual E6441 p. 2-22; not dimensioned"},
+    "leverHeight": {"valueMm": 3.0, "toleranceMm": 1.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the closed lever's axis above the board, estimated", "locator": "not dimensioned"},
+    "handleLength": {"valueMm": 6.0, "toleranceMm": 2.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: the lever's raised handle at its free end, along x, estimated", "locator": "manual E6441 p. 2-22; not dimensioned"},
+    "handleRise": {"valueMm": 3.0, "toleranceMm": 1.0, "source": "lib:asus-m5a97-asus-manual-e6441", "unknown": "no drawing found: how far the handle rises at the lever's free end, estimated", "locator": "not dimensioned"}
+  },
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.5
+}

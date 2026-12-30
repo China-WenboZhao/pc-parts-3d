@@ -1,0 +1,28 @@
+{
+  "id": "am5-lga1718-socket",
+  "version": "1",
+  "title": "AMD Socket AM5 (LGA 1718) CPU socket, outline only: no public drawing of the socket or its contacts",
+  "family": "am5-socket",
+  "matingRole": "cpu_socket",
+  "gender": "spring_contact",
+  "pinoutRequired": false,
+  "keying": null,
+  "sources": ["lib:amd-computex-2022-am5"],
+  "outlineOnly": {
+    "contactCount": 1718,
+    "source": "lib:amd-computex-2022-am5",
+    "locator": "AMD press release of 23 May 2022 (COMPUTEX 2022), AMD Socket AM5 Platform paragraph: \"This new socket features a 1718-pin LGA design\"",
+    "drawingSearch": [
+      {"maker": "AMD", "partNumber": "58016 (AM5 processor thermal design guide)", "url": "https://www.amd.com/system/files/TechDocs/58016_AM5_TDG.pdf", "failed": "HTTP 200, but a 2623-byte HTML bot-check page instead of the PDF"},
+      {"maker": "AMD", "partNumber": null, "url": "https://www.amd.com/en/support/tech-docs?keyword=AM5", "failed": "the same 2623-byte bot-check page; no document list"},
+      {"maker": "AMD", "partNumber": null, "url": "https://www.amd.com/content/dam/amd/en/documents/processor-tech-docs/datasheets/am5-processor-datasheet.pdf", "failed": "404"},
+      {"maker": "AMD", "partNumber": "58016", "url": "https://www.amd.com/content/dam/amd/en/documents/processor-tech-docs/design-guides/58016_am5_tdg.pdf", "failed": "404"},
+      {"maker": "AMD", "partNumber": null, "url": "https://www.amd.com/content/dam/amd/en/documents/processor-tech-docs/design-guides/am5-processor-thermal-design-guide.pdf", "failed": "404"},
+      {"maker": "TE Connectivity", "partNumber": "2129710", "url": "https://www.te.com/commerce/DocumentDelivery/DDEController?Action=srchrtrv&DocNm=2129710&DocType=Customer+Drawing&DocLang=English", "failed": "a customer drawing of an LGA3647 socket, not AM5"},
+      {"maker": "Lotes, Foxconn (AM5 socket makers)", "partNumber": null, "query": "AM5 LGA1718 socket drawing pdf", "url": "https://html.duckduckgo.com/html/?q=AM5+LGA1718+socket+drawing+pdf", "failed": "DuckDuckGo returned a bot-challenge page with no results; no AM5 socket part number is known from which to build a maker's drawing URL"},
+      {"maker": "any (Bing web search)", "partNumber": null, "query": "AM5 LGA1718 socket mechanical drawing pdf", "url": "https://www.bing.com/search?q=AM5+LGA1718+socket+mechanical+drawing+pdf", "failed": "Bing returned only its navigation links, no results"}
+    ]
+  },
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.1
+}

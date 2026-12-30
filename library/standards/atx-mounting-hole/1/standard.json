@@ -1,0 +1,39 @@
+{
+  "id": "atx-mounting-hole",
+  "version": "1",
+  "title": "ATX motherboard mounting hole, 0.156 in diameter (ATX Specification 2.2), with an optional plated pad",
+  "family": "atx-mounting-hole",
+  "matingRole": "mount",
+  "gender": "unknown",
+  "pinoutRequired": false,
+  "keying": null,
+  "sources": ["lib:atx-specification-2-2", "lib:ssi-eeb-2011-1-0-1"],
+  "dimensions": {
+    "holeDiameter": {
+      "valueMm": 3.9624,
+      "toleranceMm": 0.0254,
+      "source": "lib:atx-specification-2-2",
+      "locator": "ATX Specification 2.2, Figure 3 Sample ATX Layout Diagram, p. 12: callout 10X dia. .156 MTG HOLES (0.156 in, all dimensions in inches; three-place inch tolerance not stated, 0.001 in taken as the reading resolution)",
+      "tier": "T2"
+    },
+    "padDiameter": {
+      "valueMm": 7.11,
+      "toleranceMm": 0.5,
+      "source": "lib:ssi-eeb-2011-1-0-1",
+      "locator": "SSI EEB 3.61, section 3.1 Baseboard Mounting Locations: each chassis attach point takes a #6-32 fastener and does not exceed 7.11 mm [0.280 in] diameter; the board's plated pad is drawn that size, the largest standoff face the pad must carry",
+      "unknown": "no form-factor specification gives the board's pad; the job sets its size from the photos",
+      "tier": "T0"
+    },
+    "padThickness": {
+      "valueMm": 0.05,
+      "toleranceMm": 0.03,
+      "source": "lib:atx-specification-2-2",
+      "locator": "ATX Specification 2.2 gives no copper or plating thickness; a plated pad stands a few hundredths of a millimetre above the solder mask, drawn 0.05 so it shows above the board top",
+      "unknown": "the pad's copper and plating thickness is not specified",
+      "tier": "T0"
+    }
+  },
+  "params": {"pad": {"enum": ["plated", "none"], "default": "none"}},
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.05
+}

@@ -1,0 +1,21 @@
+{
+  "id": "wifi-antenna-jack",
+  "version": "1",
+  "title": "Rear-panel Wi-Fi antenna jack of unknown connector type, outline only: type, contacts and drawing unknown",
+  "family": "wifi-antenna-jack",
+  "matingRole": "mount",
+  "gender": "unknown",
+  "pinoutRequired": false,
+  "keying": null,
+  "sources": [],
+  "outlineOnly": {
+    "drawingSearch": [
+      {"maker": "Molex", "partNumber": "73251-1150", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/732/73251/732511150_sd.pdf", "failed": "a drawing of an SMA jack; no source states that the board's antenna ports are SMA, so it is not this jack's drawing"},
+      {"maker": "ASUS (the board's maker)", "partNumber": null, "url": "https://dlcdnets.asus.com/pub/ASUS/mb/SocketAM5/B650E_MAX_GAMING_WIFI_W/E25799_B650E_MAX_GAMING_WIFI_W_EM_WEB.pdf", "failed": "manual E25799 p. 33 says the two Wi-Fi ports take the bundled ASUS WiFi Q-Antenna and names no connector type or part"},
+      {"maker": "any (DuckDuckGo web search)", "partNumber": null, "query": "ASUS Q-Antenna connector motherboard drawing", "url": "https://html.duckduckgo.com/html/?q=ASUS+Q-Antenna+connector+motherboard+drawing", "failed": "HTTP 202, a bot-challenge page with no results"},
+      {"maker": "any (Bing web search)", "partNumber": null, "query": "ASUS Q-Antenna connector motherboard drawing", "url": "https://www.bing.com/search?q=ASUS+Q-Antenna+connector+motherboard+drawing", "failed": "results for the word ASUS only (ASUS home, shop and account pages), no drawing"}
+    ]
+  },
+  "insertionAxis": [0, 0, 1],
+  "toleranceMm": 0.1
+}

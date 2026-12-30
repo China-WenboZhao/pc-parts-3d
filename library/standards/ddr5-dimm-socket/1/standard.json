@@ -1,0 +1,36 @@
+{
+  "id": "ddr5-dimm-socket",
+  "version": "1",
+  "title": "DDR5 288-pin DIMM socket, vertical, outline only: no public drawing of the socket or its contacts",
+  "family": "ddr5-dimm",
+  "matingRole": "edge_card_receptacle",
+  "gender": "spring_contact",
+  "pinoutRequired": false,
+  "keying": null,
+  "sources": ["lib:asus-manual-e25799"],
+  "outlineOnly": {
+    "contactCount": 288,
+    "source": "lib:asus-manual-e25799",
+    "locator": "manual E25799 p. 15, 1.2 Motherboard layout: each of the four slots is labelled \"DDR5 DIMM_<slot> (64bit, 288-pin module)\"; the socket has a contact for each of the module's 288 pins",
+    "drawingSearch": [
+      {"maker": "Amphenol", "partNumber": "10018783", "url": "https://cdn.amphenol-cs.com/media/wysiwyg/files/drawing/10018783.pdf", "failed": "403"},
+      {"maker": "Amphenol", "partNumber": "10029364", "url": "https://cdn.amphenol-cs.com/media/wysiwyg/files/drawing/10029364.pdf", "failed": "403"},
+      {"maker": "Amphenol", "partNumber": "10029449", "url": "https://cdn.amphenol-cs.com/media/wysiwyg/files/drawing/10029449.pdf", "failed": "403"},
+      {"maker": "Amphenol", "partNumber": "10128796", "url": "https://cdn.amphenol-cs.com/media/wysiwyg/files/drawing/10128796.pdf", "failed": "403"},
+      {"maker": "Amphenol", "partNumber": "10018783", "url": "https://cdn.amphenol-icc.com/media/wysiwyg/files/drawing/10018783.pdf", "failed": "403"},
+      {"maker": "Molex", "partNumber": "205170-1001", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/205/20517/2051701001_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "205177-1001", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/205/20517/2051771001_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "205178-1001", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/205/20517/2051781001_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "205821-0001", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/205/20582/2058210001_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "208658-0001", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/208/20865/2086580001_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "217175-0001", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/217/21717/2171750001_sd.pdf", "failed": "404"},
+      {"maker": "Molex", "partNumber": "105450-0101", "url": "https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/105/10545/1054500101_sd.pdf", "failed": "404"},
+      {"maker": "TE Connectivity", "partNumber": "2309409", "url": "https://www.te.com/commerce/DocumentDelivery/DDEController?Action=srchrtrv&DocNm=2309409&DocType=Customer+Drawing&DocLang=English", "failed": "a DDR4 SODIMM 260-position socket drawing, not a DDR5 DIMM socket"},
+      {"maker": "TE Connectivity", "partNumber": "2-2013289", "url": "https://www.te.com/commerce/DocumentDelivery/DDEController?Action=srchrtrv&DocNm=2-2013289&DocType=Customer+Drawing&DocLang=English", "failed": "500"},
+      {"maker": "TE Connectivity", "partNumber": "2337496", "url": "https://www.te.com/commerce/DocumentDelivery/DDEController?Action=srchrtrv&DocNm=2337496&DocType=Customer+Drawing&DocLang=English", "failed": "500"},
+      {"maker": "any (DuckDuckGo web search)", "partNumber": null, "query": "DDR5 DIMM socket 288 position customer drawing pdf", "url": "https://html.duckduckgo.com/html/?q=DDR5+DIMM+socket+288+position+customer+drawing+pdf", "failed": "a bot-challenge page with no results, by Node fetch and again by WebFetch"}
+    ]
+  },
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.1
+}

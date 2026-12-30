@@ -1,0 +1,22 @@
+{
+  "id": "m2-standoff",
+  "version": "2",
+  "title": "M.2 module screw standoff on the board: a round SMT spacer with an M2 internal thread, 2.5 mm tall (Wurth WA-SMSI 9774025243R as the family drawing)",
+  "family": "m2-standoff",
+  "matingRole": "mount",
+  "gender": "unknown",
+  "pinoutRequired": false,
+  "keying": null,
+  "orientation": {"text": "round and symmetric about its axis: no key, no pin 1"},
+  "sources": ["lib:wurth-9774025243r"],
+  "dimensions": {
+    "postDiameter": {"valueMm": 4.35, "toleranceMm": 0.1, "source": "lib:wurth-9774025243r", "locator": "Datasheet 9774025243R page 1, Dimensions: the spacer body 4.35 across (bottom view); general tolerance DIN ISO 2768-1m, +/-0.1 over 3 to 6 mm", "tier": "T2"},
+    "postHeight": {"valueMm": 2.5, "toleranceMm": 0.1, "source": "lib:wurth-9774025243r", "locator": "Datasheet 9774025243R page 1, Dimensions and Article Properties: L 2.5 mm +/-0.1, from the board-side shoulder to the top face (the 1.4 spigot below it sits in the board's hole)", "tier": "T2"},
+    "threadDiameter": {"valueMm": 2.0, "toleranceMm": 0.1, "source": "lib:wurth-9774025243r", "locator": "Datasheet 9774025243R page 1, sectional drawing A-A: internal thread M 2 through the spacer, its nominal 2.0 diameter drawn as the bore", "tier": "T2"},
+    "padDiameter": {"valueMm": 5.3, "toleranceMm": 0.1, "source": "lib:wurth-9774025243r", "locator": "Datasheet 9774025243R page 1, Recommended Land Pattern: the suggested solder pad 5.3 across round the 3.0 non-plated through hole; drawn as the solder ring round the spacer foot", "tier": "T2"},
+    "solderHeight": {"valueMm": 0.1, "toleranceMm": 0.05, "source": "lib:wurth-9774025243r", "locator": "Datasheet 9774025243R page 1, Properties: solder cream thickness 150 um min. on the 5.3 pad; the reflowed ring is drawn 0.1 high", "unknown": "the reflowed solder ring's height is not given; the job sets it from the photos", "tier": "T0"},
+    "boreFill": {"valueMm": 1.0, "toleranceMm": 0.5, "source": "lib:wurth-9774025243r", "locator": "Datasheet 9774025243R page 1, sectional drawing A-A: the M 2 bore runs through the spacer; it is drawn open to this depth below the top face and dark below it, where it looks black in a photo", "unknown": "a look depth, not a dimension of the part", "tier": "T0"}
+  },
+  "insertionAxis": [0, 1, 0],
+  "toleranceMm": 0.05
+}
